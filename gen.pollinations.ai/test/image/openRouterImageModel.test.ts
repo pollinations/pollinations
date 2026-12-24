@@ -833,7 +833,7 @@ describe("OpenRouter FLUX.3 Image", () => {
             aspect_ratio: "1:1",
         });
         expect(result.trackingData).toEqual({
-            actualModel: "black-forest-labs/flux-3-image",
+            actualModel: "black-forest-labs/flux-3-image:openrouter",
             providerBilling: { units: 0.024, unitCost: 1.055 },
             usage: { completionImageTokens: 1 },
         });

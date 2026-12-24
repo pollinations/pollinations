@@ -18,7 +18,6 @@ export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;
 export const HOTSHOT_XL_SIDE_LENGTH = 512;
 // https://replicate.com/pricing (shared Nvidia L40S)
 export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
-const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
 
 // The same shapes can be strict (aspectRatios) or selectable without
 // restricting requests (selectableAspectRatios). Keep adapter snapping order intact.
@@ -366,35 +365,16 @@ const IMAGE_BASE_SERVICES = {
     },
     "black-forest-labs/flux-3-image": {
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Black Forest Labs",
         category: "image",
         addedDate: new Date("2026-10-02").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // https://bfl.ai/pricing: 50% launch discount ends Oct 8 at 15:00 UTC.
-        // Read rates at request time so warm workers also quote the cutover.
-        // Settlement always uses OpenRouter's reported cost plus its 5.5% fee.
-        cost: {
-            get completionImageTokens() {
-                return (
-                    (Date.now() < FLUX3_LAUNCH_DISCOUNT_END ? 0.024 : 0.048) *
-                    1.055
-                );
-            },
-        },
+        // BFL list rates. Charges follow the gateway receipt.
+        cost: { completionImageTokens: 0.048 },
         ...defineCostVariants(
-            {
-                "2k": {
-                    get completionImageTokens() {
-                        return (
-                            (Date.now() < FLUX3_LAUNCH_DISCOUNT_END
-                                ? 0.05
-                                : 0.1) * 1.055
-                        );
-                    },
-                },
-            },
+            { "2k": { completionImageTokens: 0.1 } },
             matchResolution("2k"),
             {
                 "2k": {

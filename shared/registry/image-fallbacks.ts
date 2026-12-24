@@ -320,6 +320,16 @@ export const IMAGE_FALLBACKS = {
             cost: {},
         },
     },
+    "black-forest-labs/flux-3-image": {
+        "black-forest-labs/flux-3-image:openrouter": {
+            // Same BFL host and rates plus OpenRouter's 5.5% credit fee.
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-24").getTime(),
+            cost: { completionImageTokens: 0.048 * 1.055 },
+            costVariants: { "2k": { completionImageTokens: 0.1 * 1.055 } },
+        },
+    },
     "black-forest-labs/flux-3-1-image": {
         "black-forest-labs/flux-3-1-image:fal": {
             // fal lists the same rates; its receipts set our cost.

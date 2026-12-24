@@ -2944,6 +2944,45 @@ describe("async media jobs", () => {
         });
         expect(fetchMock).toHaveBeenCalledTimes(3);
     });
+
+    it.each([
+        ["image", 50, (client: Pollinations) => client.imageAsync("test")],
+        ["video", 40, (client: Pollinations) => client.videoAsync("test")],
+        ["audio", 50, (client: Pollinations) => client.audioAsync("test")],
+        ["model3d", 40, (client: Pollinations) => client.model3dAsync("test")],
+    ] as const)(
+        "uses the media-specific timeout for async %s",
+        async (_kind, timeout, call) => {
+            vi.useFakeTimers();
+            fetchMock.mockImplementation(
+                (_url: string, init: RequestInit) =>
+                    new Promise<Response>((_resolve, reject) => {
+                        init.signal?.addEventListener("abort", () =>
+                            reject(new DOMException("Aborted", "AbortError")),
+                        );
+                    }),
+            );
+            const client = new Pollinations({
+                apiKey: "test",
+                baseUrl: "https://example.test",
+                textTimeout: 20,
+                imageTimeout: 50,
+                videoTimeout: 40,
+            });
+            let settled = false;
+            const result = call(client).catch((err) => {
+                settled = true;
+                return err;
+            });
+            await vi.advanceTimersByTimeAsync(timeout - 1);
+            expect(settled).toBe(false);
+            await vi.advanceTimersByTimeAsync(1);
+            await expect(result).resolves.toMatchObject({
+                code: "TIMEOUT",
+                status: 408,
+            });
+        },
+    );
 });
 
 describe("stored media URL response cleanup", () => {

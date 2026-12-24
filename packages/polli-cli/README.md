@@ -279,3 +279,16 @@ The `pollinations` templates, on E2B or Azure, come logged in with the coding ha
 ## License
 
 MIT
+
+### Manage your media library
+
+Use a user secret key. `polli media list` shows IDs, storage dates and expiry. Filter with `--source uploaded|generated`, `--type image|video|audio|other` or `--q <text>` (name, tag or model). Repeat the same filters with `--cursor <nextCursor>` for another page. All commands support `--json`; list preserves `items`, `nextCursor` and `hasMore`.
+
+```sh
+polli media list --source uploaded --json
+polli media extend <id> <storedAt> --json  # copy both values from the same row
+polli media delete <id> --yes             # permanently delete an upload
+polli media remove <id>                   # hide a generated file, not its shared URL
+```
+
+Renew when 15 days or less remain. Use the original `storedAt`, not `expiresAt`. Extension returns the confirmed expiry. Only delete with explicit approval.

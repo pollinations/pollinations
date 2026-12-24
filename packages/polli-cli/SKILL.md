@@ -372,3 +372,16 @@ polli docs --open                   # open in browser
 - **Translating a `polli` workflow into a browser app.** `gen.pollinations.ai` requires a bearer token for generation requests, so a plain client-side `fetch` with no auth returns 401 unless it is served from cache. Mint a scoped key with `polli keys create` and proxy via your own backend.
 - **Backgrounded `polli gen` can fail silently** — no output file, empty log, no error (a safety rejection is an explicit 400). Run in the foreground; if backgrounded, check the `--output` file exists and retry once in the foreground before calling it failed.
 - **Content-safety 400s aren't only about violence.** Body-focused action phrasing can trip a sexual-content category on some edit models. Rephrase the benign intent neutrally (e.g. sport framing) and retry with a new seed.
+
+### Manage your media library
+
+Use a user secret key. `polli media list` shows IDs, storage dates and expiry. Filter with `--source uploaded|generated`, `--type image|video|audio|other` or `--q <text>` (name, tag or model). Repeat the same filters with `--cursor <nextCursor>` for another page. All commands support `--json`; list preserves `items`, `nextCursor` and `hasMore`.
+
+```sh
+polli media list --source uploaded --json
+polli media extend <id> <storedAt> --json  # copy both values from the same row
+polli media delete <id> --yes             # permanently delete an upload
+polli media remove <id>                   # hide a generated file, not its shared URL
+```
+
+Renew when 15 days or less remain. Use the original `storedAt`, not `expiresAt`. Extension returns the confirmed expiry. Only delete with explicit approval.

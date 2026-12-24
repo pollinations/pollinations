@@ -1,7 +1,6 @@
 DESCRIPTION >
     Billed request events for Activity dashboard usage charts, transactions, and CSV export.
 
-TOKEN "tinybird_read" READ
 
 SCHEMA >
     `user_id` String,

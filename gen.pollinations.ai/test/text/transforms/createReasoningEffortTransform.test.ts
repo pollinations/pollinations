@@ -166,6 +166,63 @@ describe("reasoning_effort model wiring", () => {
     });
 
     it.each([
+        "z-ai/glm-5.4:openrouter:primeintellect",
+        "reflection/beam-1.0:openrouter",
+    ])("sends reasoning off as low on %s", async (model) => {
+        const transform = findModelByName(model)?.transform;
+        if (!transform) throw new Error(`${model} transform missing`);
+        const send = async (supplied: Record<string, unknown>) => {
+            const result = await transform([], { model, ...supplied });
+            const { options } = resolveModelConfig([], result.options);
+            return [options.reasoning_effort, options.reasoning];
+        };
+
+        expect(await send({ reasoning_effort: "none" })).toEqual([
+            "low",
+            undefined,
+        ]);
+        expect(await send({ reasoning: { effort: "none" } })).toEqual([
+            "low",
+            {},
+        ]);
+        // Hidden reasoning stays hidden; a budget sent with off is dropped.
+        expect(
+            await send({
+                reasoning: { enabled: false, exclude: true, max_tokens: 1024 },
+            }),
+        ).toEqual(["low", { exclude: true }]);
+        expect(
+            await send({
+                reasoning_effort: "none",
+                reasoning: { max_tokens: 1024, exclude: true },
+            }),
+        ).toEqual(["low", { exclude: true }]);
+        // Off wins over a conflicting level, whichever field carries it.
+        expect(
+            await send({
+                reasoning_effort: "none",
+                reasoning: { effort: "high" },
+            }),
+        ).toEqual(["low", {}]);
+        expect(
+            await send({
+                reasoning_effort: "high",
+                reasoning: { effort: "none" },
+            }),
+        ).toEqual(["low", {}]);
+        // Everything else is accepted and unchanged.
+        expect(await send({ reasoning: { effort: "xhigh" } })).toEqual([
+            undefined,
+            { effort: "xhigh" },
+        ]);
+        expect(await send({ reasoning_effort: "max" })).toEqual([
+            "max",
+            undefined,
+        ]);
+        expect(await send({})).toEqual([undefined, undefined]);
+    });
+
+    it.each([
         ["openai/gpt-5.4", "max", "xhigh"],
         ["openai/gpt-5-nano", "max", "high"],
         ["openai/gpt-5-nano:openrouter:azure", "max", "high"],

@@ -12,37 +12,37 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "alibaba/happywan": {
     "cost": {
-      "completionVideoSeconds": 0.05,
+      "completionVideoSeconds": 0.025,
     },
     "costVariants": {
       "1080p": {
-        "completionVideoSeconds": 0.2,
+        "completionVideoSeconds": 0.1,
       },
       "720p": {
-        "completionVideoSeconds": 0.1,
+        "completionVideoSeconds": 0.05,
       },
     },
     "price": {
-      "completionVideoSeconds": 0.05,
+      "completionVideoSeconds": 0.025,
     },
   },
   "alibaba/happywan-prime": {
     "cost": {
-      "completionVideoSeconds": 0.068,
+      "completionVideoSeconds": 0.034,
     },
     "costVariants": {
       "1080p": {
-        "completionVideoSeconds": 0.28,
+        "completionVideoSeconds": 0.14,
       },
       "720p": {
-        "completionVideoSeconds": 0.14,
+        "completionVideoSeconds": 0.07,
       },
     },
     "price": {
-      "completionVideoSeconds": 0.068,
+      "completionVideoSeconds": 0.034,
     },
   },
-  "alibaba/happywan-prime:fal": {
+  "alibaba/happywan-prime:replicate": {
     "cost": {
       "completionVideoSeconds": 0.068,
     },
@@ -58,7 +58,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionVideoSeconds": 0.068,
     },
   },
-  "alibaba/happywan:fal": {
+  "alibaba/happywan:replicate": {
     "cost": {
       "completionVideoSeconds": 0.05,
     },
@@ -780,34 +780,34 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "black-forest-labs/flux-3-1-image": {
     "cost": {
-      "completionImageTokens": 0.0079125,
+      "completionImageTokens": 0.01125,
     },
     "costVariants": {
       "2k": {
-        "completionImageTokens": 0.0211,
+        "completionImageTokens": 0.03,
       },
       "4k": {
-        "completionImageTokens": 0.058025,
+        "completionImageTokens": 0.0825,
       },
     },
     "price": {
-      "completionImageTokens": 0.0079125,
+      "completionImageTokens": 0.01125,
     },
   },
   "black-forest-labs/flux-3-1-image:fal": {
     "cost": {
-      "completionImageTokens": 0.015,
+      "completionImageTokens": 0.01125,
     },
     "costVariants": {
       "2k": {
-        "completionImageTokens": 0.04,
+        "completionImageTokens": 0.03,
       },
       "4k": {
-        "completionImageTokens": 0.11,
+        "completionImageTokens": 0.0825,
       },
     },
     "price": {
-      "completionImageTokens": 0.015,
+      "completionImageTokens": 0.01125,
     },
   },
   "black-forest-labs/flux-3-image": {
@@ -908,10 +908,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "black-forest-labs/flux.1-schnell:deepinfra": {
     "cost": {
-      "completionImageTokens": 0.0005,
+      "completionImageTokens": 0.002,
     },
     "price": {
-      "completionImageTokens": 0.0005,
+      "completionImageTokens": 0.002,
     },
   },
   "black-forest-labs/flux.1.1-pro": {
@@ -1300,9 +1300,11 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "bytedance/seedream-5.0-pro": {
     "cost": {
       "completionImageTokens": 0.09,
+      "promptImageTokens": 0.003,
     },
     "price": {
       "completionImageTokens": 0.09,
+      "promptImageTokens": 0.003,
     },
   },
   "bytedance/seedream-5.0-pro:replicate": {

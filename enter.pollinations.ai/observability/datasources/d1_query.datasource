@@ -1,8 +1,6 @@
-TOKEN tinybird_ingest APPEND
 TOKEN tinybird_enter_append APPEND
 TOKEN tinybird_gen_append APPEND
 TOKEN tinybird_media_append APPEND
-TOKEN tinybird_read READ
 
 DESCRIPTION >
 The statement text behind each `query_id` in `d1_call_event`, with

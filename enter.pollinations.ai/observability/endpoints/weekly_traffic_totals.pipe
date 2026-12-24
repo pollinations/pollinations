@@ -5,7 +5,6 @@ DESCRIPTION >
     Supports start_date param for single-week queries to avoid Tinybird timeouts.
 
 TOKEN tinybird_kpi_read READ
-TOKEN tinybird_read READ
 
 NODE weekly_traffic_totals_node
 SQL >

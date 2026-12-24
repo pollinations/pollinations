@@ -1,7 +1,7 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
 import { IMAGE_FALLBACKS } from "./image-fallbacks";
 import { mergeFallbacks } from "./merge-fallbacks";
-import { flux31VideoCost, perMillion } from "./price-helpers";
+import { flux31ImageCost, flux31VideoCost, perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
 const MUSE_VIDEO_PROMO_START = Date.parse("2026-12-16T00:00:00Z");
@@ -12,18 +12,6 @@ const museVideoRate = () => {
         ? 0.04
         : 0.08;
 };
-const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
-function flux31OpenRouterCost(listPrice: number) {
-    return {
-        get completionImageTokens() {
-            return (
-                listPrice *
-                (Date.now() < FLUX31_HALF_PRICE_END ? 0.5 : 1) *
-                1.055
-            );
-        },
-    };
-}
 
 export const DEFAULT_IMAGE_MODEL = "tongyi-mai/z-image-turbo" as const;
 export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;
@@ -437,17 +425,18 @@ const IMAGE_BASE_SERVICES = {
     },
     "black-forest-labs/flux-3-1-image": {
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Black Forest Labs",
         category: "image",
         addedDate: new Date("2026-12-03").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        cost: flux31OpenRouterCost(0.015),
+        // BFL Fast rates. Charges follow the gateway receipt.
+        cost: flux31ImageCost(0.015),
         ...defineCostVariants(
             {
-                "2k": flux31OpenRouterCost(0.04),
-                "4k": flux31OpenRouterCost(0.11),
+                "2k": flux31ImageCost(0.04),
+                "4k": flux31ImageCost(0.11),
             },
             matchResolution("2k", "4k"),
             {
@@ -581,7 +570,7 @@ const IMAGE_BASE_SERVICES = {
         publisher: "Microsoft",
         category: "image",
         addedDate: new Date("2026-09-22").getTime(),
-        // Provider retires this route on 2027-01-09.
+        // Provider retires this route on 2027-05-01.
         paidOnly: false,
         priceMultiplier: 0.75,
         perUserRpm: 12,
@@ -604,7 +593,7 @@ const IMAGE_BASE_SERVICES = {
         publisher: "Microsoft",
         category: "image",
         addedDate: new Date("2026-09-23").getTime(),
-        // Provider retires this route on 2027-01-09.
+        // Provider retires this route on 2027-05-01.
         paidOnly: false,
         priceMultiplier: 0.75,
         perUserRpm: 12,
@@ -627,6 +616,7 @@ const IMAGE_BASE_SERVICES = {
         publisher: "Microsoft",
         category: "image",
         addedDate: new Date("2026-11-17").getTime(),
+        // Provider retires this route on 2027-02-17.
         paidOnly: false,
         priceMultiplier: 0.75,
         perUserRpm: 12,
@@ -649,6 +639,7 @@ const IMAGE_BASE_SERVICES = {
         publisher: "Microsoft",
         category: "image",
         addedDate: new Date("2026-11-17").getTime(),
+        // Provider retires this route on 2027-02-17.
         paidOnly: false,
         priceMultiplier: 0.75,
         perUserRpm: 12,
@@ -923,6 +914,7 @@ const IMAGE_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         cost: {
+            promptImageTokens: 0.003, // per reference image, including the first
             completionImageTokens: 0.09, // per 2K image; settle from gateway receipt
         },
         title: "Seedream 5.0 Pro",
@@ -1075,7 +1067,7 @@ const IMAGE_BASE_SERVICES = {
         publisher: "OpenAI",
         category: "image",
         addedDate: new Date("2025-12-23").getTime(),
-        // Provider retires this route on 2026-12-16.
+        // Provider retires this route on 2027-06-16.
         priceMultiplier: 0.75,
         // Quest overflow spills onto the cash OpenAI fallback.
         paidOnly: true,
@@ -1992,25 +1984,25 @@ const IMAGE_BASE_SERVICES = {
     },
     "alibaba/happywan": {
         aliases: [],
-        provider: "replicate",
+        provider: "fal",
         publisher: "Alibaba",
         category: "video",
         selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate reports billed seconds at the output resolution, including
-        // reference video. Audio is included.
+        // fal at 50% off until 2027-01-14 00:00 UTC. Charges follow fal's
+        // reported units and live unit price, including reference video.
         cost: {
-            completionVideoSeconds: 0.05, // per sec at 480p
+            completionVideoSeconds: 0.025, // per sec at 480p
         },
         ...defineCostVariants(
             {
                 "720p": {
-                    completionVideoSeconds: 0.1,
+                    completionVideoSeconds: 0.05,
                 },
                 "1080p": {
-                    completionVideoSeconds: 0.2,
+                    completionVideoSeconds: 0.1,
                 },
             },
             matchResolution("720p", "1080p"),
@@ -2063,25 +2055,25 @@ const IMAGE_BASE_SERVICES = {
     },
     "alibaba/happywan-prime": {
         aliases: [],
-        provider: "replicate",
+        provider: "fal",
         publisher: "Alibaba",
         category: "video",
         selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate reports billed seconds including reference video weighted at
-        // 60% of the output rate.
+        // fal at 50% off until 2027-01-14 00:00 UTC. Charges follow fal's
+        // reported units and live unit price, including reference video.
         cost: {
-            completionVideoSeconds: 0.068, // per sec at 480p
+            completionVideoSeconds: 0.034, // per sec at 480p
         },
         ...defineCostVariants(
             {
                 "720p": {
-                    completionVideoSeconds: 0.14,
+                    completionVideoSeconds: 0.07,
                 },
                 "1080p": {
-                    completionVideoSeconds: 0.28,
+                    completionVideoSeconds: 0.14,
                 },
             },
             matchResolution("720p", "1080p"),

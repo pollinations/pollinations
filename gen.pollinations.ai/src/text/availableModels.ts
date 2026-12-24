@@ -71,10 +71,38 @@ const reasoningAsEffort: TransformFn = (messages, options) => {
     };
 };
 const inceptionReasoning = pipe(reasoningAsEffort, inceptionEffort);
-// Alibaba gives Qwen3.7 `low` and `medium` fixed thinking budgets (8192 and
-// 32768 tokens) and answers 400 when the caller's token limit is not above
-// them, so size the budget from that limit, with OpenRouter's shares.
-const effortBudgetShare: Record<string, number> = { low: 0.2, medium: 0.5 };
+// OpenRouter endpoints with mandatory reasoning answer 400 to an off request.
+// Leaving it out would run their default, `max`, so reasoningEffortMap sends
+// `low`. Of the reasoning object, only the caller's visibility choice is kept.
+const noneToLow = { none: "low" };
+const reasoningOffAsEffort: TransformFn = (messages, options) => {
+    const reasoning = options.reasoning as
+        | { enabled?: boolean; effort?: string; exclude?: boolean }
+        | undefined;
+    // Off in either field wins over a level or budget sent with it.
+    if (
+        options.reasoning_effort !== "none" &&
+        reasoning?.enabled !== false &&
+        reasoning?.effort !== "none"
+    )
+        return { messages, options };
+    return {
+        messages,
+        options: {
+            ...options,
+            reasoning_effort: "none",
+            reasoning: reasoning && { exclude: reasoning.exclude },
+        },
+    };
+};
+// Alibaba gives Qwen3.7 `low` and `medium` default thinking budgets and reserves
+// them in full: a caller's token limit at or under the budget returns 400, one
+// just above it cuts the answer off. So use OpenRouter's share of the limit, up
+// to Alibaba's default.
+const effortBudgets: Record<string, { max: number; share: number }> = {
+    low: { max: 8192, share: 0.2 },
+    medium: { max: 32768, share: 0.5 },
+};
 const alibabaQwen37Reasoning = pipe(
     reasoningAsEffort,
     fireworksThinking,
@@ -84,11 +112,14 @@ const alibabaQwen37Reasoning = pipe(
             | { max_tokens?: number }
             | undefined;
         const limit = options.max_tokens ?? options.max_completion_tokens;
-        const share = effortBudgetShare[options.reasoning_effort ?? ""];
+        const effort = effortBudgets[options.reasoning_effort ?? ""];
         const budget =
             reasoning?.max_tokens ??
-            (limit && share
-                ? Math.max(1, Math.floor(limit * share))
+            (limit && effort
+                ? Math.min(
+                      effort.max,
+                      Math.max(1, Math.floor(limit * effort.share)),
+                  )
                 : undefined);
         return {
             messages,
@@ -729,7 +760,7 @@ const models: ModelDefinition[] = [
     {
         name: "qwen/qwen3.7-flash",
         config: portkeyConfig["qwen3.7-flash-alibaba"],
-        transform: createReasoningEffortTransform("toggle"),
+        transform: alibabaQwen37Reasoning,
     },
     {
         name: "qwen/qwen3.7-flash:openrouter:alibaba",
@@ -1624,6 +1655,8 @@ const models: ModelDefinition[] = [
     {
         name: "reflection/beam-1.0:openrouter",
         config: portkeyConfig["reflection/beam-1.0:openrouter"],
+        transform: reasoningOffAsEffort,
+        reasoningEffortMap: noneToLow,
     },
     {
         name: "tencent/hy4-flash",
@@ -1758,6 +1791,8 @@ const models: ModelDefinition[] = [
     {
         name: "z-ai/glm-5.4:openrouter:primeintellect",
         config: portkeyConfig["z-ai/glm-5.4:openrouter:primeintellect"],
+        transform: reasoningOffAsEffort,
+        reasoningEffortMap: noneToLow,
     },
     {
         name: "z-ai/glm-5.3",

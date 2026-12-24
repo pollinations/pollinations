@@ -107,7 +107,6 @@ test("app submissions, publisher access, team and bots are exempt", () => {
     const exempt = [
         item(1, 1, { labels: [{ name: "APP-SUBMISSION" }] }),
         item(1, 1, { title: "[community model publisher access]: me" }),
-        item(1, 1, { author_association: "MEMBER" }),
         item(1, 1, {
             user: { login: "ElliotEtag", id: 36901823, type: "User" },
         }),
@@ -115,6 +114,9 @@ test("app submissions, publisher access, team and bots are exempt", () => {
     ];
     for (const i of exempt) assert.ok(isExempt(i, none), i.title);
     assert.ok(!isExempt(item(1, 1), none));
+    assert.ok(
+        !isExempt(item(1, 1, { author_association: "COLLABORATOR" }), none),
+    );
 });
 
 test("an item waiting more than 30 days is closed", () => {

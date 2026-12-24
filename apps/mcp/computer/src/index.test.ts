@@ -574,4 +574,22 @@ describe("computer MCP worker", () => {
         ]);
         await client.close();
     });
+
+    it("publishes files whose extension is an Object prototype key", async () => {
+        const client = await connect("user-publish-prototype");
+        const body = "not a function\n";
+        await bash(client, "cat > /workspace/data.constructor", body);
+        const publish = await bash(
+            client,
+            "assets publish /workspace/data.constructor",
+        );
+        expect(publish.isError, publish.text).toBe(false);
+        const url = publish.text.trim();
+        const stored = await env.MEDIA.get(url.slice(url.lastIndexOf("/") + 1));
+        expect(stored?.headers.get("content-type")).toBe(
+            "application/octet-stream",
+        );
+        expect(await stored?.text()).toBe(body);
+        await client.close();
+    });
 });

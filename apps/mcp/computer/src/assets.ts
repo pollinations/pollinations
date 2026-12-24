@@ -54,5 +54,7 @@ const CONTENT_TYPES: Record<string, string> = {
 
 function contentTypeFor(path: string): string {
     const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
-    return CONTENT_TYPES[extension] ?? "application/octet-stream";
+    return Object.hasOwn(CONTENT_TYPES, extension)
+        ? (CONTENT_TYPES[extension] ?? "application/octet-stream")
+        : "application/octet-stream";
 }

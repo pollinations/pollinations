@@ -1960,6 +1960,8 @@ Each model has one rollup row (`is_rollup` 1) counting the final outcome of ever
 
 Cached for 60 seconds per window and traffic scope.
 
+Requests to /models/status with minutes > 1440 and all /stats/weekly_health_stats requests share a limit of 5 per minute per IPv4 address or IPv6 /64 at each edge location.
+
 ⚙️ **Parameters**
 
 | Param | In | Type | Description |
@@ -2004,6 +2006,8 @@ Anonymous, read-only platform statistics: the response of a public Tinybird pipe
 Pipes and their params: `weekly_health_stats` (`weeks_back` 1-12, `start_date` YYYY-MM-DD), `app_top_weekly` (`limit` 1-255), `app_directory_public` (`category`, `platform`, `limit` 1-5000). Other params are ignored; invalid values return 400.
 
 Successful responses are cached for 5 minutes.
+
+Requests to /models/status with minutes > 1440 and all /stats/weekly_health_stats requests share a limit of 5 per minute per IPv4 address or IPv6 /64 at each edge location.
 
 ⚙️ **Parameters**
 

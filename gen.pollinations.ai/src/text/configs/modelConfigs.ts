@@ -1193,7 +1193,7 @@ export const portkeyConfig: PortkeyConfigMap = {
         "meta/muse-glimmer-30b",
         "together",
     ),
-    "meta/muse-wonder-1.0": createPinnedOpenRouterConfig(
+    "meta/muse-wonder-1.0:openrouter:meta": createPinnedOpenRouterConfig(
         "meta/muse-wonder",
         "meta",
     ),
@@ -1794,7 +1794,7 @@ export const portkeyConfig: PortkeyConfigMap = {
         createVercelAIGatewayModelConfig({
             model: "meta/muse-spark-1.3",
         }),
-    "meta/muse-wonder-1.0:vercel": () =>
+    "meta/muse-wonder-1.0": () =>
         createVercelAIGatewayModelConfig({
             model: "meta/muse-wonder-1.0",
         }),

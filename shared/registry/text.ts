@@ -4558,21 +4558,20 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "meta/muse-wonder-1.0": {
-        supportedParameters: CHAT_PARAMETERS.openRouterMuseWonder,
+        supportedParameters: CHAT_PARAMETERS.vercelMuseWonder,
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Meta",
         category: "text",
         addedDate: new Date("2026-10-12").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // OpenRouter Meta endpoint (2026-10-12), including the 5.5%
-        // credit-purchase fee.
+        // Vercel AI Gateway catalog rates (2026-12-24); Meta is its only host.
         cost: {
-            promptTextTokens: perMillion(4) * 1.055,
-            promptCachedTokens: perMillion(0.2) * 1.055,
-            promptImageTokens: perMillion(4) * 1.055,
-            completionTextTokens: perMillion(20) * 1.055,
+            promptTextTokens: perMillion(4),
+            promptCachedTokens: perMillion(0.2),
+            promptImageTokens: perMillion(4),
+            completionTextTokens: perMillion(20),
         },
         title: "Muse Wonder 1.0",
         description:

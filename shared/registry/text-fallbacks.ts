@@ -1336,19 +1336,18 @@ export const TEXT_FALLBACKS = {
         },
     },
     "meta/muse-wonder-1.0": {
-        "meta/muse-wonder-1.0:vercel": {
-            supportedParameters: CHAT_PARAMETERS.vercelMuseWonder,
-            provider: "vercel",
+        "meta/muse-wonder-1.0:openrouter:meta": {
+            supportedParameters: CHAT_PARAMETERS.openRouterMuseWonder,
+            provider: "openrouter",
             paidOnly: true,
-            addedDate: new Date("2026-10-12").getTime(),
-            // Vercel AI Gateway catalog rates (2026-10-12): base rates with no
-            // OpenRouter fee. Same Meta-hosted model; covers OpenRouter
-            // failures, not Meta outages.
+            addedDate: new Date("2026-12-24").getTime(),
+            // Same rates plus OpenRouter's 5.5% credit fee. Same Meta-hosted
+            // model; covers Vercel failures, not Meta outages.
             cost: {
-                promptTextTokens: perMillion(4),
-                promptCachedTokens: perMillion(0.2),
-                promptImageTokens: perMillion(4),
-                completionTextTokens: perMillion(20),
+                promptTextTokens: perMillion(4) * 1.055,
+                promptCachedTokens: perMillion(0.2) * 1.055,
+                promptImageTokens: perMillion(4) * 1.055,
+                completionTextTokens: perMillion(20) * 1.055,
             },
         },
     },

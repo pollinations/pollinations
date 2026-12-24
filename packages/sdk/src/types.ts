@@ -73,6 +73,17 @@ export interface ImageGenerateOptions extends RequestOptions {
 
 /** Options for image editing (POST /v1/images/edits) */
 export interface ImageEditOptions extends RequestOptions {
+    /** Image size, e.g. 1024x1024. */
+    size?: string;
+    quality?: ImageQuality;
+    seed?: number;
+    outputFormat?: "png" | "webp" | "gif";
+    frameCount?: number;
+    frameDurationMs?: number;
+    background?: "auto" | "opaque" | "transparent";
+    responseFormat?: "url" | "b64_json";
+    resolution?: string;
+    safe?: boolean;
     /** Image model to use (server default: 'black-forest-labs/flux.1-schnell') */
     model?: ImageModel;
     /** Source image URLs or local files for editing */

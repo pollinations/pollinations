@@ -3324,8 +3324,8 @@ const TEXT_BASE_SERVICES = {
         category: "text",
         addedDate: new Date("2026-10-23").getTime(),
         paidOnly: true,
-        // Users pay half the Fireworks Ultra-fast rate.
-        priceMultiplier: 0.5,
+        // Users pay 75% of the Fireworks Ultra-fast rate.
+        priceMultiplier: 0.75,
         // Fireworks Kimi K3.1 Pro Ultra-fast rates (2026-12-13), no cache-write
         // fee. https://docs.fireworks.ai/serverless/pricing
         // Cache writes come only from the Vercel fallback; bill them at input.

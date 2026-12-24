@@ -870,13 +870,26 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("pins GLM-5.3 FlashX to Z.AI on OpenRouter without fallback", () => {
-        const result = resolveModelConfig(messages, {
+    it("pins GLM-5.3 FlashX to Z.ai on Vercel, then OpenRouter", () => {
+        expect(TEXT_SERVICES["z-ai/glm-5.3-flashx"].fallbacks).toEqual([
+            "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8",
+        ]);
+        const primary = resolveModelConfig(messages, {
             model: "z-ai/glm-5.3-flashx",
         });
+        expect(primary.options.model).toBe("zai/glm-5.3-flashx");
+        expect(primary.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        expect(primary.options.providerOptions).toEqual({
+            gateway: { only: ["zai"] },
+        });
 
-        expect(result.options.model).toBe("z-ai/glm-5.3-flashx");
-        expect(result.options.provider).toEqual({
+        const fallback = resolveModelConfig(messages, {
+            model: "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8",
+        });
+        expect(fallback.options.model).toBe("z-ai/glm-5.3-flashx");
+        expect(fallback.options.provider).toEqual({
             only: ["z-ai/fp8"],
             allow_fallbacks: false,
         });

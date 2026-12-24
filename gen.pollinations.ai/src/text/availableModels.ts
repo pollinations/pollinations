@@ -1819,9 +1819,13 @@ const models: ModelDefinition[] = [
     {
         name: "z-ai/glm-5.3-flashx",
         config: portkeyConfig["z-ai/glm-5.3-flashx"],
-        // Reasoning is mandatory; off requests keep the upstream default.
-        // Confirmed live (#15178 review): reasoning.enabled=false and
-        // reasoning_effort="none" 400 without this transform.
+        // OpenRouter answers 400 to off requests, so both routes keep the
+        // upstream default and a retry behaves the same.
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8",
+        config: portkeyConfig["z-ai/glm-5.3-flashx:openrouter:z-ai-fp8"],
         transform: mandatoryReasoning,
     },
     {

@@ -1833,6 +1833,20 @@ export const TEXT_FALLBACKS = {
             billing: { resolveTotalCost: reportedTextCost(1, "vercel") },
         },
     },
+    "z-ai/glm-5.3-flashx": {
+        // Same Z.ai host; covers Vercel failures, not Z.ai outages.
+        "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8": {
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-24").getTime(),
+            // The same rates plus OpenRouter's 5.5% credit fee.
+            cost: {
+                promptTextTokens: perMillion(0.37) * 1.055,
+                promptCachedTokens: perMillion(0.075) * 1.055,
+                completionTextTokens: perMillion(1.25) * 1.055,
+            },
+        },
+    },
     "z-ai/glm-5.2": {
         "z-ai/glm-5.2:openrouter:z-ai-fp8": {
             provider: "openrouter",

@@ -4175,19 +4175,18 @@ const TEXT_BASE_SERVICES = {
     "z-ai/glm-5.3-flashx": {
         supportedParameters: CHAT_PARAMETERS.openRouterGlmFlashx,
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Z.ai",
         category: "text",
         addedDate: new Date("2026-09-19").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Z.AI fp8 route rates (2026-11-11), including the
-            // mandatory 5.5% OpenRouter credit fee. Image inputs are
+            // Z.ai's rates on Vercel AI Gateway (2026-12-24). Image inputs are
             // tokenized into promptTextTokens; no separate usage is reported.
-            promptTextTokens: perMillion(0.37) * 1.055,
-            promptCachedTokens: perMillion(0.075) * 1.055,
-            completionTextTokens: perMillion(1.25) * 1.055,
+            promptTextTokens: perMillion(0.37),
+            promptCachedTokens: perMillion(0.075),
+            completionTextTokens: perMillion(1.25),
         },
         title: "GLM-5.3-FlashX",
         description:

@@ -699,9 +699,10 @@ async function getAutoTopUpAttemptByInvoiceId(
     );
 }
 
-async function failAttempt(
+async function failAttemptWhere(
     db: D1Database,
-    attemptId: string,
+    column: "id" | "stripe_invoice_id",
+    value: string,
     reason: string,
 ): Promise<void> {
     const now = Date.now();
@@ -712,7 +713,7 @@ async function failAttempt(
                     failure_reason = ?,
                     updated_at = ?,
                     completed_at = ?
-                WHERE id = ?
+                WHERE ${column} = ?
                     AND status NOT IN (?, ?)`,
         )
         .bind(
@@ -720,11 +721,19 @@ async function failAttempt(
             reason,
             now,
             now,
-            attemptId,
+            value,
             AUTO_TOP_UP_ATTEMPT_STATUS.PAID,
             AUTO_TOP_UP_ATTEMPT_STATUS.FAILED,
         )
         .run();
+}
+
+async function failAttempt(
+    db: D1Database,
+    attemptId: string,
+    reason: string,
+): Promise<void> {
+    return failAttemptWhere(db, "id", attemptId, reason);
 }
 
 async function markAttemptFailedByInvoice(
@@ -732,27 +741,7 @@ async function markAttemptFailedByInvoice(
     invoiceId: string,
     reason: string,
 ): Promise<void> {
-    const now = Date.now();
-    await db
-        .prepare(
-            `UPDATE stripe_auto_top_up_attempt
-                    SET status = ?,
-                        failure_reason = ?,
-                        updated_at = ?,
-                        completed_at = ?
-                    WHERE stripe_invoice_id = ?
-                        AND status NOT IN (?, ?)`,
-        )
-        .bind(
-            AUTO_TOP_UP_ATTEMPT_STATUS.FAILED,
-            reason,
-            now,
-            now,
-            invoiceId,
-            AUTO_TOP_UP_ATTEMPT_STATUS.PAID,
-            AUTO_TOP_UP_ATTEMPT_STATUS.FAILED,
-        )
-        .run();
+    return failAttemptWhere(db, "stripe_invoice_id", invoiceId, reason);
 }
 
 async function cleanupFailedAutoTopUpInvoice(

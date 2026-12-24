@@ -26,16 +26,11 @@ export const getModelDescriptionWithoutName = (
 
 export type InputModality = "text" | "image" | "video" | "audio";
 
+const INPUT_MODALITIES: InputModality[] = ["text", "image", "video", "audio"];
+
 export const getModelInputModalities = (model: ModelPrice): InputModality[] => {
     const modalities = getInputModalities(model);
-    const keys: InputModality[] = [];
-
-    if (modalities.includes("text")) keys.push("text");
-    if (modalities.includes("image")) keys.push("image");
-    if (modalities.includes("video")) keys.push("video");
-    if (modalities.includes("audio")) keys.push("audio");
-
-    return keys;
+    return INPUT_MODALITIES.filter((modality) => modalities.includes(modality));
 };
 
 export const getModelModalityLabel = (model: ModelPrice): string => {
@@ -51,53 +46,56 @@ export type DisplayCapability =
     | "code_execution"
     | "pollinations_models";
 
-export const getModelCapabilities = (
-    model: ModelPrice,
-): DisplayCapability[] => {
-    const keys: DisplayCapability[] = [];
-
-    if (model.agent) keys.push("agent");
-    if (hasToolCalling(model)) keys.push("tool_calling");
-    if (hasReasoning(model)) keys.push("reasoning");
-    if (hasSearch(model)) keys.push("web_search");
-    if (hasCodeExecution(model)) keys.push("code_execution");
-    if (hasPollinationsTools(model)) keys.push("pollinations_models");
-
-    return keys;
-};
-
-export const getModelCapabilityLabel = (model: ModelPrice): string => {
-    const labels: string[] = [];
-
-    if (model.agent) labels.push("Agent");
-    if (hasToolCalling(model)) labels.push("Tool calling");
-    if (hasReasoning(model)) labels.push("Reasoning");
-    if (hasSearch(model)) labels.push("Web search");
-    if (hasCodeExecution(model)) labels.push("Code execution");
-    if (hasPollinationsTools(model)) labels.push("Pollinations models");
-
-    return labels.join(", ");
-};
-
 const hasCapability = (
     model: ModelPrice,
     capability: ModelCapability,
 ): boolean => model.capabilities.includes(capability);
 
-const hasToolCalling = (model: ModelPrice): boolean =>
-    hasCapability(model, "tool_calling");
-
-const hasReasoning = (model: ModelPrice): boolean =>
-    hasCapability(model, "reasoning");
-
-const hasSearch = (model: ModelPrice): boolean =>
-    hasCapability(model, "web_search");
-
-const hasCodeExecution = (model: ModelPrice): boolean =>
-    hasCapability(model, "code_execution");
-
 export const hasPollinationsTools = (model: ModelPrice): boolean =>
     hasCapability(model, "pollinations_models");
+
+const DISPLAY_CAPABILITIES: {
+    key: DisplayCapability;
+    label: string;
+    test: (model: ModelPrice) => boolean;
+}[] = [
+    { key: "agent", label: "Agent", test: (model) => Boolean(model.agent) },
+    {
+        key: "tool_calling",
+        label: "Tool calling",
+        test: (model) => hasCapability(model, "tool_calling"),
+    },
+    {
+        key: "reasoning",
+        label: "Reasoning",
+        test: (model) => hasCapability(model, "reasoning"),
+    },
+    {
+        key: "web_search",
+        label: "Web search",
+        test: (model) => hasCapability(model, "web_search"),
+    },
+    {
+        key: "code_execution",
+        label: "Code execution",
+        test: (model) => hasCapability(model, "code_execution"),
+    },
+    {
+        key: "pollinations_models",
+        label: "Pollinations models",
+        test: hasPollinationsTools,
+    },
+];
+
+export const getModelCapabilities = (model: ModelPrice): DisplayCapability[] =>
+    DISPLAY_CAPABILITIES.filter(({ test }) => test(model)).map(
+        ({ key }) => key,
+    );
+
+export const getModelCapabilityLabel = (model: ModelPrice): string =>
+    DISPLAY_CAPABILITIES.filter(({ test }) => test(model))
+        .map(({ label }) => label)
+        .join(", ");
 
 /**
  * Check if a model requires paid balance only, not Quest balance.

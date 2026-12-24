@@ -1,4 +1,5 @@
 import type { CreateResponseRequest } from "@shared/schemas/openai.ts";
+import { omitOldestImages } from "../omitOldestImages.ts";
 import {
     cleanNullAndUndefined,
     isPlainObject,
@@ -48,6 +49,37 @@ export function validateDirectResponsesRequest(
         }
         pending.push(...Object.values(item));
     }
+}
+
+/** Messages by the assistant, reasoning and tool calls; not tool outputs. */
+function isModelOutput(item: unknown): boolean {
+    if (!isPlainObject(item)) return false;
+    return (
+        item.role === "assistant" ||
+        item.type === "reasoning" ||
+        (typeof item.type === "string" && item.type.endsWith("_call"))
+    );
+}
+
+/**
+ * Keeps a resent conversation within the model's image limit. Everything after
+ * the last model output is new input, which is never dropped.
+ */
+export function limitInputImages(
+    request: CreateResponseRequest,
+    maxImages: number | undefined,
+): CreateResponseRequest {
+    if (maxImages === undefined || !Array.isArray(request.input))
+        return request;
+    return {
+        ...request,
+        input: omitOldestImages(
+            request.input,
+            maxImages,
+            { image: "input_image", text: "input_text" },
+            request.input.findLastIndex(isModelOutput) + 1,
+        ),
+    };
 }
 
 export function buildDirectResponsesRequestBody(

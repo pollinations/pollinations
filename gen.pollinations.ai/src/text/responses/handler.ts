@@ -54,6 +54,7 @@ import {
 } from "./client.js";
 import { publicResponse, publicResponsesStream } from "./public.js";
 import {
+    limitInputImages,
     ResponsesInvalidRequestError,
     validateDirectResponsesRequest,
 } from "./request.js";
@@ -375,6 +376,12 @@ export async function generateCreateResponse(
         ...(c.req.valid("json" as never) as CreateResponseRequest),
         model: c.var.model.resolved,
     });
-    const response = await handleDirectResponse(c, requestBody);
+    const response = await handleDirectResponse(
+        c,
+        limitInputImages(
+            requestBody,
+            c.var.model.definition?.maxReferenceImages,
+        ),
+    );
     return withSafetyHeaders(c, response);
 }

@@ -1070,7 +1070,7 @@ describe("POST /v1/messages", () => {
                 } | null;
                 if (body?.input) {
                     providerBodies.push(body);
-                    return Response.json({
+                    const result = {
                         id: "resp_test",
                         object: "response",
                         model,
@@ -1083,7 +1083,12 @@ describe("POST /v1/messages", () => {
                                 total_tokens: 150,
                             },
                         }),
-                    });
+                    };
+                    if (!body.stream) return Response.json(result);
+                    return new Response(
+                        sse([{ type: "response.completed", response: result }]),
+                        { headers: { "content-type": "text/event-stream" } },
+                    );
                 }
                 if (!body?.messages) return Response.json({ data: [] });
                 providerBodies.push(body);
@@ -1605,6 +1610,112 @@ describe("POST /v1/messages", () => {
                 (_, n) => `data:image/png;base64,${n + 2}`,
             ),
         );
+    });
+
+    describe("images in a resent Responses conversation", () => {
+        const astra = "openai/gpt-6.3-astra";
+        const limit = TEXT_SERVICES[astra].maxReferenceImages as number;
+        const image = (n: number) => ({
+            type: "input_image",
+            image_url: `data:image/png;base64,${n}`,
+        });
+        const user = (...content: unknown[]) => ({ role: "user", content });
+        const ask = { type: "input_text", text: "Continue." };
+        const toolImages = (count: number, type = "custom_tool_call") =>
+            Array.from({ length: count }, (_, n) => [
+                {
+                    type,
+                    call_id: `call_${n}`,
+                    name: "view_image",
+                    ...(type === "function_call"
+                        ? { arguments: "{}" }
+                        : { input: `shot${n}.png` }),
+                },
+                {
+                    type: `${type}_output`,
+                    call_id: `call_${n}`,
+                    output: [image(n)],
+                },
+            ]).flat();
+        const reply = {
+            role: "assistant",
+            content: [{ type: "output_text", text: "Seen." }],
+        };
+        const userImages = (count: number) =>
+            Array.from({ length: count }, (_, n) => [
+                user(image(n)),
+                reply,
+            ]).flat();
+
+        async function send(input: unknown[]) {
+            const caller = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            const { providerBodies } = mockUpstream();
+            const { response, text } = await call(
+                "/v1/responses",
+                { model: astra, input },
+                caller.key,
+            );
+            const sent = JSON.stringify(providerBodies[0]?.input ?? []);
+            return {
+                status: response.status,
+                text,
+                providerBodies,
+                images: (sent.match(/base64,\d+/g) ?? []).map((url) =>
+                    Number(url.slice("base64,".length)),
+                ),
+                notes:
+                    sent.split(`[image omitted: over the ${limit}-image limit]`)
+                        .length - 1,
+            };
+        }
+        const range = (from: number, to: number) =>
+            Array.from({ length: to - from }, (_, n) => from + n);
+
+        it("keeps all 11 tool images before a text-only turn", async () => {
+            const result = await send([...toolImages(11), user(ask)]);
+            expect(result.status, result.text).toBe(200);
+            expect(result.images).toEqual(range(0, 11));
+            expect(result.notes).toBe(0);
+        });
+
+        it.each([
+            ["custom tool outputs", toolImages(limit + 2)],
+            ["function outputs", toolImages(limit + 2, "function_call")],
+            ["user messages", userImages(limit + 2)],
+        ])("replaces the oldest images in %s", async (_, history) => {
+            const result = await send([...history, user(ask)]);
+            expect(result.status, result.text).toBe(200);
+            expect(result.images).toEqual(range(2, limit + 2));
+            expect(result.notes).toBe(2);
+        });
+
+        it("makes room for every image in the newest turn", async () => {
+            const newest = range(100, 100 + limit).map(image);
+            const result = await send([
+                ...toolImages(3),
+                reply,
+                user(...newest, ask),
+            ]);
+            expect(result.status, result.text).toBe(200);
+            expect(result.images).toEqual(range(100, 100 + limit));
+            expect(result.notes).toBe(3);
+        });
+
+        it("rejects a newest turn that alone exceeds the limit", async () => {
+            const newest = range(100, 101 + limit).map(image);
+            const result = await send([
+                ...toolImages(3),
+                reply,
+                user(...newest, ask),
+            ]);
+            expect(result.status, result.text).toBe(400);
+            expect(result.text).toContain(
+                `This model supports at most ${limit} reference images`,
+            );
+            expect(result.providerBodies).toEqual([]);
+        });
     });
 
     it("preserves thinking signatures through response validation", async () => {

@@ -5677,6 +5677,22 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000375,
     },
   },
+  "openai/gpt-live-1.2": {
+    "cost": {
+      "promptAudioSeconds": 0.000833333333333333,
+    },
+    "price": {
+      "promptAudioSeconds": 0.000625,
+    },
+  },
+  "openai/gpt-live-1.2:openai": {
+    "cost": {
+      "promptAudioSeconds": 0.000833333333333333,
+    },
+    "price": {
+      "promptAudioSeconds": 0.000833333333333333,
+    },
+  },
   "openai/gpt-live-transcribe": {
     "cost": {
       "promptAudioSeconds": 0.000283333333333333,

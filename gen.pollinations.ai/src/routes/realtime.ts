@@ -105,6 +105,14 @@ const REALTIME_ROUTES = {
         apiKeyEnv: "AZURE_MYCELI_PROD_SWEDEN_API_KEY",
         intent: "transcription",
     },
+    // GPT-Live speaks its own protocol at /live/sessions, not Realtime's.
+    "openai/gpt-live-1.2": {
+        endpoint:
+            "https://myceli-prod-swedencentral.openai.azure.com/openai/v1/live/sessions",
+        deployment: "gpt-live-1-2",
+        apiKeyEnv: "AZURE_MYCELI_PROD_SWEDEN_API_KEY",
+        live: true,
+    },
 } satisfies Record<
     string,
     {
@@ -112,6 +120,7 @@ const REALTIME_ROUTES = {
         deployment: string;
         apiKeyEnv: AzureRealtimeApiKey;
         intent?: "transcription";
+        live?: true;
     }
 >;
 type AzureRealtimeModelName = keyof typeof REALTIME_ROUTES;
@@ -186,12 +195,16 @@ async function connectOpenAIRealtime(
     const deployment = direct
         ? model.slice("openai/".length)
         : route.deployment;
+    const live = "live" in route;
     const endpoint = new URL(
-        direct ? "https://api.openai.com/v1/realtime" : route.endpoint,
+        direct
+            ? `https://api.openai.com/v1/${live ? "live/sessions" : "realtime"}`
+            : route.endpoint,
     );
+    // A Live session names its model in session.start instead.
     if ("intent" in route) {
         endpoint.searchParams.set("intent", route.intent);
-    } else {
+    } else if (!live) {
         endpoint.searchParams.set("model", deployment);
     }
     const response = await connectRealtime(endpoint.toString(), {
@@ -1326,6 +1339,110 @@ function proxyRealtimeWebSockets(
     } as WebSocketResponseInit);
 }
 
+const LIVE_DELEGATION_MESSAGE =
+    "GPT-Live sessions support only client delegation.";
+
+/** Names the provider's model in session.start, whatever the client sent. */
+function rewriteLiveSessionStart(data: unknown, deployment: string): unknown {
+    const event = asRecord(parseEventData(data));
+    if (event.type !== "session.start") return data;
+    event.session = { ...asRecord(event.session), model: deployment };
+    return JSON.stringify(event);
+}
+
+/**
+ * GPT-Live reports the session's billed seconds as a running total, in
+ * session.usage.updated and finally in session.closed. A client that leaves
+ * must not take that final total with it: close the session upstream and wait
+ * for session.closed, as OpenAI's own examples do, before settling.
+ * "responses" delegation would run a backend model billed apart from the
+ * seconds, so clients delegate to their own backend.
+ */
+function proxyLiveWebSockets(
+    c: Context<Env>,
+    upstream: WebSocket,
+    tracking: RealtimeBillingContext,
+    deployment: string,
+): Response {
+    const pair = new WebSocketPair();
+    const [client, downstream] = Object.values(pair) as [WebSocket, WebSocket];
+    downstream.binaryType = "arraybuffer";
+    tracking.stop = () => endUnfundedSession(c, tracking, downstream, upstream);
+    const settle = () => scheduleRealtimeSettlement(c, tracking);
+    let billedSeconds = 0;
+    let clientGone = false;
+    let closed = () => {};
+
+    const endClient = (code?: number, reason?: string) => {
+        if (clientGone) return;
+        clientGone = true;
+        const end = () => {
+            closeSocket(upstream, code, reason);
+            settle();
+        };
+        if (!isOpen(upstream)) return end();
+        sendRealtimeEvent(upstream, { type: "session.close" });
+        c.executionCtx.waitUntil(
+            new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, 15_000);
+                closed = () => {
+                    clearTimeout(timer);
+                    resolve();
+                };
+            }).then(end),
+        );
+    };
+
+    upstream.addEventListener("message", ({ data }) => {
+        const event = asRecord(parseEventData(data));
+        if (
+            event.type !== "session.usage.updated" &&
+            event.type !== "session.closed"
+        )
+            return;
+        const seconds = numeric(asRecord(event.usage).seconds);
+        if (seconds > billedSeconds) {
+            addSessionUsage(c, tracking, {
+                promptAudioSeconds: seconds - billedSeconds,
+            });
+            billedSeconds = seconds;
+        }
+        if (event.type === "session.closed") closed();
+    });
+    forwardMessage(
+        downstream,
+        upstream,
+        (data) =>
+            asRecord(
+                asRecord(asRecord(parseEventData(data)).session).delegation,
+            ).type === "responses"
+                ? LIVE_DELEGATION_MESSAGE
+                : null,
+        (error) => endClient(1008, error),
+        (data) => rewriteLiveSessionStart(data, deployment),
+    );
+    forwardMessage(
+        upstream,
+        downstream,
+        () => null,
+        () => {},
+        (data) => rewriteSessionModel(data, deployment, c.var.model.resolved),
+    );
+    wireClose(downstream, endClient);
+    wireClose(upstream, (code, reason) => {
+        closed();
+        closeSocket(downstream, code, reason);
+        settle();
+    });
+    downstream.accept({ allowHalfOpen: true });
+    upstream.accept({ allowHalfOpen: true });
+
+    return new Response(null, {
+        status: 101,
+        webSocket: client,
+    } as WebSocketResponseInit);
+}
+
 type QueuedScribeInput = {
     payload: string;
     audioSeconds: number;
@@ -1862,7 +1979,11 @@ export async function handleRealtimeWebSocket(
     }
 
     try {
-        return proxyRealtimeWebSockets(c, upstream, tracking, deployment);
+        const proxy =
+            "live" in REALTIME_ROUTES[model]
+                ? proxyLiveWebSockets
+                : proxyRealtimeWebSockets;
+        return proxy(c, upstream, tracking, deployment);
     } catch (error) {
         await releaseSessionHold(c, tracking);
         closeSocket(upstream, 1011, "Unable to start realtime session");

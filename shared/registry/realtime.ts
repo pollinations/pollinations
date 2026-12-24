@@ -158,6 +158,27 @@ const REALTIME_BASE_SERVICES = {
         outputModalities: ["text"],
         supportedEndpoints: ["/realtime", "/v1/realtime"],
     },
+    "openai/gpt-live-1.2": {
+        aliases: ["gpt-live-1.2"],
+        provider: "azure",
+        publisher: "OpenAI",
+        category: "realtime",
+        addedDate: new Date("2026-12-18").getTime(),
+        paidOnly: true,
+        priceMultiplier: 0.75,
+        cost: {
+            // OpenAI list price: $0.05 per session minute, metered per second
+            // (2026-12-18). Video ($0.07) needs WebRTC, which this proxy lacks.
+            promptAudioSeconds: 0.05 / 60,
+        },
+        title: "GPT Live 1.2",
+        description:
+            "Hold a natural voice conversation while your own backend handles the harder work.",
+        inputModalities: ["audio"],
+        outputModalities: ["text", "audio"],
+        contextLength: 128000,
+        supportedEndpoints: ["/realtime", "/v1/realtime"],
+    },
     "openai/gpt-live-transcribe": {
         aliases: ["gpt-live-transcribe"],
         provider: "azure",
@@ -193,6 +214,12 @@ export const REALTIME_SERVICES = mergeFallbacks(REALTIME_BASE_SERVICES, {
         "openai/gpt-realtime-2.1-mini:openai": {
             provider: "openai",
             paidOnly: true,
+            priceMultiplier: 1,
+        },
+    },
+    "openai/gpt-live-1.2": {
+        "openai/gpt-live-1.2:openai": {
+            provider: "openai",
             priceMultiplier: 1,
         },
     },

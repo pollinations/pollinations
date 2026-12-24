@@ -716,6 +716,116 @@ test("serves GPT Live Transcribe through Azure and bills streamed duration", asy
     expect(telemetry.totalPrice).toBeCloseTo(expectedPrice, 12);
 });
 
+async function openLiveSession(name: string) {
+    const { key, userId } = await createTestApiKey({
+        name,
+        pollenBudget: 1,
+        user: { tierBalance: 0, packBalance: 1 },
+    });
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await fetchWorkerWithContext(
+        "/v1/realtime?model=gpt-live-1.2",
+        {
+            headers: {
+                Authorization: `Bearer ${key}`,
+                Upgrade: "websocket",
+            },
+        },
+    );
+    expect(response.status).toBe(101);
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+    return { client, ctx, upstream, userId };
+}
+
+test("serves GPT-Live through Azure and bills the final session seconds after the client leaves", async () => {
+    const { client, ctx, upstream, userId } =
+        await openLiveSession("gpt-live-paid-key");
+    expect(upstream.request.url).toBe(
+        "https://myceli-prod-swedencentral.openai.azure.com/openai/v1/live/sessions",
+    );
+    expect(upstream.request.headers.get("api-key")).toBeTruthy();
+
+    const forwardedStart = nextJsonMessage(upstream.server);
+    client.send(
+        JSON.stringify({
+            type: "session.start",
+            session: { model: "gpt-live-1.2", instructions: "hi" },
+        }),
+    );
+    await expect(forwardedStart).resolves.toEqual({
+        type: "session.start",
+        session: { model: "gpt-live-1-2", instructions: "hi" },
+    });
+
+    const started = nextJsonMessage(client);
+    upstream.server.send(
+        JSON.stringify({
+            type: "session.started",
+            session: { model: "gpt-live-1-2", delegation: { type: "client" } },
+        }),
+    );
+    await expect(started).resolves.toMatchObject({
+        session: { model: "openai/gpt-live-1.2" },
+    });
+    upstream.server.send(
+        JSON.stringify({
+            type: "session.usage.updated",
+            usage: { seconds: 30 },
+        }),
+    );
+
+    // Leaving asks the provider to close and waits for its final total.
+    const closeRequest = nextJsonMessage(upstream.server);
+    client.close();
+    await expect(closeRequest).resolves.toEqual({ type: "session.close" });
+    upstream.server.send(
+        JSON.stringify({
+            type: "session.closed",
+            reason: "close_requested",
+            usage: { seconds: 60 },
+        }),
+    );
+    await waitOnExecutionContext(ctx);
+    await waitForTinybirdRequests(upstream);
+    expect(upstream.tinybirdRequests).toHaveLength(1);
+    const telemetry = JSON.parse(
+        await upstream.tinybirdRequests[0].text(),
+    ) as Record<string, unknown>;
+    const expectedCost = 0.05;
+    const expectedPrice = roundPollenLedgerAmount(expectedCost * 0.75);
+    expect(telemetry.modelUsed).toBe("openai/gpt-live-1.2");
+    expect(telemetry.modelProviderUsed).toBe("azure");
+    expect(telemetry.tokenCountPromptAudioSeconds).toBe(60);
+    expect(telemetry.totalCost).toBeCloseTo(expectedCost, 12);
+    expect(telemetry.totalPrice).toBeCloseTo(expectedPrice, 12);
+    expect((await getUserBalances(userId))?.packBalance).toBeCloseTo(
+        1 - expectedPrice,
+        8,
+    );
+});
+
+test("closes GPT-Live sessions that ask OpenAI to run the backend model", async () => {
+    const { client, ctx, upstream } = await openLiveSession(
+        "gpt-live-delegation-key",
+    );
+    const closed = nextClose(client);
+    client.send(
+        JSON.stringify({
+            type: "session.start",
+            session: { delegation: { type: "responses" } },
+        }),
+    );
+    await expect(closed).resolves.toMatchObject({
+        code: 1008,
+        reason: "GPT-Live sessions support only client delegation.",
+    });
+    upstream.server.close();
+    await waitOnExecutionContext(ctx);
+});
+
 test("refuses publishable keys, which only identify an app", async () => {
     const { key } = await createTestApiKey({
         name: "publishable-realtime-key",

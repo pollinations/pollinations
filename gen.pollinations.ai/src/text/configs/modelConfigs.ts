@@ -780,6 +780,8 @@ export const portkeyConfig: PortkeyConfigMap = {
     "xiaomi/mimo-v2.6-pro:deepinfra": () =>
         createDeepInfraModelConfig({ model: "XiaomiMiMo/MiMo-V2.6-Pro" }),
     "inclusionai/ling-3.2-flash": () =>
+        createDeepInfraModelConfig({ model: "inclusionAI/Ling-3.2-flash" }),
+    "inclusionai/ling-3.2-flash:openrouter": () =>
         createOpenRouterModelConfig({
             model: "inclusionai/ling-3.2-flash",
         }),

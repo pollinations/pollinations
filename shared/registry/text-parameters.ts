@@ -502,6 +502,14 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
+    // DeepInfra's Ling 3.2 Flash, checked live 2026-12-24.
+    deepinfraLing32: [
+        ...EXTENDED_CHAT,
+        "structured_outputs",
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+        "n",
+    ],
     // OpenRouter's Ling 3.2 Flash list (2026-11-27): no repetition_penalty or
     // reasoning_effort, unlike Ling 3.1.
     openRouterLing32: [

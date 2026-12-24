@@ -268,6 +268,22 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "inclusionai/ling-3.2-flash": {
+        // DeepInfra is OpenRouter's only host for this model, so this covers
+        // direct-route failures, not a DeepInfra outage.
+        "inclusionai/ling-3.2-flash:openrouter": {
+            supportedParameters: CHAT_PARAMETERS.openRouterLing32,
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-24").getTime(),
+            // The same rates plus OpenRouter's 5.5% credit fee.
+            cost: {
+                promptTextTokens: perMillion(0.3) * 1.055,
+                promptCachedTokens: perMillion(0.06) * 1.055,
+                completionTextTokens: perMillion(0.9) * 1.055,
+            },
+        },
+    },
     "stepfun/step-5": {
         // Separate gateway to StepFun. Fallback cost includes the credit fee.
         "stepfun/step-5:openrouter": {

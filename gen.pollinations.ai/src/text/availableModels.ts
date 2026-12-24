@@ -1844,6 +1844,10 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["inclusionai/ling-3.2-flash"],
     },
     {
+        name: "inclusionai/ling-3.2-flash:openrouter",
+        config: portkeyConfig["inclusionai/ling-3.2-flash:openrouter"],
+    },
+    {
         name: "inclusionai/ling-3.2-air",
         config: portkeyConfig["inclusionai/ling-3.2-air"],
     },

@@ -749,9 +749,20 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("routes Ling 3.2 Flash directly to OpenRouter", () => {
+    it("routes Ling 3.2 Flash to DeepInfra, then OpenRouter", () => {
+        expect(TEXT_SERVICES["inclusionai/ling-3.2-flash"].fallbacks).toEqual([
+            "inclusionai/ling-3.2-flash:openrouter",
+        ]);
+        expect(
+            resolveModelConfig(messages, {
+                model: "inclusionai/ling-3.2-flash",
+            }).options.modelConfig,
+        ).toMatchObject({
+            "custom-host": "https://api.deepinfra.com/v1/openai",
+            model: "inclusionAI/Ling-3.2-flash",
+        });
         const result = resolveModelConfig(messages, {
-            model: "inclusionai/ling-3.2-flash",
+            model: "inclusionai/ling-3.2-flash:openrouter",
         });
 
         expect(result.options.model).toBe("inclusionai/ling-3.2-flash");

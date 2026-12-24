@@ -276,18 +276,16 @@ export const CHAT_PARAMETERS = {
         "structured_outputs",
     ],
     inkling2: [...TOOL_CHAT, ...SAMPLING, ...OPENROUTER_REASONING],
+    // Vercel's list for the Thinking Machines host (2026-12-24), without
+    // response_format and structured_outputs: both are accepted but not
+    // reliably followed.
     inklingSmall: [
         ...CHAT,
-        ...SAMPLING,
         ...TOOLS,
-        ...PENALTIES,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "min_p",
-        "repetition_penalty",
-        "reasoning_effort",
+        "temperature",
         "stop",
-        "logit_bias",
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
     ],
     // Shared by the Together and DeepInfra FP4 endpoints: neither accepts seed,
     // and only Together lists logprobs.

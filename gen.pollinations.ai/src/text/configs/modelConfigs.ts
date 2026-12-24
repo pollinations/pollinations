@@ -1036,14 +1036,13 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         }),
     // OpenRouter serves Inkling Small only through DeepInfra (fp8).
+    // Portkey drops providerOptions, so the host pin needs the direct endpoint.
     "thinkingmachines/inkling-small": () =>
-        createOpenRouterModelConfig({
+        createVercelAIGatewayModelConfig({
             model: "thinkingmachines/inkling-small",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
             defaultOptions: {
-                provider: {
-                    only: ["deepinfra"],
-                    allow_fallbacks: false,
-                },
+                providerOptions: { gateway: { only: ["thinkingmachines"] } },
             },
         }),
     "openai/gpt-4o-mini": () => ({

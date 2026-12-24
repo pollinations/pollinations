@@ -71,6 +71,20 @@ const reasoningAsEffort: TransformFn = (messages, options) => {
     };
 };
 const inceptionReasoning = pipe(reasoningAsEffort, inceptionEffort);
+// Reasoning switched on without a level means medium, as on OpenRouter.
+// DeepInfra's Gemma reasons only when given an effort.
+const gemmaReasoning: TransformFn = (messages, options) => {
+    const reasoning = options.reasoning as
+        | { enabled?: boolean; effort?: string }
+        | undefined;
+    return reasoningAsEffort(messages, {
+        ...options,
+        ...(reasoning?.enabled === true &&
+            !reasoning.effort && {
+                reasoning: { ...reasoning, effort: "medium" },
+            }),
+    });
+};
 // OpenRouter endpoints with mandatory reasoning answer 400 to an off request.
 // Leaving it out would run their default, `max`, so reasoningEffortMap sends
 // `low`. Of the reasoning object, only the caller's visibility choice is kept.
@@ -875,7 +889,7 @@ const models: ModelDefinition[] = [
     {
         name: "google/gemma-4-31b-it",
         config: portkeyConfig["google/gemma-4-31B-it-turbo"],
-        transform: reasoningAsEffort,
+        transform: gemmaReasoning,
     },
     {
         name: "google/gemma-4-31b-it:openrouter:primeintellect-fp8",

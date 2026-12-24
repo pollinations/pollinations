@@ -1724,13 +1724,23 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toBeUndefined();
     });
 
-    it("sends Gemma 4 31B's reasoning object to DeepInfra as an effort", async () => {
-        const result = await findModelByName(
-            "google/gemma-4-31b-it",
-        )?.transform?.(messages, { reasoning: { effort: "high" } });
+    it.each([
+        [{ reasoning: { effort: "high" } }, "high"],
+        [{ reasoning: { enabled: true } }, "medium"],
+        [{ reasoning: { enabled: true, effort: "low" } }, "low"],
+        [{ reasoning: { enabled: true }, reasoning_effort: "high" }, "high"],
+        [{ reasoning: { enabled: false } }, "none"],
+        [{}, undefined],
+    ])(
+        "sends Gemma 4 31B's %j to DeepInfra as effort %s",
+        async (options, effort) => {
+            const result = await findModelByName(
+                "google/gemma-4-31b-it",
+            )?.transform?.(messages, options);
 
-        expect(result?.options.reasoning_effort).toBe("high");
-    });
+            expect(result?.options.reasoning_effort).toBe(effort);
+        },
+    );
 
     it("does not resolve the removed MiniMax M2.7 gateway fallback", () => {
         expect(

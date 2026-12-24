@@ -1124,6 +1124,8 @@ export const TEXT_FALLBACKS = {
             provider: "openrouter",
             paidOnly: true,
             addedDate: new Date("2026-12-24").getTime(),
+            maxCompletionTokens: 16384,
+            supportsMultipleChoices: false,
             // Prime Intellect rates plus OpenRouter's 5.5% credit fee.
             cost: {
                 promptTextTokens: perMillion(0.097) * 1.055,

@@ -3319,3 +3319,21 @@ it("charges Sonar's public search price when Vercel serves a throttled request",
     expect(bill.cost.totalCost).toBeCloseTo(0.00503, 10);
     expect(bill.price.totalPrice).toBeCloseTo(0.00253, 10);
 });
+
+it.each([
+    [{ max_tokens: 16384 }, true],
+    [{ max_tokens: 16385 }, false],
+    [{ max_output_tokens: 16385 }, false],
+    [{ n: 1 }, true],
+    [{ n: 2 }, false],
+])("routes Gemma 4 31B's %j to Prime Intellect: %s", (request, expected) => {
+    const model = "google/gemma-4-31b-it";
+    const route = "google/gemma-4-31b-it:openrouter:primeintellect-fp8";
+    expect(TEXT_SERVICES[model].fallbacks).toEqual([route]);
+    expect(supportsTextFallbackRequest(TEXT_SERVICES[route], request)).toBe(
+        expected,
+    );
+    expect(supportsTextRouteRequest(TEXT_SERVICES[model], request, true)).toBe(
+        true,
+    );
+});

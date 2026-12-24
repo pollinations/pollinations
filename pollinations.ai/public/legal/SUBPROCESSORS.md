@@ -1,6 +1,6 @@
 # Service Providers
 
-**Last updated: 2026-12-22**
+**Last updated: 2026-12-24**
 
 These providers process personal data for us. Some process it outside the EEA, including in the United States; see the [Privacy Policy](/privacy) for transfer safeguards.
 
@@ -34,6 +34,8 @@ Nace.AI hosts Drex Max v2 requests routed by Vercel AI Gateway. DeepInfra hosts 
 Chutes hosts Gemma 4 26B requests routed by OpenRouter. Google Vertex AI hosts Gemini Decision 2 fallback requests routed by OpenRouter.
 
 Subquadratic hosts SubQ Savant requests routed by Vercel AI Gateway.
+
+Thinking Machines hosts Inkling Small requests routed by Vercel AI Gateway.
 
 Sourceful hosts Riverflow 2.7 Pro requests routed by OpenRouter.
 

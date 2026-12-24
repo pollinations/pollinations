@@ -1028,15 +1028,17 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("pins Inkling to DeepInfra on OpenRouter without fallback", () => {
+    it("pins Inkling Small to Thinking Machines on Vercel", () => {
         const result = resolveModelConfig(messages, {
             model: "thinkingmachines/inkling-small",
         });
 
         expect(result.options.model).toBe("thinkingmachines/inkling-small");
-        expect(result.options.provider).toEqual({
-            only: ["deepinfra"],
-            allow_fallbacks: false,
+        expect(result.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        expect(result.options.providerOptions).toEqual({
+            gateway: { only: ["thinkingmachines"] },
         });
     });
 

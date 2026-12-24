@@ -11384,6 +11384,57 @@ fixtureTest(
 );
 
 fixtureTest(
+    "never sends a transparent request to an opaque public fallback",
+    async ({ apiKey }) => {
+        const owner = `transparent-${crypto.randomUUID().slice(0, 8)}`;
+        const model = communityModelId(owner, "cutout");
+        await insertCommunityEndpoints({
+            id: `endpoint-${crypto.randomUUID()}`,
+            ownerUserId: await createTestUser({
+                githubId: nextAllowedGithubId(),
+                githubUsername: owner,
+            }),
+            visibility: "public" as const,
+            name: "cutout",
+            modality: "image",
+            baseUrl: `https://${owner}.example.com/v1`,
+            upstreamModel: "cutout",
+            bearerTokenCiphertext: await encryptSecret(
+                "sk_image_upstream",
+                env.BETTER_AUTH_SECRET,
+            ),
+            completionImagePrice: 1,
+            fallbacks: ["flux"],
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+        const { fallbackEntries } = await resolveModelDefinition(
+            model,
+            "generate.image",
+            env,
+        );
+        expect(fallbackEntries).toHaveLength(1);
+
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input, init) =>
+                isBillingFetch(new Request(input, init))
+                    ? Response.json({ data: [] })
+                    : Response.json({ error: "down" }, { status: 503 }),
+            ),
+        );
+        const response = await fetchGen(
+            `https://gen.pollinations.ai/image/cutout?model=${encodeURIComponent(model)}&transparent=true`,
+            { headers: { Authorization: `Bearer ${apiKey}` } },
+        );
+        // Only the publisher's own failure answers; Flux was never tried.
+        const error = await response.text();
+        expect(error).toContain("Community image endpoint responded 503");
+        expect(error).not.toContain("flux");
+    },
+);
+
+fixtureTest(
     "tries every declared image fallback and bills the model that served",
     async ({ apiKey }) => {
         const suffix = crypto.randomUUID().slice(0, 8);

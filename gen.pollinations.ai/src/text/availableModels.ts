@@ -1691,6 +1691,7 @@ const models: ModelDefinition[] = [
     {
         name: "thinkingmachines/inkling-small",
         config: portkeyConfig["thinkingmachines/inkling-small"],
+        transform: mediaToVercelFiles,
     },
     {
         name: "nvidia/nemotron-3-ultra",

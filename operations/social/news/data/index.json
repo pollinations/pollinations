@@ -1,407 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-23T06:09:22.474796+00:00",
+  "generated_at": "2026-12-24T06:08:11.312121+00:00",
   "models": [
-    {
-      "id": "2026-11-23:google/gemini-3.5-transcribe-live",
-      "model_id": "google/gemini-3.5-transcribe-live",
-      "title": "Gemini 3.5 Transcribe Live",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "realtime",
-      "date": "2026-11-23",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "audio"
-          ]
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptAudioTokens": "0.0000035",
-            "completionTextTokens": "0.000021"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-23:x-ai/grok-imagine-image-quality",
-      "model_id": "x-ai/grok-imagine-image-quality",
-      "title": "Grok Imagine Pro",
-      "previous_title": null,
-      "action": "RETIRE",
-      "category": "image",
-      "date": "2026-11-23",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": [],
-          "after": null
-        },
-        "input_modalities": {
-          "before": [
-            "text",
-            "image"
-          ],
-          "after": null
-        },
-        "max_reference_images": {
-          "before": 3,
-          "after": null
-        },
-        "output_modalities": {
-          "before": [
-            "image"
-          ],
-          "after": null
-        },
-        "paid_only": {
-          "before": true,
-          "after": null
-        },
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptImageTokens": "0.01055",
-            "completionImageTokens": "0.05275"
-          },
-          "after": null
-        }
-      }
-    },
-    {
-      "id": "2026-11-23:heygen/heygen-decision-1",
-      "model_id": "heygen/heygen-decision-1",
-      "title": "HeyGen Decision 1",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "decision",
-      "date": "2026-11-23",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "context_length": {
-          "before": null,
-          "after": 131072
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image",
-            "audio",
-            "video"
-          ]
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.0000001477"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-23:thinkingmachines/inkling-2-mini",
-      "model_id": "thinkingmachines/inkling-2-mini",
-      "title": "Inkling 2 Mini",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "text",
-      "date": "2026-11-23",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": [
-            "tool_calling",
-            "reasoning"
-          ]
-        },
-        "context_length": {
-          "before": null,
-          "after": 1048576
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000000079125",
-            "promptCachedTokens": "0.000000015825",
-            "completionTextTokens": "0.0000003165"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-23:kwaivgi/kling-v4.0-flash",
-      "model_id": "kwaivgi/kling-v4.0-flash",
-      "title": "Kling 4.0 Flash",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "video",
-      "date": "2026-11-23",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "max_reference_images": {
-          "before": null,
-          "after": 1
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "video",
-            "audio"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "completionVideoSeconds": "0.094"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-23:inception/mercury-2",
-      "model_id": "inception/mercury-2",
-      "title": "Mercury 2",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-23",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.00000026375",
-            "promptCachedTokens": "0.000000026375",
-            "completionTextTokens": "0.00000079125"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.00000025",
-            "promptCachedTokens": "0.000000025",
-            "completionTextTokens": "0.00000075"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-23:inception/mercury-2.5-preview",
-      "model_id": "inception/mercury-2.5-preview",
-      "title": "Mercury 2.5 Preview",
-      "previous_title": null,
-      "action": "RETIRE",
-      "category": "text",
-      "date": "2026-11-23",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": [
-            "tool_calling",
-            "reasoning"
-          ],
-          "after": null
-        },
-        "context_length": {
-          "before": 260000,
-          "after": null
-        },
-        "input_modalities": {
-          "before": [
-            "text"
-          ],
-          "after": null
-        },
-        "output_modalities": {
-          "before": [
-            "text"
-          ],
-          "after": null
-        },
-        "paid_only": {
-          "before": true,
-          "after": null
-        },
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.0000000422",
-            "promptCachedTokens": "0.00000000422",
-            "completionTextTokens": "0.00000015825"
-          },
-          "after": null
-        }
-      }
-    },
-    {
-      "id": "2026-11-23:inception/mercury-3",
-      "model_id": "inception/mercury-3",
-      "title": "Mercury 3",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-23",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.0000001055",
-            "promptCachedTokens": "0.00000001055",
-            "completionTextTokens": "0.00000036925"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.0000001",
-            "promptCachedTokens": "0.00000001",
-            "completionTextTokens": "0.00000035"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-23:xiaomi/mimo-v2.5-pro",
-      "model_id": "xiaomi/mimo-v2.5-pro",
-      "title": "MiMo V2.5 Pro",
-      "previous_title": null,
-      "action": "RETIRE",
-      "category": "text",
-      "date": "2026-11-23",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": [
-            "tool_calling",
-            "reasoning"
-          ],
-          "after": null
-        },
-        "context_length": {
-          "before": 1048576,
-          "after": null
-        },
-        "input_modalities": {
-          "before": [
-            "text"
-          ],
-          "after": null
-        },
-        "output_modalities": {
-          "before": [
-            "text"
-          ],
-          "after": null
-        },
-        "paid_only": {
-          "before": true,
-          "after": null
-        },
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000000458925",
-            "promptCachedTokens": "0.000000003798",
-            "completionTextTokens": "0.00000091785"
-          },
-          "after": null
-        }
-      }
-    },
     {
       "id": "2026-11-26:openai/gpt-oss-20b",
       "model_id": "openai/gpt-oss-20b",
@@ -5968,6 +5568,711 @@
           }
         }
       }
+    },
+    {
+      "id": "2026-12-23:deepseek/deepseek-v4-pro",
+      "model_id": "deepseek/deepseek-v4-pro",
+      "title": "DeepSeek V4 Pro 0813",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000118371",
+            "promptCachedTokens": "0.000000118371",
+            "completionTextTokens": "0.00000355113"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000013",
+            "promptCachedTokens": "0.0000001",
+            "completionTextTokens": "0.0000026"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:black-forest-labs/flux-3.1-video",
+      "model_id": "black-forest-labs/flux-3.1-video",
+      "title": "FLUX 3.1 Video",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.06"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.09"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:z-ai/glm-5.2",
+      "model_id": "z-ai/glm-5.2",
+      "title": "GLM-5.2",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000001477",
+            "promptCachedTokens": "0.0000002743",
+            "completionTextTokens": "0.000004642"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000005625",
+            "promptCachedTokens": "0.000000105",
+            "completionTextTokens": "0.0000018"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:z-ai/glm-5.4",
+      "model_id": "z-ai/glm-5.4",
+      "title": "GLM-5.4",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000014",
+            "promptCachedTokens": "0.00000026",
+            "completionTextTokens": "0.0000044"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000014",
+            "promptCachedTokens": "0.00000018",
+            "completionTextTokens": "0.0000044"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:openai/gpt-image-1-mini",
+      "model_id": "openai/gpt-image-1-mini",
+      "title": "GPT Image 1 Mini",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "image",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000002",
+            "promptCachedTokens": "0.0000002",
+            "promptImageTokens": "0.0000025",
+            "completionImageTokens": "0.000008"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000015",
+            "promptCachedTokens": "0.00000015",
+            "promptImageTokens": "0.000001875",
+            "completionImageTokens": "0.000006"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:openai/gpt-image-1.5",
+      "model_id": "openai/gpt-image-1.5",
+      "title": "GPT Image 1.5",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "image",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000005",
+            "promptCachedTokens": "0.00000125",
+            "promptImageTokens": "0.000008",
+            "completionTextTokens": "0.00001",
+            "completionImageTokens": "0.000032"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000375",
+            "promptCachedTokens": "0.0000009375",
+            "promptImageTokens": "0.000006",
+            "completionTextTokens": "0.0000075",
+            "completionImageTokens": "0.000024"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:openai/gpt-image-2",
+      "model_id": "openai/gpt-image-2",
+      "title": "GPT Image 2",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "image",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000005",
+            "promptCachedTokens": "0.00000125",
+            "promptImageTokens": "0.000008",
+            "completionImageTokens": "0.00003"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000375",
+            "promptCachedTokens": "0.0000009375",
+            "promptImageTokens": "0.000006",
+            "completionImageTokens": "0.0000225"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:openai/gpt-5-nano",
+      "model_id": "openai/gpt-5-nano",
+      "title": "GPT-5 Nano",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000005",
+            "promptCachedTokens": "0.000000005",
+            "completionTextTokens": "0.0000004"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000000375",
+            "promptCachedTokens": "0.00000000375",
+            "completionTextTokens": "0.0000003"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:google/gemini-2.5-flash-lite",
+      "model_id": "google/gemini-2.5-flash-lite",
+      "title": "Gemini 2.5 Flash Lite",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000001",
+            "promptCachedTokens": "0.00000001",
+            "promptCacheWriteTokens": "0.0000001",
+            "promptAudioTokens": "0.0000001",
+            "promptImageTokens": "0.0000001",
+            "promptVideoTokens": "0.0000001",
+            "completionTextTokens": "0.0000004"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000001",
+            "promptCachedTokens": "0.00000001",
+            "promptCacheWriteTokens": "0.0000001",
+            "promptAudioTokens": "0.0000003",
+            "promptImageTokens": "0.0000001",
+            "promptVideoTokens": "0.0000001",
+            "completionTextTokens": "0.0000004"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:google/gemini-helium",
+      "model_id": "google/gemini-helium",
+      "title": "Gemini Helium",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning",
+            "web_search"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 1048576
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image",
+            "audio",
+            "video"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 3000
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000015",
+            "promptCachedTokens": "0.000000075",
+            "promptCacheWriteTokens": "0.0000015",
+            "promptAudioTokens": "0.0000015",
+            "promptImageTokens": "0.0000015",
+            "promptVideoTokens": "0.0000015",
+            "completionTextTokens": "0.0000075"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:google/gemma-4-26b-a4b-it",
+      "model_id": "google/gemma-4-26b-a4b-it",
+      "title": "Gemma 4 26B A4B",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000003376",
+            "promptCachedTokens": "0.000000009115",
+            "promptImageTokens": "0.00000003376",
+            "completionTextTokens": "0.000000123435"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000000422",
+            "promptCachedTokens": "0.000000011394",
+            "promptImageTokens": "0.0000000422",
+            "completionTextTokens": "0.00000015403"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:moonshotai/kimi-k2.6",
+      "model_id": "moonshotai/kimi-k2.6",
+      "title": "Kimi K2.6",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000095",
+            "promptCachedTokens": "0.00000016",
+            "promptImageTokens": "0.00000095",
+            "completionTextTokens": "0.000004"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000007125",
+            "promptCachedTokens": "0.00000012",
+            "promptImageTokens": "0.0000007125",
+            "completionTextTokens": "0.000003"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:openmoss/moss-image",
+      "model_id": "openmoss/moss-image",
+      "title": "MOSS Image",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "image",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "per_user_rpm": {
+          "before": 60,
+          "after": 20
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:qwen/qwen3.7-plus",
+      "model_id": "qwen/qwen3.7-plus",
+      "title": "Qwen3.7 Plus",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000232944",
+            "promptCachedTokens": "0.000000047264",
+            "promptCacheWriteTokens": "0.000000290336",
+            "promptImageTokens": "0.000000232944",
+            "completionTextTokens": "0.000000929244"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000032",
+            "promptCachedTokens": "0.000000064",
+            "promptCacheWriteTokens": "0.0000004",
+            "promptImageTokens": "0.00000032",
+            "completionTextTokens": "0.00000128"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:qwen/qwen3.8-27b",
+      "model_id": "qwen/qwen3.8-27b",
+      "title": "Qwen3.8 27B",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000000633",
+            "promptCachedTokens": "0.000000017218",
+            "promptImageTokens": "0.0000000633",
+            "promptVideoTokens": "0.0000000633",
+            "completionTextTokens": "0.00000131875"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000079125",
+            "promptCachedTokens": "0.000000021522",
+            "promptImageTokens": "0.000000079125",
+            "promptVideoTokens": "0.000000079125",
+            "completionTextTokens": "0.0000016458"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:sourceful/riverflow-v2.7-pro",
+      "model_id": "sourceful/riverflow-v2.7-pro",
+      "title": "Riverflow 2.7 Pro",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "image",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 10
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "image"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionImageTokens": "0.13715"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:bytedance/seedance-2.6-flash",
+      "model_id": "bytedance/seedance-2.6-flash",
+      "title": "Seedance 2.6 Flash",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "video",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image",
+            "video",
+            "audio"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "video",
+            "audio"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionVideoTokens": "0.00000376"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:bytedance/seedream-5.0-pro",
+      "model_id": "bytedance/seedream-5.0-pro",
+      "title": "Seedream 5.0 Pro",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "image",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionImageTokens": "0.035"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionImageTokens": "0.09"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:stability-ai/stable-audio-3",
+      "model_id": "stability-ai/stable-audio-3",
+      "title": "Stable Audio 3 Large",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "audio",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionAudioTokens": "0.26"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionAudioTokens": "0.08"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:subquadratic/subq-savant-1.4",
+      "model_id": "subquadratic/subq-savant-1.4",
+      "title": "SubQ Savant 1.4",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000001",
+            "promptCachedTokens": "0.00000001",
+            "completionTextTokens": "0.0000005"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000005",
+            "promptCachedTokens": "0.000000005",
+            "completionTextTokens": "0.00000025"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:openai/tts-1",
+      "model_id": "openai/tts-1",
+      "title": "TTS-1",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "audio",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionAudioTokens": "0.000015"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionAudioTokens": "0.00001125"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-23:openai/tts-1-hd",
+      "model_id": "openai/tts-1-hd",
+      "title": "TTS-1 HD",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "audio",
+      "date": "2026-12-23",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionAudioTokens": "0.0000363"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionAudioTokens": "0.000027225"
+          }
+        }
+      }
     }
   ],
   "api": [
@@ -6510,6 +6815,76 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-23",
+      "emoji": "🤖",
+      "title": "Gemini Helium joins",
+      "text": "`google/gemini-helium` accepts text, images, audio and video as input. It supports tools and reasoning, with a 1,048,576-token context, and uses paid credit. [Browse the model](https://enter.pollinations.ai/models?q=google/gemini-helium).",
+      "prs": [
+        23564
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-23",
+      "emoji": "🎨",
+      "title": "Seedance 2.6 Flash video",
+      "text": "Generate 720p or 1080p video with `bytedance/seedance-2.6-flash`, or edit and extend a reference video. It supports 4–30 seconds and an optional soundtrack; it uses paid credit. [Browse the model](https://enter.pollinations.ai/models?q=bytedance/seedance-2.6-flash).",
+      "prs": [
+        24013
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-23",
+      "emoji": "🎨",
+      "title": "Riverflow 2.7 Pro images",
+      "text": "Use `sourceful/riverflow-v2.7-pro` to generate or edit images with up to 10 references, at 1K, 2K or 4K. Adaptive aspect ratios and transparent PNG output are available; it uses paid credit. [Browse the model](https://enter.pollinations.ai/models?q=sourceful/riverflow-v2.7-pro).",
+      "prs": [
+        24015
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-23",
+      "emoji": "🎨",
+      "title": "FLUX adaptive image edits",
+      "text": "FLUX 3.1 Image can preserve the first reference image's aspect ratio in adaptive edits. Its output dimensions now fit the selected 1K, 2K or 4K tier. [Browse the model](https://enter.pollinations.ai/models?q=flux-3.1-image).",
+      "prs": [
+        24137
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-23",
+      "emoji": "🔗",
+      "title": "Repo search finds the line",
+      "text": "Repo MCP code search can link a match to its exact lines in the indexed revision. When it cannot locate the passage, it falls back to a file link.",
+      "prs": [
+        21914
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-23",
+      "emoji": "🤖",
+      "title": "Polli reads the reply",
+      "text": "Reply to a message in Discord and Polli can use that message's text and attachments as context. JPEG, PNG, WebP and GIF attachments reach the model as images, with up to 10 images per request.",
+      "prs": [
+        21919
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-23",
+      "emoji": "🎯",
+      "title": "Safer CLI video and 3D",
+      "text": "Add `--safe` to `polli gen video` or `polli gen 3d` to enable safety filters, as you can with image generation. [Get the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        23252
+      ],
+      "kind": "product"
+    },
     {
       "date": "2026-12-22",
       "emoji": "🤖",
@@ -8116,46 +8491,6 @@
         20582
       ],
       "kind": "api"
-    },
-    {
-      "date": "2026-11-23",
-      "emoji": "🎨",
-      "title": "Kling 4.0 Flash video",
-      "text": "Generate paid-only 720p videos with native audio from text or a start image using `kwaivgi/kling-v4.0-flash`, with durations from 3 to 20 seconds. [Browse the model](https://enter.pollinations.ai/models?q=kwaivgi/kling-v4.0-flash).",
-      "prs": [
-        20435
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-23",
-      "emoji": "🎵",
-      "title": "Gemini live transcription",
-      "text": "Stream mono PCM16 audio to paid-only `google/gemini-3.5-transcribe-live` and manually commit each utterance to get interim text and a final verbatim transcript. [Browse the model](https://enter.pollinations.ai/models?q=google/gemini-3.5-transcribe-live).",
-      "prs": [
-        20379
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-23",
-      "emoji": "🔗",
-      "title": "File links for hosted agents",
-      "text": "Send a public HTTPS `file_url` as an `input_file` part on `/v1/responses` so hosted agents can pass the link to their tools; the file is not fetched, and the full URL reaches the model. [Read the API docs](https://gen.pollinations.ai/docs).",
-      "prs": [
-        20505
-      ],
-      "kind": "api"
-    },
-    {
-      "date": "2026-11-23",
-      "emoji": "🤖",
-      "title": "Fresh models for Discord bots",
-      "text": "CatGPT now uses GPT-6.1 Terra, while Opposite Prompt uses GPT-6 Luna. Both generate images with GPT Image 2.5 Sunburst and attach them as JPEGs.",
-      "prs": [
-        20527
-      ],
-      "kind": "product"
     }
   ]
 }

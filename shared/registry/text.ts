@@ -5036,7 +5036,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "qwen/qwen3.7-flash": {
-        supportedParameters: CHAT_PARAMETERS.alibabaQwen,
+        supportedParameters: CHAT_PARAMETERS.alibabaQwenReasoning,
         aliases: ["qwen3.7-flash"],
         provider: "alibaba",
         publisher: "Qwen",

@@ -71,10 +71,14 @@ const reasoningAsEffort: TransformFn = (messages, options) => {
     };
 };
 const inceptionReasoning = pipe(reasoningAsEffort, inceptionEffort);
-// Alibaba gives Qwen3.7 `low` and `medium` fixed thinking budgets (8192 and
-// 32768 tokens) and answers 400 when the caller's token limit is not above
-// them, so size the budget from that limit, with OpenRouter's shares.
-const effortBudgetShare: Record<string, number> = { low: 0.2, medium: 0.5 };
+// Alibaba gives Qwen3.7 `low` and `medium` default thinking budgets and reserves
+// them in full: a caller's token limit at or under the budget returns 400, one
+// just above it cuts the answer off. So use OpenRouter's share of the limit, up
+// to Alibaba's default.
+const effortBudgets: Record<string, { max: number; share: number }> = {
+    low: { max: 8192, share: 0.2 },
+    medium: { max: 32768, share: 0.5 },
+};
 const alibabaQwen37Reasoning = pipe(
     reasoningAsEffort,
     fireworksThinking,
@@ -84,11 +88,14 @@ const alibabaQwen37Reasoning = pipe(
             | { max_tokens?: number }
             | undefined;
         const limit = options.max_tokens ?? options.max_completion_tokens;
-        const share = effortBudgetShare[options.reasoning_effort ?? ""];
+        const effort = effortBudgets[options.reasoning_effort ?? ""];
         const budget =
             reasoning?.max_tokens ??
-            (limit && share
-                ? Math.max(1, Math.floor(limit * share))
+            (limit && effort
+                ? Math.min(
+                      effort.max,
+                      Math.max(1, Math.floor(limit * effort.share)),
+                  )
                 : undefined);
         return {
             messages,

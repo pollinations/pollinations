@@ -470,6 +470,20 @@ describe.each(["qwen/qwen3.7-plus", "qwen/qwen3.7-flash"])(
                 "medium",
                 1500,
             ],
+            // Just above their budget, Alibaba leaves no room for the answer.
+            [{ reasoning_effort: "low", max_tokens: 8193 }, "low", 1638],
+            [
+                { reasoning_effort: "medium", max_tokens: 32769 },
+                "medium",
+                16384,
+            ],
+            // Never above Alibaba's default.
+            [{ reasoning_effort: "low", max_tokens: 64000 }, "low", 8192],
+            [
+                { reasoning_effort: "medium", max_tokens: 128000 },
+                "medium",
+                32768,
+            ],
             [{ reasoning_effort: "low" }, "low", undefined],
             [{ max_tokens: 3000 }, undefined, undefined],
         ])("translates %j", async (request, effort, budget) => {

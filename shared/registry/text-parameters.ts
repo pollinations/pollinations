@@ -598,14 +598,6 @@ export const CHAT_PARAMETERS = {
         "presence_penalty",
         "seed",
     ],
-    alibabaQwen: [
-        ...SAMPLED_CHAT,
-        "top_k",
-        "presence_penalty",
-        "repetition_penalty",
-        "seed",
-        "parallel_tool_calls",
-    ],
     qwenVl: [...EXTENDED_CHAT],
     // OpenRouter's Step 5 Preview endpoint lists these parameters (2026-10-08).
     step5: [

@@ -23,6 +23,7 @@ export type GithubAppCredentials = {
 
 type CachedToken = {
     token: string;
+    scope: string;
     /** epoch ms when the token expires (per GitHub's `expires_at`). */
     expiresAtMs: number;
     /** the installation id this token was minted for. */
@@ -33,7 +34,6 @@ type CachedToken = {
 // within REFRESH_SKEW_MS of expiry. In a Worker this cache lives for the
 // isolate's lifetime — good enough to avoid minting a token on every cron tick.
 let cached: CachedToken | null = null;
-let cachedInstallationId: number | null = null;
 const REFRESH_SKEW_MS = 5 * 60 * 1000; // refresh 5 min before expiry
 
 // ---- base64url helpers (Worker-safe: atob/btoa are global) ----
@@ -166,7 +166,7 @@ async function appJsonGet<T>(path: string, jwt: string): Promise<T> {
 }
 
 /**
- * Resolve the installation id for the given org account (cached). We match by
+ * Resolve the installation id for the given org account. We match by
  * `account.login` rather than taking the first installation, so this stays
  * correct if the App ever gains a second installation. (The repo-scoped
  * `GET /repos/{owner}/{repo}/installation` endpoint 404s for this App, so we
@@ -176,7 +176,6 @@ async function resolveInstallationId(
     jwt: string,
     org: string,
 ): Promise<number> {
-    if (cachedInstallationId !== null) return cachedInstallationId;
     const installations = await appJsonGet<
         Array<{ id: number; account: { login: string } | null }>
     >("/app/installations", jwt);
@@ -190,8 +189,15 @@ async function resolveInstallationId(
             })`,
         );
     }
-    cachedInstallationId = match.id;
-    return cachedInstallationId;
+    return match.id;
+}
+
+function installationTokenBody(pushRepository?: string) {
+    if (pushRepository === undefined) return undefined;
+    return JSON.stringify({
+        repositories: [pushRepository],
+        permissions: { contents: "write" },
+    });
 }
 
 /**
@@ -202,19 +208,27 @@ async function resolveInstallationId(
 export async function getInstallationToken(
     creds: GithubAppCredentials,
     org: string,
+    pushRepository?: string,
 ): Promise<string> {
-    if (cached && cached.expiresAtMs - Date.now() > REFRESH_SKEW_MS) {
-        return cached.token;
+    const scope = JSON.stringify([creds.appId, org, pushRepository]);
+    const previous = cached?.scope === scope ? cached : null;
+    if (previous && previous.expiresAtMs - Date.now() > REFRESH_SKEW_MS) {
+        return previous.token;
     }
 
     const jwt = await mintAppJwt(creds);
-    const installationId = await resolveInstallationId(jwt, org);
+    const installationId =
+        previous?.installationId ?? (await resolveInstallationId(jwt, org));
 
     const res = await fetch(
         `${GITHUB_API}/app/installations/${installationId}/access_tokens`,
         {
             method: "POST",
+            body: installationTokenBody(pushRepository),
             headers: {
+                ...(pushRepository !== undefined && {
+                    "Content-Type": "application/json",
+                }),
                 Authorization: `Bearer ${jwt}`,
                 Accept: "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28",
@@ -230,6 +244,7 @@ export async function getInstallationToken(
     const body = (await res.json()) as { token: string; expires_at: string };
     cached = {
         token: body.token,
+        scope,
         expiresAtMs: new Date(body.expires_at).getTime(),
         installationId,
     };
@@ -252,11 +267,11 @@ export function githubAppCredentialsFromEnv(env: {
 /** Test-only: reset the module token/installation cache. */
 export function __resetGithubAppAuthCache(): void {
     cached = null;
-    cachedInstallationId = null;
 }
 
 /** Exported only for unit tests of the PKCS#1->PKCS#8 wrap. */
 export const __internal = {
+    installationTokenBody,
     pkcs1ToPkcs8,
     pemToDer,
     normalizePem,

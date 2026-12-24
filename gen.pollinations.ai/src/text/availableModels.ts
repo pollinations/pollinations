@@ -62,13 +62,40 @@ const reasoningAsEffort: TransformFn = (messages, options) => {
         messages,
         options: {
             ...options,
+            // Turning reasoning off wins over any level sent with it.
             reasoning_effort:
-                options.reasoning_effort ??
-                (reasoning?.enabled === false ? "none" : reasoning?.effort),
+                reasoning?.enabled === false
+                    ? "none"
+                    : (options.reasoning_effort ?? reasoning?.effort),
         },
     };
 };
 const inceptionReasoning = pipe(reasoningAsEffort, inceptionEffort);
+// Alibaba gives Qwen3.7 `low` and `medium` fixed thinking budgets (8192 and
+// 32768 tokens) and answers 400 when the caller's token limit is not above
+// them, so size the budget from that limit, with OpenRouter's shares.
+const effortBudgetShare: Record<string, number> = { low: 0.2, medium: 0.5 };
+const alibabaQwen37Reasoning = pipe(
+    reasoningAsEffort,
+    fireworksThinking,
+    effortMaxToXhigh,
+    (messages, options) => {
+        const reasoning = options.reasoning as
+            | { max_tokens?: number }
+            | undefined;
+        const limit = options.max_tokens ?? options.max_completion_tokens;
+        const share = effortBudgetShare[options.reasoning_effort ?? ""];
+        const budget =
+            reasoning?.max_tokens ??
+            (limit && share
+                ? Math.max(1, Math.floor(limit * share))
+                : undefined);
+        return {
+            messages,
+            options: { ...options, thinking_budget: budget },
+        };
+    },
+);
 // Azure DeepSeek V4 accepts only none, high and max.
 const azureDeepSeekEffort = remapReasoningEffort({
     none: "none", // Preserve case-insensitive requests to disable reasoning.
@@ -192,7 +219,7 @@ const separateNovitaReasoning: TransformFn = (messages, options) => {
 };
 
 // Alibaba and DeepInfra Kimi reject (or garble) forced tool selection while
-// thinking is enabled.
+// thinking is enabled. DeepInfra DeepSeek V4 Pro ignores it.
 const forcedToolWithoutReasoning: TransformFn = (messages, options) => {
     const toolChoice = options.tool_choice;
     const forcesTool =
@@ -213,6 +240,20 @@ const toggleReasoningExceptForcedTools: TransformFn = async (
     const toggled = await fireworksThinking(messages, options);
     return forcedToolWithoutReasoning(toggled.messages, toggled.options);
 };
+
+// DeepInfra leaves DeepSeek V4 Pro's reasoning off unless a level is sent; its
+// other routes reason by default.
+const deepinfraDeepSeekReasoning = pipe(
+    reasoningAsEffort,
+    (messages, options) => ({
+        messages,
+        options: {
+            ...options,
+            reasoning_effort: options.reasoning_effort ?? "high",
+        },
+    }),
+    toggleReasoningExceptForcedTools,
+);
 
 // Perplexity's Agent API rejects penalties, and takes Sonar's search options
 // on its web_search tool instead of as request fields.
@@ -629,12 +670,12 @@ const models: ModelDefinition[] = [
     },
     {
         name: "qwen/qwen3.7-plus",
-        config: portkeyConfig["qwen/qwen3.7-plus"],
-        transform: createReasoningEffortTransform("toggle"),
+        config: portkeyConfig["qwen3.7-plus-alibaba"],
+        transform: alibabaQwen37Reasoning,
     },
     {
-        name: "qwen/qwen3.7-plus:alibaba",
-        config: portkeyConfig["qwen3.7-plus-alibaba"],
+        name: "qwen/qwen3.7-plus:openrouter:alibaba",
+        config: portkeyConfig["qwen/qwen3.7-plus"],
         transform: createReasoningEffortTransform("toggle"),
     },
     {
@@ -814,8 +855,13 @@ const models: ModelDefinition[] = [
     },
     {
         name: "deepseek/deepseek-v4-pro",
-        config: portkeyConfig["deepseek-v4-pro-openrouter-alibaba"],
-        transform: fireworksThinking,
+        config: portkeyConfig["deepseek-ai/DeepSeek-V4-Pro-0813"],
+        transform: deepinfraDeepSeekReasoning,
+    },
+    {
+        name: "deepseek/deepseek-v4-pro:vercel:alibaba",
+        config: portkeyConfig["deepseek/deepseek-v4-pro:vercel:alibaba"],
+        transform: pipe(reasoningAsEffort, fireworksThinking),
     },
     {
         name: "x-ai/grok-4.20",
@@ -1139,6 +1185,33 @@ const models: ModelDefinition[] = [
         transform: pipe(
             sanitizeToolSchemas,
             adaptGoogleSearchToolForOpenRouter,
+            createGeminiThinkingTransform("v3-pro"),
+        ),
+    },
+    {
+        name: "google/gemini-helium",
+        config: portkeyConfig["google/gemini-helium"],
+        transform: pipe(
+            sanitizeToolSchemas,
+            mediaToVercelFiles,
+            createGeminiThinkingTransform("v3-pro"),
+        ),
+    },
+    {
+        name: "google/gemini-helium:google",
+        config: portkeyConfig["google/gemini-helium:google"],
+        transform: pipe(
+            sanitizeToolSchemas,
+            adaptGoogleSearchToolForVertex,
+            createGeminiThinkingTransform("v3-pro"),
+        ),
+    },
+    {
+        name: "google/gemini-helium:openrouter:vertex-global",
+        config: portkeyConfig["google/gemini-helium:openrouter:vertex-global"],
+        transform: pipe(
+            sanitizeToolSchemas,
+            createOpenRouterGoogleSearchTransform("exa"),
             createGeminiThinkingTransform("v3-pro"),
         ),
     },
@@ -1603,7 +1676,7 @@ const models: ModelDefinition[] = [
     },
     {
         name: "nvidia/nemotron-3.5-lightning:classic",
-        config: portkeyConfig["azure/Nemotron-3.5-Lightning"],
+        config: portkeyConfig["nvidia/nemotron-3.5-lightning:classic"],
         transform: fireworksThinkingWithoutCacheControl,
     },
     {

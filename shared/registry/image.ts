@@ -1,7 +1,7 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
 import { IMAGE_FALLBACKS } from "./image-fallbacks";
 import { mergeFallbacks } from "./merge-fallbacks";
-import { perMillion } from "./price-helpers";
+import { flux31ImageCost, flux31VideoCost, perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
 const MUSE_VIDEO_PROMO_START = Date.parse("2026-12-16T00:00:00Z");
@@ -12,18 +12,6 @@ const museVideoRate = () => {
         ? 0.04
         : 0.08;
 };
-const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
-function flux31OpenRouterCost(listPrice: number) {
-    return {
-        get completionImageTokens() {
-            return (
-                listPrice *
-                (Date.now() < FLUX31_HALF_PRICE_END ? 0.5 : 1) *
-                1.055
-            );
-        },
-    };
-}
 
 export const DEFAULT_IMAGE_MODEL = "tongyi-mai/z-image-turbo" as const;
 export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;
@@ -437,17 +425,18 @@ const IMAGE_BASE_SERVICES = {
     },
     "black-forest-labs/flux-3-1-image": {
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Black Forest Labs",
         category: "image",
         addedDate: new Date("2026-12-03").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        cost: flux31OpenRouterCost(0.015),
+        // BFL Fast rates. Charges follow the gateway receipt.
+        cost: flux31ImageCost(0.015),
         ...defineCostVariants(
             {
-                "2k": flux31OpenRouterCost(0.04),
-                "4k": flux31OpenRouterCost(0.11),
+                "2k": flux31ImageCost(0.04),
+                "4k": flux31ImageCost(0.11),
             },
             matchResolution("2k", "4k"),
             {
@@ -923,7 +912,8 @@ const IMAGE_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         cost: {
-            completionImageTokens: 0.035, // per 2K image; settle from gateway receipt
+            promptImageTokens: 0.003, // per reference image, including the first
+            completionImageTokens: 0.09, // per 2K image; settle from gateway receipt
         },
         title: "Seedream 5.0 Pro",
         description:
@@ -1052,7 +1042,7 @@ const IMAGE_BASE_SERVICES = {
         category: "image",
         addedDate: new Date("2025-10-10").getTime(),
         // Provider retires this route on 2027-04-07.
-        priceMultiplier: 1,
+        priceMultiplier: 0.75,
         // Quest overflow spills onto the cash OpenAI fallback.
         paidOnly: true,
         cost: {
@@ -1076,7 +1066,7 @@ const IMAGE_BASE_SERVICES = {
         category: "image",
         addedDate: new Date("2025-12-23").getTime(),
         // Provider retires this route on 2026-12-16.
-        priceMultiplier: 1,
+        priceMultiplier: 0.75,
         // Quest overflow spills onto the cash OpenAI fallback.
         paidOnly: true,
         cost: {
@@ -1104,7 +1094,7 @@ const IMAGE_BASE_SERVICES = {
         // Provider retires this route on 2027-10-21.
         // Quest overflow spills onto the cash OpenAI fallback.
         paidOnly: true,
-        priceMultiplier: 1,
+        priceMultiplier: 0.75,
         cost: {
             promptTextTokens: perMillion(5), // per 1M tokens
             promptCachedTokens: perMillion(1.25), // per 1M tokens
@@ -1291,7 +1281,7 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-12-10").getTime(),
         priceMultiplier: 0.5,
         paidOnly: false,
-        perUserRpm: 60,
+        perUserRpm: 20,
         cost: {
             completionImageTokens: 0.004, // per image
         },
@@ -1992,25 +1982,25 @@ const IMAGE_BASE_SERVICES = {
     },
     "alibaba/happywan": {
         aliases: [],
-        provider: "replicate",
+        provider: "fal",
         publisher: "Alibaba",
         category: "video",
         selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate reports billed seconds at the output resolution, including
-        // reference video. Audio is included.
+        // fal at 50% off until 2027-01-14 00:00 UTC. Charges follow fal's
+        // reported units and live unit price, including reference video.
         cost: {
-            completionVideoSeconds: 0.05, // per sec at 480p
+            completionVideoSeconds: 0.025, // per sec at 480p
         },
         ...defineCostVariants(
             {
                 "720p": {
-                    completionVideoSeconds: 0.1,
+                    completionVideoSeconds: 0.05,
                 },
                 "1080p": {
-                    completionVideoSeconds: 0.2,
+                    completionVideoSeconds: 0.1,
                 },
             },
             matchResolution("720p", "1080p"),
@@ -2063,25 +2053,25 @@ const IMAGE_BASE_SERVICES = {
     },
     "alibaba/happywan-prime": {
         aliases: [],
-        provider: "replicate",
+        provider: "fal",
         publisher: "Alibaba",
         category: "video",
         selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate reports billed seconds including reference video weighted at
-        // 60% of the output rate.
+        // fal at 50% off until 2027-01-14 00:00 UTC. Charges follow fal's
+        // reported units and live unit price, including reference video.
         cost: {
-            completionVideoSeconds: 0.068, // per sec at 480p
+            completionVideoSeconds: 0.034, // per sec at 480p
         },
         ...defineCostVariants(
             {
                 "720p": {
-                    completionVideoSeconds: 0.14,
+                    completionVideoSeconds: 0.07,
                 },
                 "1080p": {
-                    completionVideoSeconds: 0.28,
+                    completionVideoSeconds: 0.14,
                 },
             },
             matchResolution("720p", "1080p"),
@@ -2481,6 +2471,54 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text"],
         outputModalities: ["image"],
         maxReferenceImages: 0,
+    },
+    "sourceful/riverflow-v2.7-pro": {
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Sourceful",
+        category: "image",
+        addedDate: new Date("2026-12-22").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // OpenRouter list prices plus its 5.5% fee (2026-12-22). They are
+        // starting prices: a job is billed from its reported cost.
+        cost: { completionImageTokens: 0.13 * 1.055 },
+        ...defineCostVariants(
+            {
+                "2k": { completionImageTokens: 0.15 * 1.055 },
+                "4k": { completionImageTokens: 0.17 * 1.055 },
+            },
+            matchResolution("2k", "4k"),
+            {
+                "2k": {
+                    label: "2K",
+                    description:
+                        "Applies when the requested image resolution is 2K.",
+                },
+                "4k": {
+                    label: "4K",
+                    description:
+                        "Applies when the requested image resolution is 4K.",
+                },
+            },
+            "1K",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: { "": "1K", "2k": "2K", "4k": "4K" },
+                },
+            ],
+        ),
+        resolutions: ["1k", "2k", "4k"],
+        aspectRatios: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"],
+        title: "Riverflow 2.7 Pro",
+        description:
+            "Plan, check and refine an image or an edit at 1K to 4K, using up to ten reference pictures. Complex jobs can cost more than the listed price.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 10,
+        supportsTransparency: true,
     },
     "recraft/recraft-v4.1-vector": {
         aliases: [
@@ -3020,6 +3058,112 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 30,
         defaultDuration: 5,
     },
+    "bytedance/seedance-2.6-flash": {
+        aliases: [],
+        provider: "vercel",
+        publisher: "ByteDance",
+        category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
+        addedDate: new Date("2026-12-22").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        billing: {
+            // Only the OpenRouter fallback returns a receipt. Its rates are
+            // 1.25x Vercel's on every tier, so 0.8x of it is the Vercel quote.
+            // Recheck the ratio when either price list changes.
+            resolveTotalCost: (_output, input) => {
+                const receipt = input?.providerBilling?.units;
+                return receipt === undefined ? undefined : receipt * 0.8;
+            },
+        },
+        // Vercel AI Gateway rates per million video tokens (2026-12-22), which
+        // cover input and output video.
+        cost: {
+            // Clip duration is tracked separately and is included in video tokens.
+            completionVideoSeconds: 0,
+            completionVideoTokens: perMillion(3.76),
+        },
+        ...defineCostVariants(
+            {
+                "1080p": {
+                    completionVideoTokens: perMillion(3.36),
+                },
+                video_in_720p: {
+                    completionVideoTokens: perMillion(2.24),
+                },
+                video_in_1080p: {
+                    completionVideoTokens: perMillion(2),
+                },
+            },
+            ({ input }) => {
+                const hd = input?.resolution === "1080p";
+                if (input?.hasReferenceVideo) {
+                    return hd ? "video_in_1080p" : "video_in_720p";
+                }
+                return hd ? "1080p" : undefined;
+            },
+            {
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+                video_in_720p: {
+                    label: "720p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 720p.",
+                },
+                video_in_1080p: {
+                    label: "1080p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 1080p.",
+                },
+            },
+            "720p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "720p",
+                        "1080p": "1080p",
+                        "video_in_720p": "720p",
+                        "video_in_1080p": "1080p",
+                    },
+                },
+                {
+                    "key": "reference_video",
+                    "label": "Video input",
+                    "values": {
+                        "": "No",
+                        "1080p": "No",
+                        "video_in_720p": "Yes",
+                        "video_in_1080p": "Yes",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p"],
+        title: "Seedance 2.6 Flash",
+        description:
+            "Draft and iterate faster on video up to thirty seconds long, with synchronized sound, from text, opening and closing images or reference media; edits a source video or extends it. With a reference video and an automatic aspect ratio, the model chooses the clip length.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        // Vercel passes omni_reference_task_type to ModelArk.
+        videoTasks: ["auto", "reference", "edit", "extend"],
+        frameConflicts: "all",
+        minDuration: 4,
+        maxDuration: 30,
+        defaultDuration: 5,
+    },
     "alibaba/happyhorse-1.1": {
         aliases: ["happyhorse", "happy-horse-1.1", "happyhorse-1.1"],
         provider: "openrouter",
@@ -3290,16 +3434,14 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-12-09").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal launch rates per output second (2026-12-09, end date not
-        // announced): $0.06 per unit, $0.065 with references; 1080p is 1.83
-        // units per second. List is double. Charges use fal's reported units
-        // at its live unit price, so update these quotes when fal's changes.
-        cost: { completionVideoSeconds: 0.06 },
+        // fal list rates per output second, 25% off until Jan 6 at 08:00 UTC.
+        // Charges use fal's reported units at its live unit price.
+        cost: flux31VideoCost(0.12),
         ...defineCostVariants(
             {
-                "1080p": { completionVideoSeconds: 0.11 },
-                reference: { completionVideoSeconds: 0.065 },
-                "1080p_reference": { completionVideoSeconds: 0.1192 },
+                "1080p": flux31VideoCost(0.22),
+                reference: flux31VideoCost(0.13),
+                "1080p_reference": flux31VideoCost(0.23),
             },
             ({ input }) => {
                 const hd = input?.resolution === "1080p";

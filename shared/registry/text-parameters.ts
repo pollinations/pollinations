@@ -339,8 +339,8 @@ export const CHAT_PARAMETERS = {
         "reasoning_effort",
         "logit_bias",
     ],
-    // OpenRouter endpoint parameters (2026-09-23) for Fireworks replacements.
-    openRouterDeepseekV4Pro: [
+    // Probed on DeepInfra and Vercel's Alibaba route (2026-12-23).
+    deepseekV4Pro: [
         ...SAMPLED_CHAT,
         ...PENALTIES,
         ...OPENROUTER_REASONING,

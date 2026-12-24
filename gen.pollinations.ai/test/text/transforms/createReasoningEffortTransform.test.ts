@@ -135,6 +135,36 @@ describe("reasoning_effort model wiring", () => {
         expect(options.reasoning_effort).toBeUndefined();
     });
 
+    it("turns off DeepSeek V4 Pro reasoning on the fallback via reasoning.enabled", async () => {
+        const transform = findModelByName(
+            "deepseek/deepseek-v4-pro:vercel:alibaba",
+        )?.transform;
+        if (!transform) throw new Error("fallback transform missing");
+        const { options } = await transform([], {
+            reasoning: { enabled: false },
+        });
+        expect(options.reasoning_effort).toBe("none");
+    });
+
+    it.each([
+        [{}, "high"],
+        [{ reasoning_effort: "low" }, "low"],
+        [{ reasoning_effort: "none" }, "none"],
+        [{ reasoning: { enabled: false } }, "none"],
+        [{ reasoning: { effort: "max" } }, "max"],
+        // DeepInfra ignores a forced tool while reasoning is on.
+        [{ tool_choice: "required" }, "none"],
+        [{ reasoning_effort: "high", tool_choice: "required" }, "none"],
+        [{ tool_choice: "auto" }, "high"],
+    ])("sends DeepSeek V4 Pro %j as effort %s", async (supplied, expected) => {
+        const transform = findModelByName(
+            "deepseek/deepseek-v4-pro",
+        )?.transform;
+        if (!transform) throw new Error("DeepSeek V4 Pro transform missing");
+        const { options } = await transform([], supplied);
+        expect(options.reasoning_effort).toBe(expected);
+    });
+
     it.each([
         ["openai/gpt-5.4", "max", "xhigh"],
         ["openai/gpt-5-nano", "max", "high"],

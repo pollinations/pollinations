@@ -14,11 +14,6 @@
         "deploy-legacy-caches.yml:deploy (image)"
       ]
     },
-    "24042": {
-      "merge_sha": "dd915b235dee8a966d44c22e6a60f1e47e8e2f8f",
-      "merged_at": "2026-12-24T00:49:51Z",
-      "required": []
-    },
     "24043": {
       "merge_sha": "9ee9b90dd452d8d1b87684dca590c3b9189a04e9",
       "merged_at": "2026-12-24T00:50:08Z",
@@ -116,11 +111,6 @@
         "deploy-cloudflare-production.yml:deploy-infra-watch",
         "deploy-cloudflare-production.yml:deploy-media"
       ]
-    },
-    "24163": {
-      "merge_sha": "52aafd1a77141fa37add3e4ae5050486d89d7341",
-      "merged_at": "2026-12-24T10:58:15Z",
-      "required": []
     }
   },
   "production": "78ffa7eb077328729443d7cf2e96618de54377b1",

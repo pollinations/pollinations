@@ -1092,7 +1092,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     ),
     "google/gemma-4-31b-it": createPinnedOpenRouterConfig(
         "google/gemma-4-31b-it",
-        "crusoe",
+        "primeintellect/fp8",
     ),
 
     // -- Exact-checkpoint text fallbacks -------------------------------------
@@ -1140,8 +1140,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             directEndpoint:
                 "https://api.deepinfra.com/v1/openai/chat/completions",
         }),
-    "google/gemma-4-31B-it": () =>
-        createDeepInfraModelConfig({ model: "google/gemma-4-31B-it" }),
     "google/gemma-4-31B-it-turbo": () =>
         createDeepInfraModelConfig({ model: "google/gemma-4-31B-it-turbo" }),
     "mistral-large-3-bedrock": () =>

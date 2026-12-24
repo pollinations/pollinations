@@ -2725,32 +2725,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "google/gemma-4-31b-it": {
     "cost": {
-      "completionTextTokens": 0.000000422,
-      "promptCachedTokens": 0.0000001477,
-      "promptImageTokens": 0.0000001477,
-      "promptTextTokens": 0.0000001477,
-    },
-    "price": {
-      "completionTextTokens": 0.000000422,
-      "promptCachedTokens": 0.0000001477,
-      "promptImageTokens": 0.0000001477,
-      "promptTextTokens": 0.0000001477,
-    },
-  },
-  "google/gemma-4-31b-it:deepinfra": {
-    "cost": {
-      "completionTextTokens": 0.0000004,
-      "promptImageTokens": 0.0000002,
-      "promptTextTokens": 0.0000002,
-    },
-    "price": {
-      "completionTextTokens": 0.0000004,
-      "promptImageTokens": 0.0000002,
-      "promptTextTokens": 0.0000002,
-    },
-  },
-  "google/gemma-4-31b-it:turbo": {
-    "cost": {
       "completionTextTokens": 0.00000034,
       "promptCachedTokens": 0.00000005,
       "promptImageTokens": 0.00000009,
@@ -2761,6 +2735,20 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptCachedTokens": 0.00000005,
       "promptImageTokens": 0.00000009,
       "promptTextTokens": 0.00000009,
+    },
+  },
+  "google/gemma-4-31b-it:openrouter:primeintellect-fp8": {
+    "cost": {
+      "completionTextTokens": 0.000000171965,
+      "promptCachedTokens": 0.000000051695,
+      "promptImageTokens": 0.000000102335,
+      "promptTextTokens": 0.000000102335,
+    },
+    "price": {
+      "completionTextTokens": 0.000000171965,
+      "promptCachedTokens": 0.000000051695,
+      "promptImageTokens": 0.000000102335,
+      "promptTextTokens": 0.000000102335,
     },
   },
   "google/lyria-3-clip-preview": {

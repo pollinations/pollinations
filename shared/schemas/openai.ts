@@ -920,6 +920,7 @@ export const OpenAIModelSchema = z
                 "Most reference or input audio clips one request accepts. Omitted when the model declares none.",
             ),
         audio_input_constraints: ModelInfoSchema.shape.audio_input_constraints,
+        max_input_chars: ModelInfoSchema.shape.max_input_chars,
         transcription_options: ModelInfoSchema.shape.transcription_options,
         health: ModelHealthSchema.optional(),
         voices: ModelInfoSchema.shape.voices.describe(

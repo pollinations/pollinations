@@ -264,6 +264,14 @@ export const ModelInfoSchema = z.object({
                 .describe(
                     "Maximum combined length of all input audio clips, in seconds.",
                 ),
+            max_bytes: z
+                .number()
+                .int()
+                .positive()
+                .optional()
+                .describe(
+                    "Maximum size of each input audio file in bytes. For models that accept uploaded media, this is the submitted media file limit.",
+                ),
             requires_reference_visual: z
                 .boolean()
                 .optional()
@@ -273,7 +281,15 @@ export const ModelInfoSchema = z.object({
         })
         .optional()
         .describe(
-            "Verified provider limits on input audio. Omission means unspecified; providers may apply further checks.",
+            "Verified limits on input audio. Omission means unspecified; providers may apply further checks.",
+        ),
+    max_input_chars: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(
+            "Maximum characters accepted in audio speech `input` by the model handler. Endpoint-level limits may still apply. Omitted when unspecified.",
         ),
     transcription_options: z
         .array(z.enum(["language", "prompt"]))
@@ -461,6 +477,7 @@ export function modelInfoFromDefinition(
         max_reference_videos: service.maxReferenceVideos,
         max_reference_audios: service.maxReferenceAudios,
         audio_input_constraints: service.audioInputConstraints,
+        max_input_chars: service.maxInputChars,
         transcription_options: service.transcriptionOptions,
         capabilities: getCapabilities(service),
         supported_parameters: service.supportedParameters,

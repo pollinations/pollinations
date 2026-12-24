@@ -1063,18 +1063,53 @@ test("lists and retrieves the same audio input contracts", async () => {
     const audioFields = (model?: ModelInfo) => ({
         max_reference_audios: model?.max_reference_audios,
         audio_input_constraints: model?.audio_input_constraints,
+        max_input_chars: model?.max_input_chars,
         transcription_options: model?.transcription_options,
     });
     const musicFields = {
         ...audioFields(),
         max_reference_audios: 1,
-        audio_input_constraints: { min_seconds: 10, max_seconds: 600 },
+        audio_input_constraints: {
+            min_seconds: 10,
+            max_seconds: 600,
+            max_bytes: 20_971_520,
+        },
+    };
+    const referenceAudioFields = {
+        ...audioFields(),
+        max_reference_audios: 1,
+        audio_input_constraints: { max_bytes: 20_971_520 },
     };
     const audioModels = [
         ["elevenlabs/music-v2", musicFields],
         ["elevenlabs/music-v2.5", musicFields],
         // The Voice Changer API accepted a clip over the documented five minutes.
-        ["elevenlabs/eleven-multilingual-sts-v2", audioFields()],
+        [
+            "elevenlabs/eleven-multilingual-sts-v2",
+            {
+                ...audioFields(),
+                audio_input_constraints: { max_bytes: 52_428_800 },
+            },
+        ],
+        [
+            "elevenlabs/voice-isolator",
+            {
+                ...audioFields(),
+                audio_input_constraints: {
+                    min_seconds: 4.6,
+                    max_bytes: 52_428_800,
+                },
+            },
+        ],
+        [
+            "elevenlabs/stem-separation",
+            {
+                ...audioFields(),
+                audio_input_constraints: { max_bytes: 52_428_800 },
+            },
+        ],
+        ["stability-ai/stable-audio-3-medium", referenceAudioFields],
+        ["stability-ai/stable-audio-3", referenceAudioFields],
         // Rejects language and prompt.
         [
             "microsoft/mai-transcribe-2",
@@ -1088,7 +1123,9 @@ test("lists and retrieves the same audio input contracts", async () => {
             "elevenlabs/scribe-v2",
             { ...audioFields(), transcription_options: ["language"] },
         ],
-        ["zyphra/zonos3-mini", { ...audioFields(), max_reference_audios: 1 }],
+        ["zyphra/zonos3-mini", referenceAudioFields],
+        ["sesame/csm-1b", { ...audioFields(), max_input_chars: 200 }],
+        ["hexgrad/kokoro-82m", { ...audioFields(), max_input_chars: 10_000 }],
     ] as const;
     const expected = [
         ...audioModels,
@@ -1141,6 +1178,15 @@ test("lists and retrieves the same audio input contracts", async () => {
             fields,
         );
     }
+});
+
+test("omits unspecified audio input limits", async () => {
+    const response = await fetchWorker("/models");
+    expect(response.status).toBe(200);
+    const models = (await response.json()) as ModelInfo[];
+    const model = models.find((entry) => entry.name === "openai/tts-1");
+    expect(model?.max_input_chars).toBeUndefined();
+    expect(model?.audio_input_constraints).toBeUndefined();
 });
 
 test("retrieves a model by canonical ID", async () => {

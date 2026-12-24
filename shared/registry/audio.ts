@@ -314,7 +314,13 @@ export const DEFAULT_AUDIO_MODEL = "openai/tts-1" as const;
 
 // /v1/music/upload validates the whole reference track, independently of
 // the shorter conditioning segment and the requested output duration.
-const ELEVEN_MUSIC_REFERENCE = { min_seconds: 10, max_seconds: 600 };
+const MAX_REFERENCE_AUDIO_BYTES = 20 * 1024 * 1024; // fetchReferenceAudio cap in gen audio routes
+const MAX_AUDIO_UPLOAD_BYTES = 50 * 1024 * 1024; // voice changer, voice isolator and stem separation file cap
+const ELEVEN_MUSIC_REFERENCE = {
+    min_seconds: 10,
+    max_seconds: 600,
+    max_bytes: MAX_REFERENCE_AUDIO_BYTES,
+};
 
 const AUDIO_BASE_SERVICES = {
     "microsoft/mai-transcribe-2": {
@@ -518,6 +524,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Change the voice in a recording while keeping the speaker's timing and emotion.",
         inputModalities: ["audio"],
+        audioInputConstraints: { max_bytes: MAX_AUDIO_UPLOAD_BYTES },
         outputModalities: ["audio"],
         voices: ELEVENLABS_VOICES as string[],
         supportedEndpoints: ["/v1/audio/voice-changer"],
@@ -538,7 +545,10 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Remove background noise from audio or video so the speaker is easier to hear.",
         inputModalities: ["audio", "video"],
-        audioInputConstraints: { min_seconds: 4.6 },
+        audioInputConstraints: {
+            min_seconds: 4.6,
+            max_bytes: MAX_AUDIO_UPLOAD_BYTES,
+        },
         outputModalities: ["audio"],
         supportedEndpoints: ["/v1/audio/voice-isolator"],
     },
@@ -578,6 +588,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Separate vocals from the accompaniment, or split a recording into six tracks for mixing.",
         inputModalities: ["audio"],
+        audioInputConstraints: { max_bytes: MAX_AUDIO_UPLOAD_BYTES },
         outputModalities: ["audio"],
         supportedEndpoints: ["/alpha/audio/stem-separation"],
     },
@@ -1131,6 +1142,7 @@ const AUDIO_BASE_SERVICES = {
             "Create stereo music or soundscapes that run for over six minutes.",
         inputModalities: ["text", "audio"],
         maxReferenceAudios: 1, // One reference_audio URL.
+        audioInputConstraints: { max_bytes: MAX_REFERENCE_AUDIO_BYTES },
         outputModalities: ["audio"],
         minDuration: 1,
         maxDuration: 380,
@@ -1165,6 +1177,7 @@ const AUDIO_BASE_SERVICES = {
             "Create long stereo music tracks or restyle a recording for a fixed price per generation.",
         inputModalities: ["text", "audio"],
         maxReferenceAudios: 1, // One reference_audio URL.
+        audioInputConstraints: { max_bytes: MAX_REFERENCE_AUDIO_BYTES },
         outputModalities: ["audio"],
         minDuration: 1,
         maxDuration: 380,
@@ -1185,6 +1198,7 @@ const AUDIO_BASE_SERVICES = {
             "Read text aloud in the Alloy voice or clone a voice from a reference recording.",
         inputModalities: ["text", "audio"],
         maxReferenceAudios: 1, // One reference_audio URL.
+        audioInputConstraints: { max_bytes: MAX_REFERENCE_AUDIO_BYTES },
         outputModalities: ["audio"],
         voices: ["alloy"],
         supportedEndpoints: ["/v1/audio/speech"],
@@ -1301,6 +1315,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Read English dialogue or narration in one of six conversational voices.",
         inputModalities: ["text"],
+        maxInputChars: 200,
         outputModalities: ["audio"],
         voices: [...CSM_VOICES],
     },
@@ -1320,6 +1335,7 @@ const AUDIO_BASE_SERVICES = {
         description:
             "Read text aloud with a choice of 54 voices across eight languages.",
         inputModalities: ["text"],
+        maxInputChars: 10_000,
         outputModalities: ["audio"],
         voices: [...KOKORO_VOICES],
     },

@@ -1647,14 +1647,12 @@ describe("POST /v1/messages", () => {
                 reply,
             ]).flat();
 
-        async function send(input: unknown[]) {
-            const caller = await createTestApiKey({
-                user: { packBalance: 100 },
-            });
+        async function send(input: unknown[], packBalance = 100) {
+            const caller = await createTestApiKey({ user: { packBalance } });
             const { providerBodies } = mockUpstream();
             const { response, text } = await call(
                 "/v1/responses",
-                { model: astra, input },
+                { model: astra, input, max_output_tokens: 100 },
                 caller.key,
             );
             const sent = JSON.stringify(providerBodies[0]?.input ?? []);
@@ -1701,6 +1699,31 @@ describe("POST /v1/messages", () => {
             expect(result.status, result.text).toBe(200);
             expect(result.images).toEqual(range(100, 100 + limit));
             expect(result.notes).toBe(3);
+        });
+
+        it("treats a compaction item as model output", async () => {
+            const history = range(0, limit).map((n) => user(image(n)));
+            const compaction = {
+                type: "compaction",
+                encrypted_content: "opaque",
+            };
+            const result = await send([
+                ...history,
+                compaction,
+                user(image(limit), ask),
+            ]);
+            expect(result.status, result.text).toBe(200);
+            expect(result.images).toEqual(range(1, limit + 1));
+        });
+
+        it("sets aside credit only for the images it sends", async () => {
+            // At most $0.0615 an image: 50 fit in $4, 100 do not.
+            const result = await send(
+                [...toolImages(limit * 2), reply, user(ask)],
+                4,
+            );
+            expect(result.status, result.text).toBe(200);
+            expect(result.images).toEqual(range(limit, limit * 2));
         });
 
         it("rejects a newest turn that alone exceeds the limit", async () => {

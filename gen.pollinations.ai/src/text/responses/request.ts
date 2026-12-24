@@ -51,12 +51,13 @@ export function validateDirectResponsesRequest(
     }
 }
 
-/** Messages by the assistant, reasoning and tool calls; not tool outputs. */
+/** Assistant messages, reasoning, compaction and tool calls; not tool outputs. */
 function isModelOutput(item: unknown): boolean {
     if (!isPlainObject(item)) return false;
     return (
         item.role === "assistant" ||
         item.type === "reasoning" ||
+        item.type === "compaction" ||
         (typeof item.type === "string" && item.type.endsWith("_call"))
     );
 }
@@ -65,10 +66,10 @@ function isModelOutput(item: unknown): boolean {
  * Keeps a resent conversation within the model's image limit. Everything after
  * the last model output is new input, which is never dropped.
  */
-export function limitInputImages(
-    request: CreateResponseRequest,
+export function limitInputImages<T extends { input?: unknown }>(
+    request: T,
     maxImages: number | undefined,
-): CreateResponseRequest {
+): T {
     if (maxImages === undefined || !Array.isArray(request.input))
         return request;
     return {

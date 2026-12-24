@@ -505,8 +505,10 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
+    // DeepInfra's Ling 3.2 Flash, checked live 2026-12-24.
     deepinfraLing32: [
         ...EXTENDED_CHAT,
+        "structured_outputs",
         ...OPENROUTER_REASONING,
         "reasoning_effort",
         "n",

@@ -25,6 +25,7 @@ import {
 } from "../../../../shared/registry/mcp.ts";
 import { createMediaAssets, type MediaService } from "./assets.ts";
 import { COLLECTIVE_REPO_URL, collectiveCredentials } from "./collective.ts";
+import { createEgressRateLimiter, guardedEgressFetch } from "./egress.ts";
 import { createJustGitClient } from "./git.ts";
 import { createComputerMcpServer, HOME, JAVASCRIPT_BACKEND } from "./server.ts";
 import { shellBytesFix } from "./shell.ts";
@@ -82,18 +83,14 @@ token; never write private data.
 // service proxy, so the loader loopback needs the class exported here.
 export { WorkspaceServiceProxy };
 
-// All outbound requests from the shell go through here. curl sends no
-// User-Agent by default, and APIs such as api.github.com reject that.
+// All outbound requests from the shell and JavaScript isolate go through here.
 export class Egress extends WorkerEntrypoint {
+    private readonly checkRateLimit = createEgressRateLimiter();
+
     override fetch(request: Request): Promise<Response> {
-        const outbound = new Request(request);
-        if (!outbound.headers.has("user-agent")) {
-            outbound.headers.set(
-                "user-agent",
-                "pollinations-computer (+https://pollinations.ai)",
-            );
-        }
-        return fetch(outbound);
+        return guardedEgressFetch(request, {
+            checkRateLimit: this.checkRateLimit,
+        });
     }
 }
 

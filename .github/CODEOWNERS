@@ -18,6 +18,9 @@
 /shared/pollen-packs.ts @ElliotEtag @voodoohop
 /packages/auth/ @ElliotEtag @voodoohop
 /enter.pollinations.ai/drizzle/ @ElliotEtag @voodoohop
+/enter.pollinations.ai/scripts/check-fraud-bans.mjs @ElliotEtag @voodoohop
+/enter.pollinations.ai/scripts/sync-github-usernames.mjs @ElliotEtag @voodoohop
+/operations/data-sync/d1-to-tinybird.sh @ElliotEtag @voodoohop
 /enter.pollinations.ai/src/api.ts @ElliotEtag @voodoohop
 /enter.pollinations.ai/src/auth.ts @ElliotEtag @voodoohop
 /enter.pollinations.ai/src/frontend-api.ts @ElliotEtag @voodoohop

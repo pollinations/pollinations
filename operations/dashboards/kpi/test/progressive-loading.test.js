@@ -62,6 +62,9 @@ it("publishes each source, distinguishes pending from failed, and ignores an old
 
     for (let i = 0; i < SOURCE_LABELS.length; i++) {
         const body = i === 0 ? { stars: 456 } : { data: [] };
+        if (requests[4 + i].url.includes("/new-payers")) {
+            body.data = [{ week: "2026-09-21", new_payers: 52 }];
+        }
         if (SOURCE_LABELS[i] === "Official apps") {
             body.data = [
                 {
@@ -74,6 +77,9 @@ it("publishes each source, distinguishes pending from failed, and ignores an old
         }
         await reply(4 + i, body);
     }
+    expect(
+        state.weeklyData.find((row) => row.week === "2026-09-21").newPayers,
+    ).toBe(52);
     expect(state.loading).toBe(false);
     expect(state.done).toEqual(SOURCE_LABELS);
     expect(state.github.stars).toBe(456);

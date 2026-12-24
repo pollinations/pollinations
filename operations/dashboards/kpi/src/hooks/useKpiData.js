@@ -21,6 +21,7 @@ const SOURCES = [
         load: api.dailyRegistrations,
     },
     { label: "Revenue", key: "revenue", load: api.revenue },
+    { label: "New Stripe payers", key: "newPayers", load: api.newPayers },
     {
         label: "Daily revenue",
         key: "dailyRevenue",
@@ -81,6 +82,7 @@ const REQUIRED = {
     agentMcpUsage: "Tinybird (agent/MCP usage)",
     officialApps: "Tinybird (official apps)",
     revenue: "Revenue (Stripe)",
+    newPayers: "New payers (Stripe)",
     dailyRevenue: "Revenue (daily Stripe)",
     dailyRegistrations: "Daily signups (D1 snapshot)",
     // An empty list is indistinguishable from weeks with no submissions
@@ -214,6 +216,9 @@ export function useKpiData(weeks = DEFAULT_WEEKS) {
                 mergeInto(weekMap, raw.revenue, (row) => ({
                     revenue: row.revenue,
                     packPurchases: row.purchases,
+                }));
+                mergeInto(weekMap, raw.newPayers, (row) => ({
+                    newPayers: row.new_payers,
                 }));
                 mergeInto(weekMap, raw.officialApps, (row) =>
                     Object.fromEntries(

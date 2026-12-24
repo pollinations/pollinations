@@ -51,6 +51,7 @@ const EXPORT_COLUMNS = [
     ["pollenCommunity", "Community credits spent (USD)"],
     ["pollenOther", "Tools / other credits spent (USD)"],
     ["packPurchases", "Pack purchases"],
+    ["newPayers", "New Stripe payers"],
     ["communityUserPct", "Community models user %"],
     ["communityRequestPct", "Community models request %"],
     ["communityAvailability", "Community models availability %"],

@@ -747,6 +747,7 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 14, // Gemini Nano Banana family provider limit.
+        supportsTransparency: true,
     },
     "google/gemini-nano-banana-2.1": {
         aliases: [],

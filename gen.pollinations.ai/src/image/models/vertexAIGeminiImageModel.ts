@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import { detectImageMimeType } from "@shared/image-mime.ts";
 import type { Usage } from "@shared/registry/registry.ts";
 import debug from "debug";
 import googleCloudAuth from "@/text/auth/googleCloudAuth.ts";
@@ -36,6 +37,7 @@ type VertexGeminiImageConfig = {
     reasoning: boolean;
     sampling?: boolean;
     cachedInput?: boolean;
+    transparentOutput?: boolean;
 };
 
 const VERTEX_GEMINI_IMAGE_CONFIGS = {
@@ -83,6 +85,7 @@ const NANO_BANANA_3_CONFIG = {
     reasoning: false,
     sampling: false,
     cachedInput: true,
+    transparentOutput: true,
 } as const satisfies VertexGeminiImageConfig;
 
 /** Request settings of every Google image model, whichever route serves it. */
@@ -282,34 +285,72 @@ export function mapVertexGeminiImageUsage(
     return mapped;
 }
 
+type GeminiImageConfig = {
+    aspectRatio: string;
+    imageSize?: "1K" | "2K" | "4K";
+    background?: "TRANSPARENT";
+    imageOutputOptions?: { mimeType: "image/png" };
+};
+
 export function geminiImageConfig(
     params: ImageParams,
     resolution: VertexGeminiImageConfig["resolution"],
-) {
+    transparentOutput = false,
+): GeminiImageConfig {
     const aspectRatio = closestByRatio(
         params.width,
         params.height,
         VERTEX_ASPECT_RATIOS,
     ).label;
-    if (resolution === "none") return { aspectRatio };
-    if (resolution === "1K") return { aspectRatio, imageSize: "1K" };
-    const pixels = params.width * params.height;
-    const tiers = [
-        { name: "1K" as const, pixels: 1024 * 1024 },
-        { name: "2K" as const, pixels: 1920 * 1080 },
-        { name: "4K" as const, pixels: 3840 * 2160 },
-    ];
-    const imageSize = tiers.reduce((closest, tier) =>
-        Math.abs(tier.pixels - pixels) < Math.abs(closest.pixels - pixels)
-            ? tier
-            : closest,
-    ).name;
-    if (resolution === "tiered-2K" && imageSize === "4K") {
-        throw UpstreamError.fromProvider(400, {
-            message: "Nano Banana 2.1 supports output up to 2K on this route",
-        });
+    let imageConfig: GeminiImageConfig;
+    if (resolution === "none") {
+        imageConfig = { aspectRatio };
+    } else if (resolution === "1K") {
+        imageConfig = { aspectRatio, imageSize: "1K" };
+    } else {
+        const pixels = params.width * params.height;
+        const tiers = [
+            { name: "1K" as const, pixels: 1024 * 1024 },
+            { name: "2K" as const, pixels: 1920 * 1080 },
+            { name: "4K" as const, pixels: 3840 * 2160 },
+        ];
+        const imageSize = tiers.reduce((closest, tier) =>
+            Math.abs(tier.pixels - pixels) < Math.abs(closest.pixels - pixels)
+                ? tier
+                : closest,
+        ).name;
+        if (resolution === "tiered-2K" && imageSize === "4K") {
+            throw UpstreamError.fromProvider(400, {
+                message:
+                    "Nano Banana 2.1 supports output up to 2K on this route",
+            });
+        }
+        imageConfig = { aspectRatio, imageSize };
     }
-    return { aspectRatio, imageSize };
+    if (transparentOutput) {
+        if (params.transparent) imageConfig.background = "TRANSPARENT";
+        if (params.transparent || params.output_format === "png") {
+            imageConfig.imageOutputOptions = { mimeType: "image/png" };
+        }
+    }
+    return imageConfig;
+}
+
+export function assertGeminiPngOutput(
+    buffer: Uint8Array,
+    params: ImageParams,
+    transparentOutput = false,
+): void {
+    if (
+        !transparentOutput ||
+        !(params.transparent || params.output_format === "png") ||
+        detectImageMimeType(buffer) === "image/png"
+    ) {
+        return;
+    }
+    throw UpstreamError.fromProvider(502, {
+        message: "Gemini returned non-PNG output for a PNG request",
+    });
 }
 
 // Gemini and the OpenAI-compatible gateway expose different finish reasons.
@@ -456,7 +497,11 @@ async function callGoogleGeminiImageAPI(
     endpoint: string,
     headers: Record<string, string>,
 ): Promise<ImageGenerationResult> {
-    const imageConfig = geminiImageConfig(params, config.resolution);
+    const imageConfig = geminiImageConfig(
+        params,
+        config.resolution,
+        config.transparentOutput,
+    );
     const parts: Array<{
         text?: string;
         inlineData?: { mimeType: string; data: string };
@@ -519,6 +564,7 @@ async function callGoogleGeminiImageAPI(
         candidate?.content?.parts?.some((part) => !part.thought && part.text),
     );
     const imageBuffer = base64ToBuffer(imagePart.data);
+    assertGeminiPngOutput(imageBuffer, params, config.transparentOutput);
     let finalImageBuffer = imageBuffer;
     try {
         finalImageBuffer = await writeExifMetadata(

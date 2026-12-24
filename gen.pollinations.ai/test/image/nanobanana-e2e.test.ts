@@ -17,6 +17,62 @@ import { withInlineGenerationCoordinator } from "../helpers/inline-generation-co
 
 const png1x1Base64 =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+// 2x2 RGBA PNG with alpha values 0, 255, 128, 255.
+const alphaPngBase64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP4zwAE/xlA1P+G/0AAADlbCHlq5ubiAAAAAElFTkSuQmCC";
+const alphaPngBytes = Buffer.from(alphaPngBase64, "base64");
+const alphaPngAlphas = [0, 255, 128, 255];
+const jpegBase64 = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
+
+async function decodedPngAlphas(base64: string): Promise<number[]> {
+    const bytes = Buffer.from(base64, "base64");
+    const chunks: Uint8Array[] = [];
+    let width = 0;
+    let height = 0;
+    let bitDepth = 0;
+    let colorType = 0;
+    for (let offset = 8; offset < bytes.length; ) {
+        const length = bytes.readUInt32BE(offset);
+        const type = bytes.toString("ascii", offset + 4, offset + 8);
+        const data = bytes.subarray(offset + 8, offset + 8 + length);
+        if (type === "IHDR") {
+            width = data.readUInt32BE(0);
+            height = data.readUInt32BE(4);
+            bitDepth = data[8];
+            colorType = data[9];
+        } else if (type === "IDAT") {
+            chunks.push(data);
+        }
+        offset += 12 + length;
+    }
+    if (bitDepth !== 8 || colorType !== 6) {
+        throw new Error("Expected an 8-bit RGBA PNG fixture");
+    }
+    const compressed = new Uint8Array(
+        chunks.reduce((total, chunk) => total + chunk.length, 0),
+    );
+    let cursor = 0;
+    for (const chunk of chunks) {
+        compressed.set(chunk, cursor);
+        cursor += chunk.length;
+    }
+    const body = new Response(compressed).body;
+    if (!body) throw new Error("Failed to read PNG image data");
+    const stream = body.pipeThrough(new DecompressionStream("deflate"));
+    const raw = new Uint8Array(await new Response(stream).arrayBuffer());
+    const stride = width * 4;
+    const alphas: number[] = [];
+    for (let row = 0; row < height; row++) {
+        const rowStart = row * (stride + 1);
+        if (raw[rowStart] !== 0) {
+            throw new Error("Fixture expects unfiltered PNG scanlines");
+        }
+        for (let col = 0; col < width; col++) {
+            alphas.push(raw[rowStart + 1 + col * 4 + 3]);
+        }
+    }
+    return alphas;
+}
 
 afterEach(async () => {
     await teardownFetchMock();
@@ -57,7 +113,7 @@ function createNanobananaMocks() {
         usage: undefined,
     };
     const geminiState = {
-        requests: 0,
+        requests: [] as Array<{ url: string; body: Record<string, unknown> }>,
         status: 502,
         response: undefined as Record<string, unknown> | undefined,
     };
@@ -66,8 +122,13 @@ function createNanobananaMocks() {
         gemini: {
             state: geminiState,
             handlerMap: {
-                "generativelanguage.googleapis.com": async () => {
-                    geminiState.requests++;
+                "generativelanguage.googleapis.com": async (
+                    request: Request,
+                ) => {
+                    geminiState.requests.push({
+                        url: request.url,
+                        body: (await request.json()) as Record<string, unknown>,
+                    });
                     return Response.json(
                         geminiState.response ?? {
                             error: { message: "Gemini API unavailable" },
@@ -77,7 +138,7 @@ function createNanobananaMocks() {
                 },
             },
             reset: () => {
-                geminiState.requests = 0;
+                geminiState.requests = [];
                 geminiState.status = 502;
                 geminiState.response = undefined;
             },
@@ -776,6 +837,8 @@ test.for([429, 503])(
 function vercelImageResponse(
     usage: Record<string, unknown>,
     google: Record<string, unknown>,
+    imageBase64 = png1x1Base64,
+    imageMimeType = "image/png",
 ) {
     return {
         choices: [
@@ -785,7 +848,7 @@ function vercelImageResponse(
                     images: [
                         {
                             image_url: {
-                                url: `data:image/png;base64,${png1x1Base64}`,
+                                url: `data:${imageMimeType};base64,${imageBase64}`,
                             },
                         },
                     ],
@@ -796,6 +859,406 @@ function vercelImageResponse(
         usage,
     };
 }
+
+function geminiImageResponse(
+    imageBase64 = alphaPngBase64,
+    imageMimeType = "image/png",
+) {
+    return {
+        candidates: [
+            {
+                content: {
+                    parts: [
+                        {
+                            inlineData: {
+                                mimeType: imageMimeType,
+                                data: imageBase64,
+                            },
+                        },
+                    ],
+                },
+                finishReason: "STOP",
+            },
+        ],
+        usageMetadata: {
+            promptTokenCount: 11,
+            candidatesTokenCount: 1120,
+            totalTokenCount: 1131,
+            promptTokensDetails: [{ modality: "TEXT", tokenCount: 11 }],
+            candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1120 }],
+        },
+    };
+}
+
+function nanoBanana3VercelImageResponse(
+    imageBase64 = alphaPngBase64,
+    imageMimeType = "image/png",
+) {
+    return vercelImageResponse(
+        nanoBanana3VertexUsage,
+        { outputTokensByModality: { image: 1120 } },
+        imageBase64,
+        imageMimeType,
+    );
+}
+
+type NanoBanana3TestParams = {
+    transparent?: boolean;
+    background?: "transparent";
+    output_format?: "png";
+};
+
+function requestNanoBanana3(
+    route: "GET" | "POST",
+    params: NanoBanana3TestParams,
+    paidApiKey: string,
+) {
+    const query = new URLSearchParams({
+        model: "google/gemini-nano-banana-3",
+        width: "1024",
+        height: "1024",
+        ...Object.fromEntries(
+            Object.entries(params).map(([key, value]) => [key, String(value)]),
+        ),
+    });
+    if (route === "POST") {
+        return fetchWorker("/v1/images/generations", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${paidApiKey}`,
+            },
+            body: JSON.stringify({
+                model: "google/gemini-nano-banana-3",
+                prompt: "alpha cutout",
+                width: 1024,
+                height: 1024,
+                ...params,
+            }),
+        });
+    }
+    return fetchWorker(`/image/alpha%20cutout?${query}`, {
+        headers: { authorization: `Bearer ${paidApiKey}` },
+    });
+}
+
+async function expectAlphaPngResponse(
+    response: Response,
+    route: "GET" | "POST",
+) {
+    if (route === "GET") {
+        expect(response.headers.get("content-type")).toBe("image/png");
+        const bytes = Buffer.from(await response.arrayBuffer());
+        expect(bytes).toEqual(alphaPngBytes);
+        expect(await decodedPngAlphas(bytes.toString("base64"))).toEqual(
+            alphaPngAlphas,
+        );
+        return;
+    }
+    const body = await response.json<{
+        data: Array<{ b64_json?: string; media_type?: string }>;
+    }>();
+    expect(body.data[0]?.media_type).toBe("image/png");
+    const bytes = Buffer.from(body.data[0]?.b64_json ?? "", "base64");
+    expect(bytes).toEqual(alphaPngBytes);
+    expect(await decodedPngAlphas(body.data[0]?.b64_json ?? "")).toEqual(
+        alphaPngAlphas,
+    );
+}
+
+const transparentRequests = [
+    {
+        label: "GET transparent=true",
+        route: "GET" as const,
+        params: { transparent: true },
+    },
+    {
+        label: "GET background=transparent",
+        route: "GET" as const,
+        params: { background: "transparent" as const },
+    },
+    {
+        label: "POST transparent=true",
+        route: "POST" as const,
+        params: { transparent: true },
+    },
+    {
+        label: "POST background=transparent",
+        route: "POST" as const,
+        params: { background: "transparent" as const },
+    },
+];
+
+test.for(transparentRequests)(
+    "nano-banana-3 $label requests and preserves an RGBA PNG from the primary",
+    async ({ route, params }, { paidApiKey, mocks }) => {
+        await mocks.enable("tinybird", "gemini", "vercel");
+        mocks.gemini.state.status = 200;
+        mocks.gemini.state.response = geminiImageResponse();
+
+        const { response, wait } = await requestNanoBanana3(
+            route,
+            params,
+            paidApiKey,
+        );
+        expect(
+            response.status,
+            response.ok ? "" : await response.clone().text(),
+        ).toBe(200);
+        expect(response.headers.get("x-model-used")).toBe(
+            "google/gemini-nano-banana-3",
+        );
+        await expectAlphaPngResponse(response, route);
+        await wait();
+
+        expect(mocks.gemini.state.requests).toHaveLength(1);
+        expect(mocks.gemini.state.requests[0].body).toMatchObject({
+            generationConfig: {
+                imageConfig: {
+                    aspectRatio: "1:1",
+                    imageSize: "1K",
+                    background: "TRANSPARENT",
+                    imageOutputOptions: { mimeType: "image/png" },
+                },
+            },
+        });
+        expect(mocks.vercel.state.requests).toHaveLength(0);
+    },
+);
+
+test.for(transparentRequests)(
+    "nano-banana-3 $label requests and preserves an RGBA PNG through the Vercel fallback",
+    async ({ route, params }, { paidApiKey, mocks }) => {
+        await mocks.enable("tinybird", "gemini", "vercel");
+        mocks.vercel.state.response = nanoBanana3VercelImageResponse();
+
+        const { response, wait } = await requestNanoBanana3(
+            route,
+            params,
+            paidApiKey,
+        );
+        expect(
+            response.status,
+            response.ok ? "" : await response.clone().text(),
+        ).toBe(200);
+        expect(response.headers.get("x-model-used")).toBe(
+            "google/gemini-nano-banana-3:vercel",
+        );
+        await expectAlphaPngResponse(response, route);
+        await wait();
+
+        expect(mocks.gemini.state.requests).toHaveLength(1);
+        expect(mocks.vercel.state.requests).toHaveLength(1);
+        expect(mocks.vercel.state.requests[0].body).toMatchObject({
+            model: "google/gemini-nano-banana-3",
+            providerOptions: {
+                gateway: { only: ["vertex"] },
+                google: {
+                    imageConfig: {
+                        aspectRatio: "1:1",
+                        imageSize: "1K",
+                        background: "TRANSPARENT",
+                        imageOutputOptions: { mimeType: "image/png" },
+                    },
+                },
+            },
+        });
+    },
+);
+
+test.for(["GET", "POST"] as const)(
+    "nano-banana-3 %s output_format=png preserves RGBA from the primary",
+    async (route, { paidApiKey, mocks }) => {
+        await mocks.enable("tinybird", "gemini", "vercel");
+        mocks.gemini.state.status = 200;
+        mocks.gemini.state.response = geminiImageResponse();
+
+        const { response, wait } = await requestNanoBanana3(
+            route,
+            { output_format: "png" },
+            paidApiKey,
+        );
+        expect(
+            response.status,
+            response.ok ? "" : await response.clone().text(),
+        ).toBe(200);
+        expect(response.headers.get("x-model-used")).toBe(
+            "google/gemini-nano-banana-3",
+        );
+        await expectAlphaPngResponse(response, route);
+        await wait();
+
+        expect(mocks.gemini.state.requests).toHaveLength(1);
+        expect(mocks.gemini.state.requests[0].body).toMatchObject({
+            generationConfig: {
+                imageConfig: {
+                    aspectRatio: "1:1",
+                    imageSize: "1K",
+                    imageOutputOptions: { mimeType: "image/png" },
+                },
+            },
+        });
+        const config = (
+            mocks.gemini.state.requests[0].body.generationConfig as {
+                imageConfig: Record<string, unknown>;
+            }
+        ).imageConfig;
+        expect(config.background).toBeUndefined();
+        expect(mocks.vercel.state.requests).toHaveLength(0);
+    },
+);
+
+test.for(["GET", "POST"] as const)(
+    "nano-banana-3 %s output_format=png preserves RGBA through the Vercel fallback",
+    async (route, { paidApiKey, mocks }) => {
+        await mocks.enable("tinybird", "gemini", "vercel");
+        mocks.vercel.state.response = nanoBanana3VercelImageResponse();
+
+        const { response, wait } = await requestNanoBanana3(
+            route,
+            { output_format: "png" },
+            paidApiKey,
+        );
+        expect(
+            response.status,
+            response.ok ? "" : await response.clone().text(),
+        ).toBe(200);
+        expect(response.headers.get("x-model-used")).toBe(
+            "google/gemini-nano-banana-3:vercel",
+        );
+        await expectAlphaPngResponse(response, route);
+        await wait();
+
+        expect(mocks.vercel.state.requests).toHaveLength(1);
+        expect(mocks.vercel.state.requests[0].body).toMatchObject({
+            model: "google/gemini-nano-banana-3",
+            providerOptions: {
+                gateway: { only: ["vertex"] },
+                google: {
+                    imageConfig: {
+                        aspectRatio: "1:1",
+                        imageSize: "1K",
+                        imageOutputOptions: { mimeType: "image/png" },
+                    },
+                },
+            },
+        });
+        const google = (
+            mocks.vercel.state.requests[0].body.providerOptions as {
+                google: { imageConfig: Record<string, unknown> };
+            }
+        ).google;
+        expect(google.imageConfig.background).toBeUndefined();
+    },
+);
+
+test("nano-banana-3 rejects a JPEG primary in transparent mode and uses the PNG fallback", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "gemini", "vercel");
+    mocks.gemini.state.status = 200;
+    mocks.gemini.state.response = geminiImageResponse(jpegBase64, "image/jpeg");
+    mocks.vercel.state.response = nanoBanana3VercelImageResponse();
+
+    const { response, wait } = await requestNanoBanana3(
+        "GET",
+        { background: "transparent" },
+        paidApiKey,
+    );
+    expect(
+        response.status,
+        response.ok ? "" : await response.clone().text(),
+    ).toBe(200);
+    expect(response.headers.get("x-model-used")).toBe(
+        "google/gemini-nano-banana-3:vercel",
+    );
+    await expectAlphaPngResponse(response, "GET");
+    await wait();
+
+    expect(mocks.gemini.state.requests).toHaveLength(1);
+    expect(mocks.vercel.state.requests).toHaveLength(1);
+    expect(
+        mocks.tinybird.state.events.filter((e) => e.isBilledUsage),
+    ).toHaveLength(1);
+});
+
+test("nano-banana-3 rejects JPEG output when neither route honors transparency", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "gemini", "vercel");
+    mocks.gemini.state.status = 200;
+    mocks.gemini.state.response = geminiImageResponse(jpegBase64, "image/jpeg");
+    mocks.vercel.state.response = nanoBanana3VercelImageResponse(
+        jpegBase64,
+        "image/jpeg",
+    );
+
+    const { response, wait } = await requestNanoBanana3(
+        "GET",
+        { transparent: true },
+        paidApiKey,
+    );
+    expect(response.status).toBe(502);
+    expect(response.headers.get("content-type")).not.toContain("image/");
+    await response.text();
+    await wait();
+
+    expect(mocks.gemini.state.requests).toHaveLength(1);
+    expect(mocks.vercel.state.requests).toHaveLength(1);
+    expect(
+        mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+    ).toHaveLength(0);
+});
+
+test("nano-banana-3 ordinary output leaves transparency and PNG fields unset", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "gemini", "vercel");
+    mocks.gemini.state.status = 200;
+    mocks.gemini.state.response = geminiImageResponse();
+
+    const { response, wait } = await requestNanoBanana3("GET", {}, paidApiKey);
+    expect(
+        response.status,
+        response.ok ? "" : await response.clone().text(),
+    ).toBe(200);
+    await response.arrayBuffer();
+    await wait();
+
+    expect(mocks.gemini.state.requests).toHaveLength(1);
+    expect(mocks.gemini.state.requests[0].body.generationConfig).toMatchObject({
+        imageConfig: { aspectRatio: "1:1", imageSize: "1K" },
+    });
+    const config = (
+        mocks.gemini.state.requests[0].body.generationConfig as {
+            imageConfig: Record<string, unknown>;
+        }
+    ).imageConfig;
+    expect(config.background).toBeUndefined();
+    expect(config.imageOutputOptions).toBeUndefined();
+});
+
+test("other Gemini image models still reject transparent backgrounds", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "gemini", "vertex", "vercel");
+    const { response, wait } = await fetchWorker(
+        "/image/unsupported?model=google/gemini-3.1-flash-image&transparent=true",
+        { headers: { authorization: `Bearer ${paidApiKey}` } },
+    );
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain(
+        "Transparent backgrounds are not supported by google/gemini-3.1-flash-image",
+    );
+    await wait();
+    expect(mocks.gemini.state.requests).toHaveLength(0);
+    expect(mocks.vertex.state.requests).toHaveLength(0);
+    expect(mocks.vercel.state.requests).toHaveLength(0);
+});
 
 test.for([
     {
@@ -929,7 +1392,7 @@ test("nano-banana-3 recovers a Gemini API failure through Vercel Vertex", async 
     );
     await response.arrayBuffer();
     await wait();
-    expect(mocks.gemini.state.requests).toBe(1);
+    expect(mocks.gemini.state.requests).toHaveLength(1);
     expect(mocks.vertex.state.requests).toHaveLength(0);
     expect(mocks.vercel.state.requests).toHaveLength(1);
     expect(mocks.vercel.state.requests[0].body).toMatchObject({

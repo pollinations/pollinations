@@ -6,7 +6,6 @@ import type { ImageParams } from "../params.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import { base64ToBuffer, toDataUri } from "../utils/imageDownload.ts";
 import {
-    assertGeminiPngOutput,
     GEMINI_IMAGE_CONFIGS,
     type GeminiImageModel,
     geminiImageConfig,
@@ -200,11 +199,7 @@ export async function callVercelGeminiImageAPI(
     }
     const route = ROUTES[params.model];
     const config = GEMINI_IMAGE_CONFIGS[route.model];
-    const imageConfig = geminiImageConfig(
-        params,
-        config.resolution,
-        config.transparentOutput,
-    );
+    const imageConfig = geminiImageConfig(params, config.resolution);
     const thinkingLevel = geminiThinkingLevel(config, params);
     const apiKey = getImageEnv("AI_GATEWAY_API_KEY");
     if (!apiKey)
@@ -259,15 +254,13 @@ export async function callVercelGeminiImageAPI(
                 },
             );
         }
-        const imageBuffer = base64ToBuffer(image);
-        assertGeminiPngOutput(imageBuffer, params, config.transparentOutput);
         const usage = mapUsage(
             choice?.message?.provider_metadata?.google,
             data.usage,
             config.cachedInput ?? false,
         );
         return {
-            buffer: imageBuffer,
+            buffer: base64ToBuffer(image),
             trackingData: {
                 actualModel: params.model,
                 usage,

@@ -1354,17 +1354,13 @@ export async function createAndReturnImageCached(
         const preserveFlareFormat =
             safeParams.model.startsWith("openai/gpt-image-2.6-flare") &&
             ["image/webp", "image/png"].includes(resultFormat);
-        const keepGeminiPng =
-            (safeParams.model === "google/gemini-nano-banana-3" ||
-                safeParams.model === "google/gemini-nano-banana-3:vercel") &&
-            safeParams.output_format === "png";
         const processedBuffer =
             result.mimeType === "image/svg+xml" ||
             (safeParams.output_format === "gif" &&
                 resultFormat === "image/gif") ||
             preserveFlareFormat ||
             result.mimeType === "image/gif" ||
-            ((safeParams.transparent || keepGeminiPng) &&
+            (safeParams.transparent &&
                 detectMimeType(result.buffer) === "image/png")
                 ? result.buffer
                 : await processImageBuffer(

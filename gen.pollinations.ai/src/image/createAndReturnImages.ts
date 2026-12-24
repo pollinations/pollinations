@@ -27,7 +27,10 @@ import {
 } from "./models/falFallbackMediaModel.ts";
 import { callFalMiniMaxH3Image } from "./models/falMiniMaxH3Image.ts";
 import { callFalQwenImageAPI } from "./models/falQwenImageModel.ts";
-import { callFlux31VercelAPI } from "./models/flux31VercelModel.ts";
+import {
+    callFlux3VercelAPI,
+    callFlux31VercelAPI,
+} from "./models/flux31VercelModel.ts";
 import { callFluxKleinAPI } from "./models/fluxKleinModel.ts";
 import { callHotshotXL } from "./models/hotshotXLModel.ts";
 import {
@@ -73,7 +76,10 @@ import {
     callSeedream5ProAPI,
     callSeedreamAPI,
 } from "./models/seedreamReplicateModel.ts";
-import { callSeedreamVercelAPI } from "./models/seedreamVercelModel.ts";
+import {
+    callSeedream45VercelAPI,
+    callSeedreamVercelAPI,
+} from "./models/seedreamVercelModel.ts";
 import { callStabilityImage } from "./models/stabilityImageModel.ts";
 import {
     callVercelGeminiImageAPI,
@@ -1043,6 +1049,9 @@ const generateImage = async (
             return await callOpenRouterRiverflowAPI(prompt, safeParams);
 
         case "black-forest-labs/flux-3-image":
+            return await callFlux3VercelAPI(prompt, safeParams);
+
+        case "black-forest-labs/flux-3-image:openrouter":
             return await callOpenRouterFlux3API(prompt, safeParams);
 
         case "black-forest-labs/flux-3-1-image":
@@ -1123,6 +1132,8 @@ const generateImage = async (
             return await callSeedreamAPI(prompt, safeParams);
 
         case "bytedance/seedream-4.5":
+            return await callSeedream45VercelAPI(prompt, safeParams);
+        case "bytedance/seedream-4.5:openrouter":
             return await callOpenRouterSeedreamProAPI(prompt, safeParams);
 
         case "ideogram-ai/ideogram-vector-1":

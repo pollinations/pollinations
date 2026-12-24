@@ -276,18 +276,16 @@ export const CHAT_PARAMETERS = {
         "structured_outputs",
     ],
     inkling2: [...TOOL_CHAT, ...SAMPLING, ...OPENROUTER_REASONING],
+    // Vercel's list for the Thinking Machines host (2026-12-24), without
+    // response_format and structured_outputs: both are accepted but not
+    // reliably followed.
     inklingSmall: [
         ...CHAT,
-        ...SAMPLING,
         ...TOOLS,
-        ...PENALTIES,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "min_p",
-        "repetition_penalty",
-        "reasoning_effort",
+        "temperature",
         "stop",
-        "logit_bias",
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
     ],
     // Shared by the Together and DeepInfra FP4 endpoints: neither accepts seed,
     // and only Together lists logprobs.
@@ -407,11 +405,10 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
     ],
     // Vercel catalog parameters (2026-10-12): no top_p, top_k, or
-    // repetition_penalty.
+    // repetition_penalty. Meta accepts stop but ignores it (2026-12-24).
     vercelMuseWonder: [
         ...TOOL_CHAT,
         "temperature",
-        "stop",
         "structured_outputs",
         "reasoning",
         "include_reasoning",
@@ -505,6 +502,14 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
+    // DeepInfra's Ling 3.2 Flash, checked live 2026-12-24.
+    deepinfraLing32: [
+        ...EXTENDED_CHAT,
+        "structured_outputs",
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+        "n",
+    ],
     // OpenRouter's Ling 3.2 Flash list (2026-11-27): no repetition_penalty or
     // reasoning_effort, unlike Ling 3.1.
     openRouterLing32: [
@@ -539,7 +544,7 @@ export const CHAT_PARAMETERS = {
         "seed",
         ...OPENROUTER_REASONING,
     ],
-    // OpenRouter Z.AI fp8 tag for GLM-5.3 FlashX (2026-09-19).
+    // Z.AI fp8 endpoint for GLM-5.3 FlashX, through Vercel or OpenRouter.
     openRouterGlmFlashx: [
         "max_tokens",
         "stream",
@@ -597,14 +602,6 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
         "presence_penalty",
         "seed",
-    ],
-    alibabaQwen: [
-        ...SAMPLED_CHAT,
-        "top_k",
-        "presence_penalty",
-        "repetition_penalty",
-        "seed",
-        "parallel_tool_calls",
     ],
     qwenVl: [...EXTENDED_CHAT],
     // OpenRouter's Step 5 Preview endpoint lists these parameters (2026-10-08).

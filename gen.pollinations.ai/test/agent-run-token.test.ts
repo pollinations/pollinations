@@ -223,6 +223,33 @@ test("agent run tokens can call community models and agents", async () => {
     expect(delegatedAgentResponse.status).toBe(200);
 });
 
+test("a key that excludes agents refuses agent models but allows text models", async () => {
+    const key = await createTestApiKey({
+        allowedModels: ["text"],
+        excludeAgents: true,
+        user: { tierBalance: 100 },
+    });
+
+    expect(
+        (
+            await probe(
+                communityProbe("proxy"),
+                "https://gen.pollinations.ai/",
+                key.key,
+            )
+        ).status,
+    ).toBe(200);
+    for (const type of ["prompt_agent", "endpoint_agent"] as const) {
+        const response = await probe(
+            communityProbe(type),
+            "https://gen.pollinations.ai/",
+            key.key,
+        );
+        expect(response.status).toBe(403);
+        expect(await response.text()).toContain("excludes agents");
+    }
+});
+
 test("is rejected as a query parameter", async () => {
     const parent = await createTestApiKey({ user: { tierBalance: 100 } });
     const token = await runTokenFor(parent.id);

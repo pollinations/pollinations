@@ -17,6 +17,7 @@ import { HTTPException } from "hono/http-exception";
 import { byopClientAllowsMarkup } from "../billing/markup.ts";
 import { clientBucket } from "../client-ip.ts";
 import * as schema from "../db/better-auth.ts";
+import { EXCLUDE_AGENTS_PERMISSION } from "../registry/model-permissions.ts";
 import {
     AGENT_RUN_TOKEN_PREFIX,
     type AgentRunClaims,
@@ -565,11 +566,21 @@ async function authenticateAgentRunToken(
     // Agent-run tokens leave our control. Keep the parent's generation limits,
     // but never let an agent manage the owner's account or keys.
     const models = parent.apiKey.permissions?.models;
+    const excludeAgents =
+        parent.apiKey.permissions?.[EXCLUDE_AGENTS_PERMISSION];
+    const permissions = {
+        ...(models ? { models } : {}),
+        ...(excludeAgents
+            ? { [EXCLUDE_AGENTS_PERMISSION]: excludeAgents }
+            : {}),
+    };
     return {
         ...parent,
         apiKey: {
             ...parent.apiKey,
-            permissions: models ? { models } : undefined,
+            permissions: Object.keys(permissions).length
+                ? permissions
+                : undefined,
         },
         agentRun: claims,
     };

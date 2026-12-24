@@ -53,7 +53,10 @@ import {
     getVideoModelIds,
 } from "@shared/registry/image.ts";
 import { ModelInfoSchema } from "@shared/registry/model-info.ts";
-import { keyAllowsModel } from "@shared/registry/model-permissions.ts";
+import {
+    keyAllowsModel,
+    keyExcludesAgents,
+} from "@shared/registry/model-permissions.ts";
 import {
     DEFAULT_3D_MODEL,
     getModel3dModelIds,
@@ -317,10 +320,13 @@ const responsesHandlers = factory.createHandlers(
 // Helper to filter models by API key permissions and paid balance.
 function filterEntriesByPermissions(
     entries: GenerationModelEntry[],
-    allowedModels: string[] | undefined,
+    permissions: Record<string, string[]> | undefined,
     hasPaidBalance?: boolean,
 ): GenerationModelEntry[] {
+    const allowedModels = permissions?.models;
+    const excludeAgents = keyExcludesAgents(permissions);
     return entries.filter((entry) => {
+        if (excludeAgents && entry.info.agent) return false;
         if (!keyAllowsModel(allowedModels, entry.id, entry.definition)) {
             return false;
         }
@@ -352,11 +358,11 @@ const modelsListHandler = (
         validator("query", ModelListQueryParamsSchema),
         validator("header", ModelListHeadersSchema),
         async (c: Context<Env>) => {
-            const allowedModels = c.var.auth?.apiKey?.permissions?.models;
+            const permissions = c.var.auth?.apiKey?.permissions;
             const paidBalance = hasPaidBalance(c);
             const entries = filterEntriesByPermissions(
                 await getEntries(c),
-                allowedModels,
+                permissions,
                 paidBalance,
             );
             const catalog = await filterCatalogEntries(c, entries);
@@ -591,13 +597,13 @@ export const proxyRoutes = new Hono<Env>()
         validator("query", ModelListQueryParamsSchema),
         validator("header", ModelListHeadersSchema),
         async (c) => {
-            const allowedModels = c.var.auth?.apiKey?.permissions?.models;
+            const permissions = c.var.auth?.apiKey?.permissions;
             const paidBalance = hasPaidBalance(c);
             const modelEntries = await filterCatalogEntries(
                 c,
                 filterEntriesByPermissions(
                     await getVisibleModelEntries(c),
-                    allowedModels,
+                    permissions,
                     paidBalance,
                 ),
             );
@@ -643,7 +649,7 @@ export const proxyRoutes = new Hono<Env>()
             // Same permission and paid-only semantics as the list endpoint.
             const [entry] = filterEntriesByPermissions(
                 [visible],
-                c.var.auth?.apiKey?.permissions?.models,
+                c.var.auth?.apiKey?.permissions,
                 hasPaidBalance(c),
             );
             if (!entry) {

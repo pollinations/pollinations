@@ -117,6 +117,57 @@ describe("API Key Management", () => {
             });
         });
 
+        test("stores and clears the excludeAgents flag", async ({
+            accountToken,
+        }) => {
+            const headers = {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accountToken}`,
+            };
+            const create = await SELF.fetch(
+                "http://localhost:3000/api/account/keys",
+                {
+                    method: "POST",
+                    headers,
+                    body: JSON.stringify({
+                        name: "no-agents",
+                        allowedModels: ["text"],
+                        excludeAgents: true,
+                    }),
+                },
+            );
+            expect(create.status).toBe(200);
+            const created = await create.json();
+            expect(created.excludeAgents).toBe(true);
+            expect(created.permissions).toEqual({ models: ["text"] });
+
+            const readback = await SELF.fetch(
+                "http://localhost:3000/api/account/key",
+                {
+                    headers: { Authorization: `Bearer ${created.key}` },
+                },
+            );
+            expect(readback.status).toBe(200);
+            expect(await readback.json()).toMatchObject({
+                excludeAgents: true,
+                permissions: { models: ["text"] },
+            });
+
+            const update = await SELF.fetch(
+                `http://localhost:3000/api/account/keys/${created.id}`,
+                {
+                    method: "PATCH",
+                    headers,
+                    body: JSON.stringify({ excludeAgents: false }),
+                },
+            );
+            expect(update.status).toBe(200);
+            expect(await update.json()).toMatchObject({
+                excludeAgents: false,
+                permissions: { models: ["text"] },
+            });
+        });
+
         test("forces publishable keys to zero direct-spend budget", async ({
             accountToken,
         }) => {

@@ -30,6 +30,7 @@ export type CreateTestApiKeyOptions = {
     createdVia?: string;
     expiresIn?: number;
     allowedModels?: string[] | null;
+    excludeAgents?: boolean;
     pollenBudget?: number | null;
     accountPermissions?: string[] | null;
     questPollenOnly?: boolean;
@@ -76,6 +77,7 @@ export async function createTestApiKey(opts: CreateTestApiKeyOptions = {}) {
         type,
         expiresIn: opts.expiresIn,
         allowedModels: opts.allowedModels,
+        excludeAgents: opts.excludeAgents,
         pollenBudget: type === "publishable" ? 0 : testPollenBudget,
         accountPermissions: opts.accountPermissions,
         questPollenOnly: opts.questPollenOnly,

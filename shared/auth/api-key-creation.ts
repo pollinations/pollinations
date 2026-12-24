@@ -2,7 +2,10 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { HTTPException } from "hono/http-exception";
 import * as schema from "../db/better-auth.ts";
-import { toModelPermissions } from "../registry/model-permissions.ts";
+import {
+    EXCLUDE_AGENTS_PERMISSION,
+    toModelPermissions,
+} from "../registry/model-permissions.ts";
 import { findClientKey } from "./api-key.ts";
 import { redirectUrisOf } from "./api-key-metadata.ts";
 import { sanitizeAuthorizeAccountPermissions } from "./authorize-config.ts";
@@ -33,6 +36,7 @@ type CreateApiKeyForUserInput = {
     /** A fixed deadline, stored as given. Overrides `expiresIn`. */
     expiresAt?: Date | null;
     allowedModels?: string[] | null;
+    excludeAgents?: boolean;
     pollenBudget?: number | null;
     questPollenOnly?: boolean;
     accountPermissions?: string[] | null;
@@ -204,6 +208,7 @@ export async function createApiKeyForUser({
     expiresIn: requestedExpiresIn,
     expiresAt: requestedExpiresAt,
     allowedModels,
+    excludeAgents,
     pollenBudget,
     questPollenOnly = false,
     accountPermissions,
@@ -248,6 +253,7 @@ export async function createApiKeyForUser({
             );
         }
         if (safeAccountPerms?.length) permissions.account = safeAccountPerms;
+        if (excludeAgents) permissions[EXCLUDE_AGENTS_PERMISSION] = ["true"];
     }
     const hasPermissions = Object.keys(permissions).length > 0;
     const byopClientKeyId = !isPublishable
@@ -309,6 +315,11 @@ export async function createApiKeyForUser({
         .set(d1Updates)
         .where(eq(schema.apikey.id, created.id));
 
+    const publicPermissions = Object.fromEntries(
+        Object.entries(permissions).filter(
+            ([name]) => name !== EXCLUDE_AGENTS_PERMISSION,
+        ),
+    );
     return {
         id: created.id,
         key: created.key,
@@ -318,7 +329,8 @@ export async function createApiKeyForUser({
         start: created.start,
         expiresAt: expiresAt ?? created.expiresAt,
         expiresIn,
-        permissions: hasPermissions ? permissions : null,
+        permissions: hasPermissions ? publicPermissions : null,
+        excludeAgents: excludeAgents === true,
         pollenBudget: effectivePollenBudget ?? null,
         questPollenOnly,
         byopClientKeyId,

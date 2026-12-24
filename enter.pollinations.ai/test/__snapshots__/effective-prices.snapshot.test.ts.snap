@@ -812,15 +812,15 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "black-forest-labs/flux-3-image": {
     "cost": {
-      "completionImageTokens": 0.02532,
+      "completionImageTokens": 0.048,
     },
     "costVariants": {
       "2k": {
-        "completionImageTokens": 0.05275,
+        "completionImageTokens": 0.1,
       },
     },
     "price": {
-      "completionImageTokens": 0.02532,
+      "completionImageTokens": 0.048,
     },
   },
   "black-forest-labs/flux-3-image-klein": {
@@ -829,6 +829,19 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionImageTokens": 0.000000009,
+    },
+  },
+  "black-forest-labs/flux-3-image:openrouter": {
+    "cost": {
+      "completionImageTokens": 0.05064,
+    },
+    "costVariants": {
+      "2k": {
+        "completionImageTokens": 0.1055,
+      },
+    },
+    "price": {
+      "completionImageTokens": 0.05064,
     },
   },
   "black-forest-labs/flux-3-max": {

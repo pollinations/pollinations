@@ -579,21 +579,21 @@ describe("request-mode cost variants", () => {
 });
 
 describe("resolution cost variants", () => {
-    it("FLUX.3 quotes both launch and list prices at the cutoff in the same warm registry", () => {
-        const model = "black-forest-labs/flux-3-image";
+    it("FLUX 3.1 quotes both launch and list prices at the cutoff in the same warm registry", () => {
+        const model = "black-forest-labs/flux-3-1-image";
         const definition = getRegistryModelDefinition(model);
-        const cutoff = Date.parse("2026-10-08T15:00:00Z");
+        const cutoff = Date.parse("2027-01-01T00:00:00Z");
         const now = vi.spyOn(Date, "now");
         try {
             for (const [time, oneK, twoK] of [
-                [cutoff - 1, 0.024, 0.05],
-                [cutoff, 0.048, 0.1],
-                [cutoff + 1, 0.048, 0.1],
+                [cutoff - 1, 0.01125, 0.03],
+                [cutoff, 0.015, 0.04],
+                [cutoff + 1, 0.015, 0.04],
             ]) {
                 now.mockReturnValue(time);
                 const info = modelInfoFromDefinition(model, definition);
                 expect(Number(info.pricing.completionImageTokens)).toBeCloseTo(
-                    oneK * 1.055,
+                    oneK,
                     10,
                 );
                 expect(
@@ -601,7 +601,7 @@ describe("resolution cost variants", () => {
                         info.pricing_variants?.find(({ name }) => name === "2k")
                             ?.pricing.completionImageTokens,
                     ),
-                ).toBeCloseTo(twoK * 1.055, 10);
+                ).toBeCloseTo(twoK, 10);
                 for (const [resolution, cost] of [
                     ["1k", oneK],
                     ["2k", twoK],
@@ -611,14 +611,8 @@ describe("resolution cost variants", () => {
                         { completionImageTokens: 1 },
                         { resolution },
                     );
-                    expect(billing.cost.totalCost).toBeCloseTo(
-                        cost * 1.055,
-                        10,
-                    );
-                    expect(billing.price.totalPrice).toBeCloseTo(
-                        cost * 1.055,
-                        10,
-                    );
+                    expect(billing.cost.totalCost).toBeCloseTo(cost, 10);
+                    expect(billing.price.totalPrice).toBeCloseTo(cost, 10);
                     // In-flight requests settle the actual provider receipt,
                     // even when it differs from the catalog's current quote.
                     const receipt = bill(
@@ -626,17 +620,11 @@ describe("resolution cost variants", () => {
                         { completionImageTokens: 1 },
                         {
                             resolution,
-                            providerBilling: { units: 0.024, unitCost: 1.055 },
+                            providerBilling: { units: 0.012, unitCost: 1 },
                         },
                     );
-                    expect(receipt.cost.totalCost).toBeCloseTo(
-                        0.024 * 1.055,
-                        10,
-                    );
-                    expect(receipt.price.totalPrice).toBeCloseTo(
-                        0.024 * 1.055,
-                        10,
-                    );
+                    expect(receipt.cost.totalCost).toBeCloseTo(0.012, 10);
+                    expect(receipt.price.totalPrice).toBeCloseTo(0.012, 10);
                 }
             }
         } finally {

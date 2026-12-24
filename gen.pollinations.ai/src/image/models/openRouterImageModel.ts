@@ -923,10 +923,9 @@ export async function callOpenRouterFlux3API(
     return {
         buffer: base64ToBuffer(encodedImage),
         trackingData: {
-            actualModel: FLUX3_MODEL,
+            actualModel: `${FLUX3_MODEL}:openrouter`,
             // Our cost is OpenRouter's reported charge plus its 5.5%
-            // credit-purchase fee, so the launch discount ending needs no
-            // code change.
+            // credit-purchase fee.
             providerBilling: { units: providerCost, unitCost: 1.055 },
             usage: { completionImageTokens: 1 },
         },

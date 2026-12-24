@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-23",
+  "period_start": "2026-12-23",
+  "period_end": "2026-12-23",
+  "generated_at": "2026-12-24T06:06:53.117189+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/a537f075a5aa929d4cf995ebbdc7ec25d0a2a54dc75272184b32f9e265a331f4"
+    }
+  ],
+  "text": "repo MCP search now filters by kind and returns line citations. Polli passes replied-to messages and supported image attachments to its agent. Turns out context works better when you include it."
+}

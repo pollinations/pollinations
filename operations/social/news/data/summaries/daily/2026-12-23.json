@@ -1,0 +1,197 @@
+{
+  "date": "2026-12-23",
+  "period_start": "2026-12-23",
+  "period_end": "2026-12-23",
+  "title": "Three models join the catalog",
+  "summary": "Three new models, line-linked repo search, better Discord context, and a fair bit of work on the routes underneath.\n\nGemini Helium adds text, image, audio and video input with tools and reasoning. Seedance 2.6 Flash adds text-to-video generation and reference-video editing or extension. Riverflow 2.7 Pro adds image generation and edits with up to 10 reference images. All three use paid credit; the video API docs now list Seedance.\n\nFLUX 3.1 Image can preserve the first reference image's aspect ratio in adaptive edits. HappyWan and HappyWan Prime moved to fal as their primary route, with listed per-second rates halved through 2027-01-14 00:00 UTC; charges use fal's reported billable units and live unit price. Qwen3.7 Plus, DeepSeek V4 Pro, GLM-5.4 and Beam 1.0 received routing or reasoning changes. The FLUX.1 Schnell fallback now uses four steps, Classic text changed provider, and moss-image now allows 20 requests per minute per account.\n\nRepo MCP adds line-linked code results and a search kind filter. Polli can pass replied-to messages and supported image attachments to its agent, and now explains when a thread is blocked by its safety filter. The CLI adds `--safe` to video and 3D generation and rejects timestamped audio responses that contain no audio.",
+  "pr_count": 30,
+  "prs": [
+    {
+      "number": 21914,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 21919,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 23106,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 23252,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 23564,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 23642,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 23761,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 23773,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24013,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24015,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24026,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24029,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24050,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24055,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24058,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24060,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24063,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24070,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24076,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24102,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24108,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24113,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24117,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24120,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24124,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24125,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24127,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24136,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24137,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24138,
+      "date": "2026-12-23"
+    }
+  ],
+  "generated_at": "2026-12-24T06:06:53.117189+00:00",
+  "daily": [
+    {
+      "emoji": "🤖",
+      "title": "Gemini Helium joins",
+      "text": "`google/gemini-helium` accepts text, images, audio and video as input. It supports tools and reasoning, with a 1,048,576-token context, and uses paid credit. [Browse the model](https://enter.pollinations.ai/models?q=google/gemini-helium).",
+      "prs": [
+        23564
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Seedance 2.6 Flash video",
+      "text": "Generate 720p or 1080p video with `bytedance/seedance-2.6-flash`, or edit and extend a reference video. It supports 4–30 seconds and an optional soundtrack; it uses paid credit. [Browse the model](https://enter.pollinations.ai/models?q=bytedance/seedance-2.6-flash).",
+      "prs": [
+        24013
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Riverflow 2.7 Pro images",
+      "text": "Use `sourceful/riverflow-v2.7-pro` to generate or edit images with up to 10 references, at 1K, 2K or 4K. Adaptive aspect ratios and transparent PNG output are available; it uses paid credit. [Browse the model](https://enter.pollinations.ai/models?q=sourceful/riverflow-v2.7-pro).",
+      "prs": [
+        24015
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "FLUX adaptive image edits",
+      "text": "FLUX 3.1 Image can preserve the first reference image's aspect ratio in adaptive edits. Its output dimensions now fit the selected 1K, 2K or 4K tier. [Browse the model](https://enter.pollinations.ai/models?q=flux-3.1-image).",
+      "prs": [
+        24137
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Repo search finds the line",
+      "text": "Repo MCP code search can link a match to its exact lines in the indexed revision. When it cannot locate the passage, it falls back to a file link.",
+      "prs": [
+        21914
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Polli reads the reply",
+      "text": "Reply to a message in Discord and Polli can use that message's text and attachments as context. JPEG, PNG, WebP and GIF attachments reach the model as images, with up to 10 images per request.",
+      "prs": [
+        21919
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎯",
+      "title": "Safer CLI video and 3D",
+      "text": "Add `--safe` to `polli gen video` or `polli gen 3d` to enable safety filters, as you can with image generation. [Get the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        23252
+      ],
+      "kind": "product"
+    }
+  ],
+  "changelog": []
+}

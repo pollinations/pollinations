@@ -7,6 +7,10 @@
 /operations/infrastructure/deployment/ @ElliotEtag @voodoohop
 # Runs with write access on every issue and PR (pull_request_target).
 /apps/agents/weaver/ @ElliotEtag @voodoohop
+# Publishes apps with a write token. Bot PRs change only the catalog, so it has no owner.
+/operations/app-management/ @ElliotEtag @voodoohop
+/operations/app-management/app.json
+/shared/response-bytes.ts @ElliotEtag @voodoohop
 **/wrangler.toml @ElliotEtag @voodoohop
 **/wrangler.json @ElliotEtag @voodoohop
 **/wrangler.jsonc @ElliotEtag @voodoohop

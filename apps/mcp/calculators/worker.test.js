@@ -2856,6 +2856,22 @@ test("next_rrule_runs keeps yearly ordinals, DST folds and gaps, and skipped day
         }),
         ["2021-12-16T17:00:00Z"],
     );
+    // A skipped local date named by BYMONTHDAY yields no run and consumes no COUNT
+    // slot, matching the skipped-day handling when after is present.
+    const skippedMonthDay = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=MONTHLY;BYMONTHDAY=30;COUNT=3",
+        dtstart: "2011-11-30T09:00:00",
+        timezone: "Pacific/Apia",
+        count: 5,
+    });
+    assert.deepEqual(
+        skippedMonthDay.runs.map((run) => run.local),
+        [
+            "2011-11-30T09:00:00-10:00[Pacific/Apia]",
+            "2012-01-30T09:00:00+14:00[Pacific/Apia]",
+            "2012-03-30T09:00:00+14:00[Pacific/Apia]",
+        ],
+    );
 });
 
 test("geohash_encode matches the reference vector and sizes cells", async (t) => {

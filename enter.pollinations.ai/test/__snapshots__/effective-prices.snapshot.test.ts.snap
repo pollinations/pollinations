@@ -1488,10 +1488,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000003,
     },
     "price": {
-      "completionTextTokens": 0.0000006,
-      "promptCachedTokens": 0.000000003,
-      "promptImageTokens": 0.00000015,
-      "promptTextTokens": 0.00000015,
+      "completionTextTokens": 0.0000009,
+      "promptCachedTokens": 0.0000000045,
+      "promptImageTokens": 0.000000225,
+      "promptTextTokens": 0.000000225,
     },
   },
   "deepseek/deepseek-v4.1-flash-1017:fireworks": {
@@ -1501,9 +1501,9 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000003,
     },
     "price": {
-      "completionTextTokens": 0.0000006,
-      "promptCachedTokens": 0.000000003,
-      "promptTextTokens": 0.00000015,
+      "completionTextTokens": 0.0000009,
+      "promptCachedTokens": 0.0000000045,
+      "promptTextTokens": 0.000000225,
     },
   },
   "deepseek/deepseek-v4.1-flash-1214": {
@@ -2725,32 +2725,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "google/gemma-4-31b-it": {
     "cost": {
-      "completionTextTokens": 0.000000422,
-      "promptCachedTokens": 0.0000001477,
-      "promptImageTokens": 0.0000001477,
-      "promptTextTokens": 0.0000001477,
-    },
-    "price": {
-      "completionTextTokens": 0.000000422,
-      "promptCachedTokens": 0.0000001477,
-      "promptImageTokens": 0.0000001477,
-      "promptTextTokens": 0.0000001477,
-    },
-  },
-  "google/gemma-4-31b-it:deepinfra": {
-    "cost": {
-      "completionTextTokens": 0.0000004,
-      "promptImageTokens": 0.0000002,
-      "promptTextTokens": 0.0000002,
-    },
-    "price": {
-      "completionTextTokens": 0.0000004,
-      "promptImageTokens": 0.0000002,
-      "promptTextTokens": 0.0000002,
-    },
-  },
-  "google/gemma-4-31b-it:turbo": {
-    "cost": {
       "completionTextTokens": 0.00000034,
       "promptCachedTokens": 0.00000005,
       "promptImageTokens": 0.00000009,
@@ -2761,6 +2735,20 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptCachedTokens": 0.00000005,
       "promptImageTokens": 0.00000009,
       "promptTextTokens": 0.00000009,
+    },
+  },
+  "google/gemma-4-31b-it:openrouter:primeintellect-fp8": {
+    "cost": {
+      "completionTextTokens": 0.000000171965,
+      "promptCachedTokens": 0.000000051695,
+      "promptImageTokens": 0.000000102335,
+      "promptTextTokens": 0.000000102335,
+    },
+    "price": {
+      "completionTextTokens": 0.000000171965,
+      "promptCachedTokens": 0.000000051695,
+      "promptImageTokens": 0.000000102335,
+      "promptTextTokens": 0.000000102335,
     },
   },
   "google/lyria-3-clip-preview": {
@@ -4278,10 +4266,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000005,
     },
     "price": {
-      "completionTextTokens": 0.0000125,
-      "promptCacheWriteTokens": 0.0000025,
-      "promptCachedTokens": 0.00000025,
-      "promptTextTokens": 0.0000025,
+      "completionTextTokens": 0.00001875,
+      "promptCacheWriteTokens": 0.00000375,
+      "promptCachedTokens": 0.000000375,
+      "promptTextTokens": 0.00000375,
     },
   },
   "moonshotai/kimi-k3.1-pro-highspeed:vercel": {
@@ -4292,10 +4280,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000004,
     },
     "price": {
-      "completionTextTokens": 0.00001,
-      "promptCacheWriteTokens": 0.000002,
-      "promptCachedTokens": 0.0000001,
-      "promptTextTokens": 0.000002,
+      "completionTextTokens": 0.000015,
+      "promptCacheWriteTokens": 0.000003,
+      "promptCachedTokens": 0.00000015,
+      "promptTextTokens": 0.000003,
     },
   },
   "moonshotai/kimi-k3.1-pro:vercel": {

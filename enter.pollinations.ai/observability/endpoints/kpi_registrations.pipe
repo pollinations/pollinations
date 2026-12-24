@@ -7,7 +7,6 @@ DESCRIPTION >
     bursts). An account can be both.
 
 TOKEN tinybird_kpi_read READ
-TOKEN tinybird_read READ
 
 NODE registrations
 SQL >

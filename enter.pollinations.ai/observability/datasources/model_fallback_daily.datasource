@@ -4,7 +4,6 @@ DESCRIPTION >
     Costs are event estimates before provider credits. Paid base excludes app markup.
     Errors with a recorded cost stay separate from successful requests.
 
-TOKEN "tinybird_read" READ
 TOKEN "tinybird_grafana_read" READ
 
 SCHEMA >

@@ -27,6 +27,10 @@ import {
 } from "./models/falFallbackMediaModel.ts";
 import { callFalMiniMaxH3Image } from "./models/falMiniMaxH3Image.ts";
 import { callFalQwenImageAPI } from "./models/falQwenImageModel.ts";
+import {
+    callFlux3VercelAPI,
+    callFlux31VercelAPI,
+} from "./models/flux31VercelModel.ts";
 import { callFluxKleinAPI } from "./models/fluxKleinModel.ts";
 import { callHotshotXL } from "./models/hotshotXLModel.ts";
 import {
@@ -41,7 +45,6 @@ import { callMuseImageVercelAPI } from "./models/museImageVercelModel.ts";
 import {
     callOpenRouterFlux2MaxAPI,
     callOpenRouterFlux3API,
-    callOpenRouterFlux31API,
     callOpenRouterGeminiImageAPI,
     callOpenRouterGrokImagineImage2API,
     callOpenRouterMaiImageAPI,
@@ -73,7 +76,10 @@ import {
     callSeedream5ProAPI,
     callSeedreamAPI,
 } from "./models/seedreamReplicateModel.ts";
-import { callSeedreamVercelAPI } from "./models/seedreamVercelModel.ts";
+import {
+    callSeedream45VercelAPI,
+    callSeedreamVercelAPI,
+} from "./models/seedreamVercelModel.ts";
 import { callStabilityImage } from "./models/stabilityImageModel.ts";
 import {
     callVercelGeminiImageAPI,
@@ -1043,10 +1049,13 @@ const generateImage = async (
             return await callOpenRouterRiverflowAPI(prompt, safeParams);
 
         case "black-forest-labs/flux-3-image":
+            return await callFlux3VercelAPI(prompt, safeParams);
+
+        case "black-forest-labs/flux-3-image:openrouter":
             return await callOpenRouterFlux3API(prompt, safeParams);
 
         case "black-forest-labs/flux-3-1-image":
-            return await callOpenRouterFlux31API(prompt, safeParams);
+            return await callFlux31VercelAPI(prompt, safeParams);
 
         case "black-forest-labs/flux-3-1-image:fal":
             return await callFalFlux31Image(prompt, safeParams);
@@ -1123,6 +1132,8 @@ const generateImage = async (
             return await callSeedreamAPI(prompt, safeParams);
 
         case "bytedance/seedream-4.5":
+            return await callSeedream45VercelAPI(prompt, safeParams);
+        case "bytedance/seedream-4.5:openrouter":
             return await callOpenRouterSeedreamProAPI(prompt, safeParams);
 
         case "ideogram-ai/ideogram-vector-1":

@@ -7,6 +7,10 @@
 /operations/infrastructure/deployment/ @ElliotEtag @voodoohop
 # Runs with write access on every issue and PR (pull_request_target).
 /apps/agents/weaver/ @ElliotEtag @voodoohop
+# Publishes apps with a write token. Bot PRs change only the catalog, so it has no owner.
+/operations/app-management/ @ElliotEtag @voodoohop
+/operations/app-management/app.json
+/shared/response-bytes.ts @ElliotEtag @voodoohop
 **/wrangler.toml @ElliotEtag @voodoohop
 **/wrangler.json @ElliotEtag @voodoohop
 **/wrangler.jsonc @ElliotEtag @voodoohop
@@ -18,6 +22,10 @@
 /shared/pollen-packs.ts @ElliotEtag @voodoohop
 /packages/auth/ @ElliotEtag @voodoohop
 /enter.pollinations.ai/drizzle/ @ElliotEtag @voodoohop
+/enter.pollinations.ai/scripts/check-fraud-bans.mjs @ElliotEtag @voodoohop
+/enter.pollinations.ai/scripts/sync-github-usernames.mjs @ElliotEtag @voodoohop
+/operations/data-sync/append-d1-snapshot.mjs @ElliotEtag @voodoohop
+/operations/data-sync/d1-to-tinybird.sh @ElliotEtag @voodoohop
 /enter.pollinations.ai/src/api.ts @ElliotEtag @voodoohop
 /enter.pollinations.ai/src/auth.ts @ElliotEtag @voodoohop
 /enter.pollinations.ai/src/frontend-api.ts @ElliotEtag @voodoohop

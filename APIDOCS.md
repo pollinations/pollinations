@@ -860,7 +860,7 @@ Media models that advertise this endpoint in `/models` also accept text prompts.
 | `input` * | `string` \| `any`[] | — |
 | `instructions` | `any` | — |
 | `reasoning` | `object` \| `null` | — |
-| `max_output_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models and Qwen 3.7 Flash apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. A response that reaches the limit returns status incomplete with reason max_output_tokens, even with no text, and is billed from reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns 400 output_token_limit_exceeded without charge. |
+| `max_output_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. A response that reaches the limit returns status incomplete with reason max_output_tokens, even with no text, and is billed from reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns 400 output_token_limit_exceeded without charge. |
 | `max_tool_calls` | `integer` \| `null` | — |
 | `stream` | `boolean` | default: `false` |
 | `stream_options` | `object` \| `null` | — |
@@ -1078,7 +1078,7 @@ Browse all available models and their capabilities at [`/image/models`](https://
 | `output_format` | `query` | `"png"` \| `"webp"` \| `"gif"` | Animated GIF generation is supported by GPT Image 2.6 Flare and Sunburst. WebP is supported by Flare. |
 | `frame_count` | `query` | `integer` | Required for GIF output; 2 to 16 frames. · range: `2…16` |
 | `frame_duration_ms` | `query` | `integer` | Required for GIF output; 20 to 2000 ms per frame, with a 10-second total duration limit. · range: `20…2000` |
-| `background` | `query` | `"auto"` \| `"opaque"` \| `"transparent"` | GPT Image background mode; GIF cannot have a transparent background. |
+| `background` | `query` | `"auto"` \| `"opaque"` \| `"transparent"` | `transparent` is the same as `transparent=true`; GIF cannot have a transparent background. `auto` and `opaque` apply to GPT Image. |
 | `resolution` | `query` | enum (8) — `"1k"`, `"2k"`, `"360p"`, … | Output resolution for image and video models that advertise `resolutions` in `/models`. The first advertised resolution is the default; requested tiers bill at their listed rate. |
 | `task_type` | `query` | `"auto"` \| `"reference"` \| `"edit"` \| `"extend"` | How to use the reference media. Each model lists the values it accepts in `video_tasks` on `/video/models`; other values and models are rejected. `auto` (default) lets the model decide. `reference` makes a new clip guided by the media and needs at least one `reference_images`, `reference_videos` or `reference_audios` URL. `edit` changes the first reference video and follows its motion; the model description says how long the output is. `extend` continues the first reference video. Some models read `duration` as the length of the new part, others as the total length; the model description says which, and whether extend returns the whole clip or only the new part. Input video seconds are billed where the provider bills them. |
 
@@ -1247,7 +1247,7 @@ Browse all available models and their `video_capabilities` at [`/image/models`](
 | `output_format` | `query` | `"png"` \| `"webp"` \| `"gif"` | Animated GIF generation is supported by GPT Image 2.6 Flare and Sunburst. WebP is supported by Flare. |
 | `frame_count` | `query` | `integer` | Required for GIF output; 2 to 16 frames. · range: `2…16` |
 | `frame_duration_ms` | `query` | `integer` | Required for GIF output; 20 to 2000 ms per frame, with a 10-second total duration limit. · range: `20…2000` |
-| `background` | `query` | `"auto"` \| `"opaque"` \| `"transparent"` | GPT Image background mode; GIF cannot have a transparent background. |
+| `background` | `query` | `"auto"` \| `"opaque"` \| `"transparent"` | `transparent` is the same as `transparent=true`; GIF cannot have a transparent background. `auto` and `opaque` apply to GPT Image. |
 | `resolution` | `query` | enum (8) — `"1k"`, `"2k"`, `"360p"`, … | Output resolution for image and video models that advertise `resolutions` in `/models`. The first advertised resolution is the default; requested tiers bill at their listed rate. |
 | `duration` | `query` | `integer` | Video duration in seconds. Only applies to video models. Community models may omit this if the provider reports generated seconds; billing prefers reported duration and otherwise uses this value. `google/gemini-omni-1.2-flash`: 3-15s, or 3-10s with a start and end frame. `veo`: 4, 6, or 8s. `seedance-pro`: 2-10s. `seedance-2.0`: 4-15s. With `reference_videos` and an adaptive aspect ratio, omit `duration` to let Replicate choose the length. Each reported output second is billed at the video-input rate. Mini: 4-10s; Fast: 4-5s. `seedance-2.5`: exactly 4s; with `reference_videos` (edit, extension or motion transfer) and `aspectRatio` unset or `adaptive`, omit `duration` or pass 4; the model picks the output length (up to 30s), and each output second is billed at the video-input rate. `minimax-h3`: exactly 5s. `minimax/minimax-h3-max` and `minimax/minimax-h3-max-turbo`: 5, 10, or 15s. `wan`: 5, 10, or 15s. `wan-3.0`: 2-15s. `black-forest-labs/flux-3-max` and `black-forest-labs/flux-3.1-video`: 5-20s. `meta/muse-video-2`: 4-30s. `seedance-2.6` and `bytedance/seedance-2.6-flash`: 4-30s; with `reference_videos` and no `duration`, the model chooses the length. `mirelo/sfx-2.0`: 1-120s of the source video, 120 by default. · range: `1…120` |
 | `aspectRatio` | `query` | `string` | Aspect ratio. For `bytedance/seedream-5.0-flash`, overrides width/height; `adaptive` lets the provider choose. For video models, if not set, determined by explicit width/height; `veo`, `google/gemini-omni-1.2-flash`, `seedance-2.5`, `minimax/minimax-h3-max`, and `minimax/minimax-h3-max-turbo` otherwise default to `16:9`. With `reference_videos`, `seedance-2.0` defaults to `adaptive` when `aspectRatio`, `width`, `height`, and `duration` are all omitted. With `reference_videos`, `seedance-2.5` defaults to `adaptive` to edit or extend the video, and the model picks the length (see `duration`). Most video models support `16:9` or `9:16`; `minimax-h3` supports only `16:9`, while `minimax/minimax-h3-max` and `minimax/minimax-h3-max-turbo` also support `21:9`, `4:3`, `1:1`, and `3:4`. `black-forest-labs/flux-3-max` supports `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, and `9:16`; `meta/muse-video-2`, `seedance-2.6`, and `bytedance/seedance-2.6-flash` support the same ratios (`adaptive` lets the Seedance models follow their reference video); `black-forest-labs/flux-3.1-video` also supports `2:1` and `9:21`. `kwaivgi/kling-v4.0-flash` supports the same ratios for text-to-video. Image-to-video follows the aspect ratio of the start frame. |
@@ -1960,6 +1960,8 @@ Each model has one rollup row (`is_rollup` 1) counting the final outcome of ever
 
 Cached for 60 seconds per window and traffic scope.
 
+Requests to /models/status with minutes > 1440 and all /stats/weekly_health_stats requests share a limit of 5 per minute per IPv4 address or IPv6 /64 at each edge location.
+
 ⚙️ **Parameters**
 
 | Param | In | Type | Description |
@@ -2004,6 +2006,8 @@ Anonymous, read-only platform statistics: the response of a public Tinybird pipe
 Pipes and their params: `weekly_health_stats` (`weeks_back` 1-12, `start_date` YYYY-MM-DD), `app_top_weekly` (`limit` 1-255), `app_directory_public` (`category`, `platform`, `limit` 1-5000). Other params are ignored; invalid values return 400.
 
 Successful responses are cached for 5 minutes.
+
+Requests to /models/status with minutes > 1440 and all /stats/weekly_health_stats requests share a limit of 5 per minute per IPv4 address or IPv6 /64 at each edge location.
 
 ⚙️ **Parameters**
 

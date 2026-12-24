@@ -1,6 +1,6 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
 import type { FallbackMap } from "./merge-fallbacks";
-import { perMillion } from "./price-helpers";
+import { flux31VideoCost, perMillion } from "./price-helpers";
 
 /**
  * Fallback routes for the image catalog, keyed by the model they serve and
@@ -20,10 +20,29 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "alibaba/happywan": {
-        "alibaba/happywan:fal": { provider: "fal", paidOnly: true },
+        "alibaba/happywan:replicate": {
+            provider: "replicate",
+            paidOnly: true,
+            // Replicate has no discount. It reports billed seconds at the output
+            // resolution, including reference video.
+            cost: { completionVideoSeconds: 0.05 },
+            costVariants: {
+                "720p": { completionVideoSeconds: 0.1 },
+                "1080p": { completionVideoSeconds: 0.2 },
+            },
+        },
     },
     "alibaba/happywan-prime": {
-        "alibaba/happywan-prime:fal": { provider: "fal", paidOnly: true },
+        "alibaba/happywan-prime:replicate": {
+            provider: "replicate",
+            paidOnly: true,
+            // Reference video is weighted at 60% of the output rate.
+            cost: { completionVideoSeconds: 0.068 },
+            costVariants: {
+                "720p": { completionVideoSeconds: 0.14 },
+                "1080p": { completionVideoSeconds: 0.28 },
+            },
+        },
     },
     "prunaai/p-video": {
         "prunaai/p-video:replicate": { provider: "replicate", paidOnly: true },
@@ -86,16 +105,15 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "black-forest-labs/flux-3.1-video": {
-        // OpenRouter high-tier launch rates plus its 5.5% fee (2026-12-09);
-        // list is double.
+        // OpenRouter high-tier list rates plus its 5.5% fee (2026-12-23).
         "black-forest-labs/flux-3.1-video:openrouter": {
             provider: "openrouter",
             paidOnly: true,
-            cost: { completionVideoSeconds: 0.06 * 1.055 },
+            cost: flux31VideoCost(0.12 * 1.055),
             costVariants: {
-                "1080p": { completionVideoSeconds: 0.11 * 1.055 },
-                reference: { completionVideoSeconds: 0.065 * 1.055 },
-                "1080p_reference": { completionVideoSeconds: 0.115 * 1.055 },
+                "1080p": flux31VideoCost(0.22 * 1.055),
+                reference: flux31VideoCost(0.13 * 1.055),
+                "1080p_reference": flux31VideoCost(0.23 * 1.055),
             },
         },
     },
@@ -180,6 +198,15 @@ export const IMAGE_FALLBACKS = {
             },
         },
     },
+    "bytedance/seedream-4.5": {
+        "bytedance/seedream-4.5:openrouter": {
+            // Same ByteDance host and rate plus OpenRouter's 5.5% credit fee.
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-24").getTime(),
+            cost: { completionImageTokens: 0.04 * 1.055 },
+        },
+    },
     "bytedance/seedream-5.0-pro": {
         "bytedance/seedream-5.0-pro:replicate": {
             provider: "replicate",
@@ -205,6 +232,9 @@ export const IMAGE_FALLBACKS = {
             addedDate: new Date("2026-12-18").getTime(),
             // Pinned to Vertex, unlike the AI Studio primary, at Google list
             // rates, verified 2026-12-18.
+            // The gateway drops `background` and returns an opaque PNG
+            // (2026-12-24).
+            supportsTransparency: false,
         },
     },
     "google/gemini-nano-banana-2.1": {
@@ -302,16 +332,21 @@ export const IMAGE_FALLBACKS = {
             cost: {},
         },
     },
+    "black-forest-labs/flux-3-image": {
+        "black-forest-labs/flux-3-image:openrouter": {
+            // Same BFL host and rates plus OpenRouter's 5.5% credit fee.
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-24").getTime(),
+            cost: { completionImageTokens: 0.048 * 1.055 },
+            costVariants: { "2k": { completionImageTokens: 0.1 * 1.055 } },
+        },
+    },
     "black-forest-labs/flux-3-1-image": {
         "black-forest-labs/flux-3-1-image:fal": {
+            // fal lists the same rates; its receipts set our cost.
             provider: "fal",
             paidOnly: true,
-            // fal receipts set provider cost. Customers keep the OpenRouter quote.
-            cost: { completionImageTokens: 0.015 },
-            costVariants: {
-                "2k": { completionImageTokens: 0.04 },
-                "4k": { completionImageTokens: 0.11 },
-            },
         },
     },
     "black-forest-labs/flux.1-kontext-pro": {
@@ -526,9 +561,9 @@ export const IMAGE_FALLBACKS = {
             provider: "deepinfra",
             paidOnly: true,
             addedDate: new Date("2026-09-01").getTime(),
-            // Per 1024² image; the handler records DeepInfra's reported
-            // charge, which scales with image area.
-            cost: { completionImageTokens: 0.0005 },
+            // Per 1024² image at 4 steps; the handler records DeepInfra's
+            // reported charge, which scales with image area.
+            cost: { completionImageTokens: 0.002 },
         },
     },
     "krea/krea-2-medium": {

@@ -743,7 +743,7 @@ describe("static provider fallbacks", () => {
         );
     });
 
-    it.each(["qwen/qwen3.7-flash", "qwen/qwen3.8-flash", "qwen/qwen3.8-max"])(
+    it.each(["qwen/qwen3.8-flash", "qwen/qwen3.8-max"])(
         "preserves direct Responses support for %s",
         (model) => {
             const request = {
@@ -775,7 +775,7 @@ describe("static provider fallbacks", () => {
         const primary = TEXT_SERVICES[model];
         const fallback = TEXT_SERVICES["moonshotai/kimi-k2.6:deepinfra"];
         expect(primary.fallbacks).toEqual(["moonshotai/kimi-k2.6:deepinfra"]);
-        expect(primary.priceMultiplier).toBe(1);
+        expect(primary.priceMultiplier).toBe(0.75);
         const billed = calculateUsageBilling({
             model,
             usage: {
@@ -788,7 +788,7 @@ describe("static provider fallbacks", () => {
             quotedBy: primary,
         });
         expect(billed.cost.totalCost).toBeCloseTo(0.0001905, 12);
-        expect(billed.price.totalPrice).toBe(0.0002277);
+        expect(billed.price.totalPrice).toBe(0.00017078);
     });
 
     it("keeps Mistral Large on Azure and bills its Bedrock fallback at the public quote", () => {
@@ -1525,13 +1525,13 @@ describe("static provider fallbacks", () => {
         const fallback = TEXT_SERVICES[route];
         expect(primary).toMatchObject({
             paidOnly: true,
-            priceMultiplier: 1,
+            priceMultiplier: 0.75,
             fallbacks: [route],
         });
         expect(fallback).toMatchObject({
             provider: "openrouter",
             paidOnly: true,
-            priceMultiplier: 1,
+            priceMultiplier: 0.75,
             hidden: true,
             fallbackOnly: true,
         });
@@ -1546,7 +1546,7 @@ describe("static provider fallbacks", () => {
             quotedBy: primary,
         });
         expect(billed.cost.totalCost).toBeCloseTo(0.00009706, 12);
-        expect(billed.price.totalPrice).toBe(0.000091);
+        expect(billed.price.totalPrice).toBe(0.00006825);
     });
 
     it("prices Claude Haiku 5.5 on AWS exactly as on Anthropic, including the long-context tier", () => {
@@ -1643,17 +1643,17 @@ describe("static provider fallbacks", () => {
         expect(billed.price.totalPrice).toBe(0.0047475);
     });
 
-    it("prices Muse Wonder on Vercel at base rates and quotes the OpenRouter primary with its fee", () => {
+    it("quotes Muse Wonder at Vercel base rates and absorbs the OpenRouter fee on fallback", () => {
         const primary = TEXT_SERVICES["meta/muse-wonder-1.0"];
-        const fallback = TEXT_SERVICES["meta/muse-wonder-1.0:vercel"];
+        const fallback = TEXT_SERVICES["meta/muse-wonder-1.0:openrouter:meta"];
         expect(primary).toMatchObject({
-            provider: "openrouter",
+            provider: "vercel",
             paidOnly: true,
             aliases: [],
-            fallbacks: ["meta/muse-wonder-1.0:vercel"],
+            fallbacks: ["meta/muse-wonder-1.0:openrouter:meta"],
         });
         expect(fallback).toMatchObject({
-            provider: "vercel",
+            provider: "openrouter",
             paidOnly: true,
             hidden: true,
             fallbackOnly: true,
@@ -1661,21 +1661,24 @@ describe("static provider fallbacks", () => {
             tools: true,
         });
         expect(findModelByName("meta/muse-wonder-1.0")?.config()).toMatchObject(
-            { provider: "openrouter", model: "meta/muse-wonder" },
+            {
+                "custom-host": "https://ai-gateway.vercel.sh/v1",
+                model: "meta/muse-wonder-1.0",
+            },
         );
         expect(
-            findModelByName("meta/muse-wonder-1.0:vercel")?.config(),
-        ).toMatchObject({ model: "meta/muse-wonder-1.0" });
+            findModelByName("meta/muse-wonder-1.0:openrouter:meta")?.config(),
+        ).toMatchObject({ provider: "openrouter", model: "meta/muse-wonder" });
         const billing = calculateUsageBilling({
             model: "meta/muse-wonder-1.0",
             usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
             servedBy: fallback,
             quotedBy: primary,
         });
-        // Vercel base rates ($4 in, $20 out per 1M) set the cost; the
-        // OpenRouter quote ($4.22 in, $21.10 out) sets the price.
-        expect(billing.cost.totalCost).toBeCloseTo(0.024, 12);
-        expect(billing.price.totalPrice).toBeCloseTo(0.02532, 12);
+        // OpenRouter ($4.22 in, $21.10 out per 1M) sets the cost; the Vercel
+        // quote ($4 in, $20 out) sets the price.
+        expect(billing.cost.totalCost).toBeCloseTo(0.02532, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.024, 12);
         expect(
             supportsTextFallbackRequest(fallback, {
                 messages: [{ role: "user", content: "hi" }],
@@ -2185,11 +2188,11 @@ describe("static provider fallbacks", () => {
         expect(TEXT_SERVICES["x-ai/grok-4.6:aws"].priceMultiplier).toBe(1);
 
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"].cost).toMatchObject({
-            promptTextTokens: (0.06 / 1_000_000) * 1.055,
-            promptCachedTokens: (0.01632 / 1_000_000) * 1.055,
-            promptImageTokens: (0.06 / 1_000_000) * 1.055,
-            promptVideoTokens: (0.06 / 1_000_000) * 1.055,
-            completionTextTokens: (1.25 / 1_000_000) * 1.055,
+            promptTextTokens: (0.075 / 1_000_000) * 1.055,
+            promptCachedTokens: (0.0204 / 1_000_000) * 1.055,
+            promptImageTokens: (0.075 / 1_000_000) * 1.055,
+            promptVideoTokens: (0.075 / 1_000_000) * 1.055,
+            completionTextTokens: (1.56 / 1_000_000) * 1.055,
         });
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"]).not.toHaveProperty(
             "fallbacks",

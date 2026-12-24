@@ -25,14 +25,20 @@ jobs:
   remove:
     if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
     timeout-minutes: 5
     steps:
       - name: Generate Pollinations AI token
         id: token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        # v3.5.0 reads INPUT_PERMISSION-* but omits advisories from action.yml.
+        env:
+          INPUT_PERMISSION-REPOSITORY-ADVISORIES: write
         with:
-          app-id: ${{ secrets.POLLY_BOT_APP_ID }}
-          private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.POLLINATIONS_APP_CLIENT_ID }}
+          # If the advisory input is ignored, limit the token to metadata.
+          permission-metadata: read
 
       - name: Remove collaborators from published advisories
         env:

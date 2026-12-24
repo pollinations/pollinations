@@ -1488,10 +1488,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000003,
     },
     "price": {
-      "completionTextTokens": 0.0000006,
-      "promptCachedTokens": 0.000000003,
-      "promptImageTokens": 0.00000015,
-      "promptTextTokens": 0.00000015,
+      "completionTextTokens": 0.0000009,
+      "promptCachedTokens": 0.0000000045,
+      "promptImageTokens": 0.000000225,
+      "promptTextTokens": 0.000000225,
     },
   },
   "deepseek/deepseek-v4.1-flash-1017:fireworks": {
@@ -1501,9 +1501,9 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000003,
     },
     "price": {
-      "completionTextTokens": 0.0000006,
-      "promptCachedTokens": 0.000000003,
-      "promptTextTokens": 0.00000015,
+      "completionTextTokens": 0.0000009,
+      "promptCachedTokens": 0.0000000045,
+      "promptTextTokens": 0.000000225,
     },
   },
   "deepseek/deepseek-v4.1-flash-1214": {

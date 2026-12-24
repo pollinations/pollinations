@@ -1937,7 +1937,7 @@ describe("static provider fallbacks", () => {
             },
         });
         expect(billing.cost.totalCost).toBeCloseTo(0.0001713, 12);
-        expect(billing.price.totalPrice).toBeCloseTo(0.00008565, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.00012848, 12);
     });
 
     it("records DeepSeek Flash 1017's Fireworks fallback at its Fireworks cost and the unchanged primary quote", () => {
@@ -1954,7 +1954,7 @@ describe("static provider fallbacks", () => {
             },
         });
         expect(billing.cost.totalCost).toBeCloseTo(0.000546, 12);
-        expect(billing.price.totalPrice).toBeCloseTo(0.000273, 8);
+        expect(billing.price.totalPrice).toBeCloseTo(0.0004095, 12);
     });
 
     it("keeps the Azure gpt-5.4-mini quote when OpenAI serves it", () => {

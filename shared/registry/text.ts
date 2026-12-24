@@ -1598,8 +1598,7 @@ const TEXT_BASE_SERVICES = {
         publisher: "DeepSeek",
         category: "text",
         addedDate: new Date("2026-10-18").getTime(),
-        // 0.5x matches the output price of the Azure V4.1 Flash route.
-        priceMultiplier: 0.5,
+        priceMultiplier: 0.75,
         paidOnly: false,
         perUserRpm: 60,
         // Azure Sweden Central Global Standard Flash1017 meters (2026-11-01).

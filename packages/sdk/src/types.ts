@@ -1460,6 +1460,18 @@ export type ModelKind =
     | "3d"
     | "embeddings";
 
+/** Optional server-side model catalog filters. */
+export interface ModelListOptions extends RequestOptions {
+    source?: "official" | "community";
+    free?: boolean;
+    reliability?: "reliable" | "all";
+    query?: string;
+    capabilities?: ModelCapability[];
+    agent?: boolean;
+    minSuccessRate?: number;
+    limit?: number;
+}
+
 export interface ModelStatusOptions extends RequestOptions {
     traffic?: "all" | "regular";
     minutes?: number;

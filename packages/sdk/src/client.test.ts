@@ -3424,3 +3424,37 @@ it("forwards the video reference on synchronous and asynchronous audio GETs", as
         );
     }
 });
+
+it("forwards documented model catalog filters and abort signals", async () => {
+    const client = newClient();
+    fetchMock.mockImplementation(async () => makeResponse([]));
+    const controller = new AbortController();
+    const filters = {
+        source: "official" as const,
+        free: false,
+        reliability: "all" as const,
+        query: "audio model",
+        capabilities: ["reasoning" as const, "tool_calling" as const],
+        agent: false,
+        minSuccessRate: 0,
+        limit: 5,
+    };
+    await client.models("text", { ...filters, signal: controller.signal });
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.pathname).toBe("/text/models");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+        source: "official",
+        free: "false",
+        reliability: "all",
+        query: "audio model",
+        capabilities: "reasoning,tool_calling",
+        agent: "false",
+        min_success_rate: "0",
+        limit: "5",
+    });
+    configure({ apiKey: "sk_test", baseUrl: "https://example.test" });
+    await getModels(undefined, { free: true });
+    expect(new URL(fetchMock.mock.calls[1][0]).searchParams.get("free")).toBe(
+        "true",
+    );
+});

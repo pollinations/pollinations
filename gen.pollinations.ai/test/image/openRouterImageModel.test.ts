@@ -1310,10 +1310,9 @@ describe("OpenRouter Seedream 4.5 Pro", () => {
         });
         expect(result.buffer).toEqual(PNG);
         expect(result.trackingData).toEqual({
-            actualModel: "bytedance/seedream-4.5",
+            actualModel: "bytedance/seedream-4.5:openrouter",
             usage: {
                 completionImageTokens: 1,
-                totalTokenCount: 1,
             },
         });
     });

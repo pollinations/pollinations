@@ -1275,6 +1275,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "bytedance/seedream-4.5": {
     "cost": {
+      "completionImageTokens": 0.04,
+    },
+    "price": {
+      "completionImageTokens": 0.04,
+    },
+  },
+  "bytedance/seedream-4.5:openrouter": {
+    "cost": {
       "completionImageTokens": 0.0422,
     },
     "price": {

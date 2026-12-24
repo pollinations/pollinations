@@ -74,7 +74,7 @@ type SeedreamProAspectRatio = (typeof SEEDREAM_PRO_ASPECT_RATIOS)[number];
 // Seed rejects normalized 2K landscape/portrait dimensions below 3,686,400px.
 // These are its canonical 2K presets and preserve the previous route's output
 // ratios without silently promoting every non-square request to 4K.
-const SEEDREAM_PRO_2K_SIZES: Record<SeedreamProAspectRatio, string> = {
+export const SEEDREAM_PRO_2K_SIZES: Record<SeedreamProAspectRatio, string> = {
     "1:1": "2048x2048",
     "4:3": "2304x1728",
     "3:4": "1728x2304",
@@ -312,7 +312,7 @@ function resolveGeminiReasoningEffort(
     return safeParams.reasoning === "fast" ? "low" : "high";
 }
 
-function resolveSeedreamProAspectRatio(
+export function resolveSeedreamProAspectRatio(
     safeParams: ImageParams,
     referenceDimensions?: { width: number; height: number },
 ): SeedreamProAspectRatio | "auto" {
@@ -413,11 +413,8 @@ export async function callOpenRouterSeedreamProAPI(
     return {
         buffer: base64ToBuffer(encodedImage),
         trackingData: {
-            actualModel: "bytedance/seedream-4.5",
-            usage: {
-                completionImageTokens: 1,
-                totalTokenCount: 1,
-            },
+            actualModel: "bytedance/seedream-4.5:openrouter",
+            usage: { completionImageTokens: 1 },
         },
     };
 }

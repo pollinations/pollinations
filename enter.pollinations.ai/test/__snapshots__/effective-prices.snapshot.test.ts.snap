@@ -4101,12 +4101,12 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "mistralai/mistral-small-3.2": {
     "cost": {
-      "completionTextTokens": 0.000000211,
-      "promptTextTokens": 0.000000079125,
+      "completionTextTokens": 0.0000001688,
+      "promptTextTokens": 0.0000000633,
     },
     "price": {
-      "completionTextTokens": 0.000000211,
-      "promptTextTokens": 0.000000079125,
+      "completionTextTokens": 0.0000001688,
+      "promptTextTokens": 0.0000000633,
     },
   },
   "mistralai/mistral-small-3.2:deepinfra": {

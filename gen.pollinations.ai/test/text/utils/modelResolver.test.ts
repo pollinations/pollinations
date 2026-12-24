@@ -1601,9 +1601,9 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toBeUndefined();
     });
 
-    it("pins Muse Wonder to Meta on OpenRouter", () => {
+    it("pins the Muse Wonder fallback to Meta on OpenRouter", () => {
         const result = resolveModelConfig(messages, {
-            model: "meta/muse-wonder-1.0",
+            model: "meta/muse-wonder-1.0:openrouter:meta",
         });
 
         expect(result.options.model).toBe("meta/muse-wonder");

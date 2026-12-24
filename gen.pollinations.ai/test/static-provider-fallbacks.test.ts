@@ -1643,17 +1643,17 @@ describe("static provider fallbacks", () => {
         expect(billed.price.totalPrice).toBe(0.0047475);
     });
 
-    it("prices Muse Wonder on Vercel at base rates and quotes the OpenRouter primary with its fee", () => {
+    it("quotes Muse Wonder at Vercel base rates and absorbs the OpenRouter fee on fallback", () => {
         const primary = TEXT_SERVICES["meta/muse-wonder-1.0"];
-        const fallback = TEXT_SERVICES["meta/muse-wonder-1.0:vercel"];
+        const fallback = TEXT_SERVICES["meta/muse-wonder-1.0:openrouter:meta"];
         expect(primary).toMatchObject({
-            provider: "openrouter",
+            provider: "vercel",
             paidOnly: true,
             aliases: [],
-            fallbacks: ["meta/muse-wonder-1.0:vercel"],
+            fallbacks: ["meta/muse-wonder-1.0:openrouter:meta"],
         });
         expect(fallback).toMatchObject({
-            provider: "vercel",
+            provider: "openrouter",
             paidOnly: true,
             hidden: true,
             fallbackOnly: true,
@@ -1661,21 +1661,24 @@ describe("static provider fallbacks", () => {
             tools: true,
         });
         expect(findModelByName("meta/muse-wonder-1.0")?.config()).toMatchObject(
-            { provider: "openrouter", model: "meta/muse-wonder" },
+            {
+                "custom-host": "https://ai-gateway.vercel.sh/v1",
+                model: "meta/muse-wonder-1.0",
+            },
         );
         expect(
-            findModelByName("meta/muse-wonder-1.0:vercel")?.config(),
-        ).toMatchObject({ model: "meta/muse-wonder-1.0" });
+            findModelByName("meta/muse-wonder-1.0:openrouter:meta")?.config(),
+        ).toMatchObject({ provider: "openrouter", model: "meta/muse-wonder" });
         const billing = calculateUsageBilling({
             model: "meta/muse-wonder-1.0",
             usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
             servedBy: fallback,
             quotedBy: primary,
         });
-        // Vercel base rates ($4 in, $20 out per 1M) set the cost; the
-        // OpenRouter quote ($4.22 in, $21.10 out) sets the price.
-        expect(billing.cost.totalCost).toBeCloseTo(0.024, 12);
-        expect(billing.price.totalPrice).toBeCloseTo(0.02532, 12);
+        // OpenRouter ($4.22 in, $21.10 out per 1M) sets the cost; the Vercel
+        // quote ($4 in, $20 out) sets the price.
+        expect(billing.cost.totalCost).toBeCloseTo(0.02532, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.024, 12);
         expect(
             supportsTextFallbackRequest(fallback, {
                 messages: [{ role: "user", content: "hi" }],

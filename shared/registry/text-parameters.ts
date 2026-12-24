@@ -407,11 +407,10 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
     ],
     // Vercel catalog parameters (2026-10-12): no top_p, top_k, or
-    // repetition_penalty.
+    // repetition_penalty. Meta accepts stop but ignores it (2026-12-24).
     vercelMuseWonder: [
         ...TOOL_CHAT,
         "temperature",
-        "stop",
         "structured_outputs",
         "reasoning",
         "include_reasoning",

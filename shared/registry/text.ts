@@ -1073,9 +1073,13 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            promptTextTokens: perMillion(0.075) * 1.055,
-            completionTextTokens: perMillion(0.2) * 1.055,
+            // OpenRouter bills DeepInfra's flex rate (receipts, 2026-12-24)
+            // plus the 5.5% credit fee. It may bill the standard rate instead,
+            // so the receipt settles the debit.
+            promptTextTokens: perMillion(0.06) * 1.055,
+            completionTextTokens: perMillion(0.16) * 1.055,
         },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "Mistral Small 3.2",
         description:
             "Give instructions in plain language to call a function, such as looking up a record.",

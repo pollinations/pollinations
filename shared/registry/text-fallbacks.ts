@@ -1097,8 +1097,8 @@ export const TEXT_FALLBACKS = {
             // This bypasses OpenRouter but deliberately keeps DeepInfra as the
             // inference provider, so it covers gateway/transport failures, not
             // a DeepInfra-wide outage or rate limit.
-            // Direct DeepInfra is $0.075/M input and $0.20/M output,
-            // without the OpenRouter credit fee in the public quote.
+            // Direct DeepInfra is $0.075/M input and $0.20/M output, above the
+            // public quote, which follows OpenRouter's flex rate.
             cost: {
                 promptTextTokens: perMillion(0.075),
                 completionTextTokens: perMillion(0.2),

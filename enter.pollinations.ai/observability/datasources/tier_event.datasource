@@ -1,4 +1,3 @@
-TOKEN tinybird_ingest APPEND
 
 DESCRIPTION >
     Tier events for tracking tier refills, changes, and user registrations

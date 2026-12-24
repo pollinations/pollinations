@@ -1,5 +1,4 @@
 TOKEN scoring_snapshot_append APPEND
-TOKEN tinybird_read READ
 
 DESCRIPTION >
     Periodic snapshots of user tier scoring metrics. Each row captures

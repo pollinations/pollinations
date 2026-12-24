@@ -5,7 +5,6 @@ DESCRIPTION >
     A week that has not finished yet returns null.
 
 TOKEN tinybird_kpi_read READ
-TOKEN tinybird_read READ
 
 NODE cohort_base
 SQL >

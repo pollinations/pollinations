@@ -7,7 +7,6 @@ DESCRIPTION >
     there. Migrating instead of rebuilding keeps the deployment within
     Tinybird's populate memory limit.
 
-TOKEN "tinybird_read" READ
 TOKEN "tinybird_grafana_read" READ
 TOKEN "tinybird_developer_read" READ
 

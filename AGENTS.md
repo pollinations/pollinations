@@ -131,7 +131,7 @@ curl "http://localhost:8788/v1/chat/completions" -H "Authorization: Bearer $TOKE
 ## Production D1 Query Safety (CRITICAL)
 
 - **Agents never query production D1.** One slow read can stall Enter, Gen, Media and Infra Watch. This covers Wrangler, the dashboard, REST, MCP, remote bindings, scripts, aliases and wrappers. The [hook](.claude/hooks/prod-d1-guard.mjs) only sees shell commands. Never work around it, broaden credentials or reauthorize Wrangler to restore missing D1 scopes.
-- **Start with read-only Tinybird** (`pollinations_enter`). With existing access, use [tb-prod.sh](enter.pollinations.ai/observability/scripts/tb-prod.sh). Select only necessary fields. Use `current_d1_user` for balances and bans, `current_d1_account` for linked identities, `current_d1_apikey` for key metadata, `current_d1_session` for sessions and `current_d1_community_model` for models. Raw `d1_*` tables include older and incomplete snapshots.
+- **Start with read-only Tinybird** (`pollinations_enter`). Use [tb-prod.sh](enter.pollinations.ai/observability/scripts/tb-prod.sh) with a read-only `TINYBIRD_PROD_SQL_READ_TOKEN` from your secret manager. The developer reader covers only generation events and hourly usage. Account and reward lookups require separately authorized access. Select only necessary fields. Use `current_d1_user` for balances and bans, `current_d1_account` for linked identities, `current_d1_apikey` for key metadata, `current_d1_session` for sessions and `current_d1_community_model` for models. Raw `d1_*` tables include older and incomplete snapshots.
 - Check and report `max(synced_at)` in UTC for each snapshot used. The [sync](.github/workflows/data-sync-d1-tinybird.yml) runs every four hours, one table at a time. Timestamps mark export starts. Tables can disagree or lag longer. For claimed rewards use `quest_reward FINAL` filtered to production and non-null `claimed_at`. It cannot verify pending grants.
 - If access or fields are missing, the snapshot is too old, or the decision requires live state, report the gap to a maintainer. Never trigger a fresh export to fill it. Use local D1 for development and reviewed CI for staging when direct access is unavailable. Avoid production dev modes such as Enter’s `dev:production` that connect local code to real data.
 - **Human maintainers only** may run a live support or incident check with isolated access. Announce and audit each use. Run one read-only `SELECT` for one known record or account using equality on an indexed column such as a primary key, `user.email` or `apikey.user_id`. Select only the columns needed. For non-unique keys, use the smallest `LIMIT` needed for the check. Never batch, loop, run production queries in parallel, or retry on overload. Writes follow the existing production approval and migration rules.
@@ -141,7 +141,7 @@ curl "http://localhost:8788/v1/chat/completions" -H "Authorization: Bearer $TOKE
 
 ## Tinybird Deployment Safety (CRITICAL)
 
-- Two workspaces: `pollinations_enter` (prod) and `pollinations_enter_staging` (staging + dev + local). Pipes and datasources must be deployed to **both** — no CI auto-deploy yet, tracked in #11127.
+- Two workspaces: `pollinations_enter` (prod) and `pollinations_enter_staging` (staging + dev + local). Pipes and datasources must be deployed to **both** — no CI auto-deploy yet.
 - Use the Tinybird **Forward CLI** as `tb` (not Classic) from `enter.pollinations.ai/observability`, always with `--cloud` (otherwise it hits Tinybird Local/Docker).
 - Do not rely on `.tinyb` for workspace selection. Always pass an explicit workspace-scoped `TB_TOKEN` with `WORKSPACE:DEPLOY` and `--host https://api.europe-west2.gcp.tinybird.co`; never source deploy credentials from Enter runtime secrets.
 - Always validate and deploy to **staging first**, verify, then prod only when requested.
@@ -222,7 +222,7 @@ npx vitest run test/file.test.ts
 - Snapshots (enter): VCR-style, replayed by default. `TEST_VCR_MODE=record` to record; default `replay-or-record`.
 - Test keys: `enter.pollinations.ai/.testingtokens` contains `ENTER_API_TOKEN_LOCAL`, `ENTER_API_TOKEN_REMOTE`, `ENTER_TOKEN`, `GITHUB_TOKEN`.
 - Production API tests should hit `gen.pollinations.ai`.
-- Shrinking large snapshots: video/image snapshots can be 10–30 MB because stream chunks store raw binary as text (`TextDecoder` output in `vcr.ts:289`). To shrink: replace `response.body.data` array with one tiny chunk `[{"data": "<minimal-bytes>", "delay": 1}]`. For mp4, a valid 20-byte ftyp box is `\x00\x00\x00\x14ftypisom\x00\x00\x00\x00isom` (use `bytes.decode('latin-1')` in Python). Tests only check headers/status, not media content.
+- Shrinking large snapshots: video/image snapshots can be 10–30 MB because stream chunks store raw binary as text (`TextDecoder` output in `shared/test/mocks/vcr.ts:336`). To shrink: replace `response.body.data` array with one tiny chunk `[{"data": "<minimal-bytes>", "delay": 1}]`. For mp4, a valid 20-byte ftyp box is `\x00\x00\x00\x14ftypisom\x00\x00\x00\x00isom` (use `bytes.decode('latin-1')` in Python). Tests only check headers/status, not media content.
 
 ## Data-processing documentation maintenance
 
@@ -287,13 +287,15 @@ Be concise. PRs/comments/issues: bullets, <200 words, no fluff.
 
 ### Pollinations identity
 
+- Show prices and balances with a dollar sign before the amount (for example, `$0.0001`). Use this convention in user-facing copy, documentation, and replies.
+
 - Pollinations.ai is the product brand. Use `hello@pollinations.ai` for public support, privacy, legal, and general customer contact, and `billing@pollinations.ai` for billing contact.
 - Myceli.AI OÜ is the registered legal entity and data controller. Preserve its legal name, copyright and ownership attribution, contributor identities, provider-account identities, infrastructure hostnames, and entity-specific operational contacts.
 - Never replace Myceli entity or infrastructure references merely because they differ from the Pollinations product brand. Change them only as part of an explicitly requested legal-entity or infrastructure migration.
 
 ## GitHub Project Manager (Weaver)
 
-Weaver (`apps/agents/weaver/`) sets the Dev project Area and Priority on every new issue and PR, with four Models areas (Add, Repair, Update, Retire), and assigns each new PR to its author, following `apps/agents/weaver/system-prompt.md`. That file is the one definition of areas and priorities; read it before classifying work by hand. Labels are only for workflows (`APP-*`, `BEE-CENSUS`, `HONEY-CENSUS`, `POLLI`, `NEWS`, the community quest label, `DRAFT-QUEST`, `VOTING`, `REVIEW` (each outside contributor's one item under review, set by `repo-park-extra-items.yml`), the reward category labels `reward-helpful`, `reward-solid`, `reward-substantial`, `reward-major`, which set the reward of a PR, an issue or a quest) and goals (`REVENUE`); don't repurpose them or create new labels ad hoc.
+Weaver (`apps/agents/weaver/`) sets the Dev project Area and Priority on every new issue and PR, with four Models areas (Add, Repair, Update, Retire), and assigns each new PR to its author, following `apps/agents/weaver/system-prompt.md`. That file is the one definition of areas and priorities; read it before classifying work by hand. Labels are only for workflows (`APP-*`, `BEE-CENSUS`, `HONEY-CENSUS`, the community quest label, `VOTING`, `REVIEW` (each outside contributor's one item under review, set by `repo-park-extra-items.yml`), the reward category labels `reward-helpful`, `reward-solid`, `reward-substantial`, `reward-major`, which set the reward of a PR, an issue or a quest) and goals (`REVENUE`); don't repurpose them or create new labels ad hoc.
 
 ## Contributor Attribution
 

@@ -5,13 +5,15 @@ import {
     Button,
     InlineLink,
     LockIcon,
+    matchesSearch,
+    NoMatches,
     SearchInput,
     Section,
     Text,
 } from "@pollinations/ui";
 import { useCallback, useEffect, useState } from "react";
 import { accountClient } from "../../api.ts";
-import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
+import { CardLoading, LoadError } from "../layout/dashboard-loading.tsx";
 import { AccountCard, accountActionClass } from "./account-card.tsx";
 
 const summaries = new Map([
@@ -242,11 +244,12 @@ export function ConnectedApps() {
         : availableToolkits.slice(0, 6);
     const searchQuery = search.trim();
     const searching = toolkitsLoading || loadedSearch !== searchQuery;
-    const normalizedSearch = searchQuery.toLowerCase();
     const displayedConnections = connections.filter((connection) =>
-        [connection.name, connection.alias, connection.toolkit]
-            .filter(Boolean)
-            .some((value) => value?.toLowerCase().includes(normalizedSearch)),
+        matchesSearch(searchQuery, [
+            connection.name,
+            connection.alias,
+            connection.toolkit,
+        ]),
     );
 
     return (
@@ -297,44 +300,38 @@ export function ConnectedApps() {
                 </LoadError>
             )}
 
-            <SectionContent
-                loading={
-                    connectionsLoading ||
-                    (searching && displayedConnections.length === 0)
-                }
-            >
+            {connectionsLoading ||
+            (searching && displayedConnections.length === 0) ? (
+                <CardLoading className="h-22 sm:h-19" count={6} />
+            ) : (
                 <div className="flex flex-col gap-3" aria-live="polite">
-                    {!connectionsLoading &&
-                        displayedConnections.map((connection) => {
-                            const toolkit = toolkits.find(
-                                ({ slug }) => slug === connection.toolkit,
-                            );
-                            const name =
-                                connection.name ||
-                                toolkit?.name ||
-                                readableSlug(connection.toolkit);
-                            return (
-                                <AppCard
-                                    key={connection.id}
-                                    slug={connection.toolkit}
-                                    name={name}
-                                    logo={
-                                        connection.logo || toolkit?.logo || null
-                                    }
-                                    alias={connection.alias}
-                                    description={
-                                        connection.description ||
-                                        toolkit?.description ||
-                                        `Use ${name} with Pollinations agents.`
-                                    }
-                                    pending={pendingId === connection.id}
-                                    onAction={() => void disconnect(connection)}
-                                    connected
-                                />
-                            );
-                        })}
+                    {displayedConnections.map((connection) => {
+                        const toolkit = toolkits.find(
+                            ({ slug }) => slug === connection.toolkit,
+                        );
+                        const name =
+                            connection.name ||
+                            toolkit?.name ||
+                            readableSlug(connection.toolkit);
+                        return (
+                            <AppCard
+                                key={connection.id}
+                                slug={connection.toolkit}
+                                name={name}
+                                logo={connection.logo || toolkit?.logo || null}
+                                alias={connection.alias}
+                                description={
+                                    connection.description ||
+                                    toolkit?.description ||
+                                    `Use ${name} with Pollinations agents.`
+                                }
+                                pending={pendingId === connection.id}
+                                onAction={() => void disconnect(connection)}
+                                connected
+                            />
+                        );
+                    })}
                     {!searching &&
-                        !connectionsLoading &&
                         !connectionsError &&
                         !toolkitsError &&
                         displayedToolkits.map((toolkit) => (
@@ -348,20 +345,25 @@ export function ConnectedApps() {
                                 onAction={() => void connect(toolkit.slug)}
                             />
                         ))}
-                    {!connectionsLoading &&
-                        !searching &&
+                    {!searching &&
                         !connectionsError &&
                         !toolkitsError &&
                         displayedConnections.length === 0 &&
-                        displayedToolkits.length === 0 && (
+                        displayedToolkits.length === 0 &&
+                        (searchQuery ? (
+                            <NoMatches
+                                things="apps"
+                                query={searchQuery}
+                                onClear={() => setSearch("")}
+                            />
+                        ) : (
                             <Text size="sm" tone="muted">
-                                {searchQuery
-                                    ? `No apps found for “${searchQuery}”. Try another search.`
-                                    : "No more apps to show. Search for another app to connect."}
+                                No more apps to show. Search for another app to
+                                connect.
                             </Text>
-                        )}
+                        ))}
                 </div>
-            </SectionContent>
+            )}
 
             <footer className="space-y-2 px-1">
                 <Text
@@ -375,7 +377,8 @@ export function ConnectedApps() {
                     />
                     <span>
                         Enable “Connectors” in your agent, then try “Summarize
-                        my unread Gmail.”
+                        my unread Gmail.” Hosted agents ask you to connect
+                        separately for each agent.
                         <br />
                         Powered by{" "}
                         <InlineLink href="https://composio.dev" size="sm">

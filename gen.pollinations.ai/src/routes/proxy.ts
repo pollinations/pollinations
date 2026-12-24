@@ -115,6 +115,15 @@ import {
     getGenerationModelRegistry,
     getRetiredModelMessage,
 } from "../model-registry.ts";
+import {
+    generateModerationResponse,
+    moderationRequestCost,
+} from "../moderations/handler.ts";
+import {
+    CreateModerationRequestSchema,
+    CreateModerationResponseSchema,
+    DEFAULT_MODERATION_MODEL,
+} from "../schemas/moderations.ts";
 import { handleSimpleAudio, speechAudioCache } from "./audio.ts";
 import {
     generateChatCompletion,
@@ -351,7 +360,14 @@ const modelsListHandler = (
                 paidBalance,
             );
             const catalog = await filterCatalogEntries(c, entries);
-            const models = catalog.map((entry) => entry.info);
+            const models = catalog.map((entry) =>
+                entry.fallbackEntries?.length
+                    ? {
+                          ...entry.info,
+                          required_safety: getRequiredSafetyFeatures(entry),
+                      }
+                    : entry.info,
+            );
             // An agent picking a model pays for every byte it reads, and the
             // JSON list is hundreds of KB. An explicit `Accept: text/markdown`
             // gets one line per model instead; anything else keeps the JSON.
@@ -559,7 +575,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "List Models (OpenAI-compatible)",
             description:
-                'Returns available models in the OpenAI-compatible format (`{object: "list", data: [...]}`), with Pollinations pricing and capability extensions. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. Use `/models`, `/text/models`, `/image/models`, `/audio/models`, or `/embeddings/models` for richer metadata. When authenticated: the owner\'s private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.',
+                'Returns available models in the OpenAI-compatible format (`{object: "list", data: [...]}`), with Pollinations pricing and capability extensions. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding, safety), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. Use `/models`, `/text/models`, `/image/models`, `/audio/models`, or `/embeddings/models` for richer metadata. When authenticated: the owner\'s private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.',
             responses: {
                 200: {
                     description: "Success",
@@ -648,7 +664,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "List Models",
             description:
-                "Returns all available models with pricing, capabilities, and metadata. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available models with pricing, capabilities, and metadata. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding, safety), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -1012,6 +1028,48 @@ export const proxyRoutes = new Hono<Env>()
         generateEmbeddingsResponse,
     )
     .post(
+        "/v1/moderations",
+        describeRoute({
+            tags: ["Safety"],
+            summary: "Create Moderation",
+            description: [
+                "Classify a string or up to 32 strings in order. Text only. Paid credit is required. Each completed input is billed even if a later input fails.",
+                "The default `qwen-safety` flags Unsafe and Controversial verdicts. It reports violence, illicit, sexual and self-harm with binary scores (0 or 1) and bills by token.",
+                "`guardrails` checks up to 50,000 characters per input and bills each input in units of up to 1,000 characters. It maps hate, insults (harassment), sexual content, violence and misconduct (illicit) when assessed. Confidence scores are 0, 0.33, 0.66 or 1. Only detected or blocked categories set `flagged`. Prompt attacks are excluded.",
+                "Other categories have empty applied input types and zero scores. An input may be flagged without a matching category.",
+            ].join("\n\n"),
+            responses: {
+                200: {
+                    description: "Success",
+                    content: {
+                        "application/json": {
+                            schema: resolver(CreateModerationResponseSchema),
+                        },
+                    },
+                },
+                ...errorResponseDescriptions(
+                    400,
+                    401,
+                    402,
+                    403,
+                    413,
+                    429,
+                    500,
+                    502,
+                ),
+            },
+        }),
+        textBodyLimit,
+        validator("json", CreateModerationRequestSchema),
+        resolveModel("generate.text", {
+            defaultModel: DEFAULT_MODERATION_MODEL,
+            supportedEndpoint: "/v1/moderations",
+        }),
+        track("generate.text"),
+        every(moderationRequestCost, generationAccess),
+        generateModerationResponse,
+    )
+    .post(
         "/text",
         describeRoute({
             tags: ["✍️ Text"],
@@ -1033,7 +1091,7 @@ export const proxyRoutes = new Hono<Env>()
         }),
         textBodyLimit,
         validator("json", CreateChatCompletionRequestSchema),
-        resolveModel("generate.text"),
+        resolveModel("generate.text", { supportedEndpoint: "/text" }),
         every(textBalanceNotice, track("generate.text")),
         textCache,
         every(textRequestCost, generationAccess),
@@ -1074,7 +1132,7 @@ export const proxyRoutes = new Hono<Env>()
             }),
         ),
         validator("query", GenerateTextRequestQueryParamsSchema),
-        resolveModel("generate.text"),
+        resolveModel("generate.text", { supportedEndpoint: "/text/{prompt}" }),
         every(textBalanceNotice, track("generate.text")),
         textCache,
         every(textRequestCost, generationAccess),
@@ -1165,7 +1223,11 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "You can pass reference images via the `image` parameter: `image[0]` is the start frame, and `image[1]` is the end frame for models with `end_frame` in `video_capabilities`.",
                 "",
-                "Seedance 2.0, Seedance 2.5, Wan 3.0, and MiniMax H3 Max also accept `reference_images`, `reference_videos`, and `reference_audios` for guidance distinct from frame controls. Separate URLs with `|`; commas inside URLs are preserved.",
+                "Models with `reference_images`, `reference_videos` or `reference_audios` in `video_capabilities` accept those URLs for guidance distinct from frame controls. Separate URLs with `|`; commas inside URLs are preserved.",
+                "",
+                "Models with `video_tasks` take `task_type` to choose how the reference media is used: `edit` changes the first reference video, `extend` continues it. The model description says how long the output is and whether extend returns the whole clip or only the new part.",
+                "",
+                "HappyWan and HappyWan Prime accept the same reference media. Set `task_type=edit` to restyle the first reference video at its own length, or `task_type=extend` to continue it.",
                 "",
                 "`mirelo/sfx-2.0` adds sound effects to an existing video: pass exactly one `reference_videos` URL and describe the sound in the prompt. The output keeps the source dimensions. It covers the first 120 seconds, or the whole video if shorter; set `duration` to cover less. Billing is per returned second.",
                 "",

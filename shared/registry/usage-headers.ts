@@ -32,16 +32,22 @@ export const PROVIDER_BILLING_HEADERS = {
     unitCost: "x-usage-provider-unit-cost",
 } as const;
 
-/** Alibaba reports `ephemeral` only when an explicit prompt-cache read served. */
+/**
+ * Alibaba reports `ephemeral` only when the request used the explicit prompt
+ * cache. Its Responses API puts that in `x_details`, in Chat's shape.
+ */
 export function hasExplicitPromptCacheHit(usage: unknown): boolean {
     if (!usage || typeof usage !== "object") return false;
     const value = usage as {
         prompt_tokens_details?: { cache_type?: unknown } | null;
         input_tokens_details?: { cache_type?: unknown } | null;
+        x_details?: unknown;
     };
     return (
         value.prompt_tokens_details?.cache_type === "ephemeral" ||
-        value.input_tokens_details?.cache_type === "ephemeral"
+        value.input_tokens_details?.cache_type === "ephemeral" ||
+        (Array.isArray(value.x_details) &&
+            value.x_details.some(hasExplicitPromptCacheHit))
     );
 }
 
@@ -248,9 +254,9 @@ export function openaiUsageToUsage(openaiUsage: {
         openaiUsage.completion_tokens_details?.reasoning_tokens ||
         openaiUsage.reasoning_tokens ||
         0;
+    // Accepted and rejected prediction tokens are output text billed at the
+    // completion rate, so they stay in completionTextTokens.
     const completionDetails = [
-        openaiUsage.completion_tokens_details?.accepted_prediction_tokens || 0,
-        openaiUsage.completion_tokens_details?.rejected_prediction_tokens || 0,
         openaiUsage.completion_tokens_details?.audio_tokens || 0,
         openaiUsage.completion_tokens_details?.image_tokens || 0,
         rawCompletionReasoningTokens,
@@ -289,8 +295,6 @@ export function openaiUsageToUsage(openaiUsage: {
         promptVideoTokens,
     ] = cappedPromptDetails;
     const [
-        ,
-        ,
         completionAudioTokens,
         completionImageTokens,
         completionReasoningTokens,

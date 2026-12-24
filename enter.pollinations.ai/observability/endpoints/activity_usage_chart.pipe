@@ -2,6 +2,7 @@ DESCRIPTION >
     Activity API usage chart data grouped by date/hour, API key, model, and meter source.
 
 TOKEN "tinybird_read" READ
+TOKEN "tinybird_enter_read" READ
 
 NODE activity_usage_chart_node
 SQL >
@@ -18,7 +19,8 @@ SQL >
         nullIf(nullIf(api_key, ''), 'undefined') as api_key,
         resolved_model as model,
         meter_source,
-        count() as requests,
+        -- A safety fee's receipt adds cost, not a request.
+        countIf(type != 'safety.scan') as requests,
         sum(price_usd) as cost_usd
     FROM (
         SELECT
@@ -27,6 +29,7 @@ SQL >
             api_key,
             resolved_model,
             meter_source,
+            type,
             price_usd
         FROM activity_usage_events
         WHERE

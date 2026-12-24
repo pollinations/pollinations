@@ -50,8 +50,15 @@ const skillPath = (ctx: HarnessContext) =>
     join(dshHome(ctx), "skills", "polli", "SKILL.md");
 
 // parseDocument keeps comments and untouched entries intact on rewrite.
-const loadYaml = (path: string): Document =>
-    parseDocument(readTextIfExists(path) ?? "", { customTags: [JS_TAG] });
+const loadYaml = (path: string): Document => {
+    const doc = parseDocument(readTextIfExists(path) ?? "", {
+        customTags: [JS_TAG],
+    });
+    // Parser errors quote the file, which can hold an API key.
+    if (doc.errors.length)
+        throw new Error(`Cannot parse ${path}; leaving it unchanged.`);
+    return doc;
+};
 
 const files = (ctx: HarnessContext) => [
     settingsPath(ctx),

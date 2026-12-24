@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
 import { freeModelRpm } from "./free-model-limits.ts";
-import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
+import { MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
     ASPECT_RATIOS,
@@ -24,6 +24,7 @@ import {
     type PriceDefinition,
     sharesFreeModelLimits,
     VIDEO_CAPABILITIES,
+    VIDEO_TASK_TYPES,
 } from "./registry";
 
 export const ModelCapabilitySchema = z.enum([
@@ -40,15 +41,15 @@ export const ModelHealthSchema = z
     .object({
         status: z.enum(["healthy", "degraded", "down", "unknown"]).meta({
             description:
-                "Healthy above 95% success, degraded above 80% through 95%, down at 80% or below, unknown with no measured requests.",
+                "Healthy above 95% success, degraded above 80% through 95%, down at 80% or below, unknown with fewer than 10 measured requests. An agent whose base model is no longer available is down, with no measured requests.",
         }),
         success_rate: z.number().min(0).max(100).nullable().meta({
             description:
-                "Success across the last 50 eligible final requests within seven days for community proxies, or the last 24 hours for other models; null with no measured requests.",
+                "Success across the last 50 eligible final requests within seven days for community models and agents, or the last 24 hours for other models; null with no measured requests, except 0 for an agent whose base model is no longer available.",
         }),
         requests: z.number().int().nonnegative().meta({
             description:
-                "Number of eligible final responses in the health sample (at most 50 for community proxies).",
+                "Number of eligible final responses in the health sample (at most 50 for community models and agents).",
         }),
         listed: z.boolean().meta({
             description:
@@ -57,7 +58,7 @@ export const ModelHealthSchema = z
     })
     .meta({
         description:
-            "Recent gateway reliability: last 50 eligible final requests within seven days for community proxies, last 24 hours for other models. Refreshed roughly every 60s. Final 4xx are excluded; owner requests, monitor probes, and successful fallback rescues count. Not individual upstream health.",
+            "Recent gateway reliability: last 50 eligible final requests within seven days for community models and agents, last 24 hours for other models. Refreshed roughly every 60s. Final 4xx are excluded; owner requests, monitor probes, and successful fallback rescues count. Not individual upstream health.",
     });
 
 export type ModelHealth = z.infer<typeof ModelHealthSchema>;
@@ -106,7 +107,7 @@ export const ModelInfoSchema = z.object({
         .optional()
         .describe(AGENT_FIELD_DESCRIPTIONS.base_model),
     mcp_servers: z
-        .array(z.enum(AGENT_MCP_SERVER_IDS))
+        .array(z.enum(MCP_SERVER_IDS))
         .optional()
         .describe(AGENT_FIELD_DESCRIPTIONS.mcp_servers),
     per_user_rpm: z.number().positive().nullable().optional(),
@@ -213,6 +214,12 @@ export const ModelInfoSchema = z.object({
     required_safety: z.array(z.enum(SAFETY_FEATURES)).optional(),
     supported_endpoints: z.array(z.string()).optional(),
     video_capabilities: z.array(z.enum(VIDEO_CAPABILITIES)).optional(),
+    video_tasks: z
+        .array(z.enum(VIDEO_TASK_TYPES))
+        .optional()
+        .describe(
+            "Values the `task_type` parameter accepts. Omitted when the model takes no task_type.",
+        ),
     min_duration: z.number().positive().optional(),
     max_duration: z.number().positive().optional(),
     default_duration: z.number().positive().optional(),
@@ -441,6 +448,7 @@ export function modelInfoFromDefinition(
         required_safety: service.requiredSafetyFeatures,
         supported_endpoints: service.supportedEndpoints,
         video_capabilities: service.videoCapabilities,
+        video_tasks: service.videoTasks,
         min_duration: service.minDuration,
         max_duration: service.maxDuration,
         default_duration: service.defaultDuration,

@@ -16,6 +16,11 @@ export function createTranscribeCommand() {
             "whisper",
         )
         .option("--language <lang>", "Language hint (ISO code)")
+        .option(
+            "--prompt <text>",
+            "Context or spellings to guide the transcript",
+        )
+        .option("--temperature <n>", "Sampling temperature, 0 to 1")
         .action(async (file, opts) => {
             const isHuman = getOutputMode() === "human";
             requireFile(file);
@@ -29,6 +34,9 @@ export function createTranscribeCommand() {
                 formData.append("file", blob, basename(file));
                 formData.append("model", opts.model);
                 if (opts.language) formData.append("language", opts.language);
+                if (opts.prompt) formData.append("prompt", opts.prompt);
+                if (opts.temperature)
+                    formData.append("temperature", opts.temperature);
 
                 const res = await fetchGen("/v1/audio/transcriptions", {
                     method: "POST",

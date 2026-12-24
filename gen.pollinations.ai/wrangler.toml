@@ -5,11 +5,14 @@ compatibility_date = "2025-11-01"
 # child request receives its own authentication, billing, and tracking.
 # Defer rejection reporting until all microtasks settle: AI SDK tracing creates
 # handled promise chains that older Workers semantics report as unhandled.
+# request.signal fires when the caller disconnects (the default from
+# 2026-11-17); D1 retries stop in time after it.
 compatibility_flags = [
     "nodejs_compat",
     "nodejs_als",
     "global_fetch_strictly_public",
-    "unhandled_rejection_after_microtask_checkpoint"
+    "unhandled_rejection_after_microtask_checkpoint",
+    "enable_request_signal"
 ]
 account_id = "b6ec751c0862027ba269faf7029b2501"
 
@@ -289,6 +292,13 @@ name = "INVALID_KEY_RATE_LIMITER"
 namespace_id = "1032"
 simple = { limit = 120, period = 60 }
 
+# Each FFmpeg call starts its own container from a pool of 100; see the
+# FFmpeg check in src/routes/mcp.ts.
+[[env.production.ratelimits]]
+name = "FFMPEG_RATE_LIMITER"
+namespace_id = "1062"
+simple = { limit = 30, period = 60 }
+
 [[env.production.ratelimits]]
 name = "ACTION_RATE_LIMITER"
 namespace_id = "1024"
@@ -308,6 +318,11 @@ simple = { limit = 600, period = 10 }
 name = "REPO_SEARCH_RATE_LIMITER"
 namespace_id = "1008"
 simple = { limit = 30, period = 60 }
+
+[[env.production.ratelimits]]
+name = "HEALTH_RATE_LIMITER"
+namespace_id = "1065"
+simple = { limit = 5, period = 60 }
 
 [[env.production.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
@@ -378,6 +393,7 @@ binding = "REFUSAL_METRICS"
 dataset = "rate_limit_refusals"
 
 [env.production.vars]
+GPU_BACKUP_ROUTES = { klein = "https://klein-backup-47353224.myceli.ai", "https://flux-vast-04.pollinations.ai" = "https://flux-backup-47389078.myceli.ai", "https://moss-r18.myceli.ai" = "https://moss-backup-r18.myceli.ai", "https://ds-east-r18.myceli.ai" = "https://ds-backup-east-r18.myceli.ai", "https://ds-west-r18b.myceli.ai" = "https://ds-backup-west-r18b.myceli.ai", "https://zimage-r18c.myceli.ai" = "https://zimage-backup-r18c.myceli.ai" }
 REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "production"
 BEDROCK_SHIELD_INLINE = "on"
@@ -438,6 +454,13 @@ name = "INVALID_KEY_RATE_LIMITER"
 namespace_id = "1033"
 simple = { limit = 120, period = 60 }
 
+# Each FFmpeg call starts its own container from a pool of 100; see the
+# FFmpeg check in src/routes/mcp.ts.
+[[env.staging.ratelimits]]
+name = "FFMPEG_RATE_LIMITER"
+namespace_id = "1063"
+simple = { limit = 30, period = 60 }
+
 [[env.staging.ratelimits]]
 name = "ACTION_RATE_LIMITER"
 namespace_id = "1025"
@@ -456,6 +479,11 @@ simple = { limit = 600, period = 10 }
 name = "REPO_SEARCH_RATE_LIMITER"
 namespace_id = "1044"
 simple = { limit = 30, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "HEALTH_RATE_LIMITER"
+namespace_id = "1066"
+simple = { limit = 5, period = 60 }
 
 [[env.staging.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
@@ -539,6 +567,13 @@ entrypoint = "MediaUpload"
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
+# Each FFmpeg call starts its own container from a pool of 100; see the
+# FFmpeg check in src/routes/mcp.ts.
+[[env.test.ratelimits]]
+name = "FFMPEG_RATE_LIMITER"
+namespace_id = "1064"
+simple = { limit = 10, period = 60 }
+
 [[env.test.ratelimits]]
 name = "ACTION_RATE_LIMITER"
 namespace_id = "1050"
@@ -557,6 +592,11 @@ simple = { limit = 10000, period = 10 }
 name = "REPO_SEARCH_RATE_LIMITER"
 namespace_id = "1049"
 simple = { limit = 3, period = 60 }
+
+[[env.test.ratelimits]]
+name = "HEALTH_RATE_LIMITER"
+namespace_id = "1067"
+simple = { limit = 5, period = 60 }
 
 [[env.test.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
@@ -627,6 +667,7 @@ ENVIRONMENT = "test"
 LOG_LEVEL = "trace"
 LOG_FORMAT = "text"
 BETTER_AUTH_SECRET = "not-a-secret-workers-test-only"
+TINYBIRD_GEN_STATS_READ_TOKEN = "not-a-secret-workers-test-only"
 TINYBIRD_INGEST_TOKEN = "not-a-secret-workers-test-only"
 TINYBIRD_INGEST_URL = "http://localhost:7181/v0/events?name=generation_event_v2"
 PORTKEY_GATEWAY_URL = "https://portkey.test"
@@ -644,11 +685,7 @@ AZURE_MYCELI_PROD_EASTUS2_API_KEY = "not-a-secret-workers-test-only"
 AZURE_MYCELI_PROD_IMG_WESTUS3_API_KEY = "not-a-secret-workers-test-only"
 AZURE_MYCELI_PROD_POLANDCENTRAL_API_KEY = "not-a-secret-workers-test-only"
 AZURE_MYCELI_PROD_SWEDEN_API_KEY = "not-a-secret-workers-test-only"
-AZURE_MYCELI_PROD_UAENORTH_API_KEY = "not-a-secret-workers-test-only"
 AZURE_MYCELI_PROD_WESTUS3_API_KEY = "not-a-secret-workers-test-only"
-AZURE_CONTENT_SAFETY_API_KEY = "not-a-secret-workers-test-only"
-AZURE_CONTENT_SAFETY_ENDPOINT = "https://content-safety.test"
-FIREWORKS_API_KEY = "not-a-secret-workers-test-only"
 FIREWORKS_NEO_API_KEY = "not-a-secret-workers-test-only"
 FAL_KEY = "not-a-secret-workers-test-only"
 INFERENCEPORT_API_KEY = "not-a-secret-workers-test-only"

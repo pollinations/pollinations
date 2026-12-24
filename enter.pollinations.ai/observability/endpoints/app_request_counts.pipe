@@ -3,6 +3,7 @@ DESCRIPTION >
     Used by the app metrics script to show activity levels per app author.
 
 TOKEN tinybird_read READ
+TOKEN tinybird_app_metrics_read READ
 
 NODE app_request_counts_node
 SQL >
@@ -13,6 +14,7 @@ SQL >
     INNER JOIN current_d1_user users ON events.user_id = users.id
     WHERE events.start_time > now() - INTERVAL 1 DAY
     AND events.is_final  -- one row per request; attempts counted separately
+      AND events.event_type != 'safety.scan'
       AND users.github_id IS NOT NULL
       AND events.user_id != 'undefined'
       AND events.user_id != ''

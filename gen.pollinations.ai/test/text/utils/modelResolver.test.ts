@@ -208,16 +208,16 @@ describe("resolveModelConfig", () => {
 
     it("pins PPLX Decider's Vercel route and resolves its direct backup", () => {
         const primary = resolveModelConfig(messages, {
-            model: "perplexity/pplx-decider-v1.2",
+            model: "perplexity/pplx-decider-v1.3",
         });
         expect(primary.options.modelConfig?.defaultOptions).toEqual({
             providerOptions: { gateway: { only: ["perplexity"] } },
         });
         const backup = resolveModelConfig(messages, {
-            model: "perplexity/pplx-decider-v1.2:perplexity",
+            model: "perplexity/pplx-decider-v1.3:perplexity",
         });
         expect(backup.options.modelConfig).toMatchObject({
-            model: "pplx-decider-v1.2",
+            model: "pplx-decider-v1.3",
             directEndpoint: "https://api.perplexity.ai/v1/decisions",
         });
         expect(backup.options.modelConfig?.defaultOptions).toBeUndefined();
@@ -251,16 +251,26 @@ describe("resolveModelConfig", () => {
         expect(result.options.model).toBe("claude-opus-5");
     });
 
-    it("routes the Classic GPT-6 Luna to its own Azure deployment on Flex", () => {
+    it("routes Classic to Nemotron 3.5 Lightning on the second Fireworks account with reasoning off", async () => {
+        vi.stubEnv("FIREWORKS_NEO_API_KEY", "first-account");
+        vi.stubEnv("FIREWORKS_API_KEY_2", "second-account");
         const result = resolveModelConfig(messages, {
-            model: "openai/gpt-6-luna:classic",
-            service_tier: "priority",
+            model: "nvidia/nemotron-3.5-lightning:classic",
         });
+        vi.unstubAllEnvs();
 
-        // Azure's v1 Responses API picks the deployment from the model field
-        expect(result.options.model).toBe("gpt-6-luna-classic");
-        // The route, not the caller, picks the half-price Flex tier
-        expect(result.options.service_tier).toBe("flex");
+        expect(result.options.model).toBe(
+            "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+        );
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openai",
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+            authKey: "second-account",
+        });
+        const transformed = await findModelByName(
+            "nvidia/nemotron-3.5-lightning:classic",
+        )?.transform?.(messages, { reasoning_effort: "none" });
+        expect(transformed?.options.reasoning_effort).toBe("none");
     });
 
     it("routes GPT-OSS 20B to DeepInfra, then Parasail through OpenRouter", () => {
@@ -292,7 +302,7 @@ describe("resolveModelConfig", () => {
             provider: "azure-openai",
             "azure-deployment-id": "gpt-6-astra",
             responsesEndpoint:
-                "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+                "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/responses",
         });
         expect(result.options.provider).toBeUndefined();
     });
@@ -522,25 +532,17 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("pins longcat to the exact OpenRouter endpoint without fallback", () => {
-        const result = resolveModelConfig(messages, {
-            model: "meituan/longcat-2.0",
-        });
-
-        expect(result.options.model).toBe("meituan/longcat-2.0");
-        expect(result.options.provider).toEqual({
-            only: ["atlas-cloud/fp8"],
-            allow_fallbacks: false,
-        });
-    });
-
     it("routes Beam 1.0 through the pinned Vercel endpoint with an OpenRouter fallback", () => {
         const primary = resolveModelConfig(messages, {
             model: "reflection/beam-1.0",
         });
         expect(primary.options.model).toBe("reflection/beam");
-        expect(primary.options.modelConfig?.defaultOptions).toEqual({
-            providerOptions: { gateway: { only: ["reflection"] } },
+        // Portkey drops providerOptions, so the pin needs the direct endpoint.
+        expect(primary.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        expect(primary.options.providerOptions).toEqual({
+            gateway: { only: ["reflection"] },
         });
 
         const fallback = resolveModelConfig(messages, {
@@ -687,20 +689,36 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("pins Step 5 Preview to StepFun and its fallback to DeepInfra", () => {
+    it("pins GLM-5.4 to Baseten on Vercel with an OpenRouter fallback", () => {
         const primary = resolveModelConfig(messages, {
-            model: "stepfun/step-5-preview",
+            model: "z-ai/glm-5.4",
         });
-        expect(primary.options.provider).toEqual({
-            only: ["stepfun/fp8"],
-            allow_fallbacks: false,
+        expect(primary.options.model).toBe("zai/glm-5.4");
+        // Portkey drops providerOptions, so the pin needs the direct endpoint.
+        expect(primary.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        expect(primary.options.providerOptions).toEqual({
+            gateway: { only: ["baseten"] },
         });
 
         const fallback = resolveModelConfig(messages, {
-            model: "stepfun/step-5-preview:vercel",
+            model: "z-ai/glm-5.4:openrouter:primeintellect",
         });
-        expect(fallback.options.providerOptions).toEqual({
-            gateway: { only: ["deepinfra"] },
+        expect(fallback.options.model).toBe("z-ai/glm-5.4");
+        expect(fallback.options.provider).toEqual({
+            only: ["primeintellect"],
+            allow_fallbacks: false,
+        });
+    });
+
+    it("sends the Step 5 Preview ID to Step 5 on Vercel", () => {
+        const result = resolveModelConfig(messages, {
+            model: "stepfun/step-5-preview",
+        });
+        expect(result.options.model).toBe("stepfun/step-5");
+        expect(result.options.providerOptions).toEqual({
+            gateway: { only: ["stepfun"] },
         });
     });
 
@@ -949,6 +967,8 @@ describe("resolveModelConfig", () => {
         ["anthropic/claude-haiku-5.5", "claude-haiku-5-5", "anthropic"],
         ["anthropic/claude-sonnet-5.5", "claude-sonnet-5-5", "anthropic"],
         ["anthropic/claude-opus-5.5", "claude-opus-5-5", "anthropic"],
+        ["anthropic/claude-opus-5.6", "claude-opus-5-6", "anthropic"],
+        ["anthropic/claude-sonnet-5.6", "claude-sonnet-5-6", "anthropic"],
         ["anthropic/claude-fable-5.1", "claude-fable-5-1", "anthropic"],
         ["anthropic/claude-fable-5.2", "claude-fable-5-2", "anthropic"],
     ])(
@@ -1643,7 +1663,6 @@ describe("resolveModelConfig", () => {
         ],
         ["gemma", "google/gemma-4-26b-a4b-it", "chutes/fp4"],
         ["gemma-4-31b", "google/gemma-4-31b-it", "crusoe"],
-        ["mimo-v2.5", "xiaomi/mimo-v2.5", "xiaomi/fp8"],
         ["minimax-m2.7", "minimax/minimax-m2.7", "groq"],
     ])(
         "pins %s to %s through %s without fallback",
@@ -1757,15 +1776,27 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toBeUndefined();
     });
 
-    it("routes DeepSeek Pro to the exact 0813 checkpoint on Alibaba", () => {
-        const result = resolveModelConfig(messages, { model: "deepseek-pro" });
-
-        expect(result.options.model).toBe("deepseek/deepseek-v4-pro-0813");
-        expect(result.options.provider).toEqual({
-            only: ["alibaba"],
-            ignore: ["alibaba/us-east-1"],
-            allow_fallbacks: false,
+    it("routes DeepSeek Pro to the exact 0813 checkpoint on DeepInfra, then Alibaba on Vercel", () => {
+        const primary = resolveModelConfig(messages, { model: "deepseek-pro" });
+        expect(primary.options.model).toBe("deepseek-ai/DeepSeek-V4-Pro-0813");
+        expect(primary.options.modelConfig).toMatchObject({
+            "custom-host": "https://api.deepinfra.com/v1/openai",
         });
+
+        const fallback = resolveModelConfig(messages, {
+            model: "deepseek/deepseek-v4-pro:vercel:alibaba",
+        });
+        expect(fallback.options.model).toBe("deepseek/deepseek-v4-pro-0813");
+        expect(fallback.options.providerOptions).toEqual({
+            gateway: { only: ["alibaba"] },
+        });
+        // Only the direct endpoint receives the provider pin.
+        expect(fallback.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        for (const { options } of [primary, fallback]) {
+            expect(options.modelConfig?.responsesEndpoint).toBeUndefined();
+        }
     });
 
     it("routes Command A+ to Cohere on OpenRouter without fallback", () => {

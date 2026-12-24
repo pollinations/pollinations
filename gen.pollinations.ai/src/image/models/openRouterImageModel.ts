@@ -39,7 +39,6 @@ const RECRAFT_FLASH_MODEL = "recraft/recraft-v4.1-flash";
 const RECRAFT_ASPECT_RATIOS = ["1:1", "4:3", "3:4", "16:9", "9:16"] as const;
 const FLUX2_MAX_MODEL = "black-forest-labs/flux.2-max";
 const FLUX3_MODEL = "black-forest-labs/flux-3-image";
-const FLUX31_MODEL = "black-forest-labs/flux-3-1-image";
 export const FLUX3_ASPECT_RATIOS = [
     "21:9",
     "2:1",
@@ -859,10 +858,9 @@ export async function callOpenRouterFlux2MaxAPI(
     };
 }
 
-async function callOpenRouterFlux3Family(
+export async function callOpenRouterFlux3API(
     prompt: string,
     safeParams: ImageParams,
-    config: { model: string; resolution: string; quality?: "low" | "high" },
 ): Promise<ImageGenerationResult> {
     const apiKey = requireOpenRouterImageApiKey();
     // BFL does not follow redirects, so inline references as data URIs.
@@ -876,11 +874,10 @@ async function callOpenRouterFlux3Family(
         },
     }));
     const requestBody: Record<string, unknown> = {
-        model: config.model,
+        model: FLUX3_MODEL,
         prompt,
         n: 1,
-        resolution: config.resolution,
-        ...(config.quality ? { quality: config.quality } : {}),
+        resolution: safeParams.resolution === "2k" ? "2K" : "1K",
         aspect_ratio:
             safeParams.aspectRatio === "adaptive"
                 ? "auto"
@@ -926,7 +923,7 @@ async function callOpenRouterFlux3Family(
     return {
         buffer: base64ToBuffer(encodedImage),
         trackingData: {
-            actualModel: config.model,
+            actualModel: FLUX3_MODEL,
             // Our cost is OpenRouter's reported charge plus its 5.5%
             // credit-purchase fee, so the launch discount ending needs no
             // code change.
@@ -934,28 +931,6 @@ async function callOpenRouterFlux3Family(
             usage: { completionImageTokens: 1 },
         },
     };
-}
-
-export function callOpenRouterFlux3API(
-    prompt: string,
-    safeParams: ImageParams,
-): Promise<ImageGenerationResult> {
-    return callOpenRouterFlux3Family(prompt, safeParams, {
-        model: FLUX3_MODEL,
-        resolution: safeParams.resolution === "2k" ? "2K" : "1K",
-    });
-}
-
-// FLUX 3.1 Image Fast: quality "low" matches the Fast price table.
-export function callOpenRouterFlux31API(
-    prompt: string,
-    safeParams: ImageParams,
-): Promise<ImageGenerationResult> {
-    return callOpenRouterFlux3Family(prompt, safeParams, {
-        model: FLUX31_MODEL,
-        resolution: (safeParams.resolution ?? "1k").toUpperCase(),
-        quality: "low",
-    });
 }
 
 export async function callOpenRouterGeminiImageAPI(
@@ -1045,6 +1020,93 @@ export async function callOpenRouterGeminiImageAPI(
         trackingData: {
             actualModel: safeParams.model,
             usage,
+        },
+    };
+}
+
+const RIVERFLOW_PRO_MODEL = "sourceful/riverflow-v2.7-pro";
+const RIVERFLOW_ASPECT_RATIOS = [
+    "1:1",
+    "4:3",
+    "3:4",
+    "3:2",
+    "2:3",
+    "5:4",
+    "4:5",
+    "16:9",
+    "9:16",
+    "21:9",
+] as const;
+
+export async function callOpenRouterRiverflowAPI(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<ImageGenerationResult> {
+    const apiKey = requireOpenRouterImageApiKey();
+    const requested = safeParams.aspectRatio;
+    // With references and no shape from the caller, keep the input's shape.
+    const followsInput =
+        requested === "adaptive" ||
+        (!requested &&
+            !safeParams.dimensionsExplicit &&
+            safeParams.image.length > 0);
+    const requestBody: Record<string, unknown> = {
+        model: RIVERFLOW_PRO_MODEL,
+        prompt,
+        n: 1,
+        resolution: (safeParams.resolution ?? "1k").toUpperCase(),
+        aspect_ratio: followsInput
+            ? "auto"
+            : (requested ??
+              closestRatioLogSpace(
+                  safeParams.width,
+                  safeParams.height,
+                  RIVERFLOW_ASPECT_RATIOS,
+              )),
+        ...(safeParams.transparent && {
+            background: "transparent",
+            output_format: "png",
+        }),
+        provider: { only: ["sourceful"], allow_fallbacks: false },
+    };
+    if (safeParams.image.length > 0) {
+        // URLs go through as they are: Sourceful caps requests at 4.5 MB.
+        requestBody.input_references = safeParams.image.map((url) => ({
+            type: "image_url",
+            image_url: { url },
+        }));
+    }
+
+    const data = await postOpenRouterImage(
+        apiKey,
+        requestBody,
+        "OpenRouter Riverflow request failed",
+    );
+    const encodedImage = data.data?.[0]?.b64_json;
+    if (!encodedImage) {
+        throw buildOpenRouterNoImageError(data);
+    }
+    const providerCost = data.usage?.cost;
+    if (
+        typeof providerCost !== "number" ||
+        !Number.isFinite(providerCost) ||
+        providerCost <= 0
+    ) {
+        invalidOpenRouterImageUsage(data.usage);
+    }
+
+    logOps("Riverflow generation complete", {
+        referenceImages: safeParams.image.length,
+        providerCost,
+    });
+
+    return {
+        buffer: base64ToBuffer(encodedImage),
+        trackingData: {
+            actualModel: RIVERFLOW_PRO_MODEL,
+            // OpenRouter's reported charge plus its 5.5% credit-purchase fee.
+            providerBilling: { units: providerCost, unitCost: 1.055 },
+            usage: { completionImageTokens: 1 },
         },
     };
 }

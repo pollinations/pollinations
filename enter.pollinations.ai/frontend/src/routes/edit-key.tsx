@@ -110,7 +110,7 @@ function EditKeyPage() {
 
     const accountIdentity = (
         <AuthAccountIdentity
-            user={user}
+            session={session}
             balance={balance}
             topUpHref={topUpHref}
         />

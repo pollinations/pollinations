@@ -12,3 +12,5 @@ Text-to-speech, music generation, and audio transcription.
 **Audio models:** {{AUDIO_MODELS}}
 
 **Available voices:** {{ELEVENLABS_VOICES}}
+
+Each model's `voices` field in [`GET /audio/models`](https://gen.pollinations.ai/audio/models) lists the voices it accepts. For example, `openai/tts-1` accepts `alloy`, `echo`, `fable`, `onyx`, `nova`, and `shimmer`.

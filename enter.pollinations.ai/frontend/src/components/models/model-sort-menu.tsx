@@ -1,21 +1,48 @@
 import {
-    AccountIcon,
     ClockIcon,
+    SortIcon,
     SortMenu,
+    type SortOption,
     TrendUpIcon,
 } from "@pollinations/ui";
 import type { ModelSort } from "./model-search.ts";
 
-const MODEL_SORT_LABELS = {
-    popular: "Most popular",
-    newest: "Newest",
-    "price-low": "Price: low to high",
-    "price-high": "Price: high to low",
-    title: "Name: A–Z",
+function PriceIcon({ path, className }: { path: string; className?: string }) {
+    return (
+        <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            className={className}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinecap="round"
+        >
+            <path d={path} />
+        </svg>
+    );
+}
+
+const MODEL_SORT_OPTIONS: Partial<Record<ModelSort, SortOption>> = {
+    popular: { label: "Popular", icon: TrendUpIcon },
+    newest: { label: "New", icon: ClockIcon },
+    "price-low": {
+        label: "Low price",
+        icon: (props) => (
+            <PriceIcon path="M5 20v-5M12 20V10M19 20V4" {...props} />
+        ),
+    },
+    "price-high": {
+        label: "High price",
+        icon: (props) => (
+            <PriceIcon path="M5 20V4M12 20V10M19 20v-5" {...props} />
+        ),
+    },
+    title: { label: "Name", icon: SortIcon },
 };
 
 export function ModelSortMenu({
-    value: sort,
+    value,
     onChange,
 }: {
     value: ModelSort;
@@ -23,44 +50,10 @@ export function ModelSortMenu({
 }) {
     return (
         <SortMenu
-            compact
             label="Sort models"
-            labels={MODEL_SORT_LABELS}
-            value={sort}
+            options={MODEL_SORT_OPTIONS}
+            value={value}
             onChange={onChange}
-        >
-            {sort === "popular" ? (
-                <TrendUpIcon className="h-5 w-5" />
-            ) : sort === "newest" ? (
-                <ClockIcon className="h-5 w-5" />
-            ) : sort === "price-low" || sort === "price-high" ? (
-                <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    className="h-5 w-5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                >
-                    <path
-                        d={
-                            sort === "price-low"
-                                ? "M5 20v-5M12 20V10M19 20V4"
-                                : "M5 20V4M12 20V10M19 20v-5"
-                        }
-                    />
-                </svg>
-            ) : (
-                <>
-                    {sort.startsWith("publisher") && (
-                        <AccountIcon className="h-3.5 w-3.5 shrink-0" />
-                    )}
-                    <span className="text-xs font-medium whitespace-nowrap">
-                        {sort.endsWith("-desc") ? "Z–A" : "A–Z"}
-                    </span>
-                </>
-            )}
-        </SortMenu>
+        />
     );
 }

@@ -9,10 +9,11 @@ set -e
 # Update the pin from gateway main after the corresponding gateway PR merges.
 # Recent fixes include Bedrock stream errors, Vertex system messages, Gemini
 # refusal and usage handling (#15-18), Azure streamed content filtering (#19),
-# Anthropic structured output and effort (#21), and no caller-chosen
-# Hugging Face, hook or own-zone URLs (#20).
+# Anthropic structured output and effort (#21), no caller-chosen
+# Hugging Face, hook or own-zone URLs (#20), only chat completions to the
+# upstream hosts gen uses (#22), and Vertex's native finish reason (#23).
 PORTKEY_REPO="https://github.com/pollinations/gateway.git"
-PORTKEY_COMMIT="${PORTKEY_COMMIT:-063ac06c09ca6b3bb08be90a93f20eb3dd304273}"
+PORTKEY_COMMIT="${PORTKEY_COMMIT:-2364a931657ec61dd2d9dfaf9b024e2bd804d55e}"
 CLONE_DIR="/tmp/portkey-gateway-$$"
 ENVIRONMENT="${PORTKEY_ENV:-production}"
 PORTKEY_ACCOUNT_ID="${PORTKEY_ACCOUNT_ID:-b6ec751c0862027ba269faf7029b2501}"

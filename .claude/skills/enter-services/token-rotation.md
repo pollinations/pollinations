@@ -8,14 +8,17 @@ the rollout, verification and rollback plan. Never print credentials.
 ## Find the consumers
 
 Check both the encrypted key names and the workflow or service that reads
-them. Matching names alone don't prove two values are the same.
+them. Check the [protected GitHub environments](../../../operations/infrastructure/deployment/README.md#protected-github-environments)
+before changing an Actions secret. Matching names alone don't prove two values are the same.
 
 | Token | Where to check |
 |---|---|
-| `PLN_ENTER_TOKEN` | Enter and Gen SOPS, Enter admin routes and their callers |
-| `PLN_GPU_TOKEN` | Gen and Enter SOPS and the [GPU workers](#gpu-workers) |
+| `PLN_ENTER_TOKEN` | Enter and Gen SOPS, general Enter admin routes |
+| `D1_EXPORT_TOKEN` | `production-d1-export` and the [D1 export](#d1-export) hash in Enter |
+| `PLN_GPU_TOKEN` | Gen SOPS and the [GPU workers](#gpu-workers). Enter's dev and staging SOPS files also hold copies. |
 | `TINYBIRD_INGEST_TOKEN` | Enter, Gen and Media SOPS |
-| `TINYBIRD_READ_TOKEN` | Enter, KPI and Observability SOPS, GitHub Actions readers |
+| `TINYBIRD_READ_TOKEN` | Enter dev and staging use the staging `tinybird_enter_read` (14 endpoints). Production uses its own `tinybird_enter_read` with the same grants. Observability SOPS uses `tinybird_grafana_read`. KPI uses its own reader below. |
+| `TINYBIRD_PROD_SQL_READ_TOKEN` | Supply `tinybird_developer_read` for `pollinations_enter` from your secret manager to `tb-prod.sh`. READ only on `generation_event_v2` and `generation_usage_hourly`. Keep it out of Worker bindings. |
 
 For the two internal `PLN_*` tokens, generate a fresh 32-byte random value
 privately. Coordinate both sides so receivers accept the new value before
@@ -25,16 +28,24 @@ callers switch. Check for authentication failures after the switch.
 
 | Consumer | Tinybird token | Where the consumer gets it |
 |---|---|---|
-| Cloudflare, GitHub and Search Console traffic | `tinybird_traffic_append` | GitHub `TINYBIRD_TRAFFIC_APPEND_TOKEN` |
-| App catalog | `tinybird_catalog_append` | GitHub `TINYBIRD_CATALOG_APPEND_TOKEN` |
-| D1 snapshots | `tinybird_d1_append` | GitHub `TINYBIRD_D1_APPEND_TOKEN` |
-| Community leaderboards | `tinybird_leaderboards_read` | GitHub environment `community-leaderboards` → `TINYBIRD_LEADERBOARDS_READ_TOKEN` |
+| Cloudflare, GitHub and Search Console traffic | `tinybird_traffic_append` | `tinybird-traffic` → `TINYBIRD_TRAFFIC_APPEND_TOKEN` |
+| App catalog | `tinybird_catalog_append` | `tinybird-catalog` → `TINYBIRD_CATALOG_APPEND_TOKEN` |
+| D1 snapshots | `tinybird_d1_append` | `production-d1-export` → `TINYBIRD_D1_APPEND_TOKEN` |
+| Community leaderboards | `tinybird_leaderboards_read` | `community-leaderboards` → `TINYBIRD_LEADERBOARDS_READ_TOKEN` |
+| App metrics | `tinybird_app_metrics_read` | `app-metrics` → `TINYBIRD_APP_METRICS_READ_TOKEN` |
+| Weaver | `tinybird_weaver_read` | `repo-weaver` → `TINYBIRD_WEAVER_READ_TOKEN` |
+| Username sync | `tinybird_usernames_read` | `production-d1-usernames` → `TINYBIRD_USERNAMES_READ_TOKEN` |
+| KPI dashboard | `tinybird_kpi_read` | `production` → `TINYBIRD_KPI_READ_TOKEN` → Worker `TINYBIRD_READ_TOKEN`. Update the SHA-256 fingerprint of the exact token (no trailing newline) in the [deploy script](../../../operations/dashboards/kpi/scripts/deploy.sh) on rotation. |
 | Infra Watch incidents | `infra_watch_append` | Infra Watch SOPS → `TINYBIRD_INFRA_WATCH_APPEND_TOKEN` |
+| [Economics Stripe sync](../../../operations/dashboards/economics/README.md#stripe-financial-source-staging) | `tinybird_economics_stripe_read` | Economics ingest SOPS → `TINYBIRD_STRIPE_IDENTITY_READ_TOKEN`. READ only on `economics_stripe_identities` in production. |
 | [Economics uploads](../economics-provider-collection/SKILL.md) | `operations_ingest` | Economics ingest SOPS → `TINYBIRD_PROD_INGEST_TOKEN` (production) or `TINYBIRD_OPS_INGEST_TOKEN` (staging) |
 
-The three traffic workflows still pass their append token to the scripts as
-`TINYBIRD_SYNC_TOKEN`. The GitHub secret of that name was retired. Do not
-recreate it or give a sync job an admin token.
+Trace the `secrets.*` reference in the workflow. App metrics and Weaver pass
+their own tokens to scripts as `TINYBIRD_READ_TOKEN`. No workflow on `main`
+or `production` reads the repository secret of that name. Keep the shared
+`tinybird_read` active until its consumers are verified and retirement is approved.
+Traffic scripts similarly use `TINYBIRD_SYNC_TOKEN` as a local name for the
+append token. The old GitHub sync secret was retired.
 
 1. Verify the workspace, token ID and grants before rotating. Use an explicit
    workspace credential with the required permissions. For grant changes, follow the
@@ -53,6 +64,25 @@ Tinybird documents the [workspace admin token as the JWT signing key](https://ww
 The name `tinybird_sync` alone doesn't identify the signer. If invalidating
 JWTs is the goal, confirm the signer and test an old JWT against a protected
 endpoint using a Bearer header. Verify that the request is denied.
+
+### D1 export
+
+Enter accepts only `D1_EXPORT_TOKEN` on `POST /api/admin/trigger-d1-sync`.
+`PLN_ENTER_TOKEN` returns 401. Enter checks one hash, so plan an approved
+cutover between four-hourly exports.
+
+1. Generate 32 random bytes privately. Verify the SHA-256 hex digest of the
+   exact encoded bearer value without a trailing newline. Change only
+   `D1_EXPORT_TOKEN_SHA256` under `[env.production.vars]` in
+   [wrangler.toml](../../../enter.pollinations.ai/wrangler.toml) in the PR.
+2. After a successful run, pause the idle [export workflow](../../../.github/workflows/data-sync-d1-tinybird.yml).
+   Promote the hash from `main` to `production` by PR. Verify the Enter
+   deployment, then replace `D1_EXPORT_TOKEN` in `production-d1-export`.
+   Leave the Tinybird token unchanged.
+3. Resume and dispatch from `main`. Check all five jobs and fresh, complete
+   snapshots in the five `current_d1_*` pipes. On 401, pause and recover
+   the matching token and hash together with approval. Reverting the hash
+   alone cannot restore the previous GitHub secret.
 
 ## Deploy production Worker secrets
 
@@ -98,6 +128,11 @@ only with a single token.
 
 ## SOPS recipient rotation
 
+Moving a private key into the `production` environment leaves existing
+copies valid. When replacing a CI key, update the matching environment
+secret after verifying the new key and before removing the old recipient.
+Check the relevant deploy job, including Economics for `SOPS_AGE_KEY_ECONOMICS`.
+
 Recipients are age public keys declared per path in `.sops.yaml`
 `creation_rules` — there is no separate role registry; that file is the source
 of truth. A `creation_rules` `path_regex` matches the file sops **reads**,
@@ -128,9 +163,7 @@ have caused a real regression here before.
 |---|---|---|---|
 | Alibaba (DashScope) | `DASHSCOPE_API_KEY` | image + text (Wan image, Qwen text) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
 | AssemblyAI | `ASSEMBLYAI_API_KEY` | gen worker (speech-to-text) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
-| ByteDance | `BYTEDANCE_API_KEY` | image (SeedEdit, Seedream) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
-| Pruna | `PRUNA_API_KEY` | image (Pruna-optimised models) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
-| OVHcloud | `OVHCLOUD_API_KEY` | text (OVH AI) + enter worker (audio fallback) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json`, `enter.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
+| OVHcloud | `OVHCLOUD_API_KEY` | Gen text and audio | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json`, unused copy in `enter.pollinations.ai/secrets/dev.vars.json` |
 
 Create and verify the replacement in the provider dashboard, then follow
 [Deploy production Worker secrets](#deploy-production-worker-secrets).

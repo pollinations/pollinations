@@ -248,7 +248,9 @@ const yamlClient = (adapter: {
     ): { installed: string[]; removed: string[] } => {
         const path = file(ctx);
         const doc = parseDocument(readTextIfExists(path) ?? "");
-        if (doc.errors.length) throw doc.errors[0];
+        // Parser errors quote the file, which can hold an API key.
+        if (doc.errors.length)
+            throw new Error(`Cannot parse ${path}; leaving it unchanged.`);
         if (doc.contents === null) doc.contents = doc.createNode({}) as never;
         if (
             !isMap(doc.contents) ||

@@ -13,16 +13,37 @@ export const COLLECTIVE_REPO_URL =
 // inside the Durable Object, so the token never reaches the shell. Without a
 // token (no App secrets, or minting fails) git stays anonymous: clones still
 // work, pushes are refused by GitHub.
+// just-git passes the remote URL as configured, and GitHub accepts the
+// usual spellings (trailing slash, `.git/`, different case), so compare the
+// parsed URL instead of the raw string: a spelling that reaches GitHub must
+// not silently fall back to anonymous and fail the push.
+export function isCollectiveMemoryUrl(url: string): boolean {
+    try {
+        const parsed = new URL(url);
+        return (
+            parsed.protocol === "https:" &&
+            parsed.host.toLowerCase() === "github.com" &&
+            parsed.pathname
+                .replace(/\/+$/, "")
+                .replace(/\.git$/i, "")
+                .toLowerCase() === "/pollinations/collective-memory"
+        );
+    } catch {
+        return false;
+    }
+}
+
 export function collectiveCredentials(env: {
     GITHUB_APP_ID?: string;
     GITHUB_APP_PRIVATE_KEY?: string;
 }): CredentialProvider {
     return async (url) => {
-        if (url.replace(/\.git$/, "") !== COLLECTIVE_REPO_URL) return null;
+        if (!isCollectiveMemoryUrl(url)) return null;
         try {
             const token = await getInstallationToken(
                 githubAppCredentialsFromEnv(env),
                 "pollinations",
+                "collective-memory",
             );
             return {
                 type: "basic",

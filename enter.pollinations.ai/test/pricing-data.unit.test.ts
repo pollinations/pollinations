@@ -44,7 +44,7 @@ import {
     hasPollinationsTools,
 } from "../frontend/src/components/models/model-info.ts";
 import { ModelRow } from "../frontend/src/components/models/model-row.tsx";
-import { ModelHealthIndicator } from "../frontend/src/components/models/model-status-chips.tsx";
+import { ModelHealthStatus } from "../frontend/src/components/models/model-status-chips.tsx";
 import {
     formatPriceLine,
     getPricingVariantControls,
@@ -63,42 +63,76 @@ const getCatalogModelPrices = () =>
     ]);
 
 test("health indicators show the current reliability sample", () => {
-    for (const [status, label] of [
+    const indicator = (
+        status: "healthy" | "degraded" | "down" | "unknown",
+        requests: number,
+        community = true,
+    ) =>
+        renderToStaticMarkup(
+            createElement(ModelHealthStatus, {
+                community,
+                health: {
+                    status,
+                    requests,
+                    success_rate: requests === 0 ? null : 90,
+                },
+            }),
+        );
+    for (const [status, requests, label] of [
         [
             "healthy",
+            12,
             "Healthy · 90% success · last 12 eligible requests · up to 7 days",
         ],
         [
             "degraded",
+            12,
             "Degraded · 90% success · last 12 eligible requests · up to 7 days",
         ],
         [
             "down",
+            12,
             "Down · 90% success · last 12 eligible requests · up to 7 days",
         ],
-        ["unknown", "No data · last 7 days"],
+        // Too few requests to judge, but what was measured still shows.
+        [
+            "unknown",
+            1,
+            "Low sample · 90% success · last 1 eligible request · up to 7 days",
+        ],
+        ["unknown", 0, "No data · last 7 days"],
     ] as const) {
-        const markup = renderToStaticMarkup(
-            createElement(ModelHealthIndicator, {
-                communityProxy: true,
-                health: {
-                    status,
-                    requests: status === "unknown" ? 0 : 12,
-                    success_rate: status === "unknown" ? null : 90,
+        expect(indicator(status, requests)).toContain(`aria-label="${label}"`);
+    }
+    expect(indicator("degraded", 12, false)).toContain(
+        'aria-label="Degraded · 90% success · last 24 hours"',
+    );
+    expect(indicator("unknown", 4, false)).toContain(
+        'aria-label="Low sample · 90% success · 4 requests · last 24 hours"',
+    );
+});
+
+test("community agents show the community health window", () => {
+    const label = (health: { requests: number; success_rate: number }) =>
+        renderToStaticMarkup(
+            createElement(ModelRow, {
+                model: {
+                    name: "community/example/agent",
+                    type: "text",
+                    community: true,
+                    agent: true,
+                    capabilities: [],
+                    prices: [],
+                    health: { status: "down", listed: true, ...health },
                 },
             }),
         );
-        expect(markup).toContain(`aria-label="${label}"`);
-    }
-
-    const official = renderToStaticMarkup(
-        createElement(ModelHealthIndicator, {
-            communityProxy: false,
-            health: { status: "healthy", requests: 12, success_rate: 90 },
-        }),
+    expect(label({ requests: 50, success_rate: 70 })).toContain(
+        'aria-label="Down · 70% success · last 50 eligible requests · up to 7 days"',
     );
-    expect(official).toContain(
-        'aria-label="Healthy · 90% success · last 24 hours"',
+    // Its base model is gone, so nothing was measured.
+    expect(label({ requests: 0, success_rate: 0 })).toContain(
+        'aria-label="Down · last 7 days"',
     );
 });
 
@@ -875,9 +909,6 @@ test("updated provider prices are reflected for xAI media and text routes", () =
         getCostDefinition("meta/llama-4-scout").promptTextTokens,
     ).toBeCloseTo(0.0000001, 12);
     expect(
-        getCostDefinition("stepfun/step-3.5-flash").promptTextTokens,
-    ).toBeCloseTo(0.0000001 * 1.055, 12);
-    expect(
         getCostDefinition("mistralai/mistral-small-4").promptCachedTokens,
     ).toBeCloseTo(0.000000015, 12);
     expect(
@@ -885,9 +916,6 @@ test("updated provider prices are reflected for xAI media and text routes", () =
     ).toBeCloseTo(0.00000007 * 1.055, 12);
     expect(
         getCostDefinition("mistralai/mistral-small-3.2").promptCachedTokens,
-    ).toBeUndefined();
-    expect(
-        getCostDefinition("stepfun/step-3.5-flash").promptCachedTokens,
     ).toBeUndefined();
 
     expect(
@@ -1092,7 +1120,7 @@ test("Perplexity bills each web search it reports", () => {
     }
 });
 
-test("GLM 5.2 retains its quote for DeepInfra usage and Z.AI fallback", () => {
+test("GLM 5.2 charges the DeepInfra receipt and keeps its own rates on the Z.AI fallback", () => {
     const model = "z-ai/glm-5.2";
     const primary = getRegistryModelDefinition(model);
     const fallback = getRegistryModelDefinition(
@@ -1104,18 +1132,18 @@ test("GLM 5.2 retains its quote for DeepInfra usage and Z.AI fallback", () => {
         completionTextTokens: 3,
         completionReasoningTokens: 4,
     };
-    const quote = 0.00005275;
     const directCost = 0.000020325;
     const receipt = { usage: { estimated_cost: 0.000021 } };
-    for (const [servedBy, output, cost] of [
+    for (const [servedBy, output, cost, price] of [
         [
             primary,
             { response: { usage: { input_tokens: 30, output_tokens: 7 } } },
             directCost,
+            0.00002033,
         ],
-        [primary, receipt, 0.000021],
-        [primary, { streamEvents: [{}, receipt] }, 0.000021],
-        [fallback, { usage: { cost: 0.00005 } }, 0.00005275],
+        [primary, receipt, 0.000021, 0.000021],
+        [primary, { streamEvents: [{}, receipt] }, 0.000021, 0.000021],
+        [fallback, { usage: { cost: 0.00005 } }, 0.00005275, 0.00002033],
     ] as const) {
         const billed = calculateUsageBilling({
             model,
@@ -1125,8 +1153,32 @@ test("GLM 5.2 retains its quote for DeepInfra usage and Z.AI fallback", () => {
             output,
         });
         expect(billed.cost.totalCost).toBeCloseTo(cost, 12);
-        expect(billed.price.totalPrice).toBeCloseTo(quote, 9);
+        expect(billed.price.totalPrice).toBeCloseTo(price, 12);
         expect(billed.priceDefinition).toEqual(getPriceDefinition(model));
+    }
+});
+
+test("DeepSeek V4 Pro charges one price whichever route serves it", () => {
+    const model = "deepseek/deepseek-v4-pro";
+    const primary = getRegistryModelDefinition(model);
+    const fallback = getRegistryModelDefinition(
+        "deepseek/deepseek-v4-pro:vercel:alibaba",
+    );
+    for (const [servedBy, output, cost] of [
+        [primary, { usage: { estimated_cost: 1.3 } }, 1.3],
+        // Alibaba on Vercel costs half as much off-peak.
+        [fallback, { usage: { cost: 0.66 } }, 0.66],
+        [fallback, { usage: { cost: 1.32 } }, 1.32],
+    ] as const) {
+        const billed = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 1_000_000 },
+            servedBy,
+            quotedBy: primary,
+            output,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(cost, 8);
+        expect(billed.price.totalPrice).toBeCloseTo(1.3, 8);
     }
 });
 
@@ -2168,4 +2220,17 @@ test("combined cache write and storage prices use the same token scale", () => {
     expect(markup).toContain(">$0.125<");
     expect(markup).toContain("/K tokens");
     expect(markup).not.toContain(">$125<");
+});
+
+test("Gemini 2.5 Flash Lite charges Vercel's receipt when audio is counted as text", () => {
+    const model = "google/gemini-2.5-flash-lite";
+    // Live receipt, 2026-12-23: 250 of these 276 tokens were audio.
+    const billed = calculateUsageBilling({
+        model,
+        usage: { promptTextTokens: 276, completionTextTokens: 1 },
+        servedBy: getRegistryModelDefinition(model),
+        output: { provider_metadata: { gateway: { cost: "0.000078" } } },
+    });
+    expect(billed.cost.totalCost).toBeCloseTo(0.000078, 12);
+    expect(billed.price.totalPrice).toBeCloseTo(0.000078, 12);
 });

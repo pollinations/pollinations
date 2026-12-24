@@ -123,8 +123,8 @@ interface Env extends LibraryEnv {
 }
 
 /**
- * Wire shape of `GET /api/account/key`. BYOP attribution arrives nested under
- * `byopApp`, which is null for keys not minted through the BYOP flow.
+ * Wire shape of `GET /api/account/key`. `signInApp` is the app the key acts
+ * for, null for the owner's own keys.
  */
 interface KeyVerifyResponse {
     id: string;
@@ -132,7 +132,7 @@ interface KeyVerifyResponse {
     type: string;
     name: string | null;
     userId: string | null;
-    byopApp: { clientKeyId: string } | null;
+    signInApp: string | null;
 }
 
 interface AuthResult {
@@ -140,7 +140,8 @@ interface AuthResult {
     name: string | null;
     keyId: string | null;
     userId: string;
-    byopClientKeyId: string | null;
+    /** Media scope: an app sees and changes only what it uploaded. */
+    appId: string | null;
 }
 
 async function verifyApiKey(
@@ -170,7 +171,12 @@ async function verifyApiKey(
     const data = res?.ok
         ? await res.json<KeyVerifyResponse>().catch(() => null)
         : null;
-    if (typeof data?.valid !== "boolean") {
+    // A valid key without its app scope is a malformed check too: reading it
+    // as the owner's would widen an app's access.
+    if (
+        typeof data?.valid !== "boolean" ||
+        (data.valid && data.signInApp === undefined)
+    ) {
         throw new HTTPException(503, {
             message: "API key check unavailable. Please retry.",
         });
@@ -188,7 +194,7 @@ async function verifyApiKey(
         name: data.name ?? null,
         keyId: data.id ?? null,
         userId: data.userId,
-        byopClientKeyId: data.byopApp?.clientKeyId ?? null,
+        appId: data.signInApp ?? null,
     };
 }
 
@@ -721,37 +727,32 @@ api.post(
         let requestedId: string | undefined;
 
         const requestContentType = c.req.header("content-type") || "";
+        // Media types are case-insensitive and may carry parameters. Compare
+        // the essence so `Application/JSON` is parsed as JSON while
+        // `application/json-patch+json` stays a raw file upload.
+        const mediaType = requestContentType.split(";")[0].trim().toLowerCase();
+        const isMultipart = mediaType === "multipart/form-data";
+        const isJson = mediaType === "application/json";
         const rawTags: string[] = [];
 
         // Reject clearly oversized requests early. The multipart parser also
         // counts file bytes as it streams, including when this header is absent.
         const requestSize = Number(c.req.header("content-length"));
-        const bufferedWireLimit = requestContentType.includes(
-            "application/json",
-        )
+        const bufferedWireLimit = isJson
             ? Math.ceil((jsonMaxSize * 4) / 3) + 1024 * 1024
             : uploadMaxSize + 1024 * 1024;
         if (
-            (requestContentType.includes("multipart/form-data") ||
-                requestContentType.includes("application/json")) &&
+            (isMultipart || isJson) &&
             Number.isSafeInteger(requestSize) &&
             requestSize > bufferedWireLimit
         ) {
             return c.json(
-                fileTooLargeError(
-                    requestContentType.includes("application/json")
-                        ? jsonMaxSize
-                        : uploadMaxSize,
-                ),
+                fileTooLargeError(isJson ? jsonMaxSize : uploadMaxSize),
                 413,
             );
         }
 
-        if (
-            requestContentType &&
-            !requestContentType.includes("multipart/form-data") &&
-            !requestContentType.includes("application/json")
-        ) {
+        if (requestContentType && !isMultipart && !isJson) {
             const size = Number(c.req.header("content-length"));
             if (!Number.isSafeInteger(size) || size <= 0 || !c.req.raw.body) {
                 return c.json(
@@ -797,7 +798,7 @@ api.post(
                 const record = {
                     id,
                     ownerUserId: authResult.userId,
-                    appKeyId: authResult.byopClientKeyId,
+                    appKeyId: authResult.appId,
                     contentType: requestContentType,
                     name: storedFileName(fileName),
                     size: bodySize,
@@ -835,7 +836,7 @@ api.post(
         }
 
         try {
-            if (requestContentType.includes("multipart/form-data")) {
+            if (isMultipart) {
                 stagedUpload = await stageMultipartUpload(
                     c.req.raw,
                     c.env.MEDIA_BUCKET,
@@ -865,7 +866,7 @@ api.post(
                         : stagedUpload.contentType;
                 fileName = stagedUpload.fileName;
                 rawTags.push(...splitTags(stagedUpload.rawTags));
-            } else if (requestContentType.includes("application/json")) {
+            } else if (isJson) {
                 // Counted while reading, as Content-Length can be absent.
                 // Each chunk is decoded as it arrives and then dropped.
                 const decoder = new TextDecoder();
@@ -1049,7 +1050,7 @@ api.post(
             const record = {
                 id,
                 ownerUserId: authResult.userId,
-                appKeyId: authResult.byopClientKeyId,
+                appKeyId: authResult.appId,
                 contentType,
                 name: storedFileName(fileName),
                 size: fileSize,
@@ -1263,18 +1264,13 @@ api.get(
         const query = c.req.valid("query");
         c.header("Cache-Control", "private, no-store");
         try {
-            const page = await listLibrary(
-                c.env,
-                auth.userId,
-                auth.byopClientKeyId,
-                {
-                    limit: query.limit ?? DEFAULT_LIMIT,
-                    cursor: query.cursor,
-                    q: query.q,
-                    source: query.source,
-                    type: query.type,
-                },
-            );
+            const page = await listLibrary(c.env, auth.userId, auth.appId, {
+                limit: query.limit ?? DEFAULT_LIMIT,
+                cursor: query.cursor,
+                q: query.q,
+                source: query.source,
+                type: query.type,
+            });
             return page === 429 ? mediaLibraryRateLimited(c) : c.json(page);
         } catch (error) {
             if (error instanceof InvalidCursorError)
@@ -1336,7 +1332,7 @@ api.post(
         const result = await extendLibrary(
             c.env,
             auth.userId,
-            auth.byopClientKeyId,
+            auth.appId,
             c.req.param("id"),
             c.req.valid("json").storedAt,
         );
@@ -1398,7 +1394,7 @@ api.delete(
         const result = await removeFromLibrary(
             c.env,
             auth.userId,
-            auth.byopClientKeyId,
+            auth.appId,
             c.req.param("id"),
         );
         c.header("Cache-Control", "private, no-store");
@@ -1464,12 +1460,7 @@ api.delete(
         if (auth instanceof Response) return auth;
 
         const id = c.req.param("id");
-        const result = await deleteUpload(
-            c.env,
-            auth.userId,
-            auth.byopClientKeyId,
-            id,
-        );
+        const result = await deleteUpload(c.env, auth.userId, auth.appId, id);
         if ("error" in result)
             return c.json({ error: result.error }, result.status);
         console.log(

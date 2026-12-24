@@ -211,12 +211,14 @@ const BUILD_FEATURES: Feature[] = [
     },
     {
         title: "Safety checks",
-        chips: ["Privacy", "Secrets", "NSFW", "Prompt attacks"],
+        chips: ["Privacy", "Secrets", "Sexual", "Violence", "Prompt attacks"],
         body: (
             <>
-                <Em>Remove personal data and keys</Em>, or{" "}
-                <Em>block unsafe prompts</Em>, before they reach the model. Turn
-                checks on per request.
+                <Em>Redact detected personal data</Em>, or{" "}
+                <Em>block prompts with secrets or harmful content</Em>, before
+                they reach the model. Turn checks on per request, or require
+                them on your model or agent. Billed per started 1,000
+                characters.
             </>
         ),
         links: [
@@ -238,7 +240,11 @@ const MODEL_KINDS: {
     categories: ModelCategory[];
 }[] = [
     { label: "Image", icon: ImageIcon, categories: ["image"] },
-    { label: "Text", icon: ChatIcon, categories: ["text", "decision"] },
+    {
+        label: "Text",
+        icon: ChatIcon,
+        categories: ["text", "decision", "safety"],
+    },
     { label: "Audio", icon: AudioIcon, categories: ["audio", "realtime"] },
     { label: "Video & 3D", icon: VideoIcon, categories: ["video", "3d"] },
     { label: "Embeddings", icon: SearchIcon, categories: ["embedding"] },
@@ -479,7 +485,11 @@ function Models() {
 function McpServers({ color }: { color?: string }) {
     const { data: servers } = useMcpServers();
     if (servers.length === 0) return null;
-    return <ChipList names={servers} color={color} />;
+    const shown =
+        servers.length > 5
+            ? [...servers.slice(0, 5), `+${servers.length - 5} more`]
+            : servers;
+    return <ChipList names={shown} color={color} />;
 }
 
 /** Labels in the card's icon colour: the icon tile's wash, darker text. */

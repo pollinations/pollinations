@@ -48,6 +48,116 @@ bound and the GPU never saturates. The 4090 only pulls ahead with micro-batching
 (22.8 img/s at batch 16), which this worker does not do. Even batched, the 3060
 is cheaper per image ($0.0033 vs $0.0044 per 1k).
 
+## Optional GPU backup routes
+
+Leave both route settings unset for normal operation. The backup uses the
+same GPU and queue through the Cloudflare proxy. It can bypass a broken
+tunnel while the host and Cloudflare are both reachable.
+
+1. Use a dedicated test tunnel, test GPU token, isolated Gen Worker and KV.
+   Configure a separate proxied hostname with Full (strict) TLS, an Origin
+   Rule targeting the Vast port mapped to 8443 and per-hostname Authenticated
+   Origin Pulls. Keep DNS credentials off the GPU.
+2. On the isolated GPU, install Nginx and envsubst. Provision the origin
+   certificate, private key and per-host client CA separately in
+   `/etc/gpu-backup/{origin.crt,origin.key,client-ca.crt}`. Render the
+   [shared template](../backup.nginx.conf.template) in Nginx's HTTP context.
+   Use the actual backend port and a trusted DNS hostname without a scheme.
+   Run from `operations/infrastructure/gpu`, substituting only the two named variables.
+
+   ```bash
+   export BACKUP_HOST=backup.example.invalid GPU_PORT=8766
+   envsubst '${BACKUP_HOST} ${GPU_PORT}' < backup.nginx.conf.template > /etc/nginx/conf.d/gpu-backup.conf
+   nginx -t
+   ```
+
+   Start or reload Nginx and include it in the instance startup command
+   alongside `/root/onstart.sh`. Keep the tunnel able to start independently
+   if Nginx fails. Expose only the TLS port for inference. Verify that a
+   missing client certificate, a wrong backend token and unrelated paths
+   are rejected. Only POST to `/generate` and `/generate/health` is proxied.
+3. Set `GPU_DIRECT_URL=https://backup.example.invalid` on the GPU
+   with the real hostname and set `REGISTER_URL` to the isolated HTTPS
+   /register endpoint. Inference binds to 127.0.0.1. Point the test tunnel
+   at http://127.0.0.1:8766. Enable heartbeats only after private checks.
+4. In the isolated Gen environment set the JSON variable
+   `GPU_BACKUP_ROUTES` to the exact origin pair, for example
+   `{"https://tunnel.example.invalid":"https://backup.example.invalid"}`.
+   The map is empty by default. Keep production disabled during staging.
+
+Flux, Z-Image and MOSS use the same settings. Deploy the shared
+[`tunnel_heartbeat.py`](../tunnel_heartbeat.py) with each backend and keep
+its relative link intact. Set the Nginx upstream and tunnel to that GPU's
+own loopback port (Flux 8765, Z-Image and MOSS 10002 by default). Use a
+separate hostname, certificate and origin port mapping for each worker.
+
+Klein uses a private VPC binding outside the pool. Its opt-in setting is
+`{"klein":"https://klein-backup.example.invalid"}` in the same Gen map.
+Set `GPU_DIRECT_URL` on Klein to bind inference to localhost. Use port 8000
+for its Nginx upstream. Test the largest intended base64 reference-image
+request against the template's 10 MiB limit before enabling edits.
+A failed VPC request can retry once over HTTPS. Klein has no heartbeat
+switch, so a stalled VPC call can still block that request.
+
+For each registered worker, one reporter polls cloudflared's local /ready endpoint every second. Two
+failures or three successes publish a change without waiting for renewal.
+While the update propagates, Gen can retry once via the backup on a 530,
+a tunnel 502 or a network failure. A 502 qualifies if it has
+[Cloudflare error headers](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-error-headers/)
+or the plain-text body `error code: 502`. A broken response can repeat GPU
+work inside one generation job. A silent connection may stall until timeout.
+429 and 503 never trigger a replay on the same GPU. A queue-full 503,
+Cloudflare 1033 or network failure during fetch on either route can move
+the request to another GPU. Each GPU is selected at most once. Two GPUs
+with backups allow up to four HTTP attempts. A 429 stops pool retries.
+
+### Release checks and rollback
+
+- Before enabling a route and after any reboot, stop/start or replacement,
+  compare the current public IP to the proxied DNS record and the external
+  TCP port to the Origin Rule. [Vast assigns external ports](https://github.com/vast-ai/docs/blob/main/guides/instances/docker-environment.mdx).
+  The isolated outage tests did not establish that mappings survive a
+  stop/start. Verify from the operator machine using the approved instance ID.
+
+  ```bash
+  vastai show instances --raw | jq -e --arg id "$INSTANCE_ID" '
+    .[] | select((.id | tostring) == $id and .actual_status == "running")
+    | select(.public_ipaddr and .ports["8443/tcp"][0].HostPort)
+    | {ip: .public_ipaddr, port: .ports["8443/tcp"][0].HostPort}'
+  ```
+
+- If either value differs or the mapping is missing, keep the backup off
+  until corrected. Check Nginx after restart. From an isolated Gen Worker,
+  require an authenticated `POST /generate/health` to return 204 and verify
+  a real generation through the backup before sending users there.
+- Gen checks each configured backup every five minutes, even with a healthy
+  tunnel. The probe checks backend authentication and model readiness without
+  entering the generation queue. Gen keeps the token out of Infra Watch.
+  The KV record `image:backup-health:<environment>` contains
+  a timestamp and per-host results. Infra Watch reads production results.
+  Two consecutive failures open one Discord card per host. A 204 closes it,
+  removal marks it disabled, and data older than 15 minutes triggers a
+  monitoring alert. Checks never change routing. Verify failure and recovery
+  with isolated KV and test notifications before rollout.
+- Deploy Infra Watch and Gen via GitHub Actions with the map unset first.
+  After approval, enable one verified worker at a time, starting with the
+  DreamShaper RTX 4070, then Austria. Verify generation through both
+  `gen.pollinations.ai` and `gen.myceli.ai`, a fresh 204 in KV and normal
+  traffic before proceeding. Never interrupt a production tunnel for a test.
+- To roll back, remove the pair from `GPU_BACKUP_ROUTES` or set the map to
+  `{}` and redeploy Gen through the production GitHub Actions workflow.
+  Allow minutes for deployment. Once active, Gen ignores even cached backup
+  registrations. Confirm the primary works before removing backup resources.
+
+### DreamShaper outage experiment
+
+Before rollout, test three clean stops and three silent drops of the isolated
+TCP and UDP port 7844 relay at 120 requests/min. Keep the backup reachable.
+For each five-minute cut, look for three consecutive 10-second windows with
+at least 19 of 20 valid images each. Target 30 seconds to the later of the
+first passing window's start and the first complete backup image. Report
+stalls separately. Check the return to tunnel routing and the kill switch.
+
 ## Deployment
 
 Registers into the gen registry pool as type `sana` via `/register` heartbeat

@@ -34,17 +34,19 @@ import {
     callHappyHorseAPI,
     callHeyGenVideoAPI,
     callOpenRouterFlux31VideoAPI,
+    callOpenRouterGeminiOmniAPI,
     callOpenRouterGrokVideoAPI,
-    callOpenRouterSeedance25FlashAPI,
+    callOpenRouterSeedanceAPI,
 } from "./models/openRouterVideoModel.ts";
 import {
+    callPrunaEditAPI,
     callPrunaLipsyncAPI,
     callPrunaReplaceAPI,
     callPrunaUpscaleTurboAPI,
     callPrunaVideoAPI,
 } from "./models/prunaModel.ts";
 import { callSeedance25API } from "./models/seedance25VideoModel.ts";
-import { callVercelSeedance25FlashAPI } from "./models/seedanceFlashVercelModel.ts";
+import { callVercelSeedanceAPI } from "./models/seedanceFlashVercelModel.ts";
 import { callSeedanceProAPI } from "./models/seedanceReplicateVideoModel.ts";
 import { callSeedanceV2API } from "./models/seedanceV2VideoModel.ts";
 import {
@@ -78,6 +80,9 @@ export async function createAndReturnVideo(
         case "google/gemini-omni-1.2-flash":
             result = await callGeminiOmniAPI(prompt, safeParams);
             break;
+        case "google/gemini-omni-1.2-flash:openrouter":
+            result = await callOpenRouterGeminiOmniAPI(prompt, safeParams);
+            break;
         case "google/veo-3.1-fast":
             result = await callVeoAPI(prompt, safeParams);
             break;
@@ -92,7 +97,6 @@ export async function createAndReturnVideo(
         case "alibaba/wan-2.2-fast":
         case "x-ai/grok-imagine-video:fal":
         case "x-ai/grok-imagine-video-1.5:fal":
-        case "kandinskylab/kandinsky-6.0-lite":
         case "heygen/heygen-video-1":
         case "meta/muse-video-2":
             result = await callFalFallbackVideo(prompt, safeParams);
@@ -133,16 +137,16 @@ export async function createAndReturnVideo(
             result = await callWan3FalAPI(prompt, safeParams);
             break;
         case "alibaba/happywan":
-            result = await callHappyWanAPI(prompt, safeParams, "standard");
-            break;
-        case "alibaba/happywan-prime":
-            result = await callHappyWanAPI(prompt, safeParams, "prime");
-            break;
-        case "alibaba/happywan:fal":
             result = await callHappyWanFalAPI(prompt, safeParams, "standard");
             break;
-        case "alibaba/happywan-prime:fal":
+        case "alibaba/happywan-prime":
             result = await callHappyWanFalAPI(prompt, safeParams, "prime");
+            break;
+        case "alibaba/happywan:replicate":
+            result = await callHappyWanAPI(prompt, safeParams, "standard");
+            break;
+        case "alibaba/happywan-prime:replicate":
+            result = await callHappyWanAPI(prompt, safeParams, "prime");
             break;
         case "prunaai/p-video":
         case "prunaai/p-video:replicate":
@@ -156,6 +160,9 @@ export async function createAndReturnVideo(
             break;
         case "prunaai/p-video-2-pro-replace":
             result = await callPrunaReplaceAPI(prompt, safeParams);
+            break;
+        case "prunaai/p-video-edit":
+            result = await callPrunaEditAPI(prompt, safeParams);
             break;
         case "x-ai/grok-imagine-video":
             result = await callGrokReplicateVideoAPI(prompt, safeParams);
@@ -205,10 +212,14 @@ export async function createAndReturnVideo(
             );
             break;
         case "bytedance/seedance-2.5-flash":
-            result = await callVercelSeedance25FlashAPI(prompt, safeParams);
+        case "bytedance/seedance-2.6":
+        case "bytedance/seedance-2.6-flash":
+            result = await callVercelSeedanceAPI(prompt, safeParams);
             break;
         case "bytedance/seedance-2.5-flash:openrouter":
-            result = await callOpenRouterSeedance25FlashAPI(prompt, safeParams);
+        case "bytedance/seedance-2.6:openrouter":
+        case "bytedance/seedance-2.6-flash:openrouter":
+            result = await callOpenRouterSeedanceAPI(prompt, safeParams);
             break;
         case "bytedance/seedance-2.5":
             result = await callSeedance25API(prompt, safeParams);

@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { assert, describe, expect, it, vi } from "vitest";
 import { ApiUrlCard, apiExample } from "./ApiUrlCard";
 
 describe("API URL card", () => {
@@ -10,7 +11,46 @@ describe("API URL card", () => {
             const html = renderToStaticMarkup(<ApiUrlCard url={url} />);
             expect(apiExample(url)).toBe(url);
             expect(html).toContain("API quickstart");
-            expect(html).toContain("Copy API example");
+            expect(html).toContain('aria-label="Copy code"');
+            expect(html).toContain(">URL</span>");
+            expect(html).toContain(renderToStaticMarkup(<code>{url}</code>));
+        },
+    );
+
+    it.each([
+        {
+            url: "https://gen.pollinations.ai/image/test?seed=42&key=YOUR_API_KEY",
+            fields: undefined,
+        },
+        {
+            url: "https://gen.pollinations.ai/v1/responses",
+            fields: { input: "I'm ready" },
+        },
+    ])(
+        "keeps $url selectable and copies the complete example",
+        async ({ url, fields }) => {
+            const writeText = vi.fn(async () => {});
+            vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+            vi.stubGlobal("navigator", { clipboard: { writeText } });
+            let renderer: ReactTestRenderer | undefined;
+            try {
+                await act(async () => {
+                    renderer = create(<ApiUrlCard url={url} fields={fields} />);
+                });
+                assert.isDefined(renderer);
+                const root = renderer.root;
+                const button = root.findByType("button");
+                expect(button.findAllByType("code")).toHaveLength(0);
+                const example = apiExample(url, fields);
+                expect(root.findByType("code").children).toEqual([example]);
+                await act(async () => {
+                    button.props.onClick({ stopPropagation: vi.fn() });
+                });
+                expect(writeText).toHaveBeenCalledWith(example);
+            } finally {
+                await act(async () => renderer?.unmount());
+                vi.unstubAllGlobals();
+            }
         },
     );
 
@@ -32,6 +72,8 @@ describe("API URL card", () => {
             const example = apiExample(`${url}&key=YOUR_API_KEY`);
             expect(example).toContain(`curl '${url}'`);
             expect(example).toContain("Authorization: Bearer YOUR_API_KEY");
+            const html = renderToStaticMarkup(<ApiUrlCard url={url} />);
+            expect(html).toContain(">cURL</span>");
         } finally {
             vi.unstubAllEnvs();
         }
@@ -98,6 +140,6 @@ describe("API URL card", () => {
             <ApiUrlCard url={endpoint} pendingMessage="Complete the form." />,
         );
         expect(pending).toContain("Complete the form.");
-        expect(pending).not.toContain("Copy API example");
+        expect(pending).not.toContain("<button");
     });
 });

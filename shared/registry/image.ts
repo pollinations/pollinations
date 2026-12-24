@@ -1,23 +1,17 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
 import { IMAGE_FALLBACKS } from "./image-fallbacks";
 import { mergeFallbacks } from "./merge-fallbacks";
-import { perMillion } from "./price-helpers";
+import { flux31ImageCost, flux31VideoCost, perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
 const MUSE_VIDEO_PROMO_START = Date.parse("2026-12-16T00:00:00Z");
 const MUSE_VIDEO_PROMO_END = Date.parse("2027-01-01T00:00:00Z");
-const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
-function flux31OpenRouterCost(listPrice: number) {
-    return {
-        get completionImageTokens() {
-            return (
-                listPrice *
-                (Date.now() < FLUX31_HALF_PRICE_END ? 0.5 : 1) *
-                1.055
-            );
-        },
-    };
-}
+const museVideoRate = () => {
+    const now = Date.now();
+    return now >= MUSE_VIDEO_PROMO_START && now < MUSE_VIDEO_PROMO_END
+        ? 0.04
+        : 0.08;
+};
 
 export const DEFAULT_IMAGE_MODEL = "tongyi-mai/z-image-turbo" as const;
 export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;
@@ -431,17 +425,18 @@ const IMAGE_BASE_SERVICES = {
     },
     "black-forest-labs/flux-3-1-image": {
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Black Forest Labs",
         category: "image",
         addedDate: new Date("2026-12-03").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        cost: flux31OpenRouterCost(0.015),
+        // BFL Fast rates. Charges follow the gateway receipt.
+        cost: flux31ImageCost(0.015),
         ...defineCostVariants(
             {
-                "2k": flux31OpenRouterCost(0.04),
-                "4k": flux31OpenRouterCost(0.11),
+                "2k": flux31ImageCost(0.04),
+                "4k": flux31ImageCost(0.11),
             },
             matchResolution("2k", "4k"),
             {
@@ -917,7 +912,8 @@ const IMAGE_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         cost: {
-            completionImageTokens: 0.035, // per 2K image; settle from gateway receipt
+            promptImageTokens: 0.003, // per reference image, including the first
+            completionImageTokens: 0.09, // per 2K image; settle from gateway receipt
         },
         title: "Seedream 5.0 Pro",
         description:
@@ -1046,7 +1042,7 @@ const IMAGE_BASE_SERVICES = {
         category: "image",
         addedDate: new Date("2025-10-10").getTime(),
         // Provider retires this route on 2027-04-07.
-        priceMultiplier: 1,
+        priceMultiplier: 0.75,
         // Quest overflow spills onto the cash OpenAI fallback.
         paidOnly: true,
         cost: {
@@ -1070,7 +1066,7 @@ const IMAGE_BASE_SERVICES = {
         category: "image",
         addedDate: new Date("2025-12-23").getTime(),
         // Provider retires this route on 2026-12-16.
-        priceMultiplier: 1,
+        priceMultiplier: 0.75,
         // Quest overflow spills onto the cash OpenAI fallback.
         paidOnly: true,
         cost: {
@@ -1098,7 +1094,7 @@ const IMAGE_BASE_SERVICES = {
         // Provider retires this route on 2027-10-21.
         // Quest overflow spills onto the cash OpenAI fallback.
         paidOnly: true,
-        priceMultiplier: 1,
+        priceMultiplier: 0.75,
         cost: {
             promptTextTokens: perMillion(5), // per 1M tokens
             promptCachedTokens: perMillion(1.25), // per 1M tokens
@@ -1283,9 +1279,9 @@ const IMAGE_BASE_SERVICES = {
         publisher: "OpenMOSS",
         category: "image",
         addedDate: new Date("2026-12-10").getTime(),
-        priceMultiplier: 1,
+        priceMultiplier: 0.5,
         paidOnly: false,
-        perUserRpm: 60,
+        perUserRpm: 20,
         cost: {
             completionImageTokens: 0.004, // per image
         },
@@ -1367,10 +1363,13 @@ const IMAGE_BASE_SERVICES = {
         // Vertex AI pricing verified 2026-11-05:
         // https://cloud.google.com/model-garden/pricing
         // Video output is priced per token: 1931, 5792, 8688 and 17376 tokens per
-        // second at 360p, 720p, 1080p and 4k (with audio).
+        // second at 360p, 720p, 1080p and 4k (with audio). Input of every
+        // modality is $1.50/M; input video is up to 5792 tokens per second.
         cost: {
             promptTextTokens: perMillion(1.5),
             promptImageTokens: perMillion(1.5),
+            promptVideoTokens: perMillion(1.5),
+            promptAudioTokens: perMillion(1.5),
             completionTextTokens: perMillion(9),
             completionVideoTokens: perMillion(12),
         },
@@ -1378,13 +1377,23 @@ const IMAGE_BASE_SERVICES = {
         aspectRatios: VIDEO_ORIENTATIONS,
         title: "Gemini Omni 1.2 Flash",
         description:
-            "Create up to 15 seconds of video with synchronized sound at up to 4K, from text or opening and closing images.",
-        inputModalities: ["text", "image"],
+            "Create up to 15 seconds of video with synchronized sound at up to 4K, from text, opening and closing images, or reference images and clips; edit a clip at its own length or extend it (extend returns the clip with the new part appended).",
+        inputModalities: ["text", "image", "video"],
         outputModalities: ["video"],
-        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+        ],
+        maxReferenceImages: 6,
+        maxReferenceVideos: 3,
+        frameConflicts: "all",
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
+        videoTasks: ["reference", "edit", "extend"],
     },
     "bytedance/seedance-1-pro-fast": {
         aliases: ["seedance-pro"],
@@ -1521,6 +1530,8 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 4,
         maxDuration: 15,
         defaultDuration: 5,
+        // With a reference video and no duration, Replicate picks up to 15 s.
+        billedSecondsFollowReference: true,
     },
     "bytedance/seedance-2.0-mini": {
         aliases: ["seedance-2.0-mini"],
@@ -1531,7 +1542,8 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-08-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate non_video_in tiers: 480p $0.04/s, 720p $0.09/s.
+        // Replicate per output second: 480p $0.04 (video_in $0.05),
+        // 720p $0.09 (video_in $0.11).
         cost: {
             completionVideoSeconds: 0.09,
         },
@@ -1540,13 +1552,36 @@ const IMAGE_BASE_SERVICES = {
                 "480p": {
                     completionVideoSeconds: 0.04,
                 },
+                video_in_480p: {
+                    completionVideoSeconds: 0.05,
+                },
+                video_in_720p: {
+                    completionVideoSeconds: 0.11,
+                },
             },
-            matchResolution("480p"),
+            ({ input }) => {
+                if (!input?.hasReferenceVideo) {
+                    return input?.resolution === "480p" ? "480p" : undefined;
+                }
+                return input.resolution === "480p"
+                    ? "video_in_480p"
+                    : "video_in_720p";
+            },
             {
                 "480p": {
                     label: "480p",
                     description:
                         "Applies when the requested video resolution is 480p.",
+                },
+                video_in_480p: {
+                    label: "480p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 480p.",
+                },
+                video_in_720p: {
+                    label: "720p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 720p.",
                 },
             },
             "720p",
@@ -1557,6 +1592,18 @@ const IMAGE_BASE_SERVICES = {
                     "values": {
                         "": "720p",
                         "480p": "480p",
+                        "video_in_480p": "480p",
+                        "video_in_720p": "720p",
+                    },
+                },
+                {
+                    "key": "reference_video",
+                    "label": "Video input",
+                    "values": {
+                        "": "No",
+                        "480p": "No",
+                        "video_in_480p": "Yes",
+                        "video_in_720p": "Yes",
                     },
                 },
             ],
@@ -1564,14 +1611,34 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p", "480p"],
         title: "Seedance 2.0 Mini",
         description:
-            "Choose opening and closing images for a clip up to ten seconds long with synchronized sound.",
-        inputModalities: ["text", "image"],
+            "Choose opening and closing images for a clip up to ten seconds long with synchronized sound, or guide it with reference images, videos and audio.",
+        inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
-        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        frameConflicts: "images",
+        maxReferenceImages: 9,
+        maxReferenceVideos: 3,
+        maxReferenceAudios: 3,
+        // Replicate: total 15 s; needs a reference image or video.
+        audioInputConstraints: {
+            max_total_seconds: 15,
+            requires_reference_visual: true,
+        },
         minDuration: 4,
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 10,
         defaultDuration: 5,
+        // With a reference video and no duration, Replicate picks up to 15 s,
+        // Replicate's duration maximum, above this maxDuration.
+        billedSecondsFollowReference: true,
+        maxPickedSeconds: 15,
     },
     "bytedance/seedance-2.0-fast": {
         aliases: ["seedance-2.0-fast"],
@@ -1582,21 +1649,76 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-08-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate non_video_in 480p tier; 720p misses the latency limit.
+        // Replicate 480p per output second: $0.07, video_in $0.08; 720p misses
+        // the latency limit.
         cost: {
             completionVideoSeconds: 0.07,
         },
+        ...defineCostVariants(
+            {
+                video_in: {
+                    completionVideoSeconds: 0.08,
+                },
+            },
+            ({ input }) => (input?.hasReferenceVideo ? "video_in" : undefined),
+            {
+                video_in: {
+                    label: "480p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input.",
+                },
+            },
+            "480p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "480p",
+                        "video_in": "480p",
+                    },
+                },
+                {
+                    "key": "reference_video",
+                    "label": "Video input",
+                    "values": {
+                        "": "No",
+                        "video_in": "Yes",
+                    },
+                },
+            ],
+        ),
         resolutions: ["480p"],
         title: "Seedance 2.0 Fast",
         description:
-            "Animate opening and closing images into a four- or five-second clip with synchronized sound.",
-        inputModalities: ["text", "image"],
+            "Animate opening and closing images into a four- or five-second clip with synchronized sound, or guide it with reference images, videos and audio.",
+        inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
-        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        frameConflicts: "images",
+        maxReferenceImages: 9,
+        maxReferenceVideos: 3,
+        maxReferenceAudios: 3,
+        // Replicate: total 15 s; needs a reference image or video.
+        audioInputConstraints: {
+            max_total_seconds: 15,
+            requires_reference_visual: true,
+        },
         minDuration: 4,
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 5,
         defaultDuration: 5,
+        // With a reference video and no duration, Replicate picks up to 15 s,
+        // Replicate's duration maximum, above this maxDuration.
+        billedSecondsFollowReference: true,
+        maxPickedSeconds: 15,
     },
     "alibaba/wan-2.6": {
         aliases: ["wan2.6", "wan-i2v", "wan"],
@@ -1641,13 +1763,46 @@ const IMAGE_BASE_SERVICES = {
             promptImageTokens: 0,
             completionVideoSeconds: 0.01, // per sec (480p, silent)
         },
+        // task_type=edit runs on fal's video-to-video endpoint, $0.04/s at
+        // 480p (fal counts video seconds at 16 fps). It settles on fal's
+        // billable units at the live price.
+        ...defineCostVariants(
+            {
+                video_in: {
+                    promptImageTokens: 0,
+                    completionVideoSeconds: 0.04,
+                },
+            },
+            ({ input }) => (input?.hasReferenceVideo ? "video_in" : undefined),
+            {
+                video_in: {
+                    label: "Video edit",
+                    description:
+                        "Applies when task_type=edit restyles a reference video.",
+                },
+            },
+            "Text/image",
+            [
+                {
+                    "key": "input",
+                    "label": "Input",
+                    "values": {
+                        "": "Text/image",
+                        "video_in": "Video",
+                    },
+                },
+            ],
+        ),
         resolutions: ["480p"],
         title: "Wan 2.2",
         description:
-            "Draft a five-second silent clip using text or images for the opening and closing frames.",
-        inputModalities: ["text", "image"],
+            "Draft a five-second silent clip using text or images for the opening and closing frames, or restyle the first five seconds of a video.",
+        inputModalities: ["text", "image", "video"],
         outputModalities: ["video"],
-        videoCapabilities: ["start_frame", "end_frame"],
+        videoCapabilities: ["start_frame", "end_frame", "reference_videos"],
+        maxReferenceVideos: 1,
+        frameConflicts: "all",
+        videoTasks: ["edit"],
         minDuration: 5,
         maxDuration: 5,
         defaultDuration: 5,
@@ -1668,10 +1823,13 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-05-26").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate wan-2.7. Audio is bundled into the per-second rate. T2V and
-        // R2V are $0.10/s at both resolutions; I2V is $0.10/s at 720p and
-        // $0.15/s at 1080p. R2V never sets hasImage, so it always lands on the
-        // base or "1080p" sheet and avoids the I2V surcharge.
+        // Replicate wan-2.7. Audio is bundled into the per-second rate. T2V,
+        // R2V and videoedit (task_type=edit) are $0.10/s at both resolutions;
+        // I2V, which also serves task_type=extend, is $0.10/s at 720p and
+        // $0.15/s at 1080p. R2V and edit never set hasImage, so they land on
+        // the base or "1080p" sheet; the extend handler sets hasImage. An
+        // edit's reported seconds include the source clip (3 s in, 3 s out,
+        // 6 billed on 2026-12-18).
         cost: {
             completionVideoSeconds: 0.1, // per sec (720p, includes audio; also R2V)
         },
@@ -1697,7 +1855,7 @@ const IMAGE_BASE_SERVICES = {
                 "1080p_image": {
                     label: "1080p image-to-video",
                     description:
-                        "Applies to 1080p requests with an input image.",
+                        "Applies to 1080p requests with an input image or task_type=extend.",
                 },
             },
             "720p",
@@ -1725,7 +1883,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p", "1080p"],
         title: "Wan 2.7",
         description:
-            "Create videos with sound up to 15 seconds long from text or keyframes. With reference images or videos, the limit is 10 seconds.",
+            "Create videos with sound up to 15 seconds long from text or keyframes. With reference images or videos, the limit is 10 seconds. Edits a 2-10 second clip at its own length, or extends it and returns the whole clip, with duration as the total length.",
         inputModalities: ["text", "image", "video"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -1736,6 +1894,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
         ],
         frameConflicts: "all",
+        videoTasks: ["auto", "reference", "edit", "extend"],
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1816,28 +1975,32 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
+        // Alibaba and fal accept up to 15 s of reference video in total.
+        maxReferenceVideoSeconds: 15,
+        // Without a duration, the provider keeps the source length.
+        billedSecondsFollowReference: true,
     },
     "alibaba/happywan": {
         aliases: [],
-        provider: "replicate",
+        provider: "fal",
         publisher: "Alibaba",
         category: "video",
         selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate reports billed seconds at the output resolution, including
-        // reference video. Audio is included.
+        // fal at 50% off until 2027-01-14 00:00 UTC. Charges follow fal's
+        // reported units and live unit price, including reference video.
         cost: {
-            completionVideoSeconds: 0.05, // per sec at 480p
+            completionVideoSeconds: 0.025, // per sec at 480p
         },
         ...defineCostVariants(
             {
                 "720p": {
-                    completionVideoSeconds: 0.1,
+                    completionVideoSeconds: 0.05,
                 },
                 "1080p": {
-                    completionVideoSeconds: 0.2,
+                    completionVideoSeconds: 0.1,
                 },
             },
             matchResolution("720p", "1080p"),
@@ -1869,7 +2032,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p", "1080p"],
         title: "HappyWan",
         description:
-            "Make sound-synced clips up to 15 seconds from text, frames, or references.",
+            "Make sound-synced clips up to 15 seconds from text, frames, or references; edit a clip at its own length or extend it (extend returns only the new part).",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -1884,28 +2047,31 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
+        // Reference and source videos add billed seconds the options cannot predict.
+        billedSecondsFollowReference: true,
+        videoTasks: ["auto", "reference", "edit", "extend"],
     },
     "alibaba/happywan-prime": {
         aliases: [],
-        provider: "replicate",
+        provider: "fal",
         publisher: "Alibaba",
         category: "video",
         selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate reports billed seconds including reference video weighted at
-        // 60% of the output rate.
+        // fal at 50% off until 2027-01-14 00:00 UTC. Charges follow fal's
+        // reported units and live unit price, including reference video.
         cost: {
-            completionVideoSeconds: 0.068, // per sec at 480p
+            completionVideoSeconds: 0.034, // per sec at 480p
         },
         ...defineCostVariants(
             {
                 "720p": {
-                    completionVideoSeconds: 0.14,
+                    completionVideoSeconds: 0.07,
                 },
                 "1080p": {
-                    completionVideoSeconds: 0.28,
+                    completionVideoSeconds: 0.14,
                 },
             },
             matchResolution("720p", "1080p"),
@@ -1937,7 +2103,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p", "1080p"],
         title: "HappyWan Prime",
         description:
-            "Faster sound-synced clips up to 30 seconds from text, frames, or references.",
+            "Faster sound-synced clips up to 45 seconds from text, frames, or references; edit a clip at its own length or extend it (extend returns only the new part).",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -1950,8 +2116,11 @@ const IMAGE_BASE_SERVICES = {
         ],
         frameConflicts: "all",
         minDuration: 2,
-        maxDuration: 30,
+        maxDuration: 45,
         defaultDuration: 5,
+        // Reference and source videos add billed seconds the options cannot predict.
+        billedSecondsFollowReference: true,
+        videoTasks: ["auto", "reference", "edit", "extend"],
     },
     "alibaba/wan-2.7-image": {
         aliases: ["wan2.7-image", "wan-img", "wan-image"],
@@ -2303,6 +2472,54 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
         maxReferenceImages: 0,
     },
+    "sourceful/riverflow-v2.7-pro": {
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Sourceful",
+        category: "image",
+        addedDate: new Date("2026-12-22").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // OpenRouter list prices plus its 5.5% fee (2026-12-22). They are
+        // starting prices: a job is billed from its reported cost.
+        cost: { completionImageTokens: 0.13 * 1.055 },
+        ...defineCostVariants(
+            {
+                "2k": { completionImageTokens: 0.15 * 1.055 },
+                "4k": { completionImageTokens: 0.17 * 1.055 },
+            },
+            matchResolution("2k", "4k"),
+            {
+                "2k": {
+                    label: "2K",
+                    description:
+                        "Applies when the requested image resolution is 2K.",
+                },
+                "4k": {
+                    label: "4K",
+                    description:
+                        "Applies when the requested image resolution is 4K.",
+                },
+            },
+            "1K",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: { "": "1K", "2k": "2K", "4k": "4K" },
+                },
+            ],
+        ),
+        resolutions: ["1k", "2k", "4k"],
+        aspectRatios: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"],
+        title: "Riverflow 2.7 Pro",
+        description:
+            "Plan, check and refine an image or an edit at 1K to 4K, using up to ten reference pictures. Complex jobs can cost more than the listed price.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 10,
+        supportsTransparency: true,
+    },
     "recraft/recraft-v4.1-vector": {
         aliases: [
             "recraft-vector",
@@ -2384,16 +2601,47 @@ const IMAGE_BASE_SERVICES = {
             promptImageTokens: 0, // included in output-video price
             completionVideoSeconds: 0.07, // per reported output second at 720p
         },
+        ...defineCostVariants(
+            {
+                // Replicate meters an edit by output seconds at its untiered
+                // rate and lists no source-video fee.
+                edit: {
+                    completionVideoSeconds: 0.05,
+                },
+            },
+            ({ input }) => (input?.hasReferenceVideo ? "edit" : undefined),
+            {
+                edit: {
+                    label: "Video edit",
+                    description:
+                        "Applies when task_type=edit changes a source video.",
+                },
+            },
+            "720p",
+            [
+                {
+                    "key": "task",
+                    "label": "Task",
+                    "values": {
+                        "": "Generate",
+                        "edit": "Edit",
+                    },
+                },
+            ],
+        ),
         resolutions: ["720p"],
         title: "Grok Video Pro",
         description:
-            "Turn a prompt or starting image into a 720p video up to fifteen seconds long.",
-        inputModalities: ["text", "image"],
+            "Turn a prompt or starting image into a 720p video up to fifteen seconds long, or edit a clip of up to 8.7 seconds at its own length.",
+        inputModalities: ["text", "image", "video"],
         outputModalities: ["video"],
-        videoCapabilities: ["start_frame"],
+        videoCapabilities: ["start_frame", "reference_videos"],
+        frameConflicts: "all",
+        maxReferenceVideos: 1,
         minDuration: 1,
         maxDuration: 15,
         defaultDuration: 5,
+        videoTasks: ["edit"],
     },
     "x-ai/grok-imagine-video-1.5": {
         aliases: ["grok-imagine-video-1.5"],
@@ -2592,7 +2840,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p"],
         title: "Seedance 2.5 Flash",
         description:
-            "Fast video generation from text, keyframes, and multimodal references with optional audio",
+            "Fast video generation from text, keyframes, and multimodal references with optional audio; edits keep the source length, and extensions return the source with the new part",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -2607,6 +2855,8 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 4,
         maxDuration: 30,
         defaultDuration: 5,
+        // Vercel passes omni_reference_task_type to ModelArk.
+        videoTasks: ["auto", "reference", "edit", "extend"],
     },
     "bytedance/seedance-2.5": {
         aliases: ["seedance-2.5"],
@@ -2708,6 +2958,211 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 4,
         defaultDuration: 4,
         billedSecondsFollowReference: true,
+        // Edits follow the reference video, up to Replicate's 30 s output cap.
+        maxPickedSeconds: 30,
+    },
+    "bytedance/seedance-2.6": {
+        aliases: ["seedance-2.6"],
+        provider: "vercel",
+        publisher: "ByteDance",
+        category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
+        addedDate: new Date("2026-12-18").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        billing: {
+            resolveTotalCost: (_output, input) => input?.providerBilling?.units,
+        },
+        // Vercel AI Gateway rates per million video tokens (2026-12-18), which
+        // cover input and output video. OpenRouter lists the same rates; fal
+        // charges about twice as much.
+        cost: { completionVideoTokens: perMillion(11.7) },
+        ...defineCostVariants(
+            {
+                "1080p": {
+                    completionVideoTokens: perMillion(12.8),
+                },
+                video_in_720p: {
+                    completionVideoTokens: perMillion(7),
+                },
+                video_in_1080p: {
+                    completionVideoTokens: perMillion(7.7),
+                },
+            },
+            ({ input }) => {
+                const hd = input?.resolution === "1080p";
+                if (input?.hasReferenceVideo) {
+                    return hd ? "video_in_1080p" : "video_in_720p";
+                }
+                return hd ? "1080p" : undefined;
+            },
+            {
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+                video_in_720p: {
+                    label: "720p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 720p.",
+                },
+                video_in_1080p: {
+                    label: "1080p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 1080p.",
+                },
+            },
+            "720p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "720p",
+                        "1080p": "1080p",
+                        "video_in_720p": "720p",
+                        "video_in_1080p": "1080p",
+                    },
+                },
+                {
+                    "key": "reference_video",
+                    "label": "Video input",
+                    "values": {
+                        "": "No",
+                        "1080p": "No",
+                        "video_in_720p": "Yes",
+                        "video_in_1080p": "Yes",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p"],
+        title: "Seedance 2.6",
+        description:
+            "Create a video up to thirty seconds long, with synchronized sound, from text, opening and closing images or reference media; edits a source video or extends it. With a reference video and an automatic aspect ratio, the model chooses the clip length.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        // Vercel passes omni_reference_task_type to ModelArk.
+        videoTasks: ["auto", "reference", "edit", "extend"],
+        frameConflicts: "all",
+        minDuration: 4,
+        maxDuration: 30,
+        defaultDuration: 5,
+    },
+    "bytedance/seedance-2.6-flash": {
+        aliases: [],
+        provider: "vercel",
+        publisher: "ByteDance",
+        category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
+        addedDate: new Date("2026-12-22").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        billing: {
+            // Only the OpenRouter fallback returns a receipt. Its rates are
+            // 1.25x Vercel's on every tier, so 0.8x of it is the Vercel quote.
+            // Recheck the ratio when either price list changes.
+            resolveTotalCost: (_output, input) => {
+                const receipt = input?.providerBilling?.units;
+                return receipt === undefined ? undefined : receipt * 0.8;
+            },
+        },
+        // Vercel AI Gateway rates per million video tokens (2026-12-22), which
+        // cover input and output video.
+        cost: {
+            // Clip duration is tracked separately and is included in video tokens.
+            completionVideoSeconds: 0,
+            completionVideoTokens: perMillion(3.76),
+        },
+        ...defineCostVariants(
+            {
+                "1080p": {
+                    completionVideoTokens: perMillion(3.36),
+                },
+                video_in_720p: {
+                    completionVideoTokens: perMillion(2.24),
+                },
+                video_in_1080p: {
+                    completionVideoTokens: perMillion(2),
+                },
+            },
+            ({ input }) => {
+                const hd = input?.resolution === "1080p";
+                if (input?.hasReferenceVideo) {
+                    return hd ? "video_in_1080p" : "video_in_720p";
+                }
+                return hd ? "1080p" : undefined;
+            },
+            {
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+                video_in_720p: {
+                    label: "720p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 720p.",
+                },
+                video_in_1080p: {
+                    label: "1080p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 1080p.",
+                },
+            },
+            "720p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "720p",
+                        "1080p": "1080p",
+                        "video_in_720p": "720p",
+                        "video_in_1080p": "1080p",
+                    },
+                },
+                {
+                    "key": "reference_video",
+                    "label": "Video input",
+                    "values": {
+                        "": "No",
+                        "1080p": "No",
+                        "video_in_720p": "Yes",
+                        "video_in_1080p": "Yes",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p"],
+        title: "Seedance 2.6 Flash",
+        description:
+            "Draft and iterate faster on video up to thirty seconds long, with synchronized sound, from text, opening and closing images or reference media; edits a source video or extends it. With a reference video and an automatic aspect ratio, the model chooses the clip length.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        // Vercel passes omni_reference_task_type to ModelArk.
+        videoTasks: ["auto", "reference", "edit", "extend"],
+        frameConflicts: "all",
+        minDuration: 4,
+        maxDuration: 30,
+        defaultDuration: 5,
     },
     "alibaba/happyhorse-1.1": {
         aliases: ["happyhorse", "happy-horse-1.1", "happyhorse-1.1"],
@@ -2801,14 +3256,45 @@ const IMAGE_BASE_SERVICES = {
         cost: {
             completionVideoSeconds: 0.094,
         },
+        // fal kling/v4/flash video-to-video and reference-to-video with video
+        // (2026-12-18): $0.063/s on output seconds plus the longer of input
+        // and output seconds.
+        ...defineCostVariants(
+            { video_in: { completionVideoSeconds: 0.063 } },
+            ({ input }) => (input?.hasReferenceVideo ? "video_in" : undefined),
+            {
+                video_in: {
+                    label: "720p with video input",
+                    description:
+                        "Applies with a source or reference video. Billed on output seconds plus the longer of the input and output.",
+                },
+            },
+            "720p",
+            [
+                {
+                    key: "reference_video",
+                    label: "Video input",
+                    values: { "": "No", video_in: "Yes" },
+                },
+            ],
+        ),
         aspectRatios: KLING_FLASH_ASPECT_RATIOS,
         resolutions: ["720p"],
         title: "Kling 4.0 Flash",
         description:
-            "Fast 720p video from text or a starting image with synchronized native audio.",
-        inputModalities: ["text", "image"],
+            "Fast 720p video from text, a starting image or reference media with synchronized native audio; edits a 3-20 second source video.",
+        inputModalities: ["text", "image", "video"],
         outputModalities: ["video", "audio"],
-        videoCapabilities: ["start_frame", "audio_output"],
+        videoCapabilities: [
+            "start_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+        ],
+        videoTasks: ["reference", "edit"],
+        maxReferenceImages: 10,
+        maxReferenceVideos: 5,
+        billedSecondsFollowReference: true,
         minDuration: 3,
         maxDuration: 20,
         defaultDuration: 5,
@@ -2948,16 +3434,14 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-12-09").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal launch rates per output second (2026-12-09, end date not
-        // announced): $0.06 per unit, $0.065 with references; 1080p is 1.83
-        // units per second. List is double. Charges use fal's reported units
-        // at its live unit price, so update these quotes when fal's changes.
-        cost: { completionVideoSeconds: 0.06 },
+        // fal list rates per output second, 25% off until Jan 6 at 08:00 UTC.
+        // Charges use fal's reported units at its live unit price.
+        cost: flux31VideoCost(0.12),
         ...defineCostVariants(
             {
-                "1080p": { completionVideoSeconds: 0.11 },
-                reference: { completionVideoSeconds: 0.065 },
-                "1080p_reference": { completionVideoSeconds: 0.1192 },
+                "1080p": flux31VideoCost(0.22),
+                reference: flux31VideoCost(0.13),
+                "1080p_reference": flux31VideoCost(0.23),
             },
             ({ input }) => {
                 const hd = input?.resolution === "1080p";
@@ -3010,7 +3494,7 @@ const IMAGE_BASE_SERVICES = {
         aspectRatios: FLUX31_VIDEO_ASPECT_RATIOS,
         title: "FLUX 3.1 Video",
         description:
-            "Video up to twenty seconds long with sound, from text, an opening image, or up to eight reference images, videos and audio clips.",
+            "Video up to twenty seconds long with sound, from text, an opening image, or up to eight reference images, videos and audio clips. To edit a clip, pass it as a reference video and describe the change.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -3040,16 +3524,16 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-09-30").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal heygen/heygen-video: $0.01/s at 480p and 768p until 2026-10-31,
-        // then $0.02/s (2026-10-24). Charges use fal's reported units at its
-        // live endpoint price, and fal doesn't charge the first frame.
+        // fal heygen/heygen-video list price (2026-12-20): $0.02/s at 480p,
+        // $0.035/s at 768p. Charges use fal's reported units at its live
+        // endpoint price, and fal doesn't charge the first frame.
         cost: {
             promptImageTokens: 0,
-            completionVideoSeconds: 0.01, // per sec at 480p
+            completionVideoSeconds: 0.02, // per sec at 480p
         },
         ...defineCostVariants(
             {
-                "768p": { completionVideoSeconds: 0.01 },
+                "768p": { completionVideoSeconds: 0.035 },
             },
             matchResolution("768p"),
             {
@@ -3092,23 +3576,37 @@ const IMAGE_BASE_SERVICES = {
         paidOnly: true,
         perUserRpm: 2,
         // fal: 50% off from launch until Jan 1. Quote the same rate on failover.
+        // Edit and extend also bill each input video second at this rate.
         cost: {
             get completionVideoSeconds() {
-                const now = Date.now();
-                return now >= MUSE_VIDEO_PROMO_START &&
-                    now < MUSE_VIDEO_PROMO_END
-                    ? 0.04
-                    : 0.08;
+                return museVideoRate();
+            },
+            get promptVideoSeconds() {
+                return museVideoRate();
             },
         },
         resolutions: ["720p"],
         aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
         title: "Muse Video 2",
         description:
-            "Create a video up to thirty seconds long, with sound and dialogue, from text or an opening image.",
-        inputModalities: ["text", "image"],
+            "Create a video up to thirty seconds long, with sound and dialogue, from text, an opening image or reference media; edits a source video (5 seconds unless duration is set) or extends it, returning only the new part.",
+        inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
-        videoCapabilities: ["start_frame", "audio_output"],
+        videoCapabilities: [
+            "start_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        videoTasks: ["reference", "edit", "extend"],
+        frameConflicts: "all",
+        // fal: each video at least 4 s, 30 s in total; audio uses the first 30 s.
+        maxReferenceImages: 20,
+        maxReferenceVideos: 5,
+        maxReferenceAudios: 5,
+        // fal bills the input video seconds on top of the output.
+        billedSecondsFollowReference: true,
         minDuration: 4,
         maxDuration: 30,
         defaultDuration: 5,
@@ -3256,7 +3754,7 @@ const IMAGE_BASE_SERVICES = {
         aspectRatios: MINIMAX_H3_MAX_ASPECT_RATIOS,
         title: "MiniMax H3 Max",
         description:
-            "Guide a video with images, clips, or audio references to create a scene with synchronized sound.",
+            "Guide a video with images, clips, or audio references to create a scene with synchronized sound; extends a source video, returning it with the new footage appended.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -3267,6 +3765,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
+        videoTasks: ["reference", "extend"],
         frameConflicts: "all",
         maxReferenceAudios: 3,
         // fal reference-to-video: 2-15 s per clip, 15 s total.
@@ -3325,7 +3824,7 @@ const IMAGE_BASE_SERVICES = {
                 {
                     id: "fal.minimax_h3_max_turbo.provider_units.v1",
                     description:
-                        "Provider cost including the selected resolution",
+                        "Provider cost including resolution and reference media",
                     kind: "video",
                     unit: "provider unit",
                     unitCost: 1,
@@ -3345,10 +3844,26 @@ const IMAGE_BASE_SERVICES = {
         aspectRatios: MINIMAX_H3_MAX_ASPECT_RATIOS,
         title: "MiniMax H3 Max Turbo",
         description:
-            "Quickly turn opening and closing images into a clip up to fifteen seconds long with synchronized sound.",
-        inputModalities: ["text", "image"],
+            "Quickly turn opening and closing images or reference media into a clip up to fifteen seconds long with synchronized sound; extends a source video, returning it with the new footage appended.",
+        inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
-        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        videoTasks: ["reference", "extend"],
+        frameConflicts: "all",
+        maxReferenceAudios: 3,
+        // fal reference-to-video: 2-15 s per clip, 15 s total.
+        audioInputConstraints: {
+            min_seconds: 2,
+            max_seconds: 15,
+            max_total_seconds: 15,
+        },
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,
@@ -3542,6 +4057,60 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 10,
         billedSecondsFollowReference: true,
     },
+    // Replicate bills each output second: $0.025 in draft mode, $0.045 at
+    // full quality (model readme, checked 2026-12-18).
+    "prunaai/p-video-edit": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Pruna",
+        category: "video",
+        addedDate: new Date("2026-12-18").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.025 },
+        ...defineCostVariants(
+            { full: { completionVideoSeconds: 0.045 } },
+            ({ input }) =>
+                input?.quality === "high" || input?.quality === "hd"
+                    ? "full"
+                    : undefined,
+            {
+                full: {
+                    label: "Full quality",
+                    description: "Applies when quality is high.",
+                },
+            },
+            "Draft",
+            [
+                {
+                    key: "quality",
+                    label: "Quality",
+                    values: { "": "Draft", full: "Full" },
+                },
+            ],
+        ),
+        aspectRatios: [],
+        // Measured on a draft edit (848x480 from a 640x360 source); the
+        // provider takes no resolution input.
+        resolutions: ["480p"],
+        title: "P-Video Edit",
+        description:
+            "Change a clip of up to 15 seconds with a text instruction, optionally matching up to four reference photos. Keeps the source length, motion and soundtrack. Renders a fast draft unless quality is high.",
+        inputModalities: ["text", "image", "video"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "reference_images",
+            "reference_videos",
+            "audio_output",
+        ],
+        videoTasks: ["edit"],
+        maxReferenceImages: 4,
+        maxReferenceVideos: 1,
+        minDuration: 1,
+        defaultDuration: 5, // Estimate only. The source sets the output length.
+        maxDuration: 15,
+        billedSecondsFollowReference: true,
+    },
     "prunaai/p-video-2-pro-lipsync": {
         aliases: [],
         provider: "replicate",
@@ -3619,54 +4188,6 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 100,
         defaultDuration: 5, // Estimate only. The source sets the output length.
         billedSecondsFollowReference: true,
-    },
-    "kandinskylab/kandinsky-6.0-lite": {
-        aliases: [],
-        provider: "fal",
-        publisher: "Kandinsky Lab",
-        category: "video",
-        selectableAspectRatios: VIDEO_STANDARD,
-        addedDate: new Date("2026-10-11").getTime(),
-        priceMultiplier: 1,
-        paidOnly: true,
-        // fal.ai list prices for one 5-second 480p video at the default 10
-        // steps. Charges use fal's reported units at its live endpoint price.
-        cost: {
-            completionVideoSeconds: 0.032, // $0.16 per video
-        },
-        ...defineCostVariants(
-            {
-                start_image: {
-                    completionVideoSeconds: 0.034, // $0.17 per video
-                },
-            },
-            ({ input }) => (input?.hasImage ? "start_image" : undefined),
-            {
-                start_image: {
-                    label: "From a start image",
-                    description:
-                        "Applies when the request includes a start image.",
-                },
-            },
-            "From text",
-            [
-                {
-                    key: "input",
-                    label: "Input",
-                    values: { "": "Text", start_image: "Image" },
-                },
-            ],
-        ),
-        resolutions: ["480p"],
-        title: "Kandinsky 6.0 Lite",
-        description:
-            "Animate an opening image or describe a scene for a five-second clip with synchronized sound.",
-        inputModalities: ["text", "image"],
-        outputModalities: ["video", "audio"],
-        videoCapabilities: ["start_frame", "audio_output"],
-        minDuration: 5,
-        maxDuration: 5,
-        defaultDuration: 5,
     },
     "mirelo/sfx-2.0": {
         aliases: [],

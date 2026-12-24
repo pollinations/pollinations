@@ -3045,7 +3045,7 @@ describe("community endpoint helpers", () => {
             expect(await verifyAgentRunToken(token, secret)).toMatchObject({
                 parentApiKeyId: "parent-key-id",
                 parentRequestId: "parent-request-id",
-                // External agents get no managed scope but are still named.
+                managedAgentId: endpoint.id,
                 agentModelId: endpoint.modelId,
             });
             const defaultContext = await contextFor(endpoint, "parent-key-id");
@@ -3501,6 +3501,7 @@ for (const api of ["chat_completions", "responses"] as const) {
                 secret: env.BETTER_AUTH_SECRET,
                 parentApiKeyId: caller.id,
                 parentRequestId: crypto.randomUUID(),
+                managedAgentId: "agent-listing-id",
                 expiresIn: 60,
             });
             const run = await verifyAgentRunToken(
@@ -5953,14 +5954,12 @@ fixtureTest(
         const allNames = allModels.map((model) => model.name);
 
         expect(allNames).toEqual(openaiModels.data.map((model) => model.id));
-        // Decision models also answer on chat endpoints, so the text list
+        // Decision and safety models are tracked as text, so the text list
         // keeps them.
         expect(textModels.map((model) => model.name)).toEqual(
             allModels
-                .filter(
-                    (model) =>
-                        model.category === "text" ||
-                        model.category === "decision",
+                .filter((model) =>
+                    ["text", "decision", "safety"].includes(model.category),
                 )
                 .map((model) => model.name),
         );
@@ -5978,6 +5977,7 @@ fixtureTest(
             "audio",
             "realtime",
             "embedding",
+            "safety",
         ];
         expect([
             ...new Set(officialModels.map((model) => model.category)),
@@ -5995,6 +5995,7 @@ fixtureTest(
             audio: DEFAULT_AUDIO_MODEL,
             realtime: DEFAULT_REALTIME_MODEL,
             embedding: DEFAULT_EMBEDDING_MODEL,
+            safety: "qwen/qwen3guard-gen-8b",
         };
         for (const category of categoryOrder) {
             const models = officialModels.filter(
@@ -7631,6 +7632,128 @@ fixtureTest(
             ),
         );
         expect(excessiveImagePriceResponse.status).toBe(400);
+    },
+);
+
+fixtureTest.each(["image", "speech"] as const)(
+    "settles one publisher scan through the %s generation route",
+    async (modality) => {
+        const owner = `scan-${crypto.randomUUID().slice(0, 8)}`;
+        const ownerUserId = await createTestUser({ githubUsername: owner });
+        const model = communityModelId(owner, modality);
+        await insertCommunityEndpoints({
+            id: crypto.randomUUID(),
+            ownerUserId,
+            name: modality,
+            modality,
+            visibility: "public",
+            baseUrl: "https://api.example.com/v1",
+            upstreamModel: "provider-model",
+            requiredSafetyFeatures: ["privacy"],
+            bearerTokenCiphertext: await encryptSecret(
+                "test-upstream",
+                env.BETTER_AUTH_SECRET,
+            ),
+            ...(modality === "image"
+                ? { completionImagePrice: 0.01 }
+                : { completionAudioPrice: 0.00002 }),
+        });
+        await resetGenerationModelRegistryCache(env);
+        const caller = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 1 },
+        });
+        const events: Record<string, unknown>[] = [];
+        let scans = 0;
+        let generations = 0;
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                const url = new URL(req.url);
+                if (
+                    url.hostname === "bedrock-runtime.us-east-1.amazonaws.com"
+                ) {
+                    scans++;
+                    return Response.json({
+                        action: "NONE",
+                        usage: { sensitiveInformationPolicyUnits: 1 },
+                    });
+                }
+                if (url.hostname === "api.example.com") {
+                    generations++;
+                    return modality === "image"
+                        ? Response.json({
+                              data: [{ b64_json: TEST_PNG_BASE64 }],
+                          })
+                        : new Response(
+                              new Uint8Array([
+                                  73, 68, 51, 3, 4, 16, 0, 0, 0, 0,
+                              ]),
+                              { headers: { "content-type": "audio/mpeg" } },
+                          );
+                }
+                if (isBillingFetch(req)) {
+                    if (url.pathname === "/v0/events")
+                        events.push(...parseIngestedEvents(await req.text()));
+                    return Response.json({ data: [] });
+                }
+                throw new Error(
+                    `Unexpected outbound request: ${url.host}${url.pathname}`,
+                );
+            },
+        );
+        const bindings = withInlineGenerationCoordinator({
+            ...env,
+            AWS_BEDROCK_REGION: "us-east-1",
+            AWS_BEDROCK_ACCESS_KEY_ID: "test-access",
+            AWS_BEDROCK_SECRET_ACCESS_KEY: "test-secret",
+            BEDROCK_SENSITIVE_GUARDRAIL_ID: "test-sensitive",
+            BEDROCK_SENSITIVE_GUARDRAIL_VERSION: "1",
+        });
+        const ctx = createExecutionContext();
+        const text = `garden ${crypto.randomUUID()}`;
+        const path =
+            modality === "image"
+                ? "/v1/images/generations"
+                : "/v1/audio/speech";
+        const response = await worker.fetch(
+            new Request(`https://gen.pollinations.ai${path}`, {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${caller.key}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify(
+                    modality === "image"
+                        ? { model, prompt: text }
+                        : { model, input: text, voice: "alloy" },
+                ),
+            }),
+            bindings,
+            ctx,
+        );
+        await response.arrayBuffer();
+        await waitOnExecutionContext(ctx);
+        expect(response.status).toBe(200);
+        expect(generations).toBe(1);
+        // The image executor replays the prompt admission checked.
+        expect(scans).toBe(1);
+        const receipts = events.filter(
+            (event) => event.eventType === "safety.scan",
+        );
+        expect(receipts).toMatchObject([
+            { userId: caller.userId, totalPrice: 0.0001 },
+        ]);
+        const generation = events.filter(
+            (event) =>
+                event.resolvedModelRequested === model && event.isBilledUsage,
+        );
+        expect(generation).toHaveLength(1);
+        expect(Number(generation[0].totalPrice)).toBeGreaterThan(0);
+        const balance = await getUserBalance(db, caller.userId);
+        expect(1 - balance.packBalance).toBeCloseTo(
+            Number(generation[0].totalPrice) + 0.0001,
+            8,
+        );
     },
 );
 

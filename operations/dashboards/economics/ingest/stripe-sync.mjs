@@ -435,40 +435,19 @@ export async function syncEnter(start, end, readToken, writeToken) {
         "pollinations_enter_staging",
         "Enter history mirror only writes staging",
     );
-    const query = async (sql, token) =>
-        (
-            await request(
-                `${HOST}/v0/sql?q=${encodeURIComponent(`${sql} FORMAT JSON`)}`,
-                token,
-                {},
-                token !== readToken,
-            )
-        ).data;
-    const existing = await query(
-        "SELECT DISTINCT event_id FROM stripe_event WHERE livemode = 1",
+    const { data: events } = await request(
+        `${HOST}/v0/pipes/economics_stripe_identities.json?start=${start}&end=${end}`,
+        readToken,
+        {},
+        false,
+    );
+    const sql =
+        "SELECT DISTINCT event_id FROM stripe_event WHERE livemode = 1 FORMAT JSON";
+    const { data: existing } = await request(
+        `${HOST}/v0/sql?q=${encodeURIComponent(sql)}`,
         writeToken,
     );
-    const known = new Set(existing.map((row) => row.event_id));
-    // UTC bounds limit the read; only the identity fields cross into staging.
-    const events = await query(
-        `SELECT timestamp, event_type, event_id, livemode, if(event_type = 'charge.succeeded', JSONExtractString(payload, 'data', 'object', 'id'), JSONExtractString(payload, 'data', 'object', 'latest_charge')) AS charge_id FROM stripe_event WHERE livemode = 1 AND event_type IN ('charge.succeeded', 'payment_intent.succeeded') AND timestamp >= toDateTime(${start}) AND timestamp < toDateTime(${end}) ORDER BY timestamp`,
-        readToken,
-    );
-    const added = [];
-    for (const event of events) {
-        assert(
-            event.event_id &&
-                event.livemode === 1 &&
-                ["charge.succeeded", "payment_intent.succeeded"].includes(
-                    event.event_type,
-                ),
-            "Invalid Enter source event",
-        );
-        if (!known.has(event.event_id)) {
-            known.add(event.event_id);
-            added.push(enterIdentityEvent(event));
-        }
-    }
+    const added = missingEnterEvents(events, existing);
     for (let offset = 0; offset < added.length; offset += 250) {
         const batch = added.slice(offset, offset + 250);
         const result = await request(
@@ -494,6 +473,31 @@ export async function syncEnter(start, end, readToken, writeToken) {
     return { sourceEvents: events.length, importedEvents: added.length };
 }
 
+export function missingEnterEvents(events, existing) {
+    assert(
+        Array.isArray(events) &&
+            (!events.length || Number(events[0].expected) === events.length),
+        "Incomplete Enter payment identities",
+    );
+    const known = new Set(existing.map((row) => row.event_id));
+    const added = [];
+    for (const event of events) {
+        assert(
+            event.event_id &&
+                event.livemode === 1 &&
+                ["charge.succeeded", "payment_intent.succeeded"].includes(
+                    event.event_type,
+                ),
+            "Invalid Enter source event",
+        );
+        if (!known.has(event.event_id)) {
+            known.add(event.event_id);
+            added.push(enterIdentityEvent(event));
+        }
+    }
+    return added;
+}
+
 async function main() {
     const [stream, from, to, ...flags] = process.argv.slice(2);
     assert(
@@ -512,12 +516,16 @@ async function main() {
             end <= Date.now() / 1000,
         "Invalid dates",
     );
+    const write = flags.includes("--write");
+    const reader = process.env.TINYBIRD_STRIPE_IDENTITY_READ_TOKEN;
+    if (write && stream === "pollen")
+        assert(reader, "Missing TINYBIRD_STRIPE_IDENTITY_READ_TOKEN");
     const exported = await collect(
         stream,
         start,
         end,
         process.env[ACCOUNTS[stream].key],
-        flags.includes("--write"),
+        write,
     );
     const output = flags.find((f) => f.startsWith("--export="))?.slice(9);
     if (output)
@@ -530,17 +538,10 @@ async function main() {
             end,
         }),
     );
-    if (flags.includes("--write")) {
-        if (process.env.TINYBIRD_PROD_READ_TOKEN && stream === "pollen")
-            console.log(
-                await syncEnter(
-                    start,
-                    end,
-                    process.env.TINYBIRD_PROD_READ_TOKEN,
-                    process.env.TINYBIRD_STRIPE_SYNC_TOKEN,
-                ),
-            );
+    if (write) {
         const token = process.env.TINYBIRD_STRIPE_SYNC_TOKEN;
+        if (stream === "pollen")
+            console.log(await syncEnter(start, end, reader, token));
         console.log(await sync([{ exported, stream }], token));
         if (exported.purchaseMonths.length > 0) {
             const imported = await request(

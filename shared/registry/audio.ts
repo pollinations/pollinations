@@ -898,7 +898,7 @@ const AUDIO_BASE_SERVICES = {
         category: "audio",
         addedDate: new Date("2026-09-29").getTime(),
         paidOnly: false,
-        priceMultiplier: 1,
+        priceMultiplier: 0.75,
         cost: { completionAudioTokens: 15 / 1_000_000 },
         title: "TTS-1",
         description: "Turn text into speech quickly using one of six voices.",
@@ -914,7 +914,7 @@ const AUDIO_BASE_SERVICES = {
         category: "audio",
         addedDate: new Date("2026-09-29").getTime(),
         paidOnly: false,
-        priceMultiplier: 1,
+        priceMultiplier: 0.75,
         cost: { completionAudioTokens: 36.3 / 1_000_000 },
         title: "TTS-1 HD",
         description: "Generate high-quality narration in one of six voices.",
@@ -1152,11 +1152,11 @@ const AUDIO_BASE_SERVICES = {
         paidOnly: true,
         flatRate: true,
         cost: {
-            // Stability Stable Audio 3.0 via the direct API: flat 26 credits/
-            // generation (Stable Audio 2.5 was 20); credits are $0.01 each → $0.26.
+            // Stability Stable Audio 3.0 via the direct API: flat 8 credits/
+            // generation (verified 2026-12-23); credits are $0.01 each → $0.08.
             // Same fee for text-to-audio and audio-to-audio, so no audio-input
             // surcharge — the handler bills one flat completion audio unit.
-            completionAudioTokens: 0.26,
+            completionAudioTokens: 0.08,
         },
         // Audio-to-audio used to omit `duration` and returned 190 s files.
         cacheVersion: "2026-10-21-a2a-duration",

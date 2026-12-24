@@ -89,6 +89,15 @@ describe("hasExplicitPromptCacheHit", () => {
                 input_tokens_details: { cache_type: "ephemeral" },
             }),
         ).toBe(true);
+        // Alibaba's Responses API, probed 2026-12-23.
+        expect(
+            hasExplicitPromptCacheHit({
+                input_tokens_details: { cached_tokens: 100 },
+                x_details: [
+                    { prompt_tokens_details: { cache_type: "ephemeral" } },
+                ],
+            }),
+        ).toBe(true);
     });
 
     it("does not treat an explicit-cache request or implicit hit as a hit", () => {
@@ -98,6 +107,12 @@ describe("hasExplicitPromptCacheHit", () => {
             }),
         ).toBe(false);
         expect(hasExplicitPromptCacheHit({ cached_tokens: 100 })).toBe(false);
+        expect(
+            hasExplicitPromptCacheHit({
+                input_tokens_details: { cached_tokens: 100 },
+                x_details: [{ prompt_tokens_details: { cached_tokens: 100 } }],
+            }),
+        ).toBe(false);
     });
 });
 
@@ -199,6 +214,21 @@ describe("openaiUsageToUsage", () => {
 
         expect(usage.completionTextTokens).toBe(50); // 200 - 150
         expect(usage.completionReasoningTokens).toBe(150);
+    });
+
+    it("bills accepted and rejected prediction tokens as completion text", () => {
+        const usage = openaiUsageToUsage({
+            prompt_tokens: 100,
+            completion_tokens: 200,
+            total_tokens: 300,
+            completion_tokens_details: {
+                accepted_prediction_tokens: 120,
+                rejected_prediction_tokens: 80,
+                reasoning_tokens: 0,
+            },
+        });
+
+        expect(usage.completionTextTokens).toBe(200);
     });
 
     it("should handle audio tokens in both prompt and completion", () => {

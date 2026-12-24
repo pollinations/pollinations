@@ -21,6 +21,7 @@ import type { ModelInfo } from "./model-info.ts";
 import { MODEL3D_SERVICES, type Model3dName } from "./model3d";
 import type { BillingRateDefinition, PricingDimension } from "./public-pricing";
 import { REALTIME_SERVICES, type RealtimeModelName } from "./realtime";
+import { GUARDRAILS_DEFINITION, GUARDRAILS_MODEL } from "./safety-pricing";
 import { TEXT_SERVICES, type TextModelName } from "./text";
 
 export const MODEL_CATEGORIES = [
@@ -32,6 +33,7 @@ export const MODEL_CATEGORIES = [
     "embedding",
     "realtime",
     "decision",
+    "safety",
 ] as const;
 
 export type Category = (typeof MODEL_CATEGORIES)[number];
@@ -108,6 +110,7 @@ export type CostVariantMetadata = {
 export type ModelName =
     | ImageModelName
     | TextModelName
+    | typeof GUARDRAILS_MODEL
     | AudioModelName
     | EmbeddingServiceId
     | RealtimeModelName
@@ -124,6 +127,16 @@ export const VIDEO_CAPABILITIES = [
 ] as const;
 
 export type VideoCapability = (typeof VIDEO_CAPABILITIES)[number];
+
+/** Values the video `task_type` parameter can take; each model lists its own in `videoTasks`. */
+export const VIDEO_TASK_TYPES = [
+    "auto",
+    "reference",
+    "edit",
+    "extend",
+] as const;
+
+export type VideoTaskType = (typeof VIDEO_TASK_TYPES)[number];
 
 /** Values the media `aspectRatio` parameter accepts. */
 export const ASPECT_RATIOS = [
@@ -241,12 +254,13 @@ export type ModelDefinition = {
     supportedParameters?: string[];
     reasoning?: boolean;
     search?: boolean;
+    /** False when search is available through a fallback only. */
+    primarySupportsSearch?: boolean;
     codeExecution?: boolean;
     contextLength?: number;
     voices?: string[];
     isSpecialized?: boolean;
-    // True when callers may only spend paid balance; false when Quest balance
-    // also works. Required on every model — there is no implicit default.
+    // Paid-only backups require paid credit unless the shared Quest budget covers them.
     paidOnly: boolean;
     alpha?: boolean; // Experimental models with potential instability
     // Flat per-generation pricing (one fee per request, independent of output
@@ -272,11 +286,14 @@ export type ModelDefinition = {
     /** Image only: the only width×height values accepted, as "WxH"; first entry is the default. */
     sizes?: string[];
     videoCapabilities?: VideoCapability[]; // Video-only: which frame controls the provider supports
+    videoTasks?: VideoTaskType[]; // Video-only: `task_type` values the model accepts
     minDuration?: number; // Video and audio: minimum accepted duration in seconds
     maxDuration?: number; // Video and audio: maximum accepted duration in seconds
     defaultDuration?: number; // Video-only: duration when caller omits the param
     minBilledSeconds?: number; // Video-only: seconds the provider bills at least per clip
-    billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks
+    billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks, up to maxPickedSeconds, else the requested duration, else maxDuration
+    maxPickedSeconds?: number; // Video-only: longest output the provider picks from a reference video when it ignores the requested duration
+    maxReferenceVideoSeconds?: number; // Video-only: total reference video seconds the provider accepts and bills
     allowedDurations?: number[]; // Video and audio: explicit set of valid durations (overrides min/max range)
     durationStep?: number; // Video-only: duration must be a multiple of this value
     maxReferenceImages?: number; // Video guidance (reference_images) or other models' input images. Excludes keyframes.
@@ -643,6 +660,7 @@ export function calculateUsageBilling({
 
 const MODEL_REGISTRY = {
     ...TEXT_SERVICES,
+    [GUARDRAILS_MODEL]: GUARDRAILS_DEFINITION,
     ...IMAGE_SERVICES,
     ...AUDIO_SERVICES,
     ...EMBEDDING_SERVICES,
@@ -680,8 +698,11 @@ export function getModels(): ModelName[] {
 /**
  * Get text model names
  */
-function getTextModels(): TextModelName[] {
-    return Object.keys(TEXT_SERVICES) as TextModelName[];
+function getTextModels(): (TextModelName | typeof GUARDRAILS_MODEL)[] {
+    return [
+        ...(Object.keys(TEXT_SERVICES) as TextModelName[]),
+        GUARDRAILS_MODEL,
+    ];
 }
 
 /**

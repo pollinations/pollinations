@@ -26,13 +26,15 @@ const partOf = (body) =>
 
 // The team, bots, app submissions, publisher-access requests and quest work
 // (a QUEST item, a PR that closes a QUEST issue, or an entry that is "Part
-// of" an open one) have their own queues. quests: QUEST number -> state.
+// of" an open one) have their own queues. READY-TO-MERGE skips the wait: only
+// people with triage access can add it. quests: QUEST number -> state.
 export function isExempt(item, quests) {
     return (
         TEAM_IDS.has(item.user.id) ||
         item.user.type === "Bot" ||
         hasLabel(item, "APP-SUBMISSION") ||
         hasLabel(item, "QUEST") ||
+        hasLabel(item, "READY-TO-MERGE") ||
         item.closes.some((number) => quests.has(number)) ||
         partOf(item.body).some((number) => quests.get(number) === "open") ||
         PUBLISHER_ACCESS.test(item.title)

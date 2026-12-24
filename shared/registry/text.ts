@@ -1073,9 +1073,13 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            promptTextTokens: perMillion(0.075) * 1.055,
-            completionTextTokens: perMillion(0.2) * 1.055,
+            // OpenRouter bills DeepInfra's flex rate (receipts, 2026-12-24)
+            // plus the 5.5% credit fee. It may bill the standard rate instead,
+            // so the receipt settles the debit.
+            promptTextTokens: perMillion(0.06) * 1.055,
+            completionTextTokens: perMillion(0.16) * 1.055,
         },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "Mistral Small 3.2",
         description:
             "Give instructions in plain language to call a function, such as looking up a record.",
@@ -3444,20 +3448,19 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "inclusionai/ling-3.2-flash": {
-        supportedParameters: CHAT_PARAMETERS.openRouterLing32,
+        supportedParameters: CHAT_PARAMETERS.deepinfraLing32,
         aliases: [],
-        provider: "openrouter",
+        provider: "deepinfra",
         publisher: "inclusionAI",
         category: "text",
         addedDate: new Date("2026-11-27").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter list rates (2026-11-27), including the mandatory 5.5%
-            // OpenRouter credit fee.
-            promptTextTokens: perMillion(0.3) * 1.055,
-            promptCachedTokens: perMillion(0.06) * 1.055,
-            completionTextTokens: perMillion(0.9) * 1.055,
+            // DeepInfra list rates (2026-12-24).
+            promptTextTokens: perMillion(0.3),
+            promptCachedTokens: perMillion(0.06),
+            completionTextTokens: perMillion(0.9),
         },
         title: "Ling 3.2 Flash",
         description: "Long-context agentic work over text and images",
@@ -3465,7 +3468,7 @@ const TEXT_BASE_SERVICES = {
         outputModalities: ["text"],
         tools: true,
         reasoning: true,
-        contextLength: 1048576,
+        contextLength: 262144,
         isSpecialized: false,
     },
     "inclusionai/ling-3.2-air": {
@@ -3690,19 +3693,19 @@ const TEXT_BASE_SERVICES = {
     "thinkingmachines/inkling-small": {
         supportedParameters: CHAT_PARAMETERS.inklingSmall,
         aliases: ["inkling-small", "inkling-small-20260730", "inkling"],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Thinking Machines",
         category: "text",
         addedDate: new Date("2026-08-01").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter DeepInfra route rates (2026-10-21). Image and audio
-            // inputs are tokenized into promptTextTokens; no separate usage is
-            // reported or billed for either modality.
-            promptTextTokens: perMillion(0.45) * 1.055,
-            promptCachedTokens: perMillion(0.1) * 1.055,
-            completionTextTokens: perMillion(1.2) * 1.055,
+            // Thinking Machines' rates on Vercel AI Gateway (2026-12-24).
+            // Image and audio inputs are tokenized into promptTextTokens; no
+            // separate usage is reported or billed for either modality.
+            promptTextTokens: perMillion(0.3),
+            promptCachedTokens: perMillion(0.06),
+            completionTextTokens: perMillion(1.2),
         },
         title: "Inkling Small",
         description:
@@ -3711,7 +3714,7 @@ const TEXT_BASE_SERVICES = {
         outputModalities: ["text"],
         tools: true,
         reasoning: true,
-        contextLength: 524288,
+        contextLength: 262144,
         isSpecialized: false,
     },
     "nvidia/nemotron-3-ultra": {
@@ -4175,19 +4178,18 @@ const TEXT_BASE_SERVICES = {
     "z-ai/glm-5.3-flashx": {
         supportedParameters: CHAT_PARAMETERS.openRouterGlmFlashx,
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Z.ai",
         category: "text",
         addedDate: new Date("2026-09-19").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Z.AI fp8 route rates (2026-11-11), including the
-            // mandatory 5.5% OpenRouter credit fee. Image inputs are
+            // Z.ai's rates on Vercel AI Gateway (2026-12-24). Image inputs are
             // tokenized into promptTextTokens; no separate usage is reported.
-            promptTextTokens: perMillion(0.37) * 1.055,
-            promptCachedTokens: perMillion(0.075) * 1.055,
-            completionTextTokens: perMillion(1.25) * 1.055,
+            promptTextTokens: perMillion(0.37),
+            promptCachedTokens: perMillion(0.075),
+            completionTextTokens: perMillion(1.25),
         },
         title: "GLM-5.3-FlashX",
         description:
@@ -4558,21 +4560,20 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "meta/muse-wonder-1.0": {
-        supportedParameters: CHAT_PARAMETERS.openRouterMuseWonder,
+        supportedParameters: CHAT_PARAMETERS.vercelMuseWonder,
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Meta",
         category: "text",
         addedDate: new Date("2026-10-12").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // OpenRouter Meta endpoint (2026-10-12), including the 5.5%
-        // credit-purchase fee.
+        // Vercel AI Gateway catalog rates (2026-12-24); Meta is its only host.
         cost: {
-            promptTextTokens: perMillion(4) * 1.055,
-            promptCachedTokens: perMillion(0.2) * 1.055,
-            promptImageTokens: perMillion(4) * 1.055,
-            completionTextTokens: perMillion(20) * 1.055,
+            promptTextTokens: perMillion(4),
+            promptCachedTokens: perMillion(0.2),
+            promptImageTokens: perMillion(4),
+            completionTextTokens: perMillion(20),
         },
         title: "Muse Wonder 1.0",
         description:
@@ -5036,7 +5037,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "qwen/qwen3.7-flash": {
-        supportedParameters: CHAT_PARAMETERS.alibabaQwen,
+        supportedParameters: CHAT_PARAMETERS.alibabaQwenReasoning,
         aliases: ["qwen3.7-flash"],
         provider: "alibaba",
         publisher: "Qwen",

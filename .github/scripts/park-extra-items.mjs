@@ -9,10 +9,8 @@ import { readFile } from "node:fs/promises";
 export const LABEL = "REVIEW";
 const API = "https://api.github.com";
 const CLOSE_AFTER_MS = 30 * 86_400_000;
-const TEAM = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-// GitHub lists some of the team as Contributor; same as TEAM_IDS in
-// apps/agents/weaver/organizer.py.
-const TEAM_IDS = new Set([5099901, 36901823, 34513273]);
+// voodoohop and ElliotEtag; same as TEAM_IDS in apps/agents/weaver/organizer.py.
+const TEAM_IDS = new Set([5099901, 36901823]);
 const PUBLISHER_ACCESS = /^\[Community(?: Model)? Publisher Access\]/i;
 const WAIT_NOTE =
     "Thanks for this! To give everyone the same attention, we review one open issue or PR per person at a time, oldest first. This one waits until your earlier one is merged or closed; then it gets the REVIEW label within a day, so there's nothing you need to do. [How it works](https://github.com/pollinations/pollinations/blob/main/CONTRIBUTING.md#one-open-item-at-a-time)";
@@ -28,14 +26,15 @@ const partOf = (body) =>
 
 // The team, bots, app submissions, publisher-access requests and quest work
 // (a QUEST item, a PR that closes a QUEST issue, or an entry that is "Part
-// of" an open one) have their own queues. quests: QUEST number -> state.
+// of" an open one) have their own queues. READY-TO-MERGE skips the wait: only
+// people with triage access can add it. quests: QUEST number -> state.
 export function isExempt(item, quests) {
     return (
-        TEAM.has(item.author_association) ||
         TEAM_IDS.has(item.user.id) ||
         item.user.type === "Bot" ||
         hasLabel(item, "APP-SUBMISSION") ||
         hasLabel(item, "QUEST") ||
+        hasLabel(item, "READY-TO-MERGE") ||
         item.closes.some((number) => quests.has(number)) ||
         partOf(item.body).some((number) => quests.get(number) === "open") ||
         PUBLISHER_ACCESS.test(item.title)

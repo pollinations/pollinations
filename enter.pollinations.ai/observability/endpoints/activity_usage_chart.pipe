@@ -1,7 +1,6 @@
 DESCRIPTION >
     Activity API usage chart data grouped by date/hour, API key, model, and meter source.
 
-TOKEN "tinybird_read" READ
 TOKEN "tinybird_enter_read" READ
 
 NODE activity_usage_chart_node

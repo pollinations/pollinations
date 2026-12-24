@@ -1,7 +1,5 @@
-TOKEN tinybird_ingest APPEND
 TOKEN tinybird_enter_append APPEND
 TOKEN tinybird_gen_append APPEND
-TOKEN tinybird_read READ
 
 DESCRIPTION >
 Rolling 24-hour window of actionable server-side failures for Pollinations services.

@@ -223,6 +223,9 @@ export const IMAGE_FALLBACKS = {
             addedDate: new Date("2026-12-18").getTime(),
             // Pinned to Vertex, unlike the AI Studio primary, at Google list
             // rates, verified 2026-12-18.
+            // The gateway drops `background` and returns an opaque PNG
+            // (2026-12-24).
+            supportsTransparency: false,
         },
     },
     "google/gemini-nano-banana-2.1": {

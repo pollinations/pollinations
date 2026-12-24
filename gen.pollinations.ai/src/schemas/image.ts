@@ -156,7 +156,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
         }),
     background: z.enum(["auto", "opaque", "transparent"]).optional().meta({
         description:
-            "GPT Image background mode; GIF cannot have a transparent background.",
+            "`transparent` is the same as `transparent=true`; GIF cannot have a transparent background. `auto` and `opaque` apply to GPT Image.",
     }),
 
     // Video-specific params

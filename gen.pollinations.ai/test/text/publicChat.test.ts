@@ -997,8 +997,8 @@ it.each([
     ["z-ai/glm-5.4", "ai-gateway.vercel.sh", false, 0.5, 0.0036],
     ["z-ai/glm-5.4", "ai-gateway.vercel.sh", true, 0.5, 0.0036],
     // OpenRouter's receipt plus its 5.5% credit fee.
-    ["mistralai/mistral-5-flash", "openrouter.ai", false, 0.5275, 0.5275],
-    ["mistralai/mistral-5-flash", "openrouter.ai", true, 0.5275, 0.5275],
+    ["upstage/solar-mini-4-5", "openrouter.ai", false, 0.5275, 0.5275],
+    ["upstage/solar-mini-4-5", "openrouter.ai", true, 0.5275, 0.5275],
     // Tokens at the listed rates ($0.0015) plus one search ($0.0025).
     ["perplexity/sonar", "api.perplexity.ai", false, 0.004, 0.004],
     ["perplexity/sonar", "api.perplexity.ai", true, 0.004, 0.004],

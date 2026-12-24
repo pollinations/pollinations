@@ -3669,7 +3669,7 @@ describe("tracking observability", () => {
         },
         {
             route: "OpenRouter reported cost",
-            model: "mistralai/mistral-5-flash",
+            model: "upstage/solar-mini-4-5",
             usage: (outputTokens: number, cost: number) => ({
                 input_tokens: 10,
                 output_tokens: outputTokens,

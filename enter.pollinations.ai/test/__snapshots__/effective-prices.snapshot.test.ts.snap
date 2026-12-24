@@ -7496,6 +7496,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "z-ai/glm-5.3-flashx": {
     "cost": {
+      "completionTextTokens": 0.00000125,
+      "promptCachedTokens": 0.000000075,
+      "promptTextTokens": 0.00000037,
+    },
+    "price": {
+      "completionTextTokens": 0.00000125,
+      "promptCachedTokens": 0.000000075,
+      "promptTextTokens": 0.00000037,
+    },
+  },
+  "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8": {
+    "cost": {
       "completionTextTokens": 0.00000131875,
       "promptCachedTokens": 0.000000079125,
       "promptTextTokens": 0.00000039035,

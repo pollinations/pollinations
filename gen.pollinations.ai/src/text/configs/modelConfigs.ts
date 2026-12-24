@@ -1266,7 +1266,16 @@ export const portkeyConfig: PortkeyConfigMap = {
         "z-ai/glm-5.4",
         "primeintellect",
     ),
-    "z-ai/glm-5.3-flashx": createPinnedOpenRouterConfig(
+    // Portkey drops providerOptions, so the host pin needs the direct endpoint.
+    "z-ai/glm-5.3-flashx": () =>
+        createVercelAIGatewayModelConfig({
+            model: "zai/glm-5.3-flashx",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["zai"] } },
+            },
+        }),
+    "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8": createPinnedOpenRouterConfig(
         "z-ai/glm-5.3-flashx",
         "z-ai/fp8",
     ),

@@ -536,7 +536,7 @@ export const CHAT_PARAMETERS = {
         "seed",
         ...OPENROUTER_REASONING,
     ],
-    // OpenRouter Z.AI fp8 tag for GLM-5.3 FlashX (2026-09-19).
+    // Z.AI fp8 endpoint for GLM-5.3 FlashX, through Vercel or OpenRouter.
     openRouterGlmFlashx: [
         "max_tokens",
         "stream",

@@ -47,6 +47,26 @@ function toTimeoutMs(timeoutSeconds) {
     return (timeoutSeconds === 0 ? KEEP_SECONDS : timeoutSeconds) * 1000;
 }
 
+// Gen's longest single lease: a timeout above this starts a keep instead.
+const KEEP_LEASE_SECONDS = 600;
+
+// run_command, read_file and write_file only need connection details. Gen
+// defaults an omitted connect timeout to 300 seconds and bills the extension
+// past a running sandbox's lease, so pass what is left (one second under the
+// known end) instead of extending it. A paused sandbox still resumes with
+// E2B's default lease. A kept sandbox's `endAt` is its keep deadline, not the
+// lease currently paid for, so leave the timeout alone rather than asking Gen
+// to extend (and bill) the keep.
+async function connectSandbox(sandboxId, apiOpts) {
+    const info = await Sandbox.getInfo(sandboxId, apiOpts);
+    if (info.state !== "running") return Sandbox.connect(sandboxId, apiOpts);
+    const remainingMs = info.endAt.getTime() - Date.now();
+    if (remainingMs > KEEP_LEASE_SECONDS * 1000)
+        return Sandbox.connect(sandboxId, apiOpts);
+    const timeoutMs = Math.max(0, Math.floor(remainingMs / 1000) * 1000 - 1000);
+    return Sandbox.connect(sandboxId, { ...apiOpts, timeoutMs });
+}
+
 function buildServer(token, env) {
     const apiOpts = {
         apiKey: token,
@@ -259,7 +279,7 @@ function buildServer(token, env) {
             }),
         },
         async ({ sandboxId, command, cwd, user, envs, timeoutMs }) => {
-            const sandbox = await Sandbox.connect(sandboxId, apiOpts);
+            const sandbox = await connectSandbox(sandboxId, apiOpts);
             try {
                 const result = await sandbox.commands.run(command, {
                     cwd,
@@ -313,7 +333,7 @@ function buildServer(token, env) {
             }),
         },
         async ({ sandboxId, path, content, user }) => {
-            const sandbox = await Sandbox.connect(sandboxId, apiOpts);
+            const sandbox = await connectSandbox(sandboxId, apiOpts);
             const info = await sandbox.files.write(path, content, { user });
             return jsonResult(info);
         },
@@ -339,7 +359,7 @@ function buildServer(token, env) {
             }),
         },
         async ({ sandboxId, path, user }) => {
-            const sandbox = await Sandbox.connect(sandboxId, apiOpts);
+            const sandbox = await connectSandbox(sandboxId, apiOpts);
             const content = await sandbox.files.read(path, {
                 format: "text",
                 user,

@@ -405,11 +405,10 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
     ],
     // Vercel catalog parameters (2026-10-12): no top_p, top_k, or
-    // repetition_penalty.
+    // repetition_penalty. Meta accepts stop but ignores it (2026-12-24).
     vercelMuseWonder: [
         ...TOOL_CHAT,
         "temperature",
-        "stop",
         "structured_outputs",
         "reasoning",
         "include_reasoning",
@@ -503,6 +502,14 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
+    // DeepInfra's Ling 3.2 Flash, checked live 2026-12-24.
+    deepinfraLing32: [
+        ...EXTENDED_CHAT,
+        "structured_outputs",
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+        "n",
+    ],
     // OpenRouter's Ling 3.2 Flash list (2026-11-27): no repetition_penalty or
     // reasoning_effort, unlike Ling 3.1.
     openRouterLing32: [
@@ -537,7 +544,7 @@ export const CHAT_PARAMETERS = {
         "seed",
         ...OPENROUTER_REASONING,
     ],
-    // OpenRouter Z.AI fp8 tag for GLM-5.3 FlashX (2026-09-19).
+    // Z.AI fp8 endpoint for GLM-5.3 FlashX, through Vercel or OpenRouter.
     openRouterGlmFlashx: [
         "max_tokens",
         "stream",

@@ -812,15 +812,15 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "black-forest-labs/flux-3-image": {
     "cost": {
-      "completionImageTokens": 0.02532,
+      "completionImageTokens": 0.048,
     },
     "costVariants": {
       "2k": {
-        "completionImageTokens": 0.05275,
+        "completionImageTokens": 0.1,
       },
     },
     "price": {
-      "completionImageTokens": 0.02532,
+      "completionImageTokens": 0.048,
     },
   },
   "black-forest-labs/flux-3-image-klein": {
@@ -829,6 +829,19 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionImageTokens": 0.000000009,
+    },
+  },
+  "black-forest-labs/flux-3-image:openrouter": {
+    "cost": {
+      "completionImageTokens": 0.05064,
+    },
+    "costVariants": {
+      "2k": {
+        "completionImageTokens": 0.1055,
+      },
+    },
+    "price": {
+      "completionImageTokens": 0.05064,
     },
   },
   "black-forest-labs/flux-3-max": {
@@ -1261,6 +1274,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
   },
   "bytedance/seedream-4.5": {
+    "cost": {
+      "completionImageTokens": 0.04,
+    },
+    "price": {
+      "completionImageTokens": 0.04,
+    },
+  },
+  "bytedance/seedream-4.5:openrouter": {
     "cost": {
       "completionImageTokens": 0.0422,
     },
@@ -3032,6 +3053,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "inclusionai/ling-3.2-flash": {
     "cost": {
+      "completionTextTokens": 0.0000009,
+      "promptCachedTokens": 0.00000006,
+      "promptTextTokens": 0.0000003,
+    },
+    "price": {
+      "completionTextTokens": 0.0000009,
+      "promptCachedTokens": 0.00000006,
+      "promptTextTokens": 0.0000003,
+    },
+  },
+  "inclusionai/ling-3.2-flash:openrouter": {
+    "cost": {
       "completionTextTokens": 0.0000009495,
       "promptCachedTokens": 0.0000000633,
       "promptTextTokens": 0.0000003165,
@@ -3581,30 +3614,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "meta/muse-wonder-1.0": {
     "cost": {
-      "completionTextTokens": 0.0000211,
-      "promptCachedTokens": 0.000000211,
-      "promptImageTokens": 0.00000422,
-      "promptTextTokens": 0.00000422,
+      "completionTextTokens": 0.00002,
+      "promptCachedTokens": 0.0000002,
+      "promptImageTokens": 0.000004,
+      "promptTextTokens": 0.000004,
     },
     "price": {
-      "completionTextTokens": 0.0000211,
-      "promptCachedTokens": 0.000000211,
-      "promptImageTokens": 0.00000422,
-      "promptTextTokens": 0.00000422,
+      "completionTextTokens": 0.00002,
+      "promptCachedTokens": 0.0000002,
+      "promptImageTokens": 0.000004,
+      "promptTextTokens": 0.000004,
     },
   },
-  "meta/muse-wonder-1.0:vercel": {
+  "meta/muse-wonder-1.0:openrouter:meta": {
     "cost": {
-      "completionTextTokens": 0.00002,
-      "promptCachedTokens": 0.0000002,
-      "promptImageTokens": 0.000004,
-      "promptTextTokens": 0.000004,
+      "completionTextTokens": 0.0000211,
+      "promptCachedTokens": 0.000000211,
+      "promptImageTokens": 0.00000422,
+      "promptTextTokens": 0.00000422,
     },
     "price": {
-      "completionTextTokens": 0.00002,
-      "promptCachedTokens": 0.0000002,
-      "promptImageTokens": 0.000004,
-      "promptTextTokens": 0.000004,
+      "completionTextTokens": 0.0000211,
+      "promptCachedTokens": 0.000000211,
+      "promptImageTokens": 0.00000422,
+      "promptTextTokens": 0.00000422,
     },
   },
   "microsoft/mai-image-2.6": {
@@ -4101,12 +4134,12 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "mistralai/mistral-small-3.2": {
     "cost": {
-      "completionTextTokens": 0.000000211,
-      "promptTextTokens": 0.000000079125,
+      "completionTextTokens": 0.0000001688,
+      "promptTextTokens": 0.0000000633,
     },
     "price": {
-      "completionTextTokens": 0.000000211,
-      "promptTextTokens": 0.000000079125,
+      "completionTextTokens": 0.0000001688,
+      "promptTextTokens": 0.0000000633,
     },
   },
   "mistralai/mistral-small-3.2:deepinfra": {
@@ -7495,6 +7528,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
   },
   "z-ai/glm-5.3-flashx": {
+    "cost": {
+      "completionTextTokens": 0.00000125,
+      "promptCachedTokens": 0.000000075,
+      "promptTextTokens": 0.00000037,
+    },
+    "price": {
+      "completionTextTokens": 0.00000125,
+      "promptCachedTokens": 0.000000075,
+      "promptTextTokens": 0.00000037,
+    },
+  },
+  "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8": {
     "cost": {
       "completionTextTokens": 0.00000131875,
       "promptCachedTokens": 0.000000079125,

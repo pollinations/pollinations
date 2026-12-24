@@ -25,7 +25,7 @@ Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, Cloudflare, DeepInfra, Ele
 
 Meshy hosts Meshy 7.5 requests routed by fal.ai.
 
-Meta hosts Muse Wonder 1.0 requests routed by OpenRouter. Vercel AI Gateway may also route Muse Ember, Muse Spark 1.2 and 1.3, and Muse Wonder 1.0 requests to Meta, along with fallback requests for Muse Image 2 and Muse Video 2.
+Meta hosts Muse Wonder 1.0 requests routed by Vercel AI Gateway, with fallback requests routed by OpenRouter. Vercel AI Gateway may also route Muse Ember and Muse Spark 1.2 and 1.3 requests to Meta, along with fallback requests for Muse Image 2 and Muse Video 2.
 
 Together AI hosts fallback requests for Muse Glimmer 30B and Nemotron 3.5 Super VL routed by OpenRouter.
 

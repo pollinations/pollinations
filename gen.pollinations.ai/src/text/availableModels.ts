@@ -1820,9 +1820,13 @@ const models: ModelDefinition[] = [
     {
         name: "z-ai/glm-5.3-flashx",
         config: portkeyConfig["z-ai/glm-5.3-flashx"],
-        // Reasoning is mandatory; off requests keep the upstream default.
-        // Confirmed live (#15178 review): reasoning.enabled=false and
-        // reasoning_effort="none" 400 without this transform.
+        // OpenRouter answers 400 to off requests, so both routes keep the
+        // upstream default and a retry behaves the same.
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8",
+        config: portkeyConfig["z-ai/glm-5.3-flashx:openrouter:z-ai-fp8"],
         transform: mandatoryReasoning,
     },
     {
@@ -1838,6 +1842,10 @@ const models: ModelDefinition[] = [
     {
         name: "inclusionai/ling-3.2-flash",
         config: portkeyConfig["inclusionai/ling-3.2-flash"],
+    },
+    {
+        name: "inclusionai/ling-3.2-flash:openrouter",
+        config: portkeyConfig["inclusionai/ling-3.2-flash:openrouter"],
     },
     {
         name: "inclusionai/ling-3.2-air",
@@ -1951,8 +1959,8 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "meta/muse-wonder-1.0:vercel",
-        config: portkeyConfig["meta/muse-wonder-1.0:vercel"],
+        name: "meta/muse-wonder-1.0:openrouter:meta",
+        config: portkeyConfig["meta/muse-wonder-1.0:openrouter:meta"],
         transform: mandatoryReasoning,
     },
     {

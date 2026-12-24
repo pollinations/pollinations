@@ -780,6 +780,8 @@ export const portkeyConfig: PortkeyConfigMap = {
     "xiaomi/mimo-v2.6-pro:deepinfra": () =>
         createDeepInfraModelConfig({ model: "XiaomiMiMo/MiMo-V2.6-Pro" }),
     "inclusionai/ling-3.2-flash": () =>
+        createDeepInfraModelConfig({ model: "inclusionAI/Ling-3.2-flash" }),
+    "inclusionai/ling-3.2-flash:openrouter": () =>
         createOpenRouterModelConfig({
             model: "inclusionai/ling-3.2-flash",
         }),
@@ -1193,7 +1195,7 @@ export const portkeyConfig: PortkeyConfigMap = {
         "meta/muse-glimmer-30b",
         "together",
     ),
-    "meta/muse-wonder-1.0": createPinnedOpenRouterConfig(
+    "meta/muse-wonder-1.0:openrouter:meta": createPinnedOpenRouterConfig(
         "meta/muse-wonder",
         "meta",
     ),
@@ -1266,7 +1268,16 @@ export const portkeyConfig: PortkeyConfigMap = {
         "z-ai/glm-5.4",
         "primeintellect",
     ),
-    "z-ai/glm-5.3-flashx": createPinnedOpenRouterConfig(
+    // Portkey drops providerOptions, so the host pin needs the direct endpoint.
+    "z-ai/glm-5.3-flashx": () =>
+        createVercelAIGatewayModelConfig({
+            model: "zai/glm-5.3-flashx",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["zai"] } },
+            },
+        }),
+    "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8": createPinnedOpenRouterConfig(
         "z-ai/glm-5.3-flashx",
         "z-ai/fp8",
     ),
@@ -1794,7 +1805,7 @@ export const portkeyConfig: PortkeyConfigMap = {
         createVercelAIGatewayModelConfig({
             model: "meta/muse-spark-1.3",
         }),
-    "meta/muse-wonder-1.0:vercel": () =>
+    "meta/muse-wonder-1.0": () =>
         createVercelAIGatewayModelConfig({
             model: "meta/muse-wonder-1.0",
         }),

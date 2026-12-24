@@ -198,6 +198,15 @@ export const IMAGE_FALLBACKS = {
             },
         },
     },
+    "bytedance/seedream-4.5": {
+        "bytedance/seedream-4.5:openrouter": {
+            // Same ByteDance host and rate plus OpenRouter's 5.5% credit fee.
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-24").getTime(),
+            cost: { completionImageTokens: 0.04 * 1.055 },
+        },
+    },
     "bytedance/seedream-5.0-pro": {
         "bytedance/seedream-5.0-pro:replicate": {
             provider: "replicate",
@@ -321,6 +330,16 @@ export const IMAGE_FALLBACKS = {
             provider: "fal",
             paidOnly: true,
             cost: {},
+        },
+    },
+    "black-forest-labs/flux-3-image": {
+        "black-forest-labs/flux-3-image:openrouter": {
+            // Same BFL host and rates plus OpenRouter's 5.5% credit fee.
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-24").getTime(),
+            cost: { completionImageTokens: 0.048 * 1.055 },
+            costVariants: { "2k": { completionImageTokens: 0.1 * 1.055 } },
         },
     },
     "black-forest-labs/flux-3-1-image": {

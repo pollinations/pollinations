@@ -1148,6 +1148,30 @@ test("weather alerts come from NWS, stay compact and honour the cap", async (t) 
     assert.equal("instruction" in first, false);
 });
 
+test("weather distinguishes an empty alert list from an unavailable list", async (t) => {
+    const fetch = t.mock.method(globalThis, "fetch", async () =>
+        Response.json({ type: "FeatureCollection", features: [] }),
+    );
+    const c = await client();
+    try {
+        const call = () =>
+            c.callTool({ name: "weather_alerts", arguments: { area: "CA" } });
+        assert.deepEqual(JSON.parse((await call()).content[0].text), []);
+
+        fetch.mock.mockImplementation(async () =>
+            Response.json({ message: "Unavailable" }),
+        );
+        assert.equal((await call()).isError, true);
+
+        fetch.mock.mockImplementation(
+            async () => new Response(null, { status: 404 }),
+        );
+        assert.equal((await call()).isError, true);
+    } finally {
+        await c.close();
+    }
+});
+
 test("weather alert detail adds the prose and an expired id becomes a tool error", async (t) => {
     t.mock.method(globalThis, "fetch", async (input, init) => {
         const url = new URL(input);

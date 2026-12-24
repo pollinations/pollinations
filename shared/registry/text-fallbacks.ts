@@ -1,6 +1,5 @@
 import {
     defineCostVariants,
-    longContextAbove,
     longContextAtLeast,
     totalPromptTokens,
 } from "./cost-variants";
@@ -804,45 +803,45 @@ export const TEXT_FALLBACKS = {
         },
     },
     "qwen/qwen3.7-plus": {
-        "qwen/qwen3.7-plus:alibaba": {
-            provider: "alibaba",
+        "qwen/qwen3.7-plus:openrouter:alibaba": {
+            provider: "openrouter",
             paidOnly: true,
-            supportedParameters: CHAT_PARAMETERS.alibabaQwen,
-            addedDate: new Date("2026-10-24").getTime(),
-            // Direct Alibaba (International), limited-time 20% off list.
-            // Explicit-cache reads cost 10% of input; recorded at the implicit 20%.
+            supportedParameters: CHAT_PARAMETERS.qwen37,
+            // OpenRouter's Alibaba endpoint (2026-12-23), including the 5.5%
+            // credit fee. It raises all token rates at 256K prompt tokens and
+            // folds image tokens into prompt tokens.
             cost: {
-                promptTextTokens: perMillion(0.32),
-                promptCachedTokens: perMillion(0.064),
-                promptCacheWriteTokens: perMillion(0.4),
-                promptImageTokens: perMillion(0.32),
-                completionTextTokens: perMillion(1.28),
+                promptTextTokens: perMillion(0.4) * 1.055,
+                promptCachedTokens: perMillion(0.08) * 1.055,
+                promptCacheWriteTokens: perMillion(0.5) * 1.055,
+                promptImageTokens: perMillion(0.4) * 1.055,
+                completionTextTokens: perMillion(1.6) * 1.055,
             },
             ...defineCostVariants(
                 {
                     long_context: {
-                        promptTextTokens: perMillion(0.96),
-                        promptCachedTokens: perMillion(0.192),
-                        promptCacheWriteTokens: perMillion(1.2),
-                        promptImageTokens: perMillion(0.96),
-                        completionTextTokens: perMillion(3.84),
+                        promptTextTokens: perMillion(1.2) * 1.055,
+                        promptCachedTokens: perMillion(0.24) * 1.055,
+                        promptCacheWriteTokens: perMillion(1.5) * 1.055,
+                        promptImageTokens: perMillion(1.2) * 1.055,
+                        completionTextTokens: perMillion(4.8) * 1.055,
                     },
                 },
-                longContextAbove(256_000),
+                longContextAtLeast(256_000),
                 {
                     long_context: {
-                        label: "Long context (>256K)",
+                        label: "Long context (256K+)",
                         description:
-                            "More than 256,000 prompt tokens; the higher rates apply to the whole request.",
+                            "At least 256,000 prompt tokens; the higher rates apply to the whole request.",
                     },
                 },
-                "≤256K context",
+                "<256K context",
                 [
                     {
                         key: "context",
                         label: "Context",
                         unit: "tokens",
-                        values: { "": "≤256K", long_context: ">256K" },
+                        values: { "": "<256K", long_context: "≥256K" },
                     },
                 ],
             ),
@@ -1566,6 +1565,36 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "google/gemini-helium": {
+        "google/gemini-helium:google": {
+            provider: "google",
+            paidOnly: true,
+        },
+        "google/gemini-helium:openrouter:vertex-global": {
+            supportedParameters: CHAT_PARAMETERS.gemini35,
+            provider: "openrouter",
+            paidOnly: true,
+            priceMultiplier: 1,
+            addedDate: new Date("2026-12-18").getTime(),
+            // Global Vertex rates plus the OpenRouter fee. The receipt includes Exa search.
+            cost: {
+                promptTextTokens: perMillion(1.5) * 1.055,
+                promptCachedTokens: perMillion(0.075) * 1.055,
+                promptCacheWriteTokens: perMillion(1.5) * 1.055,
+                promptAudioTokens: perMillion(1.5) * 1.055,
+                promptImageTokens: perMillion(1.5) * 1.055,
+                promptVideoTokens: perMillion(1.5) * 1.055,
+                completionTextTokens: perMillion(7.5) * 1.055,
+            },
+            billing: {
+                ...openRouterGeminiBilling({
+                    searchCostPerThousandRequests: 7 * 1.055,
+                    storageCostPerMillionTokenHours: 1 * 1.055,
+                }),
+                resolveTotalCost: reportedTextCost(1.055),
+            },
+        },
+    },
     "google/gemini-4-neon": {
         "google/gemini-4-neon:openrouter:vertex-global": {
             supportedParameters: CHAT_PARAMETERS.gemini35,
@@ -1648,7 +1677,7 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.1),
                 promptCachedTokens: perMillion(0.01),
                 promptCacheWriteTokens: perMillion(0.1),
-                promptAudioTokens: perMillion(0.1),
+                promptAudioTokens: perMillion(0.3),
                 promptImageTokens: perMillion(0.1),
                 promptVideoTokens: perMillion(0.1),
                 completionTextTokens: perMillion(0.4),
@@ -1788,6 +1817,20 @@ export const TEXT_FALLBACKS = {
                 promptImageTokens: perMillion(0.6) * 1.055,
                 completionTextTokens: perMillion(3) * 1.055,
             },
+        },
+    },
+    "deepseek/deepseek-v4-pro": {
+        "deepseek/deepseek-v4-pro:vercel:alibaba": {
+            provider: "vercel",
+            paidOnly: true,
+            // Vercel's Alibaba peak rates (00:00–14:00 UTC, 2026-12-23), half
+            // that off-peak. Recorded cost uses the receipt.
+            cost: {
+                promptTextTokens: perMillion(1.32),
+                promptCachedTokens: perMillion(0.132),
+                completionTextTokens: perMillion(3.96),
+            },
+            billing: { resolveTotalCost: reportedTextCost(1, "vercel") },
         },
     },
     "z-ai/glm-5.2": {

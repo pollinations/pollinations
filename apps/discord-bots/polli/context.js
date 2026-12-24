@@ -37,35 +37,107 @@ export function withTrigger(history, trigger, starter) {
     ];
 }
 
+const MAX_IMAGES = 10;
+const QUOTE_LIMIT = 500;
+
+// A reply has reference type 0, Discord's default when the field is absent. A
+// forward (type 1) carries its own snapshot, so it is never resolved.
+export const isReply = (message) =>
+    Boolean(message.reference?.messageId) &&
+    (message.reference.type ?? 0) === 0;
+
+// Formats vision models accept; other images (SVG, HEIC, ...) go as links.
+const PICTURE_TYPES = new Set([
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+]);
+
+// A message's attachments: pictures go to the model as images, anything else
+// is named with its link so the agent can read it with its own tools.
+function attachmentsOf(message) {
+    const all = [...(message.attachments?.entries() ?? [])].map(
+        ([id, attachment]) => ({ id, ...attachment }),
+    );
+    const isPicture = (a) => PICTURE_TYPES.has(a.contentType?.split(";")[0]);
+    return {
+        images: all.filter(isPicture),
+        files: all.filter((a) => !isPicture(a)),
+    };
+}
+
 /**
- * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string, botRoleId?: string }} thread
- * @typedef {{ id?: string, author: { id: string, username: string, displayName?: string }, content: string }} Msg
+ * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string, botRoleId?: string, repliedTo?: (message: Msg) => Msg | undefined }} thread
+ * @typedef {{ id?: string, author: { id: string, username: string, displayName?: string }, content: string, attachments?: Map<string, { url: string, name: string, contentType?: string | null }>, reference?: { type?: number, messageId?: string } | null }} Msg
  */
 export function chatMessages({
     threadName,
     starter,
     history,
     botId,
+    repliedTo = () => undefined,
     botRoleId,
 }) {
-    const fromPerson = (message) => ({
-        role: "user",
-        content: `${identity(message.author)}: ${withoutMention(message.content, botId, botRoleId) || "[no text]"}`,
-    });
+    // A request carries at most MAX_IMAGES pictures, each attachment once
+    // (Discord can sign the same one with different URLs). Messages are read
+    // newest first, so the newest keep theirs.
+    const sent = new Set();
+    const send = (image) => {
+        if (sent.has(image.id) || sent.size >= MAX_IMAGES) return false;
+        sent.add(image.id);
+        return true;
+    };
+    const fromPerson = (message) => {
+        const text = withoutMention(message.content, botId, botRoleId);
+        const { images, files } = attachmentsOf(message);
+        const replied = isReply(message) ? repliedTo(message) : undefined;
+        const quoted = replied
+            ? attachmentsOf(replied)
+            : { images: [], files: [] };
+        const lines = [
+            `${identity(message.author)}: ${text || (images.length || files.length ? "" : "[no text]")}`.trimEnd(),
+            ...files.map((file) => `[attached file: ${file.name} ${file.url}]`),
+        ];
+        if (replied)
+            lines.unshift(
+                `[In reply to ${identity(replied.author)}: ${withoutMention(replied.content, botId, botRoleId).slice(0, QUOTE_LIMIT) || "[no text]"}]`,
+                ...quoted.files.map(
+                    (file) =>
+                        `[file in that message: ${file.name} ${file.url}]`,
+                ),
+            );
+        const pictures = [...images, ...quoted.images].filter(send);
+        const content = lines.join("\n");
+        return {
+            role: "user",
+            content: pictures.length
+                ? [
+                      { type: "text", text: content },
+                      ...pictures.map(({ url }) => ({
+                          type: "image_url",
+                          image_url: { url },
+                      })),
+                  ]
+                : content,
+        };
+    };
     const fromMessage = (message) =>
         message.author.id === botId
             ? { role: "assistant", content: message.content }
             : fromPerson(message);
-    return [
-        // The title comes from a member's message, so it stays user content.
-        { role: "user", content: `Discord thread title: ${threadName}` },
-        ...(starter ? [fromMessage(starter)] : []),
+    const thread = [
+        ...(starter ? [starter] : []),
         // fetchStarterMessage returns the parent message; a thread can also
         // carry a starter copy, so keep it out of the history.
         ...history
             .filter((message) => !starter?.id || message.id !== starter.id)
-            .slice(-HISTORY_LIMIT)
-            .map(fromMessage),
+            .slice(-HISTORY_LIMIT),
+    ];
+    return [
+        // The title comes from a member's message, so it stays user content.
+        { role: "user", content: `Discord thread title: ${threadName}` },
+        ...thread.toReversed().map(fromMessage).toReversed(),
     ];
 }
 

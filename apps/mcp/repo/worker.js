@@ -3,7 +3,7 @@ import { z } from "zod";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import { REPO_SEARCH_RATE } from "../../../shared/registry/mcp.ts";
 import { readResponseText } from "../../../shared/response-bytes.ts";
-import { pathForKey } from "./keys.js";
+import { GITHUB_ITEM, pathForKey } from "./keys.js";
 
 // REPO_SEARCH is a Cloudflare AI Search instance kept in sync with main by
 // sync-index.js (.github/workflows/repo-mcp-sync-index.yml).
@@ -32,15 +32,106 @@ const inFolder = (folder) => ({
 const fitsFilter = (path) =>
     new TextEncoder().encode(`${toFolder(path)}/`).length <= 64;
 
-async function searchCode({ query, limit, path }, env) {
-    const folder = path && toFolder(path);
+// Issues and PRs are indexed as issues/<n>.md and pulls/<n>.md (sync-index.js).
+const ITEM_FOLDERS = { issue: "issues/", pr: "pulls/" };
+
+// Filters apply before retrieval, so issues and PRs never crowd code out of
+// the `limit` results, and code never crowds out issues.
+function filtersFor(kind, path) {
+    if (kind !== "code") return { folder: ITEM_FOLDERS[kind] };
+    if (path) return inFolder(toFolder(path));
+    return { folder: { $nin: Object.values(ITEM_FOLDERS) } };
+}
+
+const SHA = /^[0-9a-f]{40}$/;
+// Line numbers are looked up only in files up to this size, and only while
+// GitHub answers quickly; otherwise the hit links to the whole file.
+const MAX_LOCATE_BYTES = 1024 * 1024;
+const LOCATE_TIMEOUT_MS = 2000;
+
+// 1-based line range of `chunk` inside `raw`, or null when it is not found.
+// Falls back to a whitespace-insensitive match, so CRLF and re-flowed chunks
+// still resolve.
+export function locateChunk(raw, chunk) {
+    const text = chunk.trim();
+    if (!text) return null;
+    let start = raw.indexOf(text);
+    let end = start + text.length - 1;
+    if (start < 0) {
+        const offsets = [];
+        let squeezed = "";
+        for (let i = 0; i < raw.length; i++) {
+            if (/\s/.test(raw[i])) continue;
+            squeezed += raw[i];
+            offsets.push(i);
+        }
+        const needle = text.replace(/\s+/g, "");
+        const at = needle ? squeezed.indexOf(needle) : -1;
+        if (at < 0) return null;
+        start = offsets[at];
+        end = offsets[at + needle.length - 1];
+    }
+    const lineAt = (offset) => raw.slice(0, offset).split("\n").length;
+    return { startLine: lineAt(start), endLine: lineAt(end) };
+}
+
+// A code passage, with its line range when the indexed revision's file can be
+// read. `files` shares one fetch per file between passages of a search.
+async function codeHit({ path, score, revision, content }, files) {
+    let lines = null;
+    if (SHA.test(revision ?? "")) {
+        const key = `${revision}|${path}`;
+        if (!files.has(key))
+            files.set(
+                key,
+                fetchText(
+                    path,
+                    revision,
+                    MAX_LOCATE_BYTES,
+                    AbortSignal.timeout(LOCATE_TIMEOUT_MS),
+                ).catch(() => null),
+            );
+        const raw = await files.get(key);
+        lines = raw && locateChunk(raw, content);
+    }
+    const anchor = lines ? `#L${lines.startLine}-L${lines.endLine}` : "";
+    return {
+        path,
+        score,
+        revision,
+        ...lines,
+        url: fileUrl(path, revision ?? "main") + anchor,
+        content,
+    };
+}
+
+// An issue or PR passage. Its state is as of the last index sync.
+function githubHit({ path, score, metadata, content }) {
+    const [, folder, number] = path.match(GITHUB_ITEM);
+    const pr = folder === "pulls";
+    const closedAt = metadata?.closed_at;
+    return {
+        kind: pr ? "pr" : "issue",
+        number: Number(number),
+        title: metadata?.title,
+        state: metadata?.state,
+        ...(closedAt && {
+            [metadata.state === "merged" ? "mergedAt" : "closedAt"]: closedAt,
+        }),
+        url: `https://github.com/${REPO}/${pr ? "pull" : "issues"}/${number}`,
+        score,
+        snippet: content,
+    };
+}
+
+async function searchCode({ query, limit, path, kind }, env) {
     const { chunks } = await env.REPO_SEARCH.search({
         query,
         ai_search_options: {
             retrieval: {
                 retrieval_type: "hybrid",
                 max_num_results: limit,
-                ...(folder && { filters: inFolder(folder) }),
+                filters: filtersFor(kind, path),
             },
             // Reranking keeps ordering the retrieved candidates. Its default
             // 0.4 cutoff dropped every candidate for short or keyword-heavy
@@ -50,42 +141,52 @@ async function searchCode({ query, limit, path }, env) {
             reranking: { enabled: true, match_threshold: 0 },
         },
     });
+    const files = new Map();
     return {
-        results: chunks.map(({ score, text, item }) => ({
-            path: pathForKey(item.key),
-            score: Math.round(score * 1000) / 1000,
-            // The commit the file was indexed from, so the link shows this exact
-            // text even after the file changed or was deleted on main.
-            revision: item.metadata?.commit_sha,
-            url: fileUrl(
-                pathForKey(item.key),
-                item.metadata?.commit_sha ?? "main",
-            ),
-            content: text,
-        })),
+        results: await Promise.all(
+            chunks.map(({ score, text, item }) => {
+                const hit = {
+                    path: pathForKey(item.key),
+                    score: Math.round(score * 1000) / 1000,
+                    // The commit the file was indexed from, so the link shows
+                    // this exact text even after the file changed on main.
+                    revision: item.metadata?.commit_sha,
+                    metadata: item.metadata,
+                    content: text,
+                };
+                return GITHUB_ITEM.test(hit.path)
+                    ? githubHit(hit)
+                    : codeHit(hit, files);
+            }),
+        ),
     };
 }
 
-async function readFile({ path, startLine, endLine }) {
-    const response = await fetch(
-        `https://raw.githubusercontent.com/${REPO}/main/${encodePath(path)}`,
-    );
+async function fetchText(path, ref, maxBytes, signal) {
+    const url = `https://raw.githubusercontent.com/${REPO}/${ref}/${encodePath(path)}`;
+    const response = await fetch(url, signal && { signal });
     if (response.status === 404)
-        throw new Error(`${path} does not exist on main.`);
+        throw new Error(`${path} does not exist on ${ref}.`);
     if (!response.ok)
         throw new Error(`GitHub returned HTTP ${response.status} for ${path}.`);
     // Cap the bytes actually read, not the decoded string length: one emoji is
     // four bytes but two UTF-16 units, and the whole body must not be buffered.
-    let text;
     try {
-        text = await readResponseText(
+        return await readResponseText(
             response,
-            MAX_FILE_BYTES,
-            () => new Error(`${path} is larger than 10 MiB.`),
+            maxBytes,
+            () =>
+                new Error(
+                    `${path} is larger than ${maxBytes / 1024 / 1024} MiB.`,
+                ),
         );
     } finally {
         await response.body?.cancel();
     }
+}
+
+async function readFile({ path, startLine, endLine }) {
+    const text = await fetchText(path, "main", MAX_FILE_BYTES);
     const lines = text.split("\n");
     // A final newline ends the last line; it does not start another one.
     if (lines.length > 1 && lines.at(-1) === "") lines.pop();
@@ -139,9 +240,13 @@ function buildServer(env, reportUsage) {
                 "Search the pollinations/pollinations repository on main: code, docs, configs and agent guidance. " +
                 "Matches plain-language questions as well as exact function, file and config names. " +
                 "Set path to search one folder when you know the area; it keeps tests and other services out of the results. " +
-                "Returns up to `limit` matching passages with their file path and a GitHub link. Use read_file to see more of a file.",
+                "Returns up to `limit` matching passages with their file path, line range (startLine, endLine) when found, and a permalink to the indexed revision. Use read_file to see more of a file. " +
+                "Set kind to issue to search GitHub issues (open and closed), or to pr to search pull requests (open, or merged in the last 90 days); path is ignored then. " +
+                "Issue and PR hits have kind, number, title, state (open, closed or merged), closedAt or mergedAt, url and a snippet. " +
+                "Their state comes from an index updated about every 6 hours: check the issue or PR on GitHub before saying it is open, fixed or merged right now.",
             inputSchema: z.object({
                 query: z.string().min(1).max(2000),
+                kind: z.enum(["code", "issue", "pr"]).default("code"),
                 limit: z.number().int().min(1).max(10).default(5),
                 path: z
                     .string()

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { fastModelsByTime, formatRunCost, formatRunTime } from "./run-stats";
+import {
+    fastModelsByTime,
+    formatRunCost,
+    formatRunTime,
+    modelRunStats,
+} from "./run-stats";
 
 describe("model stat badges", () => {
     it("shows dollars to two significant digits", () => {
@@ -27,6 +32,21 @@ describe("model stat badges", () => {
             expect(formatRunCost(value)).toBeUndefined();
             expect(formatRunTime(value)).toBeUndefined();
         }
+    });
+});
+
+describe("model statistics response", () => {
+    it("keeps a valid statistics array", () => {
+        const stats = [{ model: "example", avg_cost_usd: 0.005 }];
+        expect(modelRunStats(stats)).toBe(stats);
+    });
+
+    it("treats non array statistics as unavailable", () => {
+        expect(
+            modelRunStats({ model: "example", avg_cost_usd: 0.005 }),
+        ).toEqual([]);
+        expect(modelRunStats(undefined)).toEqual([]);
+        expect(modelRunStats(null)).toEqual([]);
     });
 });
 

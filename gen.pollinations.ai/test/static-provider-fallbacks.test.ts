@@ -21,6 +21,7 @@ import { createBedrockNativeConfig } from "../src/text/configs/providerConfigs.t
 import { syncTextEnvironment } from "../src/text/environment.ts";
 import {
     supportsTextFallbackRequest,
+    supportsTextRouteRequest,
     textCapabilityError,
 } from "../src/text/fallbackCompatibility.ts";
 import { resolveDirectResponsesTarget } from "../src/text/responses/client.ts";
@@ -421,6 +422,11 @@ const OPENROUTER_ROUTES = [
         "google-vertex/global",
     ],
     [
+        "google/gemini-helium:openrouter:vertex-global",
+        "google/gemini-helium",
+        "google-vertex/global",
+    ],
+    [
         "google/gemini-4-argon:openrouter:ai-studio",
         "google/gemini-4-argon",
         "google-ai-studio",
@@ -769,7 +775,7 @@ describe("static provider fallbacks", () => {
         const primary = TEXT_SERVICES[model];
         const fallback = TEXT_SERVICES["moonshotai/kimi-k2.6:deepinfra"];
         expect(primary.fallbacks).toEqual(["moonshotai/kimi-k2.6:deepinfra"]);
-        expect(primary.priceMultiplier).toBe(1);
+        expect(primary.priceMultiplier).toBe(0.75);
         const billed = calculateUsageBilling({
             model,
             usage: {
@@ -782,7 +788,7 @@ describe("static provider fallbacks", () => {
             quotedBy: primary,
         });
         expect(billed.cost.totalCost).toBeCloseTo(0.0001905, 12);
-        expect(billed.price.totalPrice).toBe(0.0002277);
+        expect(billed.price.totalPrice).toBe(0.00017078);
     });
 
     it("keeps Mistral Large on Azure and bills its Bedrock fallback at the public quote", () => {
@@ -1519,13 +1525,13 @@ describe("static provider fallbacks", () => {
         const fallback = TEXT_SERVICES[route];
         expect(primary).toMatchObject({
             paidOnly: true,
-            priceMultiplier: 1,
+            priceMultiplier: 0.75,
             fallbacks: [route],
         });
         expect(fallback).toMatchObject({
             provider: "openrouter",
             paidOnly: true,
-            priceMultiplier: 1,
+            priceMultiplier: 0.75,
             hidden: true,
             fallbackOnly: true,
         });
@@ -1540,7 +1546,7 @@ describe("static provider fallbacks", () => {
             quotedBy: primary,
         });
         expect(billed.cost.totalCost).toBeCloseTo(0.00009706, 12);
-        expect(billed.price.totalPrice).toBe(0.000091);
+        expect(billed.price.totalPrice).toBe(0.00006825);
     });
 
     it("prices Claude Haiku 5.5 on AWS exactly as on Anthropic, including the long-context tier", () => {
@@ -2179,11 +2185,11 @@ describe("static provider fallbacks", () => {
         expect(TEXT_SERVICES["x-ai/grok-4.6:aws"].priceMultiplier).toBe(1);
 
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"].cost).toMatchObject({
-            promptTextTokens: (0.06 / 1_000_000) * 1.055,
-            promptCachedTokens: (0.01632 / 1_000_000) * 1.055,
-            promptImageTokens: (0.06 / 1_000_000) * 1.055,
-            promptVideoTokens: (0.06 / 1_000_000) * 1.055,
-            completionTextTokens: (1.25 / 1_000_000) * 1.055,
+            promptTextTokens: (0.075 / 1_000_000) * 1.055,
+            promptCachedTokens: (0.0204 / 1_000_000) * 1.055,
+            promptImageTokens: (0.075 / 1_000_000) * 1.055,
+            promptVideoTokens: (0.075 / 1_000_000) * 1.055,
+            completionTextTokens: (1.56 / 1_000_000) * 1.055,
         });
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"]).not.toHaveProperty(
             "fallbacks",
@@ -2279,6 +2285,64 @@ describe("static provider fallbacks", () => {
         });
         expect(billing.cost.totalCost).toBeCloseTo(0.019 * 1.055, 12);
         expect(billing.price.totalPrice).toBeCloseTo(0.038, 12);
+    });
+
+    it("skips the Gemini Helium Vercel primary for Search", () => {
+        const vertex = "google/gemini-helium:google";
+        const openRouter = "google/gemini-helium:openrouter:vertex-global";
+        expect(TEXT_SERVICES["google/gemini-helium"].fallbacks).toEqual([
+            vertex,
+            openRouter,
+        ]);
+        const search = {
+            model: "google/gemini-helium",
+            messages: [{ role: "user", content: "news" }],
+            tools: [{ type: "google_search" }],
+        };
+        expect(
+            supportsTextRouteRequest(
+                TEXT_SERVICES["google/gemini-helium"],
+                search,
+                true,
+            ),
+        ).toBe(false);
+        expect(supportsTextFallbackRequest(TEXT_SERVICES[vertex], search)).toBe(
+            true,
+        );
+        expect(
+            supportsTextFallbackRequest(TEXT_SERVICES[openRouter], search),
+        ).toBe(true);
+    });
+
+    it("keeps the Gemini Helium Vertex quote when OpenRouter Vertex serves the fallback", () => {
+        const model = "google/gemini-helium";
+        const route = "google/gemini-helium:openrouter:vertex-global";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[route];
+
+        expect(primary).toMatchObject({
+            provider: "vercel",
+            paidOnly: true,
+            priceMultiplier: 1,
+            aliases: [],
+        });
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            fallbackOnly: true,
+        });
+        expect(fallback.cost).toMatchObject({
+            promptTextTokens: (1.5 / 1_000_000) * 1.055,
+            completionTextTokens: (7.5 / 1_000_000) * 1.055,
+        });
+        const billing = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
+            servedBy: fallback,
+            quotedBy: primary,
+            output: { usage: { cost: 0.009 } },
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(0.009 * 1.055, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.009, 12);
     });
 
     it("keeps the Gemini 4 Hydrogen Vertex quote when OpenRouter Vertex global serves the fallback", () => {

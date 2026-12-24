@@ -15,6 +15,7 @@ import googleCloudAuth from "../../src/text/auth/googleCloudAuth.ts";
 import {
     publicChatChoices,
     publicChatStream,
+    publicUsage,
 } from "../../src/text/chat/public.ts";
 import {
     emptyChatDiagnostic,
@@ -106,6 +107,21 @@ describe("client gateway metadata", () => {
         if (!body) throw new Error("Test response has no body");
         const text = await new Response(publicChatStream(body)).text();
         expect(text).toBe("retry: 1500\n\ndata: [DONE]\n\n");
+    });
+    it("ends the stream instead of sending an event it could not filter", async () => {
+        const stream = (text: string) => {
+            const { body } = new Response(text);
+            if (!body) throw new Error("Test response has no body");
+            return body;
+        };
+        const reader = publicChatStream(
+            stream(
+                'data: null\n\ndata: {"choices":[null],"usage":{"cost":1}}\n\n',
+            ),
+        ).getReader();
+        const first = await reader.read();
+        expect(new TextDecoder().decode(first.value)).toBe("data: null\n\n");
+        await expect(reader.read()).rejects.toThrow();
     });
     it("keeps a validated stream error and does not invent a terminal marker", async () => {
         const body = new Response(
@@ -239,6 +255,7 @@ async function chatThroughHandler(
             AZURE_MYCELI_PROD_SWEDEN_API_KEY: "test_sweden_key",
             AZURE_MYCELI_PROD_POLANDCENTRAL_API_KEY: "test_poland_key",
             DEEPINFRA_API_KEY: "test_deepinfra_key",
+            OPENROUTER_API_KEY: "test_openrouter_key",
             TINYBIRD_INGEST_URL:
                 "https://tinybird.test/v0/events?name=generation_event_v2",
             TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
@@ -966,6 +983,122 @@ it.each([
                 isBilledUsage: false,
             }),
         );
+    },
+);
+
+it("drops Vercel's gateway costs from Chat usage", () => {
+    expect(
+        publicUsage({ ...clientUsage, gateway_cost: 0.1, market_cost: 0.2 }),
+    ).toEqual(clientUsage);
+});
+
+it.each([
+    // Vercel's receipt sets our cost; the caller pays the listed token rates.
+    ["z-ai/glm-5.4", "ai-gateway.vercel.sh", false, 0.5, 0.0036],
+    ["z-ai/glm-5.4", "ai-gateway.vercel.sh", true, 0.5, 0.0036],
+    // OpenRouter's receipt plus its 5.5% credit fee.
+    ["mistralai/mistral-5-flash", "openrouter.ai", false, 0.5275, 0.5275],
+    ["mistralai/mistral-5-flash", "openrouter.ai", true, 0.5275, 0.5275],
+    // Tokens at the listed rates ($0.0015) plus one search ($0.0025).
+    ["perplexity/sonar", "api.perplexity.ai", false, 0.004, 0.004],
+    ["perplexity/sonar", "api.perplexity.ai", true, 0.004, 0.004],
+] as const)(
+    "hides provider costs and routing on /v1/responses but bills them (%s via %s, stream=%s)",
+    async (model, host, stream, cost, price) => {
+        const tokens = {
+            input_tokens: 1000,
+            output_tokens: 500,
+            total_tokens: 1500,
+        };
+        const upstream = {
+            id: "resp_1",
+            object: "response",
+            created_at: 1,
+            status: "completed",
+            model,
+            output: [
+                {
+                    id: "msg_1",
+                    type: "message",
+                    role: "assistant",
+                    status: "completed",
+                    content: [
+                        { type: "output_text", text: "🌼", annotations: [] },
+                    ],
+                },
+            ],
+            metadata: { caller: "kept" },
+            usage: {
+                ...tokens,
+                ...(host === "openrouter.ai" && {
+                    cost: 0.5,
+                    cost_details: { upstream_inference_cost: 0.5 },
+                }),
+                ...(host === "api.perplexity.ai" && {
+                    cost: { currency: "USD", total_cost: 0.5 },
+                    tool_calls_details: {
+                        search_web: { cost_usd: 0.25, invocation: 1 },
+                    },
+                }),
+            },
+            ...(host === "ai-gateway.vercel.sh" && {
+                provider_metadata: {
+                    gateway: {
+                        cost: "0.5",
+                        routing: { finalProvider: "baseten" },
+                    },
+                },
+            }),
+        };
+        const { usage: _usage, ...started } = upstream;
+        const delta =
+            'data: {"type":"response.output_text.delta","delta":"🌼"}\n\n';
+        const run = (body: Record<string, unknown>) =>
+            chatThroughHandler(
+                model,
+                host,
+                stream
+                    ? `data: ${JSON.stringify({ type: "response.created", response: { ...started, usage: null } })}\n\n${delta}data: ${JSON.stringify({ type: "response.completed", response: body })}\n\n`
+                    : JSON.stringify(body),
+                stream,
+                undefined,
+                {
+                    path: "/v1/responses",
+                    body: { model, stream, input: "Hello" },
+                },
+            );
+        const { response, text, events, balance } = await run(upstream);
+        expect(response.status, text).toBe(200);
+        expect(text).not.toMatch(/cost|routing|gateway|baseten/i);
+        if (stream) expect(text).toContain(delta);
+        const { provider_metadata: _metadata, ...visible } =
+            upstream as typeof upstream & { provider_metadata?: unknown };
+        const completed = stream
+            ? JSON.parse(text.trim().split("data: ").at(-1) as string).response
+            : JSON.parse(text);
+        expect(completed).toEqual({
+            ...visible,
+            usage: {
+                ...tokens,
+                ...(host === "api.perplexity.ai" && {
+                    tool_calls_details: { search_web: { invocation: 1 } },
+                }),
+            },
+        });
+        const billed = events.filter((event) => event.isBilledUsage);
+        expect(billed).toHaveLength(1);
+        expect(billed[0].tokenCountPromptText).toBe(1000);
+        expect(billed[0].totalPrice).toBeGreaterThan(0);
+        expect(100 - balance.packBalance).toBeCloseTo(
+            billed[0].totalPrice as number,
+            8,
+        );
+        expect(billed[0].totalCost).toBeCloseTo(cost, 10);
+        expect(billed[0].totalPrice).toBeCloseTo(price, 10);
+        if (host === "api.perplexity.ai")
+            expect(billed[0].adjustmentCosts).toEqual({
+                "perplexity.web_search.v1": 0.0025,
+            });
     },
 );
 

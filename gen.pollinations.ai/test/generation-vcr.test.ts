@@ -4186,6 +4186,7 @@ test("flux charges the paid balance on DeepInfra once the Quest backup budget is
             width: 1280,
             height: 720,
             num_images: 1,
+            num_inference_steps: 4,
             seed: 42,
         },
     ]);

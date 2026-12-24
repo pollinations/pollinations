@@ -775,7 +775,7 @@ describe("static provider fallbacks", () => {
         const primary = TEXT_SERVICES[model];
         const fallback = TEXT_SERVICES["moonshotai/kimi-k2.6:deepinfra"];
         expect(primary.fallbacks).toEqual(["moonshotai/kimi-k2.6:deepinfra"]);
-        expect(primary.priceMultiplier).toBe(1);
+        expect(primary.priceMultiplier).toBe(0.75);
         const billed = calculateUsageBilling({
             model,
             usage: {
@@ -788,7 +788,7 @@ describe("static provider fallbacks", () => {
             quotedBy: primary,
         });
         expect(billed.cost.totalCost).toBeCloseTo(0.0001905, 12);
-        expect(billed.price.totalPrice).toBe(0.0002277);
+        expect(billed.price.totalPrice).toBe(0.00017078);
     });
 
     it("keeps Mistral Large on Azure and bills its Bedrock fallback at the public quote", () => {
@@ -1525,13 +1525,13 @@ describe("static provider fallbacks", () => {
         const fallback = TEXT_SERVICES[route];
         expect(primary).toMatchObject({
             paidOnly: true,
-            priceMultiplier: 1,
+            priceMultiplier: 0.75,
             fallbacks: [route],
         });
         expect(fallback).toMatchObject({
             provider: "openrouter",
             paidOnly: true,
-            priceMultiplier: 1,
+            priceMultiplier: 0.75,
             hidden: true,
             fallbackOnly: true,
         });
@@ -1546,7 +1546,7 @@ describe("static provider fallbacks", () => {
             quotedBy: primary,
         });
         expect(billed.cost.totalCost).toBeCloseTo(0.00009706, 12);
-        expect(billed.price.totalPrice).toBe(0.000091);
+        expect(billed.price.totalPrice).toBe(0.00006825);
     });
 
     it("prices Claude Haiku 5.5 on AWS exactly as on Anthropic, including the long-context tier", () => {

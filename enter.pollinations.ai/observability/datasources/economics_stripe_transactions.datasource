@@ -1,7 +1,6 @@
 DESCRIPTION >
     Stripe balance transactions, one source fact per account and transaction ID. No checkout or monthly summaries.
 
-TOKEN "operations_read" READ
 TOKEN "operations_ingest" READ
 TOKEN "operations_ingest" APPEND
 

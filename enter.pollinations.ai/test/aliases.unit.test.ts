@@ -169,22 +169,12 @@ test("GPT-5.5 is available without paid-only gating", () => {
 
 test("Azure models use the approved public-price multipliers", () => {
     const azureMultiplierOverrides = new Map<string, number>([
-        ["openai/gpt-5-nano", 1],
-        ["openai/tts-1", 1],
-        ["openai/tts-1-hd", 1],
         // Keep the approved $0.10/hour quote with Vercel fallback.
         ["microsoft/mai-transcribe-2.5", 1],
         // Kling keeps its existing customer quote at Azure's higher cost.
         ["kwaivgi/kling-v3.0-pro", 1 / 1.1],
         // Azure marks these fal meters ineligible for subscription credits.
         ["lightricks/ltx-2.5-pro:azure", 1],
-        // Azure quota covers less than twice Kimi's peak, so overflow reaches
-        // the cash-paid DeepInfra fallback.
-        ["moonshotai/kimi-k2.6", 1],
-        // Azure overflow reaches the cash-paid OpenAI fallback.
-        ["openai/gpt-image-1-mini", 1],
-        ["openai/gpt-image-1.5", 1],
-        ["openai/gpt-image-2", 1],
         // Hidden route for the free Classic API, billed to Classic's account.
         ["nvidia/nemotron-3.5-lightning:classic", 1],
         ["deepseek/deepseek-v4.1-flash-1017", 0.5],

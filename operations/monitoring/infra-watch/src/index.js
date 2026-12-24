@@ -1240,16 +1240,18 @@ export class Watch extends DurableObject {
                 return result;
             },
         );
-        // Every probe refused (401 or 402) means our key, not the models:
-        // revoked, out of balance or over its budget. Those probes don't
-        // count, so the models stay due and the cycle fails until it works.
+        // A 401 means our key is revoked: gen answers 502 for a model's own.
+        // Every probe answering 402 means it is out of balance or over its
+        // budget. Those probes don't count, so the models stay due and the
+        // cycle fails until the key works.
+        const revoked = probes.some((p) => p.status === 401);
         if (
-            probes.length > 1 &&
-            probes.every((p) => p.status === 401 || p.status === 402)
+            revoked ||
+            (probes.length > 1 && probes.every((p) => p.status === 402))
         ) {
             state.schedule = schedule;
             await save();
-            throw new Error(`probe key refused (${probes[0].status})`);
+            throw new Error(`probe key refused (${revoked ? 401 : 402})`);
         }
 
         const listings = await this.listingsToday(gen, catalog, now);

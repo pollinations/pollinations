@@ -71,6 +71,30 @@ const reasoningAsEffort: TransformFn = (messages, options) => {
     };
 };
 const inceptionReasoning = pipe(reasoningAsEffort, inceptionEffort);
+// OpenRouter endpoints with mandatory reasoning answer 400 to an off request.
+// Leaving it out would run their default, `max`, so reasoningEffortMap sends
+// `low`. Of the reasoning object, only the caller's visibility choice is kept.
+const noneToLow = { none: "low" };
+const reasoningOffAsEffort: TransformFn = (messages, options) => {
+    const reasoning = options.reasoning as
+        | { enabled?: boolean; effort?: string; exclude?: boolean }
+        | undefined;
+    // Off in either field wins over a level or budget sent with it.
+    if (
+        options.reasoning_effort !== "none" &&
+        reasoning?.enabled !== false &&
+        reasoning?.effort !== "none"
+    )
+        return { messages, options };
+    return {
+        messages,
+        options: {
+            ...options,
+            reasoning_effort: "none",
+            reasoning: reasoning && { exclude: reasoning.exclude },
+        },
+    };
+};
 // Alibaba gives Qwen3.7 `low` and `medium` default thinking budgets and reserves
 // them in full: a caller's token limit at or under the budget returns 400, one
 // just above it cuts the answer off. So use OpenRouter's share of the limit, up
@@ -1631,6 +1655,8 @@ const models: ModelDefinition[] = [
     {
         name: "reflection/beam-1.0:openrouter",
         config: portkeyConfig["reflection/beam-1.0:openrouter"],
+        transform: reasoningOffAsEffort,
+        reasoningEffortMap: noneToLow,
     },
     {
         name: "tencent/hy4-flash",
@@ -1765,6 +1791,8 @@ const models: ModelDefinition[] = [
     {
         name: "z-ai/glm-5.4:openrouter:primeintellect",
         config: portkeyConfig["z-ai/glm-5.4:openrouter:primeintellect"],
+        transform: reasoningOffAsEffort,
+        reasoningEffortMap: noneToLow,
     },
     {
         name: "z-ai/glm-5.3",

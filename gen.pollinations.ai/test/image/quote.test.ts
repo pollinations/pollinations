@@ -58,6 +58,55 @@ describe("quoteMediaRequest", () => {
     );
 
     it.each([
+        ["2026-12-31T23:59:59Z", [0.01125, 0.03, 0.0825]],
+        ["2027-01-01T00:00:00Z", [0.015, 0.04, 0.11]],
+    ] as const)(
+        "charges FLUX 3.1 Image the same on Vercel and fal at %s",
+        (date, prices) => {
+            const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(date));
+            const model = "black-forest-labs/flux-3-1-image";
+            try {
+                for (const [i, resolution] of (
+                    ["1k", "2k", "4k"] as const
+                ).entries()) {
+                    expect(quote(model, { resolution })).toBeCloseTo(
+                        prices[i],
+                        8,
+                    );
+                    for (const servedBy of [
+                        IMAGE_SERVICES[model],
+                        IMAGE_SERVICES[`${model}:fal`],
+                    ]) {
+                        const billing = calculateUsageBilling({
+                            model,
+                            usage: { completionImageTokens: 1 },
+                            quotedBy: IMAGE_SERVICES[model],
+                            servedBy,
+                            input: {
+                                resolution,
+                                providerBilling: {
+                                    units: 1,
+                                    unitCost: prices[i],
+                                },
+                            },
+                        });
+                        expect(billing.cost.totalCost).toBeCloseTo(
+                            prices[i],
+                            8,
+                        );
+                        expect(billing.price.totalPrice).toBeCloseTo(
+                            prices[i],
+                            8,
+                        );
+                    }
+                }
+            } finally {
+                now.mockRestore();
+            }
+        },
+    );
+
+    it.each([
         ["2026-12-20T12:00:00Z", 0.16],
         ["2027-01-01T00:00:00Z", 0.32],
     ] as const)(

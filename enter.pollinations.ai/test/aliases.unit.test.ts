@@ -177,7 +177,6 @@ test("Azure models use the approved public-price multipliers", () => {
         ["lightricks/ltx-2.5-pro:azure", 1],
         // Hidden route for the free Classic API, billed to Classic's account.
         ["nvidia/nemotron-3.5-lightning:classic", 1],
-        ["deepseek/deepseek-v4.1-flash-1017", 0.5],
     ]);
 
     for (const model of getModels()) {
@@ -248,7 +247,7 @@ test("DeepSeek V4 models are billed at their route's multiplier", () => {
         "deepseek/deepseek-v4-pro": true,
     } as const;
     const expectedMultipliers = {
-        "deepseek/deepseek-v4.1-flash-1017": 0.5,
+        "deepseek/deepseek-v4.1-flash-1017": 0.75,
         "deepseek/deepseek-v4-pro": 1,
     } as const;
 

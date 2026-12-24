@@ -79,14 +79,19 @@ const reasoningOffAsEffort: TransformFn = (messages, options) => {
     const reasoning = options.reasoning as
         | { enabled?: boolean; effort?: string; exclude?: boolean }
         | undefined;
-    if (reasoning?.enabled !== false && reasoning?.effort !== "none")
+    // Off in either field wins over a level or budget sent with it.
+    if (
+        options.reasoning_effort !== "none" &&
+        reasoning?.enabled !== false &&
+        reasoning?.effort !== "none"
+    )
         return { messages, options };
     return {
         messages,
         options: {
             ...options,
             reasoning_effort: "none",
-            reasoning: { exclude: reasoning.exclude },
+            reasoning: reasoning && { exclude: reasoning.exclude },
         },
     };
 };

@@ -191,6 +191,25 @@ describe("reasoning_effort model wiring", () => {
                 reasoning: { enabled: false, exclude: true, max_tokens: 1024 },
             }),
         ).toEqual(["low", { exclude: true }]);
+        expect(
+            await send({
+                reasoning_effort: "none",
+                reasoning: { max_tokens: 1024, exclude: true },
+            }),
+        ).toEqual(["low", { exclude: true }]);
+        // Off wins over a conflicting level, whichever field carries it.
+        expect(
+            await send({
+                reasoning_effort: "none",
+                reasoning: { effort: "high" },
+            }),
+        ).toEqual(["low", {}]);
+        expect(
+            await send({
+                reasoning_effort: "high",
+                reasoning: { effort: "none" },
+            }),
+        ).toEqual(["low", {}]);
         // Everything else is accepted and unchanged.
         expect(await send({ reasoning: { effort: "xhigh" } })).toEqual([
             undefined,

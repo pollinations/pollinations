@@ -329,6 +329,8 @@ export interface ChatOptions extends RequestOptions {
      * `metadata`, with `text` as `metadata.model`.
      */
     routing?: ChatRouting;
+    /** Caller metadata for endpoint agents. Explicit routing overrides matching keys. */
+    metadata?: Record<string, string>;
     /** Temperature 0-2 (default: 1) */
     temperature?: number;
     /** Top P sampling 0-1 (default: 1) */

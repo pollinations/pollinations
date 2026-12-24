@@ -1,4 +1,3 @@
-TOKEN tinybird_read READ
 TOKEN tinybird_grafana_read READ
 TOKEN tinybird_traffic_append APPEND
 

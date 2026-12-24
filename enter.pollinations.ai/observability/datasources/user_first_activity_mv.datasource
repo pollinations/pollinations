@@ -5,7 +5,6 @@ DESCRIPTION >
     request. First activity recorded before the regular-only filter is kept
     as migrated.
 
-TOKEN "tinybird_read" READ
 
 SCHEMA >
     `user_id` String,

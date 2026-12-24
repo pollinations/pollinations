@@ -125,9 +125,13 @@ def required_targets(files: list[str], root: Path | None = None) -> list[str]:
         if workflow == "deploy-cloudflare-production.yml":
             step = next(step for step in config["jobs"]["changes"]["steps"] if step.get("id") == "filter")
             # A filter key such as infra_watch names the deploy-infra-watch job;
-            # the workflow's job ids use hyphens throughout.
-            filters = {f"deploy-{service.replace('_', '-')}": patterns for service, patterns in
-                       yaml.safe_load(step["with"]["filters"]).items()}
+            # the workflow's job ids use hyphens throughout. zonos_image is a step
+            # inside deploy-zonos ("Publish private ZONOS"), not its own job.
+            jobs = {"zonos_image": "zonos"}
+            filters = {}
+            for service, patterns in yaml.safe_load(step["with"]["filters"]).items():
+                target = f"deploy-{jobs.get(service, service).replace('_', '-')}"
+                filters.setdefault(target, []).extend(patterns)
         for target, patterns in filters.items():
             if any(fnmatchcase(file, pattern) for file in files for pattern in patterns):
                 required.append(f"{workflow}:{target}")

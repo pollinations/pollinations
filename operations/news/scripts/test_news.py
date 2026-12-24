@@ -434,7 +434,7 @@ class NotesAndIndexTest(unittest.TestCase):
 
 
 EMPTY_CATALOG = {"text": [], "image": [], "video": [], "audio": [], "embeddings": [], "3d": [], "realtime": [],
-                 "decision": []}
+                 "decision": [], "safety": []}
 
 # One reply carrying every field any post reads.
 REPLY = {
@@ -1097,14 +1097,16 @@ class PostsTest(unittest.TestCase):
         with patch("posts.fetch_all_snapshots", return_value=copy.deepcopy(recorded)):
             self.assertEqual(list(self.new("catalog", today)[2]), [f"{NEWS_REL_DIR}/data/models/{today}.json"])
 
-    def test_the_catalog_keeps_3d_realtime_and_decision_models(self):
+    def test_the_catalog_keeps_3d_realtime_decision_and_safety_models(self):
         models = [{"name": "a", "category": "3d"}, {"name": "b", "category": "realtime"},
-                  {"name": "c", "category": "embedding"}, {"name": "d", "category": "decision"}]
+                  {"name": "c", "category": "embedding"}, {"name": "d", "category": "decision"},
+                  {"name": "e", "category": "safety"}]
         with patch("common.requests.get", return_value=SimpleNamespace(json=lambda: models,
                                                                        raise_for_status=lambda: None)):
             snapshot = fetch_all_snapshots()
-        self.assertEqual((snapshot["3d"], snapshot["realtime"], snapshot["embeddings"], snapshot["decision"]),
-                         ([models[0]], [models[1]], [models[2]], [models[3]]))
+        self.assertEqual((snapshot["3d"], snapshot["realtime"], snapshot["embeddings"], snapshot["decision"],
+                          snapshot["safety"]),
+                         ([models[0]], [models[1]], [models[2]], [models[3]], [models[4]]))
 
     def test_catalog_records_a_new_category_even_without_model_changes(self):
         today = str(datetime.now(UTC).date())
@@ -2128,3 +2130,21 @@ class DeployPostFailureIsolationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ZonosImageDeployTargetTest(unittest.TestCase):
+    def test_zonos_image_changes_require_the_job_that_publishes_them(self):
+        root = Path(deploy_posts.get_repo_root())
+        workflow = "deploy-cloudflare-production.yml"
+        targets = [t for t in deploy_posts.required_targets(
+            ["operations/infrastructure/gpu/zonos/Dockerfile"], root)
+            if t.startswith(workflow + ":") and "zonos" in t]
+        self.assertEqual(targets, [f"{workflow}:deploy-zonos"])
+        job = {"name": "deploy-zonos", "conclusion": "success", "started_at": "2026-12-23T00:00:00Z",
+               "steps": [{"name": "Publish private ZONOS", "conclusion": "success"}]}
+        self.assertIn(f"{workflow}:deploy-zonos", deploy_posts.deployed(workflow, [job]))
+
+    def test_other_zonos_changes_still_require_deploy_zonos(self):
+        root = Path(deploy_posts.get_repo_root())
+        targets = deploy_posts.required_targets(["operations/infrastructure/gpu/zonos/check.mjs"], root)
+        self.assertIn("deploy-cloudflare-production.yml:deploy-zonos", targets)

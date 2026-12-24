@@ -637,6 +637,12 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.2-astra/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
+    "gpt-6.3-astra": () =>
+        createAzureResponsesModelConfig(
+            textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
+            "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.3-astra/chat/completions?api-version=2025-04-01-preview",
+            azureOpenAIParameters,
+        ),
     "gpt-6.2-sol": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
@@ -658,7 +664,8 @@ export const portkeyConfig: PortkeyConfigMap = {
     "gpt-6.1-sol-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6.1-sol"),
     "gpt-6.2-astra-openai": createDirectOpenAIResponsesConfig("gpt-6.2-astra"),
-    "gpt-6.3-astra-openai": createDirectOpenAIResponsesConfig("gpt-6.3-astra"),
+    "gpt-6.3-astra-bedrock": () =>
+        createBedrockResponsesConfig("global.openai.gpt-6.3-astra"),
     "gpt-6.2-astra-bedrock": () =>
         createBedrockResponsesConfig("us.openai.gpt-6.2-astra"),
     "gpt-6.2-sol-openai": createDirectOpenAIResponsesConfig("gpt-6.2-sol"),
@@ -773,6 +780,8 @@ export const portkeyConfig: PortkeyConfigMap = {
     "xiaomi/mimo-v2.6-pro:deepinfra": () =>
         createDeepInfraModelConfig({ model: "XiaomiMiMo/MiMo-V2.6-Pro" }),
     "inclusionai/ling-3.2-flash": () =>
+        createDeepInfraModelConfig({ model: "inclusionAI/Ling-3.2-flash" }),
+    "inclusionai/ling-3.2-flash:openrouter": () =>
         createOpenRouterModelConfig({
             model: "inclusionai/ling-3.2-flash",
         }),
@@ -852,10 +861,9 @@ export const portkeyConfig: PortkeyConfigMap = {
         createAlibabaModelConfig({
             model: "qwen3.7-plus",
             supportsMaxCompletionTokens: true,
-            responsesEndpoint:
-                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
-            responsesApiKeyBinding: "DASHSCOPE_API_KEY",
-            responsesDisableReasoningForForcedTools: true,
+            // No responsesEndpoint: Alibaba's Responses API leaves reasoning
+            // out of max_output_tokens and ignores reasoning levels, so
+            // /v1/responses goes through Chat.
             defaultOptions: { max_tokens: 64000 },
         }),
     "qwen/qwen3.7-max": () =>
@@ -951,10 +959,7 @@ export const portkeyConfig: PortkeyConfigMap = {
         createAlibabaModelConfig({
             model: "qwen3.7-flash",
             supportsMaxCompletionTokens: true,
-            responsesEndpoint:
-                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
-            responsesApiKeyBinding: "DASHSCOPE_API_KEY",
-            responsesDisableReasoningForForcedTools: true,
+            // No responsesEndpoint, for the same reasons as Qwen3.7 Plus.
             defaultOptions: { max_tokens: 64000 },
         }),
     "qwen/qwen3.8-flash": () =>
@@ -999,6 +1004,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "reflection/beam-1.0": () =>
         createVercelAIGatewayModelConfig({
             model: "reflection/beam",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
             defaultOptions: {
                 providerOptions: { gateway: { only: ["reflection"] } },
             },
@@ -1032,14 +1038,13 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         }),
     // OpenRouter serves Inkling Small only through DeepInfra (fp8).
+    // Portkey drops providerOptions, so the host pin needs the direct endpoint.
     "thinkingmachines/inkling-small": () =>
-        createOpenRouterModelConfig({
+        createVercelAIGatewayModelConfig({
             model: "thinkingmachines/inkling-small",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
             defaultOptions: {
-                provider: {
-                    only: ["deepinfra"],
-                    allow_fallbacks: false,
-                },
+                providerOptions: { gateway: { only: ["thinkingmachines"] } },
             },
         }),
     "openai/gpt-4o-mini": () => ({
@@ -1190,7 +1195,7 @@ export const portkeyConfig: PortkeyConfigMap = {
         "meta/muse-glimmer-30b",
         "together",
     ),
-    "meta/muse-wonder-1.0": createPinnedOpenRouterConfig(
+    "meta/muse-wonder-1.0:openrouter:meta": createPinnedOpenRouterConfig(
         "meta/muse-wonder",
         "meta",
     ),
@@ -1254,6 +1259,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "z-ai/glm-5.4": () =>
         createVercelAIGatewayModelConfig({
             model: "zai/glm-5.4",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
             defaultOptions: {
                 providerOptions: { gateway: { only: ["baseten"] } },
             },
@@ -1262,7 +1268,16 @@ export const portkeyConfig: PortkeyConfigMap = {
         "z-ai/glm-5.4",
         "primeintellect",
     ),
-    "z-ai/glm-5.3-flashx": createPinnedOpenRouterConfig(
+    // Portkey drops providerOptions, so the host pin needs the direct endpoint.
+    "z-ai/glm-5.3-flashx": () =>
+        createVercelAIGatewayModelConfig({
+            model: "zai/glm-5.3-flashx",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["zai"] } },
+            },
+        }),
+    "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8": createPinnedOpenRouterConfig(
         "z-ai/glm-5.3-flashx",
         "z-ai/fp8",
     ),
@@ -1278,17 +1293,20 @@ export const portkeyConfig: PortkeyConfigMap = {
         "z-ai/glm-5.2",
         "z-ai/fp8",
     ),
-    // The base slug "alibaba" also matches alibaba/us-east-1, whose peak rate
-    // is above the quoted one, so it is excluded explicitly.
-    "deepseek-v4-pro-openrouter-alibaba": () =>
-        createOpenRouterModelConfig({
+    // No native Responses on either route: /v1/responses goes through Chat, so
+    // the reasoning transforms apply there too.
+    "deepseek-ai/DeepSeek-V4-Pro-0813": () =>
+        createDeepInfraModelConfig({
+            model: "deepseek-ai/DeepSeek-V4-Pro-0813",
+        }),
+    "deepseek/deepseek-v4-pro:vercel:alibaba": () =>
+        createVercelAIGatewayModelConfig({
             model: "deepseek/deepseek-v4-pro-0813",
+            // Direct: Portkey drops providerOptions, which pins Alibaba.
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            responsesEndpoint: undefined,
             defaultOptions: {
-                provider: {
-                    only: ["alibaba"],
-                    ignore: ["alibaba/us-east-1"],
-                    allow_fallbacks: false,
-                },
+                providerOptions: { gateway: { only: ["alibaba"] } },
             },
         }),
     // Pinned to Cloudflare: the DeepSeek endpoint on OpenRouter doubles on
@@ -1354,6 +1372,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         createVercelAIGatewayModelConfig({
             model: "moonshotai/kimi-k3.1-pro-highspeed",
         }),
+    // Classic API only, on the second Fireworks account.
+    "nvidia/nemotron-3.5-lightning:classic": () =>
+        createFireworksModelConfig(
+            {
+                model: "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+            },
+            "FIREWORKS_API_KEY_2",
+        ),
     // -- Mistral Small ---------------------------------------------------------
     // Moved off Azure: Mistral Small was Marketplace SaaS pass-through on
     // Azure (not credit-eligible). Bumped the 2503 alias from 3.1 → 3.2 since
@@ -1435,6 +1461,16 @@ export const portkeyConfig: PortkeyConfigMap = {
     "anthropic/claude-sonnet-5.5:aws": () =>
         createBedrockNativeConfig({
             model: "global.anthropic.claude-sonnet-5-5",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-sonnet-5.6": () =>
+        createAnthropicConfig({
+            model: "claude-sonnet-5-6",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-sonnet-5.6:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-sonnet-5-6",
             defaultOptions: { max_tokens: 128000 },
         }),
     "anthropic/claude-haiku-5.5": () =>
@@ -1609,6 +1645,24 @@ export const portkeyConfig: PortkeyConfigMap = {
             "gemini-4-hydrogen",
             "google-vertex/global",
         ),
+    "google/gemini-helium": () =>
+        createVercelAIGatewayModelConfig({
+            model: "google/gemini-helium",
+            responsesEndpoint: undefined,
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["google"] } },
+            },
+        }),
+    "google/gemini-helium:google": createVertexGeminiConfig(
+        "gemini-helium",
+        "global",
+    ),
+    "google/gemini-helium:openrouter:vertex-global":
+        createPinnedOpenRouterConfig(
+            "google/gemini-helium",
+            "google-vertex/global",
+        ),
     "google/gemini-4-neon": createVertexGeminiConfig("gemini-4-neon", "global"),
     "google/gemini-4-neon:openrouter:vertex-global":
         createPinnedOpenRouterGeminiConfig(
@@ -1751,7 +1805,7 @@ export const portkeyConfig: PortkeyConfigMap = {
         createVercelAIGatewayModelConfig({
             model: "meta/muse-spark-1.3",
         }),
-    "meta/muse-wonder-1.0:vercel": () =>
+    "meta/muse-wonder-1.0": () =>
         createVercelAIGatewayModelConfig({
             model: "meta/muse-wonder-1.0",
         }),

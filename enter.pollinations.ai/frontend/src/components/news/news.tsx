@@ -1,7 +1,8 @@
 import { InlineLink, Section } from "@pollinations/ui";
 import { genDocsUrl } from "../../config.ts";
+import { CardLoading, LoadError } from "../layout/dashboard-loading.tsx";
 import { Changelog, Updates } from "./news-banner.tsx";
-import { newsDaily, useNewsIndex } from "./news-index.ts";
+import { NEWS_INDEX_URL, newsDaily, useNewsIndex } from "./news-index.ts";
 
 const CHANGELOG_LINKS = (
     <div className="flex gap-4">
@@ -15,11 +16,20 @@ const CHANGELOG_LINKS = (
 );
 
 export function News() {
-    const index = useNewsIndex();
+    const { index, failed, retry } = useNewsIndex();
+    const error = failed && (
+        <LoadError onRetry={retry} paths={[NEWS_INDEX_URL]}>
+            Couldn’t load the news.
+        </LoadError>
+    );
     return (
         <>
             <Section title="Updates" id="updates">
-                <Updates items={index ? newsDaily(index) : []} />
+                {index ? (
+                    <Updates items={newsDaily(index)} />
+                ) : (
+                    error || <CardLoading className="h-55" count={5} />
+                )}
             </Section>
             <Section
                 title="Changelog"
@@ -27,7 +37,11 @@ export function News() {
                 action={CHANGELOG_LINKS}
                 actionClassName="ml-auto"
             >
-                <Changelog index={index} />
+                {index ? (
+                    <Changelog index={index} />
+                ) : (
+                    error || <CardLoading className="h-40" count={5} />
+                )}
             </Section>
         </>
     );

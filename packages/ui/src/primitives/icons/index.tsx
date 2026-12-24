@@ -747,6 +747,14 @@ export function SparkleIcon(props: IconProps) {
     );
 }
 
+export function SortIcon(props: IconProps) {
+    return (
+        <svg aria-hidden="true" viewBox="0 0 24 24" {...strokeProps} {...props}>
+            <path d="M4 7h16M4 12h11M4 17h6" />
+        </svg>
+    );
+}
+
 export function StarIcon({
     filled = false,
     ...props

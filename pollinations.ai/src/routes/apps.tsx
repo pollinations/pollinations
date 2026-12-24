@@ -8,10 +8,13 @@ import {
     EmptyState,
     ExternalLinkButton,
     LoadingStatus,
+    matchesSearch,
+    NoMatches,
     PlusIcon,
     SearchIcon,
     Skeleton,
     SortMenu,
+    type SortOption,
     StableLabel,
     Surface,
     TabButton,
@@ -51,15 +54,10 @@ export const Route = createFileRoute("/apps")({
     component: AppsPage,
 });
 
-const SORT_LABELS: Record<AppSort, string> = {
-    fresh: "New",
-    buzz: "Popular",
+const APP_SORT_OPTIONS: Record<AppSort, SortOption> = {
+    fresh: { label: "New", icon: ClockIcon },
+    buzz: { label: "Popular", icon: TrendUpIcon },
 };
-
-const SORT_ICONS = {
-    fresh: ClockIcon,
-    buzz: TrendUpIcon,
-} satisfies Record<AppSort, typeof ClockIcon>;
 
 /** Every ranking falls back to freshness, then name for a stable final order. */
 function compareApps(sort: AppSort) {
@@ -364,7 +362,6 @@ function AppsPage() {
         [search.platform],
     );
     const sort = search.sort ?? "fresh";
-    const SortIcon = SORT_ICONS[sort];
     const navigate = useNavigate({ from: Route.fullPath });
     const { data: apps, loading, failed } = useAppDirectory();
 
@@ -372,7 +369,6 @@ function AppsPage() {
 
     /** Within an axis it's OR; across axes it's AND. An empty axis is no constraint. */
     const filtered = useMemo(() => {
-        const needle = q?.trim().toLowerCase();
         return apps
             .filter((app) => {
                 if (category) {
@@ -386,15 +382,11 @@ function AppsPage() {
                 if (pollenPay !== undefined && isPollen(app) !== pollenPay) {
                     return false;
                 }
-                if (
-                    needle &&
-                    !`${app.name} ${app.description} ${app.github_username}`
-                        .toLowerCase()
-                        .includes(needle)
-                ) {
-                    return false;
-                }
-                return true;
+                return matchesSearch(q ?? "", [
+                    app.name,
+                    app.description,
+                    app.github_username,
+                ]);
             })
             .sort(compareApps(sort));
     }, [apps, category, platform, pollenPay, q, sort]);
@@ -566,20 +558,14 @@ function AppsPage() {
 
                         <SortMenu
                             label="Sort apps"
-                            labels={SORT_LABELS}
+                            options={APP_SORT_OPTIONS}
                             value={sort}
                             onChange={(value) =>
                                 updateSearch({
                                     sort: value === "fresh" ? undefined : value,
                                 })
                             }
-                        >
-                            <StableLabel
-                                text={SORT_LABELS[sort]}
-                                options={Object.values(SORT_LABELS)}
-                                prefix={<SortIcon className="size-4" />}
-                            />
-                        </SortMenu>
+                        />
                     </div>
                 </div>
 
@@ -590,26 +576,20 @@ function AppsPage() {
                 ) : loading ? (
                     <LoadingStatus>Loading apps…</LoadingStatus>
                 ) : filtered.length === 0 ? (
-                    <EmptyState>
-                        No apps match that combination yet.
-                        <span className="mt-4 block">
-                            <Button
-                                intent="neutral"
-                                size="md"
-                                onClick={() => {
-                                    setShown(PAGE);
-                                    updateSearch({
-                                        q: undefined,
-                                        category: undefined,
-                                        platform: undefined,
-                                        pollen: undefined,
-                                    });
-                                }}
-                            >
-                                Clear search and filters
-                            </Button>
-                        </span>
-                    </EmptyState>
+                    <NoMatches
+                        things="apps"
+                        query={q ?? ""}
+                        clearLabel="Clear search and filters"
+                        onClear={() => {
+                            setShown(PAGE);
+                            updateSearch({
+                                q: undefined,
+                                category: undefined,
+                                platform: undefined,
+                                pollen: undefined,
+                            });
+                        }}
+                    />
                 ) : (
                     <>
                         <div className="border-t border-transparent">

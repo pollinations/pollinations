@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { type ApiModelInfo, fetchModelCatalog } from "./model-catalog.ts";
 
-/** The public model catalog; empty until loaded or when the fetch fails. */
-export function useModelCatalog(): ApiModelInfo[] {
-    const [catalog, setCatalog] = useState<ApiModelInfo[]>([]);
+/** The public model catalog; undefined until loaded, empty when it fails. */
+export function useModelCatalog(): ApiModelInfo[] | undefined {
+    const [catalog, setCatalog] = useState<ApiModelInfo[]>();
 
     useEffect(() => {
         let cancelled = false;

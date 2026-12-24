@@ -12,6 +12,7 @@ import {
     fallbackCandidates,
     formatFallbackTarget,
     isRetryableFallbackError,
+    skipsModel,
     withModelFallback,
 } from "../fallback.ts";
 import { fetchUserImage, UserImageError } from "../userImage.ts";
@@ -333,6 +334,8 @@ async function generateMediaWithFallback(
     servedIndex: number;
 }> {
     const shouldFallback = (error: unknown, candidate: FallbackCandidate) => {
+        // A newer step owns the submitted job; this origin must not start another.
+        if (c.var.track?.detachedExecutionTracked) return false;
         if (
             candidate.definition?.provider === "azure" &&
             candidate.definition.publisher === "OpenAI"
@@ -416,6 +419,21 @@ async function generateMediaWithFallback(
             if (resume && attempt === candidates[start]) {
                 c.set("walletHold", resume.hold);
                 return;
+            }
+            // An opaque fallback skips transparent requests without an
+            // upstream call, so the first failure answers. Community
+            // endpoints get the flag and decide for themselves.
+            if (
+                safeParams.transparent &&
+                attempt.entry &&
+                !attempt.communityEndpoint &&
+                !attempt.entry.definition.supportsTransparency
+            ) {
+                throw skipsModel(
+                    new UpstreamError(400, {
+                        message: `${attempt.id} does not support transparent backgrounds`,
+                    }),
+                );
             }
             await requireModelAttemptAccess(c, attempt);
         },

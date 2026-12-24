@@ -4,6 +4,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import {
     test as baseTest,
     createTestApiKey,
@@ -48,8 +49,11 @@ function createBillingVariantMocks() {
     const mediaState = { truncateVideo: false };
     const openRouterState: {
         calls: Record<string, unknown>[];
-        failFlux31: boolean;
-    } = { calls: [], failFlux31: false };
+    } = { calls: [] };
+    const vercelState: { calls: Record<string, unknown>[]; fail: boolean } = {
+        calls: [],
+        fail: false,
+    };
     const xaiState: { calls: Record<string, unknown>[] } = { calls: [] };
     const falState = { submissions: 0 };
     return createFetchMock({
@@ -118,15 +122,6 @@ function createBillingVariantMocks() {
                     openRouterState.calls.push(
                         (await request.json()) as Record<string, unknown>,
                     );
-                    const flux31 =
-                        openRouterState.calls.at(-1)?.model ===
-                        "black-forest-labs/flux-3-1-image";
-                    if (flux31 && openRouterState.failFlux31) {
-                        return Response.json(
-                            { error: { message: "Unavailable" } },
-                            { status: 503 },
-                        );
-                    }
                     return Response.json({
                         data: [
                             {
@@ -136,18 +131,37 @@ function createBillingVariantMocks() {
                             },
                         ],
                         usage: {
-                            cost:
-                                openRouterState.calls.at(-1)?.model ===
-                                "black-forest-labs/flux-3-1-image"
-                                    ? 0.0075
-                                    : 0.06,
+                            cost: 0.06,
                         },
                     });
                 },
             },
             reset: () => {
                 openRouterState.calls = [];
-                openRouterState.failFlux31 = false;
+            },
+        },
+        vercel: {
+            state: vercelState,
+            handlerMap: {
+                "ai-gateway.vercel.sh": async (request: Request) => {
+                    vercelState.calls.push(
+                        (await request.json()) as Record<string, unknown>,
+                    );
+                    if (vercelState.fail) {
+                        return Response.json(
+                            { error: { message: "Unavailable" } },
+                            { status: 503 },
+                        );
+                    }
+                    return Response.json({
+                        images: [Buffer.from(PNG_BYTES).toString("base64")],
+                        providerMetadata: { gateway: { cost: "0.01125" } },
+                    });
+                },
+            },
+            reset: () => {
+                vercelState.calls = [];
+                vercelState.fail = false;
             },
         },
         xai: {
@@ -830,55 +844,48 @@ test("FLUX 3 Max bills fal's units at the default resolution", async ({
 });
 
 test.for(["primary", "unavailable", "9:21"] as const)(
-    "FLUX 3.1 bills the primary quote and serving receipt (%s)",
+    "FLUX 3.1 bills the serving receipt or the primary quote (%s)",
     // The real fal queue client waits five seconds before the first status poll.
     { timeout: 12_000 },
     async (scenario, { mocks }) => {
-        const clock = vi
-            .spyOn(Date, "now")
-            .mockReturnValue(Date.parse("2026-12-04T00:00:00Z"));
-        try {
-            await mocks.enable("fal", "openrouter", "tinybird", "media");
-            const fallback = scenario === "unavailable";
-            mocks.openrouter.state.failFlux31 = fallback;
-            const { key, userId } = await createTestApiKey({
-                user: { packBalance: 100 },
-            });
-            const model = "black-forest-labs/flux-3-1-image";
-            const aspectQuery =
-                scenario === "9:21" ? "&aspectRatio=9%3A21" : "";
-            const response = await generate(
-                `/image/openrouter-flux-billing-${scenario}?model=${model}&seed=616${aspectQuery}`,
-                key,
-            );
-            expect(
-                response.headers.get("x-usage-provider-billable-units"),
-            ).toBe(fallback ? "1" : "0.0075");
-            expect(mocks.fal.state.submissions).toBe(fallback ? 1 : 0);
-            expect(mocks.openrouter.state.calls).toHaveLength(1);
-            if (scenario === "9:21") {
-                expect(mocks.openrouter.state.calls[0]).toMatchObject({
-                    aspect_ratio: "9:21",
-                });
-            }
-            const billed = mocks.tinybird.state.events.filter(
-                (event) => event.isBilledUsage,
-            );
-            expect(billed).toHaveLength(1);
-            expect(billed[0]).toMatchObject({
-                modelRequested: model,
-                modelProviderUsed: fallback ? "fal" : "openrouter",
-                modelUsed: fallback ? `${model}:fal` : model,
-                totalPrice: 0.0079125,
-            });
-            expect(billed[0].totalCost).toBeCloseTo(
-                fallback ? 0.015 : 0.0079125,
-                9,
-            );
-            const balance = await getUserBalance(drizzle(env.DB), userId);
-            expect(balance.packBalance).toBeCloseTo(100 - 0.0079125, 9);
-        } finally {
-            clock.mockRestore();
-        }
+        await mocks.enable("fal", "vercel", "tinybird", "media");
+        const fallback = scenario === "unavailable";
+        mocks.vercel.state.fail = fallback;
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const model = "black-forest-labs/flux-3-1-image";
+        const aspectQuery = scenario === "9:21" ? "&aspectRatio=9%3A21" : "";
+        const response = await generate(
+            `/image/vercel-flux-billing-${scenario}?model=${model}&seed=616${aspectQuery}`,
+            key,
+        );
+        expect(response.status).toBe(200);
+        expect(mocks.fal.state.submissions).toBe(fallback ? 1 : 0);
+        expect(mocks.vercel.state.calls).toHaveLength(1);
+        expect(mocks.vercel.state.calls[0]).toMatchObject({
+            size: scenario === "9:21" ? "656x1552" : "1024x1024",
+            providerOptions: {
+                gateway: { only: ["bfl"] },
+                blackForestLabs: { mode: "fast" },
+            },
+        });
+        const billed = mocks.tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        expect(billed).toHaveLength(1);
+        // A fallback charges the listed price, whatever its own route costs.
+        const charge = fallback
+            ? IMAGE_SERVICES[model].cost.completionImageTokens
+            : 0.01125;
+        expect(billed[0]).toMatchObject({
+            modelRequested: model,
+            modelProviderUsed: fallback ? "fal" : "vercel",
+            modelUsed: fallback ? `${model}:fal` : model,
+            totalCost: fallback ? 0.015 : 0.01125,
+            totalPrice: charge,
+        });
+        const balance = await getUserBalance(drizzle(env.DB), userId);
+        expect(balance.packBalance).toBeCloseTo(100 - charge, 9);
     },
 );

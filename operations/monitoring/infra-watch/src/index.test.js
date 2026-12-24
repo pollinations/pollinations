@@ -138,6 +138,8 @@ async function fake(input, init = {}) {
         });
     }
     // The full catalog, or the default listing without filtered models.
+    if (url.pathname === "/models" && world.catalog === null)
+        return new Response("unavailable", { status: 503 });
     if (url.pathname === "/models")
         return Response.json(
             url.searchParams.has("reliability")
@@ -163,10 +165,15 @@ async function fake(input, init = {}) {
             ? Response.json({ data: world.legacy })
             : new Response("unavailable", { status: 503 });
     }
-    if (url.pathname.endsWith("/infra_watch_freshness.json"))
-        return world.freshness
-            ? Response.json({ data: world.freshness })
+    if (url.pathname.endsWith("/infra_watch_freshness.json")) {
+        const seconds = url.searchParams.get("d1_seconds");
+        world.freshnessReads.push(seconds);
+        const rows =
+            seconds && "recent" in world ? world.recent : world.freshness;
+        return rows
+            ? Response.json({ data: rows })
             : new Response("unavailable", { status: 503 });
+    }
     if (url.pathname.endsWith("/infra_watch_errors.json"))
         return Response.json({ data: [] });
     if (url.pathname.endsWith("/infra_watch_sign_in.json"))
@@ -300,6 +307,7 @@ beforeEach(async () => {
         catalog: [{ name: "a/model" }, { name: "b/model" }],
         signups: [],
         freshness: [],
+        freshnessReads: [],
         aiGate: null,
         aiDelay: 0,
         modelSample: [sample(25, 2), routeSample(40)],
@@ -682,6 +690,73 @@ it("appends five-minute model measurements to the original Discord card through 
     expect(world.sampleReads.at(-1).incident_from).toBe(
         String((start + 25 * MINUTE) / 1000),
     );
+});
+
+it.each([
+    [[], "Model removed"],
+    [["a/model"], "Replaced by b/model"],
+])(
+    "retires the old card without reporting recovery: %s",
+    async (aliases, label) => {
+        const stub = watch();
+        const { start, time } = await incidentClock();
+        await enableLogging(stub);
+        world.rows = BAD;
+        await stub.check();
+        await settle(stub);
+        world.catalog = [
+            ...getModels().map((name) => ({ name })),
+            { name: "b/model", aliases },
+        ];
+        // No new traffic can establish recovery under the old name.
+        world.modelSample = [];
+        time.mockReturnValue(start + 5 * MINUTE);
+        world.fails = (w) => w.text.includes(label);
+        await stub.check();
+        const state = await stored(stub, "state");
+        expect(state.open[KEY]).toBeUndefined();
+        expect(state.recoveredModels[KEY]).toBeUndefined();
+
+        world.fails = () => false;
+        await stub.check();
+        await settle(stub);
+        const card = edits("m1").at(-1);
+        expect(card.text).toContain(label);
+        expect(card.text).not.toContain("Recovered");
+        expect(card.text).toContain("25% failed");
+        expect(card.color).not.toBe(GREEN);
+        expect(world.sampleReads).toHaveLength(1);
+        expect(
+            world.appends.map(({ init }) => JSON.parse(init.body).event),
+        ).toEqual(["opened", "retired"]);
+
+        world.rows = [row(10, 40, "b/model")];
+        world.modelSample = [sample(25, 2), routeSample(40)];
+        await stub.check();
+        expect(
+            (await stored(stub, "state")).open["model:b/model"].messageId,
+        ).toBe("m2");
+    },
+);
+
+it("keeps an open model on failed, empty or partial catalog reads", async () => {
+    const stub = watch();
+    await incidentClock();
+    world.rows = BAD;
+    await stub.check();
+    for (const catalog of [null, [], [{ name: "b/model" }]]) {
+        world.catalog = catalog;
+        await stub.check();
+        expect((await stored(stub, "state")).open[KEY].messageId).toBe("m1");
+    }
+    // An ID still listed as canonical takes precedence over an alias.
+    world.catalog = [
+        ...getModels().map((name) => ({ name })),
+        { name: "a/model" },
+        { name: "b/model", aliases: ["a/model"] },
+    ];
+    await stub.check();
+    expect((await stored(stub, "state")).open[KEY].messageId).toBe("m1");
 });
 
 it("keeps the affected count through idle windows and recounts hourly and on recovery", async () => {
@@ -1174,7 +1249,7 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
         INSERT INTO user (id, name, email, created_at, updated_at)
         SELECT 'sweep-'||x, 'sweep', x||'@sweep-a.test', ${SINCE}, 1 FROM n`).run();
     await env.DB.prepare(
-        `INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('sweep-b', 'sweep', 'a@sweep-b.test', ${SINCE}, 1), ('sweep-old', 'old', 'old@sweep-a.test', ${SINCE - 1}, 1)`,
+        `INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('sweep-b', 'sweep', 'a@sweep-b.test', ${SINCE}, 1), ('sweep-old', 'old', 'old@sweep-a.test', ${SINCE - 61}, 1)`,
     ).run();
     const queries = [];
     let budgetReads = 0;
@@ -1204,7 +1279,7 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     const pending = await stored(stub, "quest-sweeps");
     expect(Object.keys(pending)).toHaveLength(2);
     expect(pending["sweep-a.test"].followup).toBe(false);
-    expect(pending["sweep-a.test"].since).toBe(SINCE);
+    expect(pending["sweep-a.test"].since).toBe(SINCE - 60);
     expect(pending["sweep-a.test"].dueAt).toBeGreaterThanOrEqual(
         before + 120_000,
     );
@@ -1434,8 +1509,9 @@ it("cancels released-domain sweeps without overwriting account decisions", async
     world.signups = [
         { domain: "released.test", accounts: 31, since: 1_793_404_800 },
     ];
+    // The burst's first account, created a second before its sign-up event.
     await env.DB.prepare(
-        "INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('released', 'released', 'a@released.test', 1793404800, 1)",
+        "INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('released', 'released', 'a@released.test', 1793404799, 1)",
     ).run();
     await stub.check();
     await env.SETUP_HOLDS.put("release:released.test", "unapproved");
@@ -2133,6 +2209,20 @@ it("opens a community monitor card when no cycle gets done for 90 minutes, says 
     expect(over(edits(card.messageId).at(-1))).toBe(true);
 });
 
+it("opens the community monitor card for a revoked key with one model due", async () => {
+    const stub = watch();
+    let clock = Date.UTC(2026, 10, 2, 10, 5);
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    world.catalog = [community("community/o/a")];
+    world.probe = () => Response.json({}, { status: 401 });
+    for (let i = 0; i < 4; i++) {
+        await cycled(stub);
+        clock += 30 * 60_000;
+    }
+    const [post] = posts(INFRA);
+    expect(post.text).toContain("probe key refused (401)");
+});
+
 it("counts a cycle whose post Discord rejects as failed, and says so", async () => {
     const stub = watch();
     let clock = Date.UTC(2026, 10, 2, 10, 5);
@@ -2249,6 +2339,70 @@ it("posts the weekly eval's score gaps to the maintainers once per run", async (
     clock += 30 * 60_000;
     await cycled(stub);
     expect(posts(INFRA)).toHaveLength(1);
+});
+
+it("tells owners of a model failing with a server error or without an image twice in a row", async () => {
+    const stub = watch();
+    world.catalog = [
+        community("community/o/down"),
+        community("community/o/img", { category: "image" }),
+    ];
+    // The text model answers 502; the image model answers without an image.
+    world.probe = (path) =>
+        path === "/v1/chat/completions"
+            ? new Response("bad gateway", { status: 502 })
+            : Response.json({ data: [] });
+    world.agent = tells();
+    await cycled(stub);
+    expect(world.agentFacts).toHaveLength(0);
+    await later(stub, HOURS(48));
+    await cycled(stub);
+    expect(
+        world.agentFacts[0].incidents.map((i) => [i.model, i.error]),
+    ).toEqual([
+        ["community/o/down", "HTTP 502"],
+        ["community/o/img", "answer without a valid image"],
+    ]);
+    const told = posts(COMMUNITY);
+    expect(told.map((w) => w.content)).toEqual([OWNER_O, OWNER_O]);
+    expect(told[0].text).toMatch(/│ ERROR {3}HTTP 502 +│/);
+});
+
+it("tells a failure again only once a probe after the telling still finds it", async () => {
+    const stub = watch();
+    world.catalog = [community("community/o/down")];
+    world.probe = () => new Response("bad gateway", { status: 502 });
+    world.agent = tells();
+    await cycled(stub);
+    await later(stub, HOURS(48));
+    await cycled(stub);
+    expect(posts(COMMUNITY)).toHaveLength(1);
+    // Past the quiet day, two failures back the next probe off to 96 hours:
+    // nothing new to tell yet.
+    await later(stub, HOURS(25));
+    await cycled(stub);
+    expect(posts(COMMUNITY)).toHaveLength(1);
+    // The next probe still fails: told again.
+    await later(stub, HOURS(72));
+    await cycled(stub);
+    expect(posts(COMMUNITY)).toHaveLength(2);
+});
+
+it("never tells an old failure again once the model works and stops being probed", async () => {
+    const stub = watch();
+    world.catalog = [community("community/o/down")];
+    world.probe = () => new Response("bad gateway", { status: 502 });
+    world.agent = tells();
+    await cycled(stub);
+    await later(stub, HOURS(48));
+    await cycled(stub);
+    expect(posts(COMMUNITY)).toHaveLength(1);
+    // Real traffic works again, so no probe is due; a week on, the quiet
+    // period is forgotten, and the last probes still say 502.
+    world.regular = [row(40, 40, "community/o/down")];
+    await later(stub, HOURS(8 * 24));
+    await cycled(stub);
+    expect(posts(COMMUNITY)).toHaveLength(1);
 });
 
 it("probes due models by Thomas's rule, and calls the agent only with incidents, through its own key", async () => {
@@ -2418,29 +2572,39 @@ it("sends a stream broken for three owners' working models at once to the mainta
     expect(posts(COMMUNITY)).toHaveLength(0);
 });
 
-it("tells the day's listing changes once, moving the saved set only once they are delivered", async () => {
+it("tells each owner the day's listing changes once, moving the saved set only once every card is delivered", async () => {
     const stub = watch();
     const model = (name, success_rate) =>
         community(name, {
             health: { success_rate, listed: success_rate > 80 },
         });
     world.probe = answers(() => false);
-    world.catalog = [model("community/o/a", 40), model("community/o/b", 95)];
-    world.shown = [model("community/o/b", 95)];
+    world.catalog = [
+        model("community/o/a", 40),
+        model("community/o/b", 95),
+        model("community/p/c", 95),
+    ];
+    world.shown = [model("community/o/b", 95), model("community/p/c", 95)];
     // The first day only saves the set.
     await cycled(stub);
     expect((await stored(stub, "listings")).filtered).toEqual([
         "community/o/a",
     ]);
 
-    // The next day a recovers and b gets filtered; the agent leaves it out.
-    world.catalog = [model("community/o/a", 90), model("community/o/b", 30)];
+    // The next day a recovers, and b and c get filtered; Discord refuses
+    // p's card.
+    world.catalog = [
+        model("community/o/a", 90),
+        model("community/o/b", 30),
+        model("community/p/c", 30),
+    ];
     world.shown = [model("community/o/a", 90)];
     await runInDurableObject(stub, async (_, state) => {
         const saved = await state.storage.get("listings");
         await state.storage.put("listings", { ...saved, day: "2000-01-01" });
     });
-    world.agent = () => ({ community: [], maintainers: [] });
+    world.agent = tells();
+    world.fails = (w) => w.path === COMMUNITY && w.text.includes("p/c");
     await later(stub, 0);
     await cycled(stub);
     expect(world.agentFacts.at(-1).incidents).toEqual([
@@ -2448,26 +2612,88 @@ it("tells the day's listing changes once, moving the saved set only once they ar
             id: "1",
             kind: "listings",
             to: "community",
-            filtered: 1,
             newly: [{ model: "community/o/b", health: 30 }],
             back: [{ model: "community/o/a", health: 90 }],
         },
+        {
+            id: "2",
+            kind: "listings",
+            to: "community",
+            newly: [{ model: "community/p/c", health: 30 }],
+            back: [],
+        },
     ]);
     expect((await stored(stub, "listings")).day).toBe("2000-01-01");
+    // Each card pings its owner once.
+    const [toO] = posts(COMMUNITY);
+    expect(toO.content).toBe(OWNER_O);
+    expect(toO.text).toMatch(/HIDDEN OR BACK[\s\S]*o\/b/);
+    expect(toO.text).not.toContain("p/c");
 
-    // Told the next cycle: the set moves on, and it isn't told again.
-    world.agent = tells();
+    // The next cycle tells only p: the set moves on, and it isn't told
+    // again.
+    world.fails = () => false;
     await later(stub, 0);
     await cycled(stub);
+    expect(
+        world.agentFacts.at(-1).incidents.map((i) => i.newly[0].model),
+    ).toEqual(["community/p/c"]);
     expect((await stored(stub, "listings")).filtered).toEqual([
         "community/o/b",
+        "community/p/c",
     ]);
+    expect(posts(COMMUNITY).map((w) => w.content)).toEqual([OWNER_O, "p"]);
     const calls = world.agentFacts.length;
     await later(stub, 0);
     await cycled(stub);
     expect(world.agentFacts).toHaveLength(calls);
-    // Listings ping no one.
-    expect(posts(COMMUNITY).at(-1).content).toBe("");
+});
+
+it("keeps the day's listing changes through a retry, so a model hidden and back before it is still told back", async () => {
+    const stub = watch();
+    const model = (name, success_rate) =>
+        community(name, {
+            health: { success_rate, listed: success_rate > 80 },
+        });
+    const nextDay = async (catalog) => {
+        world.catalog = catalog;
+        world.shown = catalog.filter((m) => m.health.listed);
+        await runInDurableObject(stub, async (_, state) => {
+            const saved = await state.storage.get("listings");
+            await state.storage.put("listings", {
+                ...saved,
+                day: "2000-01-01",
+            });
+        });
+        await later(stub, 0);
+        await cycled(stub);
+    };
+    world.probe = answers(() => false);
+    world.catalog = [model("community/o/a", 95), model("community/p/c", 95)];
+    world.shown = world.catalog;
+    await cycled(stub);
+    // Both get filtered; Discord refuses p's card.
+    world.agent = tells();
+    world.fails = (w) => w.path === COMMUNITY && w.text.includes("p/c");
+    await nextDay([model("community/o/a", 30), model("community/p/c", 30)]);
+    // a is listed again before the retry, which tells p.
+    world.fails = () => false;
+    world.catalog = [model("community/o/a", 90), model("community/p/c", 30)];
+    world.shown = [world.catalog[0]];
+    await later(stub, 0);
+    await cycled(stub);
+    expect(posts(COMMUNITY).map((w) => w.content)).toEqual([OWNER_O, "p"]);
+    // The next day o hears that a is back.
+    await nextDay(world.catalog);
+    expect(world.agentFacts.at(-1).incidents).toEqual([
+        {
+            id: "1",
+            kind: "listings",
+            to: "community",
+            newly: [],
+            back: [{ model: "community/o/a", health: 90 }],
+        },
+    ]);
 });
 
 it("keeps a shared failure the maintainers didn't get as gen's, past 4 hours and without new probes", async () => {
@@ -2737,6 +2963,48 @@ it("a stale feed opens after 3 checks with a ping, survives a failed read, and c
         undefined,
     );
     expect(edits(messageId).at(-1).text).toContain("Fresh update received");
+});
+
+it("checks D1 every minute and confirms stale copies against the full history", async () => {
+    const stub = watch();
+    world.rows = OK;
+    const copy = (age_seconds) => ({ source: "d1_copy", age_seconds });
+    const key = "stale:d1_copy";
+    world.recent = [copy(21600)];
+    await stub.check();
+    expect(world.freshnessReads).toEqual(["21600"]);
+
+    // One incomplete table makes the short query return an epoch-sized age.
+    world.recent = [copy(1700000000)];
+    world.freshness = [copy(21601)];
+    await checks(stub, 2);
+    expect((await stored(stub, "state")).open?.[key]).toBeUndefined();
+    await stub.check();
+    await settle(stub);
+    expect(world.freshnessReads.slice(1)).toEqual([
+        "21600",
+        null,
+        "21600",
+        null,
+        "21600",
+        null,
+    ]);
+    expect((await stored(stub, "state")).open[key].info.ageSeconds).toBe(21601);
+
+    // A failed full read is neither a recovery nor a reason to lose other alerts.
+    world.freshness = null;
+    world.recent.push({ source: "product_event", age_seconds: 1200 });
+    await checks(stub, 3);
+    const open = (await stored(stub, "state")).open;
+    expect(open[key].info.ageSeconds).toBe(21601);
+    expect(open["stale:product_event"]).toBeDefined();
+
+    // The full read can also confirm recovery if the short read failed.
+    world.recent = null;
+    world.freshness = [copy(60)];
+    await stub.check();
+    expect((await stored(stub, "state")).open[key]).toBeUndefined();
+    expect(world.freshnessReads.slice(-2)).toEqual(["21600", null]);
 });
 
 it("a gen cron whose heartbeat is too old opens a stale card; one that never beat is skipped", async () => {

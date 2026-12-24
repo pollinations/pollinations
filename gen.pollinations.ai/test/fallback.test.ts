@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { communityEndpointPrices } from "@shared/community-endpoints.ts";
-import { UpstreamError } from "@shared/error.ts";
+import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import {
@@ -430,6 +430,34 @@ describe("registry fallback linking", () => {
             );
 
             expect(primary.fallbackEntries).toBeUndefined();
+        });
+
+        it("links a safety model that chats, not one that only moderates", async () => {
+            const registry = await getGenerationModelRegistry(env);
+            const qwen = registry.resolve("qwen/qwen3guard-gen-8b");
+            const guardrails = registry.resolve("amazon/bedrock-guardrails");
+            if (!qwen || !guardrails) throw new Error("safety models missing");
+            const primary = communityEntry(
+                "owner/primary",
+                "owner",
+                "public",
+                null,
+                [guardrails.id, qwen.id],
+                10,
+                true,
+            );
+            Object.assign(primary.communityEndpoint ?? {}, {
+                promptCachedPrice: 10,
+                promptCacheWritePrice: 10,
+            });
+            linkFallbackEntries(
+                [primary],
+                new Map([qwen, guardrails].map((e) => [e.id, e])),
+            );
+
+            expect(primary.fallbackEntries?.map((e) => e.id)).toEqual([
+                qwen.id,
+            ]);
         });
 
         it("rejects a paid-only static target for a primary that takes quest credit", () => {
@@ -1025,6 +1053,71 @@ describe("withModelFallback", () => {
         expect(refusal.message).toBe(
             "bytedance/seedance-2.5-flash on OpenRouter cannot select task_type=edit.",
         );
+    });
+
+    const providerError = (error: object) => JSON.stringify({ error });
+    it.each([
+        ["an empty body", "", 502],
+        [
+            "OpenRouter's generic message",
+            providerError({ message: "Provider returned error", code: 400 }),
+            502,
+        ],
+        [
+            "a value below the minimum",
+            providerError({
+                message: "Invalid 'temperature': integer below minimum value.",
+            }),
+            400,
+        ],
+        [
+            "a limit above the maximum",
+            providerError({
+                message:
+                    "max_tokens must be at least 1 and at most 4096, got 8192",
+            }),
+            400,
+        ],
+        [
+            "an unreadable image nested in OpenRouter metadata",
+            providerError({
+                message: "Provider returned error",
+                metadata: { raw: "cannot identify image file" },
+            }),
+            400,
+        ],
+        ["a body without a known message field", '{"detail":"bad size"}', 400],
+    ])(
+        "answers an internal route's 400 with %s after the primary broke",
+        async (_reason, body, status) => {
+            // Both client shapes: media handlers, then the text client.
+            const upstream = await ensureUpstreamOk(
+                new Response(body, { status: 400 }),
+                "https://provider.example/generate",
+            ).catch((error) => error);
+            const text = Object.assign(new Error("400 Bad Request"), {
+                status: 400,
+                upstreamStatus: 400,
+                responseBody: body,
+            });
+            for (const error of [upstream, text]) {
+                const failure = await withModelFallback(
+                    [candidate("primary"), aws],
+                    async (c) => {
+                        throw c.id === "primary" ? blocked : error;
+                    },
+                ).catch((thrown) => thrown);
+                expect(failure).toMatchObject({ status, upstreamStatus: 400 });
+                expect(error.status).toBe(400);
+            }
+        },
+    );
+
+    it("keeps an unexplained 400 when the primary itself rejected the request", async () => {
+        const failure = await withModelFallback([aws], async () => {
+            throw UpstreamError.fromProvider(400, { responseBody: "" });
+        }).catch((thrown) => thrown);
+        expect(failure.status).toBe(400);
     });
 
     it("does not reveal a first failure that was not an HTTP error", async () => {

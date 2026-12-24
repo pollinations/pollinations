@@ -3032,6 +3032,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "inclusionai/ling-3.2-flash": {
     "cost": {
+      "completionTextTokens": 0.0000009,
+      "promptCachedTokens": 0.00000006,
+      "promptTextTokens": 0.0000003,
+    },
+    "price": {
+      "completionTextTokens": 0.0000009,
+      "promptCachedTokens": 0.00000006,
+      "promptTextTokens": 0.0000003,
+    },
+  },
+  "inclusionai/ling-3.2-flash:openrouter": {
+    "cost": {
       "completionTextTokens": 0.0000009495,
       "promptCachedTokens": 0.0000000633,
       "promptTextTokens": 0.0000003165,

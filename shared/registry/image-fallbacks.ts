@@ -198,6 +198,15 @@ export const IMAGE_FALLBACKS = {
             },
         },
     },
+    "bytedance/seedream-4.5": {
+        "bytedance/seedream-4.5:openrouter": {
+            // Same ByteDance host and rate plus OpenRouter's 5.5% credit fee.
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-24").getTime(),
+            cost: { completionImageTokens: 0.04 * 1.055 },
+        },
+    },
     "bytedance/seedream-5.0-pro": {
         "bytedance/seedream-5.0-pro:replicate": {
             provider: "replicate",

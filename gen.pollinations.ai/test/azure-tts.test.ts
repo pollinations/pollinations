@@ -65,6 +65,31 @@ describe("Azure TTS", () => {
         },
     );
 
+    it("serves application/octet-stream speech labelled by response_format", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn().mockResolvedValue(
+                new Response(new Uint8Array([1, 2, 3]), {
+                    headers: { "content-type": "application/octet-stream" },
+                }),
+            ),
+        );
+
+        const response = await generateOpenAISpeech({
+            modelName: "openai/tts-1",
+            text: "hello",
+            voice: "alloy",
+            responseFormat: "mp3",
+            apiKey: "test-key",
+        });
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toBe("audio/mpeg");
+        expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+            new Uint8Array([1, 2, 3]),
+        );
+    });
+
     it("forwards the OpenAI speed parameter", async () => {
         const fetchMock = vi
             .fn()

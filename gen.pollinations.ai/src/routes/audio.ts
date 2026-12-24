@@ -66,6 +66,11 @@ import {
 } from "../audio/communityEndpoint.ts";
 import { generateLyria35 } from "../audio/lyria.ts";
 import { transcribeMai } from "../audio/mai-transcription.ts";
+import {
+    openAICompatibleSpeech,
+    openAICompatibleTranscription,
+    transcriptionForm,
+} from "../audio/openaiCompatible.ts";
 import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
 import { audioUploadCost, stemInputSeconds } from "../audio/stem-separation.ts";
 import { toSimplified } from "../audio/zh-simplified.ts";
@@ -87,8 +92,6 @@ import {
     assertTranscriptionResponseFormat,
     buildTranscriptionResponse,
     type NormalizedDiarizedSegment,
-    type NormalizedSegment,
-    type NormalizedWord,
     UNDIARIZED_TRANSCRIPTION_RESPONSE_FORMATS,
 } from "./transcription-response.ts";
 import { generateZonosSpeech } from "./zonos-speech.ts";
@@ -3237,38 +3240,23 @@ export async function generateOpenAISpeech(opts: {
             message: `${direct ? "OpenAI" : "Azure"} speech service is not configured`,
         });
     }
-    const characters = [...text].length;
     const upstreamModel = modelName.slice("openai/".length).split(":")[0];
     const deployment = upstreamModel === "tts-1" ? "tts" : "tts-hd";
-    const endpoint = direct
-        ? "https://api.openai.com/v1/audio/speech"
-        : `https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/${deployment}/audio/speech?api-version=2025-04-01-preview`;
-    const response = await ensureUpstreamOk(
-        await fetch(endpoint, {
-            method: "POST",
-            headers: {
-                ...(direct
-                    ? { Authorization: `Bearer ${apiKey}` }
-                    : { "api-key": apiKey }),
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                model: upstreamModel,
-                input: text,
-                voice,
-                response_format: responseFormat,
-                speed,
-            }),
-        }),
-        endpoint,
-    );
-    return new Response(response.body, {
-        headers: {
-            "Content-Type":
-                response.headers.get("content-type") || "audio/mpeg",
-            ...buildUsageHeaders(modelName, createAudioTokenUsage(characters)),
-            ...upstreamRequestIdHeader(response.headers),
+    return openAICompatibleSpeech({
+        url: direct
+            ? "https://api.openai.com/v1/audio/speech"
+            : `https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/${deployment}/audio/speech?api-version=2025-04-01-preview`,
+        headers: direct
+            ? { Authorization: `Bearer ${apiKey}` }
+            : { "api-key": apiKey },
+        body: {
+            model: upstreamModel,
+            input: text,
+            voice,
+            response_format: responseFormat,
+            speed,
         },
+        modelId: modelName,
     });
 }
 
@@ -3308,41 +3296,24 @@ export async function generateDeepInfraSpeech(opts: {
         },
     );
 
-    const response = await ensureUpstreamOk(
-        await fetch(DEEPINFRA_TTS_ENDPOINT, {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${apiKey}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                model: config.modelId,
-                input: text,
-                voice,
-                response_format: responseFormat,
-            }),
-        }),
-        DEEPINFRA_TTS_ENDPOINT,
-    );
-
-    const usageHeaders = {
-        ...buildUsageHeaders(modelName, createAudioTokenUsage(inputCharacters)),
-        "x-tts-voice": voice,
-    };
+    const response = await openAICompatibleSpeech({
+        url: DEEPINFRA_TTS_ENDPOINT,
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: {
+            model: config.modelId,
+            input: text,
+            voice,
+            response_format: responseFormat,
+        },
+        modelId: modelName,
+    });
+    response.headers.set("x-tts-voice", voice);
 
     log.info("DeepInfra TTS success: model={model}, chars={chars}", {
         model: config.modelId,
         chars: inputCharacters,
     });
-
-    return new Response(response.body, {
-        status: 200,
-        headers: {
-            "Content-Type":
-                response.headers.get("content-type") || "audio/mpeg",
-            ...usageHeaders,
-        },
-    });
+    return response;
 }
 
 /**
@@ -4371,18 +4342,8 @@ export function buildWhisperForm(opts: {
     isDeepInfra: boolean;
     model: string;
 }): FormData {
-    const { file, language, prompt, temperature, isDeepInfra, model } = opts;
-    const form = new FormData();
-    const filename =
-        file.name && file.name !== "blob" ? file.name : "audio.mp3";
-    form.append("file", file, filename);
-    if (language) form.append("language", language);
-    if (prompt) form.append("prompt", prompt);
-    if (temperature !== undefined)
-        form.append("temperature", String(temperature));
-    form.append("response_format", "verbose_json");
-    form.append("model", model);
-    if (isDeepInfra) {
+    const form = transcriptionForm(opts);
+    if (opts.isDeepInfra) {
         // DeepInfra returns segments either way, and drops words when
         // both granularities are requested.
         form.append("timestamp_granularities", "word");
@@ -4581,64 +4542,25 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
             "vtt",
         ]);
 
-        const whisperFormData = buildWhisperForm({
-            file,
-            language,
-            prompt,
-            temperature,
-            ...upstream,
-        });
-
-        const whisperUrl = isDeepInfra
-            ? "https://api.deepinfra.com/v1/audio/transcriptions"
-            : "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/audio/transcriptions";
-        const response = await ensureUpstreamOk(
-            await fetch(whisperUrl, {
-                method: "POST",
-                headers: { Authorization: `Bearer ${providerApiKey}` },
-                body: whisperFormData,
+        return openAICompatibleTranscription({
+            url: isDeepInfra
+                ? "https://api.deepinfra.com/v1/audio/transcriptions"
+                : "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/audio/transcriptions",
+            headers: { Authorization: `Bearer ${providerApiKey}` },
+            form: buildWhisperForm({
+                file,
+                language,
+                prompt,
+                temperature,
+                ...upstream,
             }),
-            whisperUrl,
-        );
-
-        let whisper: WhisperVerboseJson;
-        try {
-            whisper = JSON.parse(await response.text());
-        } catch {
-            throw new UpstreamError(502 as ContentfulStatusCode, {
-                message: "Whisper returned an unexpected (non-JSON) response",
-            });
-        }
-        const billedSeconds = isDeepInfra
-            ? whisper.duration
-            : extractWhisperUsage(whisper, log);
-        if (typeof billedSeconds !== "number" || billedSeconds <= 0) {
-            throw new UpstreamError(502 as ContentfulStatusCode, {
-                message:
-                    "Whisper response did not include valid duration metering",
-            });
-        }
-        const usageHeaders = buildUsageHeaders(
-            candidate.id,
-            createAudioSecondsUsage(billedSeconds),
-        );
-        return buildTranscriptionResponse({
-            normalized: {
-                text: whisper.text,
-                language: whisper.language || undefined,
-                // OVH rounds usage.seconds up to a whole second, so this
-                // can exceed the audio length by under a second. Reporting
-                // the billed figure keeps duration, usage and the usage
-                // headers on one number.
-                duration: billedSeconds,
-                words: whisper.words ?? [],
-                segments: whisper.segments ?? [],
-                // OVH is not asked to diarize, so diarized_json is rejected
-                // by the undiarized format set rather than answered empty.
-                diarizedSegments: [],
-            },
+            file,
+            modelId: candidate.id,
             responseFormat: responseFormat ?? "json",
-            usageHeaders,
+            // DeepInfra bills its top-level duration, OVH its usage.seconds.
+            meter: isDeepInfra
+                ? (body) => body.duration
+                : (body) => (body.usage as { seconds?: unknown })?.seconds,
         });
     });
     c.var.track.overrideResponseTracking(result.clone());
@@ -5220,24 +5142,4 @@ export function parsePositiveInt(
         });
     }
     return n;
-}
-
-interface WhisperVerboseJson {
-    text: string;
-    language?: string;
-    duration?: number;
-    usage?: { seconds?: number };
-    words?: NormalizedWord[];
-    segments?: NormalizedSegment[];
-}
-
-function extractWhisperUsage(json: WhisperVerboseJson, log: Logger): number {
-    const seconds = json.usage?.seconds;
-    if (typeof seconds !== "number" || seconds <= 0) {
-        throw new Error(
-            `Whisper response missing usage.seconds: ${JSON.stringify(json.usage)}`,
-        );
-    }
-    log.debug("Whisper usage: {seconds}s", { seconds });
-    return seconds;
 }

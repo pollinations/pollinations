@@ -551,6 +551,30 @@ describe("computer MCP worker", () => {
         await client.close();
     });
 
+    it("clears the GitHub author when a later request has no GitHub header", async () => {
+        const first = await connect("user-github-stale", "583231+octocat");
+        const firstCommit = await bash(
+            first,
+            "echo 1 > a.txt && git init . >/dev/null && git add a.txt && git commit -m one >/dev/null",
+            undefined,
+            "/workspace/stale",
+        );
+        expect(firstCommit.isError).toBe(false);
+        await first.close();
+
+        const second = await connect("user-github-stale");
+        const result = await bash(
+            second,
+            "echo 2 > a.txt && git add a.txt && git commit -m two >/dev/null && git log -1 | grep Author",
+            undefined,
+            "/workspace/stale",
+        );
+        expect(result.text).toContain(
+            "Author: Pollinations Agent <agent@pollinations.ai>",
+        );
+        await second.close();
+    });
+
     it("supports mv, rebase, ranges and log formats", async () => {
         const client = await connect("user-git-more");
         const result = await bash(

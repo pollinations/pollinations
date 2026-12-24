@@ -101,7 +101,22 @@ export async function generateEmbeddings(
     serviceDef: ModelDefinition,
     responseModel: string = request.model,
 ): Promise<Response> {
-    if (serviceDef.provider === "google") {
+    const isGemini = serviceDef.provider === "google";
+    const isCohere =
+        serviceDef.provider === "aws" ||
+        (serviceDef.provider === "azure" &&
+            responseModel !== "openai/text-embedding-3-small" &&
+            responseModel !== "openai/text-embedding-3-large");
+
+    validateDimensions(request.dimensions, responseModel);
+    if (request.task_type && !isGemini) {
+        badRequest("task_type is only supported by Gemini embedding models");
+    }
+    if (request.input_type && !isCohere) {
+        badRequest("input_type is only supported by Cohere embedding models");
+    }
+
+    if (isGemini) {
         return await generateGeminiEmbeddings(env, request, responseModel);
     }
 
@@ -153,11 +168,6 @@ async function generateCohereEmbeddings(
     responseModel: string,
     provider: "azure" | "aws" | "vercel" | "openrouter",
 ): Promise<Response> {
-    validateDimensions(request.dimensions, responseModel);
-    if (request.task_type) {
-        badRequest("task_type is only supported by Gemini embedding models");
-    }
-
     const inputs = normalizeInputs(request.input);
     // ContentPart[] is one aggregate embedding; only string[] is batched.
     const imageInput =
@@ -268,12 +278,6 @@ async function generateHostedEmbeddings(
     responseModel: string,
     provider: "fireworks" | "deepinfra",
 ): Promise<Response> {
-    validateDimensions(request.dimensions, responseModel);
-    if (request.task_type) {
-        badRequest("task_type is only supported by Gemini embedding models");
-    }
-    rejectUnsupportedInputType(request);
-
     const inputs = normalizeInputs(request.input);
     const textInputs = inputs.map(inputToText);
 
@@ -300,8 +304,6 @@ async function generateGeminiEmbeddings(
     request: EmbeddingRequest,
     responseModel: string,
 ): Promise<Response> {
-    validateDimensions(request.dimensions, responseModel);
-    rejectUnsupportedInputType(request);
     syncGoogleEnvironment(env);
     const inputs = normalizeInputs(request.input);
     const aggregatedUsage: Usage = {};
@@ -377,12 +379,6 @@ async function generateOpenAIEmbeddings(
     responseModel: string,
     provider: "azure" | "openai",
 ): Promise<Response> {
-    validateDimensions(request.dimensions, responseModel);
-    if (request.task_type) {
-        badRequest("task_type is only supported by Gemini embedding models");
-    }
-    rejectUnsupportedInputType(request);
-
     const inputs = normalizeInputs(request.input);
     const textInputs = inputs.map(inputToText);
 
@@ -434,12 +430,6 @@ function validateDimensions(
     }
 }
 
-function rejectUnsupportedInputType(request: EmbeddingRequest) {
-    if (request.input_type) {
-        badRequest("input_type is only supported by Cohere embedding models");
-    }
-}
-
 function cohereEmbeddingsResponse(
     result: Awaited<ReturnType<typeof callCohereAzureEmbed>>,
     request: EmbeddingRequest,
@@ -461,7 +451,7 @@ function toEmbeddingData(
     embeddings: { embedding: number[]; index: number }[],
     encodingFormat: EmbeddingRequest["encoding_format"],
 ): EmbeddingData[] {
-    return [...embeddings]
+    return embeddings
         .sort((a, b) => a.index - b.index)
         .map(({ embedding, index }) => ({
             object: "embedding",

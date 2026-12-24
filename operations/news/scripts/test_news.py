@@ -1737,6 +1737,9 @@ class DeploymentReadinessTest(unittest.TestCase):
         targets = deploy_posts.required_targets(["shared/registry/text.ts"])
         self.assertIn(f"{workflow}:deploy-infra-watch", targets)
         self.assertNotIn(f"{workflow}:deploy-infra_watch", targets)
+        # Infra Watch is deployed only by Cloudflare production, never Deploy / Applications.
+        self.assertEqual(deploy_posts.required_targets(["operations/monitoring/infra-watch/src/index.js"]),
+                         [f"{workflow}:deploy-infra-watch"])
         deployed = deploy_posts.deployed(
             workflow,
             [{"name": "deploy-infra-watch", "conclusion": "success",
@@ -1760,6 +1763,15 @@ class DeploymentReadinessTest(unittest.TestCase):
             self.assertEqual(deploy_posts.waiting_for(held)["21662"], [f"{workflow}:deploy-infra-watch"])
             includes.return_value = True
             self.assertEqual(deploy_posts.waiting_for(held)["21662"], [])
+
+    def test_held_applications_infra_watch_targets_are_dropped(self):
+        for target in ("deploy-applications.yml:Deploy operations/monitoring/infra-watch",
+                       "deploy-applications.yml:Deploy infra-watch",
+                       "deploy-applications.yml:deploy-infra_watch"):
+            with self.subTest(target=target):
+                held = {"21662": {"merge_sha": "pr", "merged_at": "2026-12-08T16:32:48Z",
+                                  "required": [target]}}
+                self.assertEqual(deploy_posts.waiting_for(held)["21662"], [])
 
     def test_all_affected_jobs_must_succeed_at_commits_containing_the_pr(self):
         cf, web, apps = "deploy-cloudflare-production.yml", "deploy-website-cloudflare.yml", "deploy-applications.yml"

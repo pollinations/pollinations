@@ -570,7 +570,7 @@ const IMAGE_BASE_SERVICES = {
         publisher: "Microsoft",
         category: "image",
         addedDate: new Date("2026-09-22").getTime(),
-        // Provider retires this route on 2027-01-09.
+        // Provider retires this route on 2027-05-01.
         paidOnly: false,
         priceMultiplier: 0.75,
         perUserRpm: 12,
@@ -593,7 +593,7 @@ const IMAGE_BASE_SERVICES = {
         publisher: "Microsoft",
         category: "image",
         addedDate: new Date("2026-09-23").getTime(),
-        // Provider retires this route on 2027-01-09.
+        // Provider retires this route on 2027-05-01.
         paidOnly: false,
         priceMultiplier: 0.75,
         perUserRpm: 12,
@@ -616,6 +616,7 @@ const IMAGE_BASE_SERVICES = {
         publisher: "Microsoft",
         category: "image",
         addedDate: new Date("2026-11-17").getTime(),
+        // Provider retires this route on 2027-02-17.
         paidOnly: false,
         priceMultiplier: 0.75,
         perUserRpm: 12,
@@ -638,6 +639,7 @@ const IMAGE_BASE_SERVICES = {
         publisher: "Microsoft",
         category: "image",
         addedDate: new Date("2026-11-17").getTime(),
+        // Provider retires this route on 2027-02-17.
         paidOnly: false,
         priceMultiplier: 0.75,
         perUserRpm: 12,
@@ -1065,7 +1067,7 @@ const IMAGE_BASE_SERVICES = {
         publisher: "OpenAI",
         category: "image",
         addedDate: new Date("2025-12-23").getTime(),
-        // Provider retires this route on 2026-12-16.
+        // Provider retires this route on 2027-06-16.
         priceMultiplier: 0.75,
         // Quest overflow spills onto the cash OpenAI fallback.
         paidOnly: true,

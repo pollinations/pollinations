@@ -104,7 +104,7 @@ const PROLOG =
 function rootElement(xml) {
     const body = withoutComments(xml).replace(PROLOG, "");
     if (/^<rss\b/i.test(body)) return "rss";
-    if (/^<feed\b/i.test(body)) return "atom";
+    if (/^<(?:[A-Za-z_][\w.-]*:)?feed\b/i.test(body)) return "atom";
     if (/^<rdf:RDF\b/i.test(body)) return "rdf";
     return null;
 }

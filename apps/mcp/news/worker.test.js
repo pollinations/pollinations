@@ -287,6 +287,34 @@ test("feed_discover reads a declared link and never forwards caller credentials"
     await c.close();
 });
 
+test("feed_discover reports a prefixed Atom feed root that feed_read accepts", async (t) => {
+    const xml =
+        '<atom:feed xmlns:atom="http://www.w3.org/2005/Atom"><atom:title>Namespaced</atom:title><atom:entry><atom:title>One</atom:title></atom:entry></atom:feed>';
+    const requests = [];
+    t.mock.method(globalThis, "fetch", async (input) => {
+        requests.push(String(input));
+        return new Response(xml, {
+            headers: { "content-type": "application/atom+xml" },
+        });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://example.com/feed.xml" },
+    });
+    assert.notEqual(result.isError, true);
+    const data = JSON.parse(result.content[0].text);
+    assert.deepEqual(data.feeds, [
+        {
+            url: "https://example.com/feed.xml",
+            type: "atom",
+            title: "Namespaced",
+        },
+    ]);
+    assert.deepEqual(requests, ["https://example.com/feed.xml"]);
+});
+
 test("feed_discover asks for HTML so a strict site answers instead of 406", async (t) => {
     t.mock.method(globalThis, "fetch", async (input, init) => {
         const url = String(input);

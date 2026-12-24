@@ -312,6 +312,7 @@
       }
     ],
     "gemma-4-31b": "google/gemma-4-31b-it",
+    "google/gemma-4-31b-it:turbo": "google/gemma-4-31b-it",
     "glm": [
       {
         "provider": "openrouter",

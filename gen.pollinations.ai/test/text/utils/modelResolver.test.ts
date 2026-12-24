@@ -1,3 +1,4 @@
+import { resolveModelName } from "@shared/registry/registry.ts";
 import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import { describe, expect, it, vi } from "vitest";
 import { findModelByName } from "../../../src/text/availableModels.js";
@@ -1688,7 +1689,11 @@ describe("resolveModelConfig", () => {
             "deepinfra/fp8",
         ],
         ["gemma", "google/gemma-4-26b-a4b-it", "chutes/fp4"],
-        ["gemma-4-31b", "google/gemma-4-31b-it", "crusoe"],
+        [
+            "google/gemma-4-31b-it:openrouter:primeintellect-fp8",
+            "google/gemma-4-31b-it",
+            "primeintellect/fp8",
+        ],
         ["minimax-m2.7", "minimax/minimax-m2.7", "groq"],
     ])(
         "pins %s to %s through %s without fallback",
@@ -1703,10 +1708,13 @@ describe("resolveModelConfig", () => {
         },
     );
 
-    it("routes Gemma 4 31B Turbo directly to DeepInfra", () => {
-        const result = resolveModelConfig(messages, {
-            model: "google/gemma-4-31b-it:turbo",
-        });
+    it.each([
+        "google/gemma-4-31b-it",
+        "google/gemma-4-31b-it:turbo",
+        "gemma-4-31b",
+    ])("routes %s directly to DeepInfra's Gemma 4 31B turbo host", (model) => {
+        expect(resolveModelName(model)).toBe("google/gemma-4-31b-it");
+        const result = resolveModelConfig(messages, { model });
 
         expect(result.options.model).toBe("google/gemma-4-31B-it-turbo");
         expect(result.options.modelConfig).toMatchObject({
@@ -1714,6 +1722,14 @@ describe("resolveModelConfig", () => {
             "custom-host": "https://api.deepinfra.com/v1/openai",
         });
         expect(result.options.provider).toBeUndefined();
+    });
+
+    it("sends Gemma 4 31B's reasoning object to DeepInfra as an effort", async () => {
+        const result = await findModelByName(
+            "google/gemma-4-31b-it",
+        )?.transform?.(messages, { reasoning: { effort: "high" } });
+
+        expect(result?.options.reasoning_effort).toBe("high");
     });
 
     it("does not resolve the removed MiniMax M2.7 gateway fallback", () => {

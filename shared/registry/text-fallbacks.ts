@@ -1119,15 +1119,17 @@ export const TEXT_FALLBACKS = {
         },
     },
     "google/gemma-4-31b-it": {
-        "google/gemma-4-31b-it:deepinfra": {
-            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
-            provider: "deepinfra",
+        "google/gemma-4-31b-it:openrouter:primeintellect-fp8": {
+            supportedParameters: CHAT_PARAMETERS.openRouterGemma,
+            provider: "openrouter",
             paidOnly: true,
-            addedDate: new Date("2026-09-01").getTime(),
+            addedDate: new Date("2026-12-24").getTime(),
+            // Prime Intellect rates plus OpenRouter's 5.5% credit fee.
             cost: {
-                promptTextTokens: perMillion(0.2),
-                promptImageTokens: perMillion(0.2),
-                completionTextTokens: perMillion(0.4),
+                promptTextTokens: perMillion(0.097) * 1.055,
+                promptCachedTokens: perMillion(0.049) * 1.055,
+                promptImageTokens: perMillion(0.097) * 1.055,
+                completionTextTokens: perMillion(0.163) * 1.055,
             },
         },
     },

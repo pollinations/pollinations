@@ -874,15 +874,12 @@ const models: ModelDefinition[] = [
     },
     {
         name: "google/gemma-4-31b-it",
-        config: portkeyConfig["google/gemma-4-31b-it"],
-    },
-    {
-        name: "google/gemma-4-31b-it:deepinfra",
-        config: portkeyConfig["google/gemma-4-31B-it"],
-    },
-    {
-        name: "google/gemma-4-31b-it:turbo",
         config: portkeyConfig["google/gemma-4-31B-it-turbo"],
+        transform: reasoningAsEffort,
+    },
+    {
+        name: "google/gemma-4-31b-it:openrouter:primeintellect-fp8",
+        config: portkeyConfig["google/gemma-4-31b-it"],
     },
     {
         name: "deepseek/deepseek-v4-pro",

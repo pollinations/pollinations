@@ -110,15 +110,15 @@ export function publicSSEStream(
                     },
                     onEvent(event) {
                         let data = event.data;
-                        if (data.trim() !== "[DONE]") {
-                            try {
-                                data = JSON.stringify(
-                                    toPublic(JSON.parse(data)),
-                                );
-                            } catch {
-                                // Leave non-JSON events unchanged; validation happens before the tee.
-                            }
+                        let parsed: unknown;
+                        try {
+                            parsed = JSON.parse(data);
+                        } catch {
+                            // Leave non-JSON events such as [DONE] unchanged; validation happens before the tee.
                         }
+                        // A filter failure ends the stream: the original
+                        // event may hold what the filter removes.
+                        if (parsed) data = JSON.stringify(toPublic(parsed));
                         const lines = data
                             .split(/\r\n|\r|\n/)
                             .map((line) => `data: ${line}`)

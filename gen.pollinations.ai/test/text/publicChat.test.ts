@@ -108,6 +108,21 @@ describe("client gateway metadata", () => {
         const text = await new Response(publicChatStream(body)).text();
         expect(text).toBe("retry: 1500\n\ndata: [DONE]\n\n");
     });
+    it("ends the stream instead of sending an event it could not filter", async () => {
+        const stream = (text: string) => {
+            const { body } = new Response(text);
+            if (!body) throw new Error("Test response has no body");
+            return body;
+        };
+        const reader = publicChatStream(
+            stream(
+                'data: null\n\ndata: {"choices":[null],"usage":{"cost":1}}\n\n',
+            ),
+        ).getReader();
+        const first = await reader.read();
+        expect(new TextDecoder().decode(first.value)).toBe("data: null\n\n");
+        await expect(reader.read()).rejects.toThrow();
+    });
     it("keeps a validated stream error and does not invent a terminal marker", async () => {
         const body = new Response(
             'data: {"choices":[{"delta":{"content":"Answer"}}]}\n\ndata: [DONE]\n\n',
@@ -978,15 +993,18 @@ it("drops Vercel's gateway costs from Chat usage", () => {
 });
 
 it.each([
-    ["z-ai/glm-5.4", "ai-gateway.vercel.sh", false],
-    ["z-ai/glm-5.4", "ai-gateway.vercel.sh", true],
-    ["mistralai/mistral-5-flash", "openrouter.ai", false],
-    ["mistralai/mistral-5-flash", "openrouter.ai", true],
-    ["perplexity/sonar", "api.perplexity.ai", false],
-    ["perplexity/sonar", "api.perplexity.ai", true],
+    // Vercel's receipt sets our cost; the caller pays the listed token rates.
+    ["z-ai/glm-5.4", "ai-gateway.vercel.sh", false, 0.5, 0.0036],
+    ["z-ai/glm-5.4", "ai-gateway.vercel.sh", true, 0.5, 0.0036],
+    // OpenRouter's receipt plus its 5.5% credit fee.
+    ["mistralai/mistral-5-flash", "openrouter.ai", false, 0.5275, 0.5275],
+    ["mistralai/mistral-5-flash", "openrouter.ai", true, 0.5275, 0.5275],
+    // Tokens at the listed rates ($0.0015) plus one search ($0.0025).
+    ["perplexity/sonar", "api.perplexity.ai", false, 0.004, 0.004],
+    ["perplexity/sonar", "api.perplexity.ai", true, 0.004, 0.004],
 ] as const)(
     "hides provider costs and routing on /v1/responses but bills them (%s via %s, stream=%s)",
-    async (model, host, stream) => {
+    async (model, host, stream, cost, price) => {
         const tokens = {
             input_tokens: 1000,
             output_tokens: 500,
@@ -1075,9 +1093,12 @@ it.each([
             billed[0].totalPrice as number,
             8,
         );
-        // Vercel's receipt still sets our cost.
-        if (host === "ai-gateway.vercel.sh")
-            expect(billed[0].totalCost).toBe(0.5);
+        expect(billed[0].totalCost).toBeCloseTo(cost, 10);
+        expect(billed[0].totalPrice).toBeCloseTo(price, 10);
+        if (host === "api.perplexity.ai")
+            expect(billed[0].adjustmentCosts).toEqual({
+                "perplexity.web_search.v1": 0.0025,
+            });
     },
 );
 

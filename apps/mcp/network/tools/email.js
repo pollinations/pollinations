@@ -55,11 +55,13 @@ function parseDmarc(record) {
     // makes the record invalid rather than silently replacing a value.
     const tags = {};
     let duplicate = false;
+    let malformed = false;
     for (const part of record
         .split(";")
         .map((part) => part.trim())
         .filter(Boolean)) {
         const separator = part.indexOf("=");
+        if (separator <= 0) malformed = true;
         const [name, value] =
             separator < 0
                 ? [part.toLowerCase(), ""]
@@ -74,6 +76,7 @@ function parseDmarc(record) {
     return {
         valid:
             !duplicate &&
+            !malformed &&
             tags.v?.toLowerCase() === "dmarc1" &&
             ["none", "quarantine", "reject"].includes(policy),
         policy,

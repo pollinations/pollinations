@@ -138,6 +138,8 @@ describe("direct Responses transport", () => {
         ["openai/gpt-6-astra:aws", "minimal", "low"],
         ["openai/gpt-5.3-codex:openai", "minimal", "low"],
         ["openai/gpt-oss-20b", "minimal", "minimal"],
+        ["z-ai/glm-5.4:openrouter:primeintellect", "none", "low"],
+        ["reflection/beam-1.0:openrouter", "none", "low"],
         ...[
             "openai/gpt-6.2-astra",
             "openai/gpt-6.2-astra:aws",

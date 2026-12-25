@@ -27,6 +27,16 @@ describe("detectImageMimeType", () => {
         expect(detectImageMimeType(bytes(0x42, 0x4d))).toBeNull();
     });
 
+    it("does not accept a PNG cut off inside its signature", () => {
+        // The PNG signature is 8 bytes; its first 4 alone are not a PNG.
+        expect(detectImageMimeType(bytes(0x89, 0x50, 0x4e, 0x47))).toBeNull();
+        expect(
+            detectImageMimeType(
+                bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a),
+            ),
+        ).toBeNull();
+    });
+
     it("detects a BMP from its file and DIB headers", () => {
         // A 14-byte file header ("BM", file size, reserved, pixel offset)
         // followed by a BITMAPINFOHEADER's 40-byte size.

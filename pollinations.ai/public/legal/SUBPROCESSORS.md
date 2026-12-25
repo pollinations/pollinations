@@ -31,7 +31,7 @@ Together AI hosts fallback requests for Muse Glimmer 30B and Nemotron 3.5 Super 
 
 Nace.AI hosts Drex Max v2 requests routed by Vercel AI Gateway. DeepInfra hosts the OpenRouter fallback.
 
-Chutes hosts Gemma 4 26B requests routed by OpenRouter. Google Vertex AI hosts Gemini Decision 2 fallback requests routed by OpenRouter.
+Chutes hosts Gemma 4 26B requests routed by OpenRouter. Prime Intellect hosts Gemma 4 31B fallback requests routed by OpenRouter. Google Vertex AI hosts Gemini Decision 2 fallback requests routed by OpenRouter.
 
 Subquadratic hosts SubQ Savant requests routed by Vercel AI Gateway.
 

@@ -145,9 +145,10 @@ curl "http://localhost:8788/v1/chat/completions" -H "Authorization: Bearer $TOKE
 - Use the Tinybird **Forward CLI** as `tb` (not Classic) from `enter.pollinations.ai/observability`, always with `--cloud` (otherwise it hits Tinybird Local/Docker).
 - Do not rely on `.tinyb` for workspace selection. Always pass an explicit workspace-scoped `TB_TOKEN` with `WORKSPACE:DEPLOY` and `--host https://api.europe-west2.gcp.tinybird.co`; never source deploy credentials from Enter runtime secrets.
 - Always validate and deploy to **staging first**, verify, then prod only when requested.
-- Validate first: `tb --cloud --host "$TB_HOST" deployment create --check --no-allow-destructive-operations`
-- Deploy staging: `tb --cloud --host "$TB_HOST" deployment create --wait --no-allow-destructive-operations`
-- Verify staging: `tb --staging --cloud --host "$TB_HOST" endpoint ls` and `tb --cloud --host "$TB_HOST" deployment ls`
+- Use the [`tb_private` shell function](.claude/skills/tinybird-deploy/SKILL.md#protect-the-local-token-cache) for every authenticated CLI call, even dry runs. Forward can save tokens in `.tinyb`.
+- Validate first: `tb_private --cloud --host "$TB_HOST" deployment create --check --no-allow-destructive-operations`
+- Deploy staging: `tb_private --cloud --host "$TB_HOST" deployment create --wait --no-allow-destructive-operations`
+- Verify staging: `tb_private --cloud --host "$TB_HOST" --staging endpoint ls` and `tb_private --cloud --host "$TB_HOST" deployment ls`
 - Never `tb push` (deprecated). Avoid `tb deploy`; use explicit `deployment create` commands so promotion is never accidental.
 - Intentional staging migrations/resets within the task may use `--allow-destructive-operations` without further confirmation. Production destructive operations, `--auto`, and `deployment promote` require explicit permission.
 - Verify all consumers within a workspace before modifying a pipe (pipes are NOT cross-workspace; each workspace has its own copy)

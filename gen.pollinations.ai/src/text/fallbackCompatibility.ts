@@ -236,6 +236,12 @@ export function supportsTextFallbackRequest(
     )
         return false;
     if (
+        definition?.supportsMultipleChoices === false &&
+        typeof request.n === "number" &&
+        request.n > 1
+    )
+        return false;
+    if (
         definition?.supportsChatVerbosity === false &&
         request.verbosity != null
     )

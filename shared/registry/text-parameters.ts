@@ -242,6 +242,17 @@ export const CHAT_PARAMETERS = {
     // max_tokens as the sampling controls, plus tools and JSON mode.
     inferenceportLightning: [...TOOL_CHAT, "temperature", "stop"],
     deepinfraReasoning: [...EXTENDED_CHAT, "reasoning_effort", "n"],
+    // DeepInfra's Gemma 4 31B turbo host returns no logprobs (2026-12-24).
+    deepinfraGemma431: [
+        ...SAMPLED_CHAT,
+        ...PENALTIES,
+        "seed",
+        "top_k",
+        "reasoning",
+        "reasoning_effort",
+        "repetition_penalty",
+        "n",
+    ],
     // DeepInfra's Nemotron routes return no logprobs and ignore logit_bias.
     deepinfraNemotron: [
         ...SAMPLED_CHAT,

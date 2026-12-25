@@ -718,7 +718,8 @@ const TEXT_BASE_SERVICES = {
             "Solve long-running reasoning tasks with image inputs and tool calls.",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
-        maxReferenceImages: 10,
+        // Azure rejects more: "Exceeded maximum number of images (50)".
+        maxReferenceImages: 50,
         tools: true,
         reasoning: true,
         contextLength: 1050000,
@@ -1598,8 +1599,7 @@ const TEXT_BASE_SERVICES = {
         publisher: "DeepSeek",
         category: "text",
         addedDate: new Date("2026-10-18").getTime(),
-        // 0.5x matches the output price of the Azure V4.1 Flash route.
-        priceMultiplier: 0.5,
+        priceMultiplier: 0.75,
         paidOnly: false,
         perUserRpm: 60,
         // Azure Sweden Central Global Standard Flash1017 meters (2026-11-01).
@@ -1706,52 +1706,29 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "google/gemma-4-31b-it": {
-        supportedParameters: CHAT_PARAMETERS.openRouterGemma,
-        aliases: ["gemma-large", "gemma-4-31b-it", "gemma-4-31b"],
-        provider: "openrouter",
+        supportedParameters: CHAT_PARAMETERS.deepinfraGemma431,
+        aliases: [
+            "gemma-large",
+            "gemma-4-31b-it",
+            "gemma-4-31b",
+            "google/gemma-4-31b-it:turbo",
+        ],
+        provider: "deepinfra",
         addedDate: new Date("2026-07-18").getTime(),
         publisher: "Google",
         category: "text",
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Crusoe; cached input uses the full input rate (2026-12-03).
-            promptTextTokens: perMillion(0.14) * 1.055,
-            promptCachedTokens: perMillion(0.14) * 1.055,
-            promptImageTokens: perMillion(0.14) * 1.055,
-            completionTextTokens: perMillion(0.4) * 1.055,
-        },
-        title: "Gemma 4 31B",
-        description:
-            "Adjust the reasoning effort when asking questions about text and images.",
-        inputModalities: ["text", "image"],
-        outputModalities: ["text"],
-        maxReferenceImages: 10,
-        tools: true,
-        reasoning: true,
-        contextLength: 262144,
-        isSpecialized: false,
-    },
-    "google/gemma-4-31b-it:turbo": {
-        supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
-        aliases: [],
-        provider: "deepinfra",
-        publisher: "Google",
-        category: "text",
-        addedDate: new Date("2026-11-24").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        // DeepInfra fp4 turbo list rates (2026-11-24), no gateway fee. The
-        // route bills cached input at 55.6% of the input rate.
-        cost: {
+            // DeepInfra fp4 turbo list rates (2026-12-24), no gateway fee.
             promptTextTokens: perMillion(0.09),
             promptCachedTokens: perMillion(0.05),
             promptImageTokens: perMillion(0.09),
             completionTextTokens: perMillion(0.34),
         },
-        title: "Gemma 4 31B Turbo",
+        title: "Gemma 4 31B",
         description:
-            "Get lower per-token pricing and discounted cached input for long, repetitive prompts about text and images.",
+            "Adjust the reasoning effort when asking questions about text and images.",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
         maxReferenceImages: 10,
@@ -3348,8 +3325,8 @@ const TEXT_BASE_SERVICES = {
         category: "text",
         addedDate: new Date("2026-10-23").getTime(),
         paidOnly: true,
-        // Users pay half the Fireworks Ultra-fast rate.
-        priceMultiplier: 0.5,
+        // Users pay 75% of the Fireworks Ultra-fast rate.
+        priceMultiplier: 0.75,
         // Fireworks Kimi K3.1 Pro Ultra-fast rates (2026-12-13), no cache-write
         // fee. https://docs.fireworks.ai/serverless/pricing
         // Cache writes come only from the Vercel fallback; bill them at input.

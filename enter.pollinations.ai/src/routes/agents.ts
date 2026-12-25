@@ -14,6 +14,7 @@ import {
 } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
+import { AgentMcpServerSchema } from "@shared/my-mcp.ts";
 import { limit, recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import { and, eq, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -31,8 +32,8 @@ import {
     resolveCodeAgentRepository,
 } from "../services/code-agent.ts";
 import {
-    BuiltinMcpServerIdSchema,
     PromptAgentInputSchema,
+    requirePrivateForMyMcp,
     serializePromptAgentConfig,
 } from "../services/prompt-agent.ts";
 import {
@@ -96,6 +97,7 @@ const CreateCodeAgentSchema = CodeAgentInputSchema.extend({
         .default("private"),
     requiredSafetyFeatures: RequiredSafetyFeaturesSchema.optional().default([]),
 }).strict();
+
 const CreateAgentSchema = z.discriminatedUnion("type", [
     CreateCodeAgentSchema,
     CreatePromptAgentSchema,
@@ -131,7 +133,7 @@ const AgentResponseSchema = z.discriminatedUnion("type", [
         type: z.literal("prompt_agent"),
         systemPrompt: z.string(),
         baseModel: z.string(),
-        mcpServers: z.array(BuiltinMcpServerIdSchema),
+        mcpServers: z.array(AgentMcpServerSchema),
     }),
     AgentResponseBaseSchema.extend({
         type: z.literal("code_agent"),
@@ -491,6 +493,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                     input.baseModel,
                     input.visibility,
                 );
+                requirePrivateForMyMcp(input.mcpServers, input.visibility);
                 payload = serializePromptAgentConfig(input);
             }
             let row: AgentRow;
@@ -608,6 +611,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                 updatedAt: new Date(),
             };
             if ("systemPrompt" in data) {
+                requirePrivateForMyMcp(data.mcpServers, visibility);
                 update.name = data.name;
                 update.title = data.title;
                 update.description =

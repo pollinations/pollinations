@@ -1,6 +1,7 @@
 import {
     type CommunityEndpointRuntime,
     canAccessCommunityModel,
+    isOwnAgentRun,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
 import { DEFAULT_AUDIO_MODEL } from "@shared/registry/audio.ts";
@@ -330,11 +331,17 @@ export function resolveModel(
         // Caller-selected models need their own permission. Declared
         // provider routes retain the public model's existing permission.
         const allowedModels = c.var.auth?.apiKey?.permissions?.models;
+        // Another owner's agent running on the caller's key isn't the caller.
         const resolved = await resolveModelDefinition(
             model,
             eventType,
             c.env,
-            c.var.auth?.user?.id,
+            isOwnAgentRun(
+                c.var.auth?.user?.githubUsername,
+                c.var.auth?.agentRun,
+            )
+                ? c.var.auth?.user?.id
+                : undefined,
             options?.supportedEndpoint,
             (entry) =>
                 keyAllowsModel(

@@ -89,4 +89,85 @@ export const urlTools = [
             };
         },
     ],
+    [
+        "url_build",
+        "Build an absolute URL from scheme, host, optional port, path, query values (a string or an array of strings per key), and fragment. Components are encoded by the WHATWG URL parser; credentials are not accepted. Use url_parse to inspect the result.",
+        {
+            scheme: z.enum(["http", "https", "ws", "wss", "ftp", "ftps"]),
+            host: z
+                .string()
+                .min(1)
+                .max(253)
+                .describe(
+                    'Hostname or IP literal, without a port or scheme, such as "example.com" or "::1".',
+                ),
+            port: z.number().int().min(1).max(65535).optional(),
+            path: z.string().max(2048).optional(),
+            query: z
+                .record(
+                    z.string().max(256),
+                    z.union([z.string(), z.array(z.string())]),
+                )
+                .optional(),
+            fragment: z.string().max(2048).optional(),
+        },
+        ({ scheme, host, port, path, query, fragment }) => {
+            const value = host.trim();
+            if (
+                value === "" ||
+                value.includes("/") ||
+                value.includes("?") ||
+                value.includes("#")
+            )
+                throw new Error(
+                    "host must be a bare hostname or IP literal, without a path, query, fragment or credentials.",
+                );
+            const authority =
+                value.includes(":") && !value.startsWith("[")
+                    ? `[${value}]`
+                    : value;
+            let parsed;
+            try {
+                parsed = new URL(
+                    `${scheme}://${authority}${port === undefined ? "" : `:${port}`}/`,
+                );
+            } catch {
+                throw new Error(
+                    "scheme, host or port is not a valid URL authority.",
+                );
+            }
+            if (path !== undefined) {
+                const nextPath = path.startsWith("/") ? path : `/${path}`;
+                if (nextPath.startsWith("//"))
+                    throw new Error("path must not begin with //.");
+                parsed.pathname = nextPath;
+            }
+            if (query !== undefined) {
+                for (const [key, values] of Object.entries(query)) {
+                    for (const item of Array.isArray(values)
+                        ? values
+                        : [values])
+                        parsed.searchParams.append(key, item);
+                }
+            }
+            if (fragment !== undefined) parsed.hash = fragment;
+            return {
+                url: parsed.href,
+                scheme: parsed.protocol.replace(/:$/, ""),
+                host: parsed.hostname.replace(/^\[(.*)\]$/, "$1"),
+                port:
+                    parsed.port === ""
+                        ? Object.hasOwn(
+                              DEFAULT_PORTS,
+                              parsed.protocol.replace(/:$/, ""),
+                          )
+                            ? DEFAULT_PORTS[parsed.protocol.replace(/:$/, "")]
+                            : null
+                        : Number(parsed.port),
+                path: parsed.pathname,
+                query: parseQuery(parsed.search),
+                fragment: parsed.hash.replace(/^#/, ""),
+            };
+        },
+    ],
 ];

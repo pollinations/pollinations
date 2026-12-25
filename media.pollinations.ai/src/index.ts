@@ -351,7 +351,7 @@ const UploadResponseSchema = z.object({
     expiresAt: z
         .string()
         .describe(
-            "ISO-8601 time the file expires unless renewed. A GET of a file at least 15 days old restarts its 30 days. An upload made with a user-owned key can also be renewed in its last 15 days: POST /media/{id}/extend, or the dashboard's Media page.",
+            "ISO-8601 time the file expires unless renewed. A GET (without `download=1`) of a file at least 15 days old restarts its 30 days. An upload made with a user-owned key can also be renewed in its last 15 days: POST /media/{id}/extend, or the dashboard's Media page.",
         ),
     tags: z
         .array(z.string())

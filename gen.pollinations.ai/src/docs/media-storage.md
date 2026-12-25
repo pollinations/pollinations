@@ -19,7 +19,7 @@ Stored image, video, audio, and 3D files are linked through `Link: <https://medi
 
 Upload requires a secret (`sk_`) API key; retrieval is public. Each account can upload up to 100 files a minute; more return `429` with `Retry-After`. Multipart FormData and raw file uploads can reach 400 MiB through `media.pollinations.ai`. Base64 JSON uploads are limited to 25 MiB of decoded file data because they buffer the file in Worker memory; send larger files as multipart or a raw file body. Files use a 30-day lifecycle from upload or the latest refresh. Retrieving the file body refreshes that lifecycle only when the object is at least 15 days old; metadata and HEAD requests do not refresh it.
 
-The upload response includes `expiresAt`, the ISO-8601 time the file expires if nothing renews it. For a link that must last longer, such as one in a README, renew the file before then: fetch it once it is at least 15 days old, or, for an upload made with a user-owned key, use `POST /media/{id}/extend` or the dashboard's Media page in its last 15 days.
+The upload response includes `expiresAt`, the ISO-8601 time the file expires if nothing renews it. For a link that must last longer, such as one in a README, renew the file before then: fetch it (without `?download=1`) once it is at least 15 days old, or, for an upload made with a user-owned key, use `POST /media/{id}/extend` or the dashboard's Media page in its last 15 days.
 
 The three upload examples below read your secret key from `POLLINATIONS_API_KEY`.
 

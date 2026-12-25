@@ -671,27 +671,7 @@ describe("media.pollinations.ai", () => {
         }
     });
 
-    it("keeps the original expiry when an internal ID is reused", async () => {
-        const storage = new MediaUpload(createExecutionContext(), env);
-        const input = {
-            id: "e".repeat(64),
-            contentType: "image/png",
-            size: TINY_PNG.length,
-        };
-        const first = await storage.upload(
-            new Blob([TINY_PNG]).stream(),
-            input,
-        );
-        vi.setSystemTime(Date.now() + 60_000);
-        const second = await storage.upload(
-            new Blob([TINY_PNG]).stream(),
-            input,
-        );
-        vi.useRealTimers();
-        expect(second.expiresAt).toBe(first.expiresAt);
-    });
-
-    it("reuses a caller-provided internal ID without replacing its bytes", async () => {
+    it("reuses a caller-provided internal ID without replacing its bytes or expiry", async () => {
         const id = "d".repeat(64);
         const storage = new MediaUpload(createExecutionContext(), env);
         const input = {
@@ -704,11 +684,13 @@ describe("media.pollinations.ai", () => {
             new Blob([TINY_PNG]).stream(),
             input,
         );
+        await new Promise((resolve) => setTimeout(resolve, 5));
         const second = await storage.upload(
             new Blob([new Uint8Array(TINY_PNG.length)]).stream(),
             input,
         );
         expect(second.url).toBe(first.url);
+        expect(second.expiresAt).toBe(first.expiresAt);
         const stored = await storage.get(id);
         expect(stored).not.toBeNull();
         expect(new Uint8Array(await stored?.arrayBuffer())).toEqual(TINY_PNG);

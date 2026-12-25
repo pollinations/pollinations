@@ -2312,3 +2312,16 @@ test("World Bank still rejects missing rows when the response reports data", asy
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /World Bank rejected the request/);
 });
+
+test("crossref_work rejects a DOI URL with no DOI", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests++;
+        return Response.json({ message: { "total-results": 0, items: [] } });
+    });
+    const c = await client(t);
+    const result = await call(c, "crossref_work", { doi: "https://doi.org/" });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /not a valid DOI/);
+    assert.equal(requests, 0);
+});

@@ -110,7 +110,8 @@ export type McpBindingName =
     | "NEWS_MCP"
     | "RESEARCH_MCP"
     | "REPO_MCP"
-    | "VISUALS_MCP";
+    | "VISUALS_MCP"
+    | "DATA_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -364,6 +365,20 @@ export const MCP_SERVERS = [
             basis: "sandbox",
             description:
                 "Sandboxes bill per running second while active; paused sandboxes cost nothing. No additional MCP fee.",
+            rates: [],
+        },
+    },
+    {
+        id: "data",
+        alpha: true,
+        name: "Data Tools",
+        description:
+            "Validate and format JSON, query JSON by path, and convert between CSV and JSON.",
+        binding: "DATA_MCP",
+        priceMultiplier: 1,
+        billing: "downstream",
+        pricing: {
+            description: "Local JSON and CSV utilities. Free.",
             rates: [],
         },
     },

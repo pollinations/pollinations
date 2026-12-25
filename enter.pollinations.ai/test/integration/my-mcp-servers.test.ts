@@ -149,7 +149,7 @@ test.for([
     expect(server.state.requests).toHaveLength(0);
 });
 
-test("keeps saved servers out of public agents, however they are published", async ({
+test("keeps saved servers out of agents others can call, however they are shared", async ({
     accountToken,
 }) => {
     const db = drizzle(env.DB);
@@ -186,22 +186,27 @@ test("keeps saved servers out of public agents, however they are published", asy
             }),
         });
 
-    expect((await create("docs-public", "public", ["my/docs"])).status).toBe(
-        400,
-    );
+    for (const visibility of ["public", "unlisted"]) {
+        const shared = await create(`docs-${visibility}`, visibility, [
+            "my/docs",
+        ]);
+        expect(shared.status).toBe(400);
+    }
     const created = await create("docs-private", "private", ["my/docs"]);
     expect(created.status).toBe(200);
     const { id } = await created.json<{ id: string }>();
-    const published = await SELF.fetch(
-        `http://localhost:3000/api/account/my-models/${id}/update`,
-        {
-            method: "POST",
-            headers,
-            body: JSON.stringify({ visibility: "public" }),
-        },
-    );
-    expect(published.status).toBe(400);
-    expect(await published.text()).toContain("my/");
+    for (const visibility of ["public", "unlisted"]) {
+        const shared = await SELF.fetch(
+            `http://localhost:3000/api/account/my-models/${id}/update`,
+            {
+                method: "POST",
+                headers,
+                body: JSON.stringify({ visibility }),
+            },
+        );
+        expect(shared.status).toBe(400);
+        expect(await shared.text()).toContain("my/");
+    }
 
     // A queued publication counts as public too.
     const plain = await create("docs-plain", "private", []);

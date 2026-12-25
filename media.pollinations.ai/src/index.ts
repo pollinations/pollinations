@@ -907,9 +907,11 @@ api.post(
                 const body = parsedBody.data;
                 requestedId = body.id;
 
-                const base64Data = body.data.includes(",")
-                    ? body.data.split(",")[1]
-                    : body.data;
+                const commaIndex = body.data.indexOf(",");
+                const base64Data =
+                    commaIndex >= 0
+                        ? body.data.slice(commaIndex + 1)
+                        : body.data;
                 contentType =
                     body.contentType ||
                     body.data.match(/^data:(image\/[^;,]+)/i)?.[1] ||

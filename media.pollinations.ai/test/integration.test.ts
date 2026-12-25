@@ -2342,6 +2342,21 @@ describe("media.pollinations.ai", () => {
         );
         expect(badBase64.status).toBe(400);
 
+        const extraComma = await SELF.fetch(
+            "https://media.pollinations.ai/upload",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    data: `data:image/png;base64,${btoa(String.fromCharCode(...TINY_PNG))},AAAA`,
+                }),
+            },
+        );
+        expect(extraComma.status).toBe(400);
+
         const badJson = await SELF.fetch(
             "https://media.pollinations.ai/upload",
             {

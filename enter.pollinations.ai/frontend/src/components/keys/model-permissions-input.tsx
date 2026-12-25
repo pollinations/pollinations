@@ -49,7 +49,9 @@ export function ModelPermissionsInput({
                                     ? `${CATEGORY_LABELS[category]}, included with Text`
                                     : undefined
                             }
-                            className={locked ? "cursor-not-allowed" : undefined}
+                            className={
+                                locked ? "cursor-not-allowed" : undefined
+                            }
                             onClick={
                                 locked
                                     ? undefined

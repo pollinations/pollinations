@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "✍️",
+    "name": "Geppetto AI",
+    "url": "https://geppetto.pollinations.app",
+    "description": "Geppetto AI turns one character idea into a polished RP companion card with intro scene, creator notes and image prompt. Visitors sign in with Pollinations and spend their own credits.",
+    "language": "en",
+    "category": "writing",
+    "platform": "web",
+    "githubUsername": "LinaLeena",
+    "githubUserId": "62527397",
+    "repositoryUrl": "https://github.com/LinaLeena/geppetto-ai",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24196",
+    "approvedDate": "2026-12-25",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/4b1e4463-12e4-4ba5-9da6-2f302d0e8861"
+  },
+  {
     "emoji": "🎮",
     "name": "Gamelon Quest – Star Monsters",
     "url": "https://gamelon-quest.gamelon.workers.dev",

@@ -297,6 +297,10 @@ export const SUPPORTERS = [
         url: "https://www.runpod.io/",
     },
     {
+        name: "Runware",
+        url: "https://runware.ai/",
+    },
+    {
         name: "Sandflow",
         url: "https://sandflow.ai/",
     },

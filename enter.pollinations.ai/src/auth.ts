@@ -13,7 +13,6 @@ import { ACCOUNT_RESTRICTED_MESSAGE, isUserBanned } from "@shared/auth/ban.ts";
 import * as betterAuthSchema from "@shared/db/better-auth.ts";
 import {
     account as accountTable,
-    session as sessionTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import {
@@ -65,10 +64,6 @@ function isDatabaseError(value: unknown): boolean {
 }
 
 const DELETE_ACCOUNT_FRESH_SESSION_MS = 10 * 60 * 1000;
-
-function isVerifiedGoogleSession(session: Record<string, unknown> | undefined) {
-    return session?.googleVerified === true && !session.impersonatedBy;
-}
 
 export function createAuth(
     env: Cloudflare.Env,
@@ -174,13 +169,6 @@ export function createAuth(
             // Confirm the existing session before signing in to a dashboard.
             shouldRedirect: () => true,
         },
-        // The registered OAuth clients are internal. A GitHub session can
-        // still use the public product, but cannot continue to these apps.
-        postLogin: {
-            page: "/app/sign-in",
-            consentReferenceId: () => undefined,
-            shouldRedirect: ({ session }) => !isVerifiedGoogleSession(session),
-        },
         allowPublicClientPrelogin: true,
         // Only trusted internal dashboard clients are registered, so
         // consent is skipped. Explicit consent requests fail closed here.
@@ -192,29 +180,14 @@ export function createAuth(
         // Apps recheck UserInfo throughout their 12-hour session; no refresh grant.
         accessTokenExpiresIn: 43_200,
         disableJwtPlugin: true,
-        customUserInfoClaims: async ({ user, jwt }) => {
+        customUserInfoClaims: ({ user, jwt }) => {
             const admin =
                 typeof user.role === "string" &&
                 user.role.split(",").some((role) => role.trim() === "admin");
-            if (user.banned || !admin || typeof jwt.sid !== "string")
-                return { role: "user" };
-            // Also covers access tokens issued before the Google requirement.
-            // Check the session that issued this token, never the user's other logins.
-            const session = await db
-                .select({
-                    googleVerified: sessionTable.googleVerified,
-                    impersonatedBy: sessionTable.impersonatedBy,
-                })
-                .from(sessionTable)
-                .where(
-                    and(
-                        eq(sessionTable.id, jwt.sid),
-                        eq(sessionTable.userId, user.id),
-                    ),
-                )
-                .get();
+            // Any sign-in method works; the role decides. Better Auth rejects a
+            // token whose session expired, and sign-out clears its sid.
             return {
-                role: isVerifiedGoogleSession(session) ? "admin" : "user",
+                role: admin && typeof jwt.sid === "string" ? "admin" : "user",
             };
         },
     });

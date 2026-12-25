@@ -6,7 +6,6 @@ DESCRIPTION >
     outer node pivots back to the original column schema.
 
 TOKEN tinybird_kpi_read READ
-TOKEN tinybird_read READ
 
 NODE grouped_by_byop
 SQL >

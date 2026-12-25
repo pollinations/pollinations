@@ -2,7 +2,6 @@ DESCRIPTION >
     Daily revenue from Stripe payments (checkout.session.completed events)
 
 TOKEN tinybird_kpi_read READ
-TOKEN tinybird_read READ
 
 NODE daily_stripe_revenue_node
 SQL >

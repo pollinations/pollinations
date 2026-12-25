@@ -146,14 +146,14 @@ describe("long-context cost variants", () => {
         ).toBe("long_context");
     });
 
-    it("Qwen uses OpenRouter's inclusive 256K boundary", () => {
+    it("Qwen3.7 Plus uses Alibaba's exclusive 256K boundary and its fallback OpenRouter's inclusive one", () => {
         expect(
             bill("qwen/qwen3.7-plus", {
-                promptTextTokens: 255_999,
+                promptTextTokens: 256_000,
             }).costVariant,
         ).toBeUndefined();
         expect(
-            bill("qwen/qwen3.7-plus", {
+            bill("qwen/qwen3.7-plus:openrouter:alibaba", {
                 promptTextTokens: 256_000,
             }).costVariant,
         ).toBe("long_context");
@@ -269,6 +269,28 @@ describe("long-context cost variants", () => {
             expect(
                 bill("qwen/qwen3.7-flash", { promptTextTokens }).costVariant,
             ).toBe(expectedVariant);
+        },
+    );
+
+    it.each([
+        [256_000, false, undefined, 0.064],
+        [256_000, true, "explicit_cache", 0.032],
+        [256_001, false, "long_context", 0.192],
+        [256_001, true, "long_context_explicit_cache", 0.096],
+    ] as const)(
+        "Qwen3.7 Plus bills %s cached tokens (explicit: %s) from the %s sheet",
+        (promptCachedTokens, hasExplicitCacheHit, variant, rate) => {
+            const billing = fallbackBill(
+                "qwen/qwen3.7-plus",
+                "qwen/qwen3.7-plus",
+                { promptCachedTokens },
+                { hasExplicitCacheHit },
+            );
+            expect(billing.costVariant).toBe(variant);
+            expect(billing.price.totalPrice).toBeCloseTo(
+                (promptCachedTokens * rate) / 1e6,
+                7,
+            );
         },
     );
 
@@ -459,13 +481,13 @@ describe("long-context cost variants", () => {
     it("Qwen applies its advertised long-context sheet", () => {
         expect(
             bill("qwen/qwen3.7-plus", {
-                promptTextTokens: 256_000,
+                promptTextTokens: 256_001,
             }).priceDefinition,
         ).toMatchObject({
-            promptTextTokens: (0.6608 / 1e6) * 1.055,
-            promptCachedTokens: (0.1328 / 1e6) * 1.055,
-            promptCacheWriteTokens: (0.8256 / 1e6) * 1.055,
-            completionTextTokens: (2.6408 / 1e6) * 1.055,
+            promptTextTokens: 0.96 / 1e6,
+            promptCachedTokens: 0.192 / 1e6,
+            promptCacheWriteTokens: 1.2 / 1e6,
+            completionTextTokens: 3.84 / 1e6,
         });
     });
 
@@ -557,21 +579,21 @@ describe("request-mode cost variants", () => {
 });
 
 describe("resolution cost variants", () => {
-    it("FLUX.3 quotes both launch and list prices at the cutoff in the same warm registry", () => {
-        const model = "black-forest-labs/flux-3-image";
+    it("FLUX 3.1 quotes both launch and list prices at the cutoff in the same warm registry", () => {
+        const model = "black-forest-labs/flux-3-1-image";
         const definition = getRegistryModelDefinition(model);
-        const cutoff = Date.parse("2026-10-08T15:00:00Z");
+        const cutoff = Date.parse("2027-01-01T00:00:00Z");
         const now = vi.spyOn(Date, "now");
         try {
             for (const [time, oneK, twoK] of [
-                [cutoff - 1, 0.024, 0.05],
-                [cutoff, 0.048, 0.1],
-                [cutoff + 1, 0.048, 0.1],
+                [cutoff - 1, 0.01125, 0.03],
+                [cutoff, 0.015, 0.04],
+                [cutoff + 1, 0.015, 0.04],
             ]) {
                 now.mockReturnValue(time);
                 const info = modelInfoFromDefinition(model, definition);
                 expect(Number(info.pricing.completionImageTokens)).toBeCloseTo(
-                    oneK * 1.055,
+                    oneK,
                     10,
                 );
                 expect(
@@ -579,7 +601,7 @@ describe("resolution cost variants", () => {
                         info.pricing_variants?.find(({ name }) => name === "2k")
                             ?.pricing.completionImageTokens,
                     ),
-                ).toBeCloseTo(twoK * 1.055, 10);
+                ).toBeCloseTo(twoK, 10);
                 for (const [resolution, cost] of [
                     ["1k", oneK],
                     ["2k", twoK],
@@ -589,14 +611,8 @@ describe("resolution cost variants", () => {
                         { completionImageTokens: 1 },
                         { resolution },
                     );
-                    expect(billing.cost.totalCost).toBeCloseTo(
-                        cost * 1.055,
-                        10,
-                    );
-                    expect(billing.price.totalPrice).toBeCloseTo(
-                        cost * 1.055,
-                        10,
-                    );
+                    expect(billing.cost.totalCost).toBeCloseTo(cost, 10);
+                    expect(billing.price.totalPrice).toBeCloseTo(cost, 10);
                     // In-flight requests settle the actual provider receipt,
                     // even when it differs from the catalog's current quote.
                     const receipt = bill(
@@ -604,17 +620,11 @@ describe("resolution cost variants", () => {
                         { completionImageTokens: 1 },
                         {
                             resolution,
-                            providerBilling: { units: 0.024, unitCost: 1.055 },
+                            providerBilling: { units: 0.012, unitCost: 1 },
                         },
                     );
-                    expect(receipt.cost.totalCost).toBeCloseTo(
-                        0.024 * 1.055,
-                        10,
-                    );
-                    expect(receipt.price.totalPrice).toBeCloseTo(
-                        0.024 * 1.055,
-                        10,
-                    );
+                    expect(receipt.cost.totalCost).toBeCloseTo(0.012, 10);
+                    expect(receipt.price.totalPrice).toBeCloseTo(0.012, 10);
                 }
             }
         } finally {

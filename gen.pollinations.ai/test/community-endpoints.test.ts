@@ -5970,14 +5970,12 @@ fixtureTest(
         const allNames = allModels.map((model) => model.name);
 
         expect(allNames).toEqual(openaiModels.data.map((model) => model.id));
-        // Decision models also answer on chat endpoints, so the text list
+        // Decision and safety models are tracked as text, so the text list
         // keeps them.
         expect(textModels.map((model) => model.name)).toEqual(
             allModels
-                .filter(
-                    (model) =>
-                        model.category === "text" ||
-                        model.category === "decision",
+                .filter((model) =>
+                    ["text", "decision", "safety"].includes(model.category),
                 )
                 .map((model) => model.name),
         );
@@ -5995,6 +5993,7 @@ fixtureTest(
             "audio",
             "realtime",
             "embedding",
+            "safety",
         ];
         expect([
             ...new Set(officialModels.map((model) => model.category)),
@@ -6012,6 +6011,7 @@ fixtureTest(
             audio: DEFAULT_AUDIO_MODEL,
             realtime: DEFAULT_REALTIME_MODEL,
             embedding: DEFAULT_EMBEDDING_MODEL,
+            safety: "qwen/qwen3guard-gen-8b",
         };
         for (const category of categoryOrder) {
             const models = officialModels.filter(
@@ -11504,6 +11504,57 @@ fixtureTest(
             fallbackHostname,
             primaryHostname,
         ]);
+    },
+);
+
+fixtureTest(
+    "never sends a transparent request to an opaque public fallback",
+    async ({ apiKey }) => {
+        const owner = `transparent-${crypto.randomUUID().slice(0, 8)}`;
+        const model = communityModelId(owner, "cutout");
+        await insertCommunityEndpoints({
+            id: `endpoint-${crypto.randomUUID()}`,
+            ownerUserId: await createTestUser({
+                githubId: nextAllowedGithubId(),
+                githubUsername: owner,
+            }),
+            visibility: "public" as const,
+            name: "cutout",
+            modality: "image",
+            baseUrl: `https://${owner}.example.com/v1`,
+            upstreamModel: "cutout",
+            bearerTokenCiphertext: await encryptSecret(
+                "sk_image_upstream",
+                env.BETTER_AUTH_SECRET,
+            ),
+            completionImagePrice: 1,
+            fallbacks: ["flux"],
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+        const { fallbackEntries } = await resolveModelDefinition(
+            model,
+            "generate.image",
+            env,
+        );
+        expect(fallbackEntries).toHaveLength(1);
+
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input, init) =>
+                isBillingFetch(new Request(input, init))
+                    ? Response.json({ data: [] })
+                    : Response.json({ error: "down" }, { status: 503 }),
+            ),
+        );
+        const response = await fetchGen(
+            `https://gen.pollinations.ai/image/cutout?model=${encodeURIComponent(model)}&transparent=true`,
+            { headers: { Authorization: `Bearer ${apiKey}` } },
+        );
+        // Only the publisher's own failure answers; Flux was never tried.
+        const error = await response.text();
+        expect(error).toContain("Community image endpoint responded 503");
+        expect(error).not.toContain("flux");
     },
 );
 

@@ -32,7 +32,8 @@ import {
  * `endpoint` is the generation endpoint being called. Decision models also
  * answer on chat endpoints, where `text` still allows them; only
  * `/alpha/decisions` needs `decision`. Catalog listings pass no endpoint and
- * show each model under its own category only.
+ * show each decision model under its own category only. `text` allows safety
+ * models everywhere: they were text models when existing keys were created.
  */
 export function keyAllowsModel(
     models: readonly string[] | null | undefined,
@@ -42,9 +43,10 @@ export function keyAllowsModel(
 ): boolean {
     if (!models) return true;
     const categories =
-        category === "decision" &&
-        endpoint !== undefined &&
-        endpoint !== "/alpha/decisions"
+        category === "safety" ||
+        (category === "decision" &&
+            endpoint !== undefined &&
+            endpoint !== "/alpha/decisions")
             ? [category, "text"]
             : [category];
     return [...categories, id, ...aliases].some((value) =>
@@ -100,7 +102,11 @@ export async function keyAllowsModelPermissions(
         ownerUserId,
     });
     return [...permissions].every(([value, model]) =>
-        model ? keyAllowsModel(models, value, model) : models.includes(value),
+        keyAllowsModel(
+            models,
+            value,
+            model ?? { category: value as Category, aliases: [] },
+        ),
     );
 }
 

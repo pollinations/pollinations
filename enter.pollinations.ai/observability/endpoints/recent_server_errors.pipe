@@ -1,4 +1,3 @@
-TOKEN tinybird_read READ
 
 DESCRIPTION >
 Recent actionable server-side failures from the rolling Tinybird error_event datasource.

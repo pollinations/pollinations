@@ -181,7 +181,8 @@ export function compactCard(key, incident, options) {
         if (impact.length) details.push(impact.join(" · "));
         if (timeline.length)
             details.push("", "**5-minute history**", modelHistory(incident));
-        else details.push("Waiting for the first sample");
+        else if (!incident.retired)
+            details.push("Waiting for the first sample");
     } else if (kind === "D1_PRESSURE" || kind === "EARLY_ERRORS") {
         const burst = kind === "EARLY_ERRORS" ? info : info.burst;
         const database =
@@ -317,14 +318,16 @@ export function compactCard(key, incident, options) {
         );
     } else return renderCard(key, incident, options);
     const label = closed
-        ? "Recovered"
+        ? (incident.retired ?? "Recovered")
         : modelStatus === "⚪"
           ? "Awaiting data"
           : severe
             ? "Failing"
             : "Degraded";
     const color = closed
-        ? 0x639922
+        ? incident.retired
+            ? NEUTRAL
+            : 0x639922
         : severe
           ? COLOR.EARLY_ERRORS
           : modelStatus === "⚪"

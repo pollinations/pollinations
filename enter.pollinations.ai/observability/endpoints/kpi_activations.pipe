@@ -5,7 +5,6 @@ DESCRIPTION >
     generation_event_v2.
 
 TOKEN tinybird_kpi_read READ
-TOKEN tinybird_read READ
 
 NODE registrations
 SQL >

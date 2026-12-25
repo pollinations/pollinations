@@ -40,6 +40,7 @@ jobs:
       deployment: false
     runs-on: ubuntu-latest
     permissions:
+      id-token: write
       issues: write
       pull-requests: write
       contents: read
@@ -52,11 +53,12 @@ jobs:
 
       - name: Generate Pollinations AI Token
         id: pollinations-ai
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ secrets.POLLY_BOT_APP_ID }}
-          private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
-          owner: pollinations
+          client-id: ${{ vars.POLLINATIONS_APP_CLIENT_ID }}
+          permission-issues: write
+          permission-organization-projects: write
+          permission-pull-requests: write
 
       # Needs only GitHub, so it runs even when classification cannot.
       - name: Assign the PR author

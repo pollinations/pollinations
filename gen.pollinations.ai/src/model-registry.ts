@@ -17,6 +17,7 @@ import {
     getRegistryModelDefinition,
     isVisibleModelDefinition,
     type ModelDefinition,
+    resolveModelName,
 } from "@shared/registry/registry.ts";
 import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
 import { DEFAULT_DECISION_MODEL } from "@shared/schemas/decisions.ts";
@@ -33,6 +34,7 @@ import {
 } from "./community-models.ts";
 import { linkFallbackEntries } from "./fallback.ts";
 import { mediaPromptRoute } from "./media/prompt-route.ts";
+import { DEFAULT_MODERATION_MODEL } from "./schemas/moderations.ts";
 
 const RETIRED_QWEN_THINKING_IDS = new Set([
     "qwen/qwen3-vl-235b-a22b-thinking",
@@ -106,6 +108,7 @@ const CATEGORY_ORDER: Record<Category, number> = {
     audio: 5,
     realtime: 6,
     embedding: 7,
+    safety: 8,
 };
 const DEFAULT_MODEL_BY_CATEGORY: Partial<Record<Category, string>> = {
     text: DEFAULT_TEXT_MODEL,
@@ -115,6 +118,7 @@ const DEFAULT_MODEL_BY_CATEGORY: Partial<Record<Category, string>> = {
     audio: DEFAULT_AUDIO_MODEL,
     realtime: DEFAULT_REALTIME_MODEL,
     embedding: DEFAULT_EMBEDDING_MODEL,
+    safety: resolveModelName(DEFAULT_MODERATION_MODEL),
 };
 
 export type GenerationModelEntry = {
@@ -155,14 +159,16 @@ function eventTypeForCategory(category: Category): EventType {
     if (category === "audio") return "generate.audio";
     if (category === "embedding") return "generate.embedding";
     if (category === "realtime") return "generate.realtime";
-    // Decision models are billed, cached and tracked as text, the way video
-    // shares image events.
-    if (category === "text" || category === "decision") return "generate.text";
+    // Decision and safety models are billed, cached and tracked as text, the
+    // way video shares image events.
+    if (["text", "decision", "safety"].includes(category)) {
+        return "generate.text";
+    }
     return "generate.image";
 }
 
 function supportedEndpointsForCategory(category: Category): string[] {
-    if (category === "text" || category === "decision") {
+    if (eventTypeForCategory(category) === "generate.text") {
         return TEXT_MODEL_ENDPOINTS;
     }
     if (category === "audio") return ["/audio/{text}", "/v1/audio/speech"];

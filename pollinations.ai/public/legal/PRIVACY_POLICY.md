@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 2026-12-23**
+**Last updated: 2026-12-25**
 
 ## 1) Scope & Roles
 
@@ -91,7 +91,7 @@ Community providers may process data in other countries. Before sending personal
 * **Website and dashboard analytics:** We keep page views and referral information described in §7 for 24 months to understand how people find and use the service.
 * **Quest and reward records:** reward ledger records follow the retention periods for account balances and accounting records where needed for balance, audit, fraud, and dispute purposes. Synced public GitHub quest issue records are retained while needed to display, process, and audit quest rewards.
 * **Generated response caches (text, image, audio, video):** typically up to 30 days, plus any downstream public/browser caches.
-* **Voice recordings and cloned speech:** we do not keep a voice for reuse. A recording you upload to media.pollinations.ai and the speech we generate follow the retention periods for uploaded files and generated responses. Providers may keep request data under their own terms.
+* **Voice recordings and cloned speech:** we do not keep a voice for reuse. We cache the speech we generate like other generated responses, for the period above. A recording you upload to media.pollinations.ai follows the retention period for uploaded files. Providers may keep request data under their own terms.
 * **Personal media library:** Recent generation records have a 30-day retention period. Extending an eligible file renews its storage for 30 days and keeps it available in your list. Opening the dashboard table does not renew files. Qualifying reads of a public file can also refresh its storage. Removing a generated file from your list creates a removal record (account, app and file IDs) with a 90-day retention period, so the file stays hidden for as long as its earlier extension can last. On account deletion, access to the private list ends, upload and extension associations are removed, and recent generation and removal records expire on their normal schedule. Shared files and downstream caches may remain available through existing links.
 * **Community providers:** each provider sets its own retention policy. Review it before sending sensitive content.
 * **Uploaded media files (media.pollinations.ai):** a 30-day lifecycle applies from upload or the latest refresh. Retrieving the file body refreshes the lifecycle only when the file is at least 15 days old, so actively accessed uploads can remain longer. Uploads made with your account are listed in your Media library with their file names, so you can search and delete them. When you delete your account, we queue the files you uploaded for deletion. Removing a generated file from your library hides it from your list; the shared file stays until it expires.

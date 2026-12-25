@@ -33,27 +33,37 @@ function countImages(items: unknown[], imageType: string): number {
  * Coding agents resend every image they have read, so otherwise every later
  * request fails, their own compaction included.
  *
- * Items from `newestFrom` on are never touched: when they alone exceed the
- * limit, the items come back unchanged for the caller to reject.
+ * Images go in blocks of a fifth of the limit, at most 10: each cut changes
+ * the prompt's start and so misses the provider's prompt cache, and a block
+ * keeps the cut in place for the next few images.
+ *
+ * Items from `newestFrom` on are the new turn. Its images are dropped only
+ * with `trimNewest`, and then no more of them than the limit requires.
  */
 export function omitOldestImages<T>(
     items: T[],
     maxImages: number,
-    types: { image: string; text: string },
-    newestFrom = items.length,
+    options: {
+        image: string;
+        text: string;
+        newestFrom: number;
+        trimNewest?: boolean;
+    },
 ): T[] {
-    const excess = countImages(items, types.image) - maxImages;
-    if (
-        excess <= 0 ||
-        excess > countImages(items.slice(0, newestFrom), types.image)
-    )
-        return items;
+    const excess = countImages(items, options.image) - maxImages;
+    if (excess <= 0) return items;
+    const block = Math.min(10, Math.ceil(maxImages / 5));
+    const old = countImages(items.slice(0, options.newestFrom), options.image);
+    const omitted = Math.max(
+        Math.min(Math.ceil(excess / block) * block, old),
+        options.trimNewest ? excess : 0,
+    );
     let seen = 0;
-    return mapImages(items, types.image, (image) => {
-        if (seen++ >= excess) return image;
+    return mapImages(items, options.image, (image) => {
+        if (seen++ >= omitted) return image;
         const { cache_control, prompt_cache_breakpoint } = image;
         return {
-            type: types.text,
+            type: options.text,
             text: `[image omitted: over the ${maxImages}-image limit]`,
             ...(cache_control != null && { cache_control }),
             ...(prompt_cache_breakpoint != null && { prompt_cache_breakpoint }),

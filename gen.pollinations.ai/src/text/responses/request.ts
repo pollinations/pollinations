@@ -64,7 +64,8 @@ function isModelOutput(item: unknown): boolean {
 
 /**
  * Keeps a resent conversation within the model's image limit. Everything after
- * the last model output is new input, which is never dropped.
+ * the last model output is new input, which is never dropped: if it exceeds
+ * the limit by itself, the request is still over it and gets rejected.
  */
 export function limitInputImages<T extends { input?: unknown }>(
     request: T,
@@ -74,12 +75,11 @@ export function limitInputImages<T extends { input?: unknown }>(
         return request;
     return {
         ...request,
-        input: omitOldestImages(
-            request.input,
-            maxImages,
-            { image: "input_image", text: "input_text" },
-            request.input.findLastIndex(isModelOutput) + 1,
-        ),
+        input: omitOldestImages(request.input, maxImages, {
+            image: "input_image",
+            text: "input_text",
+            newestFrom: request.input.findLastIndex(isModelOutput) + 1,
+        }),
     };
 }
 

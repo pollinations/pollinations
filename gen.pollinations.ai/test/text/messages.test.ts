@@ -17,6 +17,7 @@ import {
     toolUseInput,
 } from "@/text/messages/translate.ts";
 import { responsesToChatCompletion } from "@/text/responses/chatResponse.ts";
+import { limitInputImages } from "@/text/responses/request.ts";
 import worker from "../../src/index.ts";
 import { createMessagesRoutes } from "../../src/routes/messages.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
@@ -1600,14 +1601,52 @@ describe("POST /v1/messages", () => {
             caller.key,
         );
         expect(response.status, text).toBe(200);
-        // The two oldest become notes; the newest `limit` stay, in order.
+        // Two over the limit drops one block of the oldest; the rest stay.
+        const dropped = Math.ceil(limit / 5);
         const sent = JSON.stringify(providerBodies[0].messages);
         const note = `[image omitted: over the ${limit}-image limit]`;
-        expect(sent.split(note)).toHaveLength(3);
+        expect(sent.split(note)).toHaveLength(dropped + 1);
         expect(sent.match(/data:image\/png;base64,\d+/g)).toEqual(
             Array.from(
-                { length: limit },
-                (_, n) => `data:image/png;base64,${n + 2}`,
+                { length: limit + 2 - dropped },
+                (_, n) => `data:image/png;base64,${n + dropped}`,
+            ),
+        );
+    });
+
+    it.each([
+        // One old image cannot fill a block, so the new turn stays whole.
+        ["keeps the newest turn whole when it fits", 1, 10, 1],
+        ["trims a newest turn over the limit to the limit", 1, 12, 3],
+    ])("%s", (_, old, fresh, dropped) => {
+        const images = (from: number, count: number) => ({
+            role: "user" as const,
+            content: Array.from({ length: count }, (_, n) => ({
+                type: "image" as const,
+                source: {
+                    type: "base64" as const,
+                    media_type: "image/png",
+                    data: `${from + n}`,
+                },
+            })),
+        });
+        const chat = messagesToChatRequest(
+            {
+                model,
+                max_tokens: 32,
+                messages: [
+                    images(0, old),
+                    { role: "assistant", content: "Seen." },
+                    images(old, fresh),
+                ],
+            },
+            10,
+        );
+        const kept = JSON.stringify(chat.messages).match(/base64,\d+/g);
+        expect(kept).toEqual(
+            Array.from(
+                { length: old + fresh - dropped },
+                (_, n) => `base64,${n + dropped}`,
             ),
         );
     });
@@ -1685,9 +1724,26 @@ describe("POST /v1/messages", () => {
         ])("replaces the oldest images in %s", async (_, history) => {
             const result = await send([...history, user(ask)]);
             expect(result.status, result.text).toBe(200);
-            expect(result.images).toEqual(range(2, limit + 2));
-            expect(result.notes).toBe(2);
+            expect(result.images).toEqual(range(10, limit + 2));
+            expect(result.notes).toBe(10);
         });
+
+        it.each([
+            [1, 10],
+            [10, 10],
+            [11, 20],
+        ])(
+            "moves the cut once per block: %i over drops %i",
+            (over, dropped) => {
+                const { input } = limitInputImages(
+                    { input: toolImages(limit + over) },
+                    limit,
+                );
+                expect(JSON.stringify(input).match(/base64,\d+/g)).toEqual(
+                    range(dropped, limit + over).map((n) => `base64,${n}`),
+                );
+            },
+        );
 
         it("makes room for every image in the newest turn", async () => {
             const newest = range(100, 100 + limit).map(image);
@@ -1713,17 +1769,17 @@ describe("POST /v1/messages", () => {
                 user(image(limit), ask),
             ]);
             expect(result.status, result.text).toBe(200);
-            expect(result.images).toEqual(range(1, limit + 1));
+            expect(result.images).toEqual(range(10, limit + 1));
         });
 
         it("sets aside credit only for the images it sends", async () => {
-            // At most $0.0615 an image: 50 fit in $4, 100 do not.
+            // At most $0.0615 an image: 41 fit in $3, 50 do not.
             const result = await send(
-                [...toolImages(limit * 2), reply, user(ask)],
-                4,
+                [...toolImages(limit + 1), reply, user(ask)],
+                3,
             );
             expect(result.status, result.text).toBe(200);
-            expect(result.images).toEqual(range(limit, limit * 2));
+            expect(result.images).toEqual(range(10, limit + 1));
         });
 
         it("rejects a newest turn that alone exceeds the limit", async () => {

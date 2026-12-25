@@ -310,6 +310,11 @@ export function messagesToChatRequest(
             ...omitOldestImages(request.messages, maxImages, {
                 image: "image",
                 text: "text",
+                newestFrom:
+                    request.messages.findLastIndex(
+                        ({ role }) => role === "assistant",
+                    ) + 1,
+                trimNewest: true,
             }).flatMap(chatMessages),
         ],
         // Claude Code checks a model with max_tokens 1 (start-up, /model, key

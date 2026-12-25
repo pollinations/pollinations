@@ -14,7 +14,7 @@ This is different from hosting your own OpenAI-compatible model endpoint. It is 
 
 <p align="left"><img src="https://media.pollinations.ai/f5329a86-5beb-4746-8cee-f67aaa86f4ab" alt="Create agent dialog for a prompt agent with a base model and Exa Search MCP" width="560"></p>
 
-A linked GitHub username is required to create an agent. Private agents are visible and callable only by their owner. Public listings require [community publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml). A new agent becomes callable within about two minutes; until then, requests for it return `400 Invalid model`.
+A linked GitHub username is required to create an agent. Private agents are visible and callable only by their owner. Unlisted agents are callable by anyone who knows their id but stay out of `/models`; callers pay for the agent's model, tools and any selected safety checks. IDs are easy to guess, so keep confidential prompts private. Public listings require [community publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml). A new agent becomes callable within about two minutes; until then, requests for it return `400 Invalid model`.
 
 ## Prompt agent configuration
 
@@ -25,9 +25,9 @@ An agent combines catalog fields with its runtime configuration:
 | `name` | Yes | Callable model name used in `<github-username>/<name>`. |
 | `title` | Yes | Display title shown in the model catalog. |
 | `description` | No | Catalog description. |
-| `visibility` | No | `private` by default, or `public` with publisher access. |
+| `visibility` | No | `private` by default, `unlisted`, or `public` with publisher access. |
 | `systemPrompt` | Yes | Instructions for the agent, from 1 to 8,000 characters. |
-| `baseModel` | Yes | A text model ID from [`GET /v1/models`](https://gen.pollinations.ai/v1/models). |
+| `baseModel` | Yes | A text model ID from [`GET /v1/models`](https://gen.pollinations.ai/v1/models). An `unlisted` or `public` agent cannot use your own `private` model. |
 | `mcpServers` | No | Server `id` values from the live [`GET /mcp`](https://gen.pollinations.ai/mcp) catalog. Read each server's description and pricing before enabling it. |
 
 Example `agent.json`:

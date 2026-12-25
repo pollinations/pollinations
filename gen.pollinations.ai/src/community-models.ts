@@ -277,11 +277,11 @@ async function queryCommunityModelRegistryEntries(
                 };
             }
         }
-        // The stored public configuration survives Private, but private calls
-        // are free. Fallback linking compares prices, so a private model only
-        // reaches free targets.
+        // The stored public configuration survives unpublishing, but nonpublic
+        // calls are free. Fallback linking compares prices, so a nonpublic
+        // model only reaches free targets.
         const runtimeEndpoint =
-            effectiveVisibility === "private"
+            effectiveVisibility !== "public"
                 ? {
                       ...communityEndpoint,
                       paidOnly: false,
@@ -313,7 +313,7 @@ async function queryCommunityModelRegistryEntries(
         const pendingPayload = proxyState?.pending?.payload ?? null;
         if (
             proxyState?.pending &&
-            row.visibility === "public" &&
+            row.visibility !== "private" &&
             pendingPayload
         ) {
             const pendingDefinition = communityModelDefinition({

@@ -97,6 +97,7 @@ for (const modern of [false, true])
                 "levenshtein",
                 "transform_encoding",
                 "text_stats",
+                "text_slugify",
                 "time_math",
             ].sort(),
         );
@@ -3505,6 +3506,41 @@ test("text stats counts characters, words, lines and sentences", async (t) => {
         ).isError,
         true,
     );
+});
+
+test("text_slugify lowercases, strips diacritics and bounds the result", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "text_slugify", { text: "Héllo, Wörld!" }),
+        { slug: "hello-world", length: 11 },
+    );
+    assert.deepEqual(await call(client, "text_slugify", { text: "  A  B  " }), {
+        slug: "a-b",
+        length: 3,
+    });
+    assert.deepEqual(
+        await call(client, "text_slugify", { text: "日本語 テスト" }),
+        { slug: "日本語-テスト", length: 7 },
+    );
+    assert.deepEqual(
+        await call(client, "text_slugify", {
+            text: "hello world",
+            maxLength: 5,
+        }),
+        { slug: "hello", length: 5 },
+    );
+    for (const args of [
+        { text: "!!!" },
+        { text: "", maxLength: 5 },
+        { text: "abc", maxLength: 0 },
+        { text: "abc", maxLength: 201 },
+    ])
+        assert.equal(
+            (await client.callTool({ name: "text_slugify", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
 });
 
 test("text stats counts Unicode line separators and NEL whitespace", async (t) => {

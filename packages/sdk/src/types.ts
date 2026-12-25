@@ -992,8 +992,8 @@ export interface NoulQuestion {
     instructions: DecisionContent;
     /** Optional descriptions of what true and false mean */
     criteria?: {
-        true?: DecisionContent;
-        false?: DecisionContent;
+        true?: DecisionContent | null;
+        false?: DecisionContent | null;
     };
 }
 

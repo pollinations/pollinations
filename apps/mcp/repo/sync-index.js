@@ -262,11 +262,28 @@ export function renderGithubItem(item) {
     };
 }
 
+const GITHUB_API_ORIGIN = "https://api.github.com";
+
+// Extract the next-page path from GitHub's Link header, keeping only
+// api.github.com URLs so GITHUB_TOKEN is never forwarded elsewhere.
+function nextGithubPage(linkHeader) {
+    if (!linkHeader) return null;
+    const match = linkHeader.match(/<([^>]+)>;\s*rel="next"/i);
+    if (!match) return null;
+    const url = new URL(match[1]);
+    if (url.origin !== GITHUB_API_ORIGIN) {
+        throw new Error(
+            `GitHub Link header used unexpected origin: ${url.origin}`,
+        );
+    }
+    return `${url.pathname}${url.search}`;
+}
+
 // GitHub REST read with the same backoff as the AI Search calls; waits out a
 // primary rate limit that ends within a quarter of an hour.
 async function githubApi(path, fetcher) {
     for (let attempt = 1; ; attempt++) {
-        const response = await fetcher(`https://api.github.com${path}`, {
+        const response = await fetcher(`${GITHUB_API_ORIGIN}${path}`, {
             headers: {
                 Accept: "application/vnd.github+json",
                 "User-Agent": "pollinations-repo-mcp-sync",
@@ -298,13 +315,17 @@ async function githubApi(path, fetcher) {
             throw new Error(
                 `GitHub returned HTTP ${response.status} for ${path}.`,
             );
-        return response.json();
+        return {
+            data: await response.json(),
+            next: nextGithubPage(response.headers.get("link")),
+        };
     }
 }
 
 // Every issue, open PR and PR merged in the last 90 days, as documents keyed
 // by a hash of their content. GitHub's issues list returns PRs too, with their
 // merge date, so one listing covers both (about 220 requests for this repo).
+// Follows Link rel="next" cursors because GitHub rejects page >= 100 with 422.
 export async function githubItems(now = Date.now(), fetcher = fetch) {
     const cutoff = now - PR_WINDOW_DAYS * 86_400_000;
     const wanted = (item) =>
@@ -312,11 +333,14 @@ export async function githubItems(now = Date.now(), fetcher = fetch) {
         item.state === "open" ||
         Date.parse(item.pull_request.merged_at) >= cutoff;
     const items = new Map();
-    for (let page = 1; ; page++) {
-        const batch = await githubApi(
-            `/repos/${GITHUB_REPO}/issues?state=all&per_page=100&page=${page}`,
-            fetcher,
-        );
+    const seen = new Set();
+    let next = `/repos/${GITHUB_REPO}/issues?state=all&per_page=100`;
+    while (next) {
+        if (seen.has(next)) {
+            throw new Error(`GitHub pagination repeated URL: ${next}`);
+        }
+        seen.add(next);
+        const { data: batch, next: nextPage } = await githubApi(next, fetcher);
         for (const item of batch.filter(wanted)) {
             const doc = renderGithubItem(item);
             if (!doc) continue;
@@ -331,7 +355,9 @@ export async function githubItems(now = Date.now(), fetcher = fetch) {
             });
         }
         if (batch.length < 100) return items;
+        next = nextPage;
     }
+    return items;
 }
 
 // What to upload and delete so `indexed` matches `wanted` (path -> {blob}):

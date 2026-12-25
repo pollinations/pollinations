@@ -2312,3 +2312,31 @@ test("World Bank still rejects missing rows when the response reports data", asy
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /World Bank rejected the request/);
 });
+
+test("get_article extracts #text from Europe PMC pubType objects", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            resultList: {
+                result: [
+                    {
+                        id: "12345",
+                        source: "MED",
+                        pmid: "12345",
+                        title: "Example paper",
+                        pubTypeList: {
+                            pubType: ["Journal Article", { "#text": "Review" }],
+                        },
+                    },
+                ],
+            },
+        }),
+    );
+    const result = await call(await client(t), "get_article", {
+        id: "12345",
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result).publication_types, [
+        "Journal Article",
+        "Review",
+    ]);
+});

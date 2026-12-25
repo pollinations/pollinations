@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Stroke Race",
+    "url": "https://patbing.github.io/stroke-race",
+    "description": "Two models draw the same secret word stroke by stroke. A third sees only the canvas and guesses; the first to be recognised wins. Runs on Pollinations text models; quest credit works.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "patbing",
+    "githubUserId": "188037210",
+    "repositoryUrl": "https://github.com/patbing/stroke-race",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24049",
+    "approvedDate": "2026-12-25",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/8a480c45-d0ea-42b8-97e2-90c11baf430f"
+  },
+  {
+    "emoji": "🎮",
     "name": "Cover Story",
     "url": "https://patbing.github.io/cover-story",
     "description": "Daily writing game: hide a suspicious word in a sentence that still reads as the cover topic. Pollinations embeddings run the checkpoint and show which words gave you away. Quest credit works.",

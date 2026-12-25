@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Amended",
+    "url": "https://patbing.github.io/amended",
+    "description": "Keep the letter of a rule while dodging its point. An AI judge rules and says why, and every loophole you find is closed with a new clause. Runs on Pollinations text models; quest credit works.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "patbing",
+    "githubUserId": "188037210",
+    "repositoryUrl": "https://github.com/patbing/amended",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24046",
+    "approvedDate": "2026-12-25",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/0a28102c-216e-425f-88aa-d642b0aeabcb"
+  },
+  {
+    "emoji": "🎮",
     "name": "Token Employee",
     "url": "https://token-employee-xr86m0.freebuff.site",
     "description": "A browser game where the AI is the boss: do absurd tasks, get reviewed, get paid in compute credits. Uses Pollinations text models; your own balance or quest credit pays per request.",

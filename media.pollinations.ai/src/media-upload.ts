@@ -278,7 +278,11 @@ export async function readMedia(
                 Date.now() - meta.uploaded.getTime() >=
                     DEFAULT_R2_TTL_REFRESH_AGE_MS
             ) {
-                ctx.waitUntil(refreshAgedMedia(env, id));
+                ctx.waitUntil(
+                    refreshAgedMedia(env, id).catch((error) =>
+                        console.error("Media TTL refresh failed", error),
+                    ),
+                );
             }
             return new Response(ranged.body, { status: 206, headers });
         }

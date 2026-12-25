@@ -206,7 +206,8 @@ MCP fee.
 ### FFmpeg MCP
 
 `runFfmpeg` accepts public HTTPS media inputs and ordinary FFmpeg arguments. It
-supports multiple inputs and returns the output as a hosted MCP resource link.
+supports multiple inputs and returns the output as a hosted MCP resource link,
+with its `expiresAt` time in the text result.
 Pollinations saves sources as `input0`, `input1`, and so on. Reference those
 exact names in arguments, such as `["-i", "input0", "-vf", "scale=1280:-2"]`.
 Omit the `ffmpeg` executable, source URLs, and output path.
@@ -268,8 +269,8 @@ layout (`memory/facts.md` plus a dated `memory/log/`). Keep one folder per
 project. Nothing is shared between accounts. Files come in with `curl` or
 `git clone` and go out with `assets publish <path>`, which copies a file to
 [media.pollinations.ai](https://media.pollinations.ai) and prints an unlisted
-URL that expires after 30 days. Every call costs the same flat rate; see the
-catalog.
+URL that expires after 30 days, followed by an `expiresAt:` line. Every call
+costs the same flat rate; see the catalog.
 
 #### Collective memory
 
@@ -308,7 +309,8 @@ like a direct call to that server. Endpoint
 
 The Visuals server renders `renderChart` (Vega-Lite), `renderDiagram` (Mermaid)
 and `renderTable` to PNG files hosted on
-[media.pollinations.ai](https://media.pollinations.ai). Data must be inline:
+[media.pollinations.ai](https://media.pollinations.ai), and returns each link's
+`expiresAt`. Data must be inline:
 the renderer has no network access. Browser time is billed per second; see the
 catalog for the current rate. Endpoint
 `https://gen.pollinations.ai/mcp/visuals`.

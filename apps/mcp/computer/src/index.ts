@@ -69,7 +69,8 @@ in it (for example /workspace/thesis) and pass that folder as cwd.
 - In: \`curl -o path <url>\` for any public URL; \`git clone <https-url>\`
   for any public repository.
 - Out: \`assets publish <path>\` copies one file to public media storage
-  and prints an unlisted URL that stays valid 30 days; tar a folder first.
+  and prints an unlisted URL, then its \`expiresAt\` (30 days) on a second
+  line; tar a folder first.
 
 ## Collective memory
 

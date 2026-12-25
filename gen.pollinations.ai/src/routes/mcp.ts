@@ -284,21 +284,116 @@ function mcpToolCallHoldPrice(
 
 const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
 
+// The public catalog carries each server's own tools/list, fetched from its
+// binding, so the listing cannot drift from the server. Calls stay behind
+// auth and billing on /mcp/:serverId as before. Results are memoized per
+// isolate; failures omit the field and retry on the next request.
+interface McpCatalogTool {
+    name: string;
+    description?: string;
+    inputSchema: Record<string, unknown>;
+}
+
+const CATALOG_TOOLS_TTL_MS = 5 * 60 * 1000;
+const catalogToolsCache = new Map<
+    string,
+    { at: number; tools: McpCatalogTool[] }
+>();
+
+async function parseToolsListResponse(
+    response: Response,
+): Promise<McpCatalogTool[] | undefined> {
+    const text = await response.text();
+    let payload: unknown;
+    try {
+        payload = JSON.parse(text);
+    } catch {
+        for (const line of text.split("\n")) {
+            if (!line.startsWith("data:")) continue;
+            try {
+                payload = JSON.parse(line.slice(5).trim());
+            } catch {
+                // keep scanning for a parseable data line
+            }
+        }
+    }
+    const tools = (
+        payload as { result?: { tools?: unknown } } | undefined
+    )?.result?.tools;
+    if (!Array.isArray(tools)) return undefined;
+    const parsed: McpCatalogTool[] = [];
+    for (const tool of tools) {
+        if (!tool || typeof tool !== "object") continue;
+        const entry = tool as Record<string, unknown>;
+        if (typeof entry.name !== "string") continue;
+        parsed.push({
+            name: entry.name,
+            ...(typeof entry.description === "string"
+                ? { description: entry.description }
+                : {}),
+            inputSchema:
+                entry.inputSchema && typeof entry.inputSchema === "object"
+                    ? (entry.inputSchema as Record<string, unknown>)
+                    : { type: "object" },
+        });
+    }
+    return parsed;
+}
+
+async function serverTools(
+    c: Context<Env>,
+    server: McpServerDefinition,
+): Promise<McpCatalogTool[] | undefined> {
+    const cached = catalogToolsCache.get(server.id);
+    if (cached && Date.now() - cached.at < CATALOG_TOOLS_TTL_MS) {
+        return cached.tools;
+    }
+    const binding = c.env[server.binding] as Fetcher | undefined;
+    if (!binding?.fetch) return undefined;
+    try {
+        const response = await binding.fetch(
+            new Request("https://mcp.internal/", {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    accept: "application/json, text/event-stream",
+                },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/list",
+                    params: {},
+                }),
+                signal: AbortSignal.timeout(5000),
+            }),
+        );
+        if (!response.ok) return undefined;
+        const tools = await parseToolsListResponse(response);
+        if (tools) catalogToolsCache.set(server.id, { at: Date.now(), tools });
+        return tools;
+    } catch {
+        return undefined;
+    }
+}
+
 export const mcpRoutes = new Hono<Env>()
     .use("/mcp", edgeRateLimit)
     .use("/mcp/*", edgeRateLimit)
-    .get("/mcp", (c) =>
-        c.json({
-            data: MCP_SERVERS.map((server) => ({
+    .get("/mcp", async (c) => {
+        const data = await Promise.all(
+            MCP_SERVERS.map(async (server) => ({
                 id: server.id,
                 name: server.name,
                 description: server.description,
                 alpha: server.alpha,
                 url: `${getPublicOrigin(c)}/mcp/${server.id}`,
                 pricing: getMcpPricingInfo(server),
+                tools: await serverTools(c, server),
             })),
-        }),
-    )
+        );
+        c.header("Cache-Control", "public, max-age=300");
+        return c.json({ data });
+    })
     .use("/mcp/:serverId", auth())
     // The cap must cover every method that can carry a body, not only POST:
     // the proxy handler below forwards request.body for PUT/PATCH/DELETE too

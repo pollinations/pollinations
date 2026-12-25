@@ -73,6 +73,24 @@ test.for(["staging", "production"] as const)(
     },
 );
 
+test("includes each server's tools in the public catalog without a key", async () => {
+    const response = await SELF.fetch("https://gen.pollinations.ai/mcp");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+        data: {
+            id: string;
+            tools?: { name: string; inputSchema: unknown }[];
+        }[];
+    };
+    const byId = new Map(body.data.map((s) => [s.id, s]));
+    expect(byId.get("ffmpeg")?.tools?.map((t) => t.name)).toEqual(
+        expect.arrayContaining(["runFfmpeg", "probeMedia"]),
+    );
+    for (const entry of body.data) {
+        expect(entry.tools?.length ?? 0).toBeGreaterThan(0);
+    }
+});
+
 test("limits FFmpeg calls per account across its keys and separately per account", async () => {
     const first = await createTestApiKey({ user: { packBalance: 10 } });
     const second = await createTestApiKey({ userId: first.userId });

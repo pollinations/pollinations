@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import { requireFile } from "../../lib/input-file.js";
 import { mimeTypeFor } from "../../lib/mime.js";
@@ -18,7 +18,11 @@ export function createVoiceChangeCommand() {
             "alloy",
         )
         .option("--model <model>", "Voice-change model")
-        .option("--format <fmt>", "mp3/opus/aac/wav/pcm", "mp3")
+        .addOption(
+            new Option("--format <fmt>", "Output audio format")
+                .choices(["mp3", "opus", "aac", "wav", "pcm"])
+                .default("mp3"),
+        )
         .option("--output <path>", "Save to file")
         .action(async (file, opts) => {
             const isHuman = getOutputMode() === "human";

@@ -97,6 +97,8 @@ for (const modern of [false, true])
                 "levenshtein",
                 "transform_encoding",
                 "text_stats",
+                "readability_score",
+                "reading_time",
                 "time_math",
             ].sort(),
         );
@@ -3528,4 +3530,34 @@ test("text stats counts Unicode line separators and NEL whitespace", async (t) =
         lines: 2,
         sentences: 0,
     });
+});
+
+test("readability_score scores simple prose and rejects empty text", async (t) => {
+    const client = await clientFor(t);
+    const scored = await call(client, "readability_score", {
+        text: "The cat sat on the mat.",
+    });
+    assert.equal(scored.words, 6);
+    assert.equal(scored.sentences, 1);
+    assert.equal(scored.syllables, 6);
+    assert.equal(scored.fleschReadingEase, 116.15);
+    assert.equal(scored.fleschKincaidGrade, -1.45);
+    const empty = await call(client, "readability_score", { text: "123 !!!" });
+    assert.match(empty.error, /no words/);
+});
+test("reading_time estimates silent and aloud durations", async (t) => {
+    const client = await clientFor(t);
+    const timed = await call(client, "reading_time", {
+        text: "word ".repeat(400),
+    });
+    assert.equal(timed.words, 400);
+    assert.equal(timed.wordsPerMinute, 200);
+    assert.equal(timed.readingMinutes, 2);
+    assert.equal(timed.readingSeconds, 120);
+    assert.equal(timed.speakingMinutes, 2.67);
+    const fast = await call(client, "reading_time", {
+        text: "word ".repeat(400),
+        wordsPerMinute: 400,
+    });
+    assert.equal(fast.readingMinutes, 1);
 });

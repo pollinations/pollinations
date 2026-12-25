@@ -23,6 +23,7 @@ import { loanTools } from "./tools/loan.js";
 import { modularTools } from "./tools/modular.js";
 import { qrTools } from "./tools/qr.js";
 import { roboticsTools } from "./tools/robotics.js";
+import { romanTools } from "./tools/roman.js";
 import { rruleTools } from "./tools/rrule.js";
 import { statsTools } from "./tools/stats.js";
 import { textTools } from "./tools/text.js";
@@ -56,6 +57,7 @@ const handler = createMcpHandler(
             ...geoTools,
             ...colorTools,
             ...roboticsTools,
+            ...romanTools,
             ...rruleTools,
             ...geohashTools,
             ...statsTools,

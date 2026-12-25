@@ -1,5 +1,6 @@
 import { createParser } from "eventsource-parser";
 import type { ChatCompletion, ToolCall } from "../types.ts";
+import { isPlainObject } from "../utils/objectCleaners.js";
 
 // Gemini signs its tool calls. Clients written for Google's OpenAI-compatible
 // API read and resend the signature from `extra_content.google`.
@@ -43,24 +44,24 @@ export function withoutPayg<T extends object>(value: T): T {
     ) as T;
 }
 
-// Provider billing fields stay internal: OpenRouter's `cost` and `cost_details`
-// are what it charged us.
+// Provider billing fields stay internal. The cost fields are what we paid:
+// OpenRouter's `cost` and `cost_details`, Vercel's `gateway_cost` and
+// `market_cost`, and Perplexity's nested `cost_usd`.
 function isPrivateUsageKey(key: string): boolean {
     return (
-        key === "cost" ||
-        key === "cost_details" ||
+        key.split("_").includes("cost") ||
         key === "search_context_size" ||
         key.startsWith("payg_")
     );
 }
 
-export function publicUsage(
-    usage: ChatCompletion["usage"],
-): ChatCompletion["usage"] {
-    if (!usage || !Object.keys(usage).some(isPrivateUsageKey)) return usage;
+export function publicUsage<T>(usage: T): T {
+    if (!isPlainObject(usage)) return usage;
     return Object.fromEntries(
-        Object.entries(usage).filter(([key]) => !isPrivateUsageKey(key)),
-    );
+        Object.entries(usage)
+            .filter(([key]) => !isPrivateUsageKey(key))
+            .map(([key, value]) => [key, publicUsage(value)]),
+    ) as T;
 }
 
 // Gateway tool counters stay on the tracking branch, not the client response.
@@ -74,25 +75,23 @@ export function publicChatChoices(
     }));
 }
 
-export function hasReasoningText(
-    delta: Record<string, unknown> | undefined,
-): boolean {
-    if (!delta) return false;
-    const text = (value: unknown) =>
-        typeof value === "string" && value.trim().length > 0;
-    return (
-        text(delta.reasoning_content) ||
-        text(delta.reasoning) ||
-        (Array.isArray(delta.reasoning_details) &&
-            delta.reasoning_details.some((detail) => text(detail?.text))) ||
-        (Array.isArray(delta.content_blocks) &&
-            delta.content_blocks.some((block) => text(block?.delta?.thinking)))
-    );
-}
-
 export function publicChatStream(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
-    reportReasoning?: (forwarded: boolean) => void,
+): ReadableStream<Uint8Array<ArrayBuffer>> {
+    return publicSSEStream(body, (data) => {
+        const chunk = withoutPayg(data as ChatCompletion);
+        return {
+            ...chunk,
+            ...(chunk.usage && { usage: publicUsage(chunk.usage) }),
+            choices: publicChatChoices(chunk.choices),
+        };
+    });
+}
+
+/** Rewrite each JSON event of an SSE stream before the client sees it. */
+export function publicSSEStream(
+    body: ReadableStream<Uint8Array<ArrayBuffer>>,
+    toPublic: (data: unknown) => unknown,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
@@ -111,24 +110,15 @@ export function publicChatStream(
                     },
                     onEvent(event) {
                         let data = event.data;
-                        let choices: ChatCompletion["choices"];
-                        if (data.trim() !== "[DONE]") {
-                            try {
-                                const chunk = withoutPayg(
-                                    JSON.parse(data) as ChatCompletion,
-                                );
-                                choices = publicChatChoices(chunk.choices);
-                                data = JSON.stringify({
-                                    ...chunk,
-                                    ...(chunk.usage && {
-                                        usage: publicUsage(chunk.usage),
-                                    }),
-                                    choices,
-                                });
-                            } catch {
-                                // Leave non-JSON events unchanged; validation happens before the tee.
-                            }
+                        let parsed: unknown;
+                        try {
+                            parsed = JSON.parse(data);
+                        } catch {
+                            // Leave non-JSON events such as [DONE] unchanged; validation happens before the tee.
                         }
+                        // A filter failure ends the stream: the original
+                        // event may hold what the filter removes.
+                        if (parsed) data = JSON.stringify(toPublic(parsed));
                         const lines = data
                             .split(/\r\n|\r|\n/)
                             .map((line) => `data: ${line}`)
@@ -138,15 +128,6 @@ export function publicChatStream(
                                 `${event.id !== undefined ? `id: ${event.id}\n` : ""}${event.event ? `event: ${event.event}\n` : ""}${lines}\n\n`,
                             ),
                         );
-                        if (
-                            reportReasoning &&
-                            choices?.some((choice) =>
-                                hasReasoningText(choice.delta),
-                            )
-                        ) {
-                            reportReasoning(true);
-                            reportReasoning = undefined;
-                        }
                     },
                 });
             },
@@ -156,10 +137,6 @@ export function publicChatStream(
             flush() {
                 parser.feed(`${decoder.decode()}\n\n`);
                 parser.reset({ consume: true });
-                reportReasoning?.(false);
-            },
-            cancel() {
-                reportReasoning?.(false);
             },
         }),
     );

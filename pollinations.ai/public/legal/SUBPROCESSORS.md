@@ -1,6 +1,6 @@
 # Service Providers
 
-**Last updated: 2026-12-18**
+**Last updated: 2026-12-24**
 
 These providers process personal data for us. Some process it outside the EEA, including in the United States; see the [Privacy Policy](/privacy) for transfer safeguards.
 
@@ -21,25 +21,27 @@ These providers process personal data for us. Some process it outside the EEA, i
 
 Your request may reach the provider of your selected model and any fallback providers. When you request safety checks or a model requires them, Amazon Bedrock may process your prompt for those checks. OpenRouter, Vercel AI Gateway, and InferencePort pass requests on to the model's host.
 
-Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, Cloudflare, DeepInfra, ElevenLabs, fal.ai, Fireworks AI, Google, Inception Labs, InferencePort, Microsoft Azure, Mistral AI, Novita AI, OpenAI, OpenRouter, OVHcloud, Perplexity, QuiverAI, Replicate, Sandflow, Stability AI, Vast.ai, Vercel AI Gateway, vLLM Semantic Router, xAI.
+Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, Cloudflare, DeepInfra, ElevenLabs, fal.ai, Fireworks AI, Google, Inception Labs, InferencePort, Microsoft Azure, Mistral AI, Novita AI, OpenAI, OpenRouter, OVHcloud, Perplexity, QuiverAI, Replicate, Sandflow, Stability AI, Vast.ai, Vercel AI Gateway, xAI.
 
 Meshy hosts Meshy 7.5 requests routed by fal.ai.
 
-Meta hosts Muse Wonder 1.0 requests routed by OpenRouter. Vercel AI Gateway may also route Muse Ember, Muse Spark 1.2 and 1.3, and Muse Wonder 1.0 requests to Meta, along with fallback requests for Muse Image 2 and Muse Video 2.
+Meta hosts Muse Wonder 1.0 requests routed by Vercel AI Gateway, with fallback requests routed by OpenRouter. Vercel AI Gateway may also route Muse Ember and Muse Spark 1.2 and 1.3 requests to Meta, along with fallback requests for Muse Image 2 and Muse Video 2.
 
 Together AI hosts fallback requests for Muse Glimmer 30B and Nemotron 3.5 Super VL routed by OpenRouter.
 
 Nace.AI hosts Drex Max v2 requests routed by Vercel AI Gateway. DeepInfra hosts the OpenRouter fallback.
 
-Chutes hosts Gemma 4 26B requests routed by OpenRouter. Google Vertex AI hosts Gemini Decision 2 fallback requests routed by OpenRouter.
+Chutes hosts Gemma 4 26B requests routed by OpenRouter. Prime Intellect hosts Gemma 4 31B fallback requests routed by OpenRouter. Google Vertex AI hosts Gemini Decision 2 fallback requests routed by OpenRouter.
 
 Subquadratic hosts SubQ Savant requests routed by Vercel AI Gateway.
+
+Thinking Machines hosts Inkling Small requests routed by Vercel AI Gateway.
+
+Sourceful hosts Riverflow 2.7 Pro requests routed by OpenRouter.
 
 Inference.net hosts MiniMax M3.1 Flash fallback requests routed by Vercel AI Gateway.
 
 Baseten hosts GLM-5.3, GLM-5.3-Flash, and Kimi K3 requests routed by Microsoft Azure, under Baseten's own data processing terms. Baseten also hosts Muse Spark Open fallback requests routed by Vercel AI Gateway.
-
-The [vLLM Semantic Router Decision API](https://decision.vllm-sr.ai/docs#logging) may log requests and outputs and use them for model training. Do not send confidential data to this provider.
 
 **Community models.** Independent providers host external community models and their fallbacks. Check each provider’s data use and retention policies before sending sensitive information. See the [Privacy Policy](/privacy) for details.
 

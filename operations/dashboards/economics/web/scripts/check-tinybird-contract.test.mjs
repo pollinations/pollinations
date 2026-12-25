@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { FIXTURES } from "../src/fixtures";
+import { validatePipeRows } from "../src/lib/pipeContracts.ts";
 import {
     checkDriveBinding,
     checkTinybirdContract,
@@ -7,9 +8,22 @@ import {
 } from "./check-tinybird-contract.mjs";
 
 const pipeName = (url) => new URL(url).pathname.split("/").at(-1).slice(0, -5);
-const validResponse = (url) => Response.json({ data: FIXTURES[pipeName(url)] });
+const revenue = "economics_revenue_share_api";
+const columns = Object.entries(FIXTURES[revenue][0]).map(([name, value]) => ({
+    name,
+    type:
+        typeof value === "string"
+            ? "String"
+            : ["paid_requests", "quest_requests"].includes(name)
+              ? "UInt64"
+              : "Float64",
+}));
+const validResponse = (url) =>
+    pipeName(url) === revenue
+        ? Response.json({ data: [], meta: columns })
+        : Response.json({ data: FIXTURES[pipeName(url)] });
 
-test("accepts populated responses matching the dashboard contracts", async () => {
+test("checks only the schema for revenue share and reads all other pipes", async () => {
     const requested = [];
     await checkTinybirdContract({
         api: "https://tinybird.test",
@@ -20,11 +34,12 @@ test("accepts populated responses matching the dashboard contracts", async () =>
         },
     });
 
-    expect(requested.map(({ url }) => url)).toEqual(
-        REQUIRED_PIPES.map(
-            (pipe) => `https://tinybird.test/v0/pipes/${pipe}.json`,
-        ),
-    );
+    expect(requested.map(({ url }) => pipeName(url))).toEqual(REQUIRED_PIPES);
+    for (const { url } of requested) {
+        expect(Object.fromEntries(new URL(url).searchParams)).toEqual(
+            pipeName(url) === revenue ? { q: "SELECT * FROM _ LIMIT 0" } : {},
+        );
+    }
     expect(
         requested.every(
             ({ options }) =>
@@ -48,7 +63,7 @@ test("blocks deployment when a pipe is absent or malformed", async () => {
     ).rejects.toThrow(/economics_pollen_usage_api: invalid shape/);
 });
 
-test.each(REQUIRED_PIPES)(
+test.each(REQUIRED_PIPES.filter((pipe) => pipe !== revenue))(
     "rejects an empty required dataset: %s",
     async (pipe) => {
         await expect(
@@ -65,19 +80,56 @@ test.each(REQUIRED_PIPES)(
 );
 
 test.each([
+    [Response.json({ data: [] }), "expected column metadata only"],
+    [
+        Response.json({ data: FIXTURES[revenue], meta: columns }),
+        "expected column metadata only",
+    ],
+    [
+        Response.json({
+            data: [],
+            meta: columns.filter((c) => c.name !== "github_username"),
+        }),
+        "github_username: expected String",
+    ],
+    [
+        Response.json({
+            data: [],
+            meta: columns.map((c) =>
+                c.name === "paid_usage" ? { ...c, type: "String" } : c,
+            ),
+        }),
+        "paid_usage: expected Float64",
+    ],
+    [new Response("private details", { status: 403 }), "HTTP 403"],
+])("blocks revenue share deployment on %s (%s)", async (response, message) => {
+    await expect(
+        checkTinybirdContract({
+            api: "https://tinybird.test",
+            token: "redacted",
+            fetchImpl: async (url) =>
+                pipeName(url) === revenue ? response : validResponse(url),
+        }),
+    ).rejects.toThrow(message);
+});
+
+test.each([
+    ["github_username", null, "github_username: expected string"],
+    ["sources_json", '[{"type":"app"}]', "Revenue Share source 0 is invalid"],
+])(
+    "still rejects invalid revenue share %s on dashboard load",
+    (field, value, message) => {
+        expect(() =>
+            validatePipeRows(
+                revenue,
+                FIXTURES[revenue].map((row) => ({ ...row, [field]: value })),
+            ),
+        ).toThrow(message);
+    },
+);
+
+test.each([
     ["economics_bank_ledger_api", "amount", "100", "amount: expected number"],
-    [
-        "economics_revenue_share_api",
-        "github_username",
-        null,
-        "github_username: expected string",
-    ],
-    [
-        "economics_revenue_share_api",
-        "sources_json",
-        '[{"type":"app"}]',
-        "Revenue Share source 0 is invalid",
-    ],
     [
         "economics_user_balances_api",
         "users",

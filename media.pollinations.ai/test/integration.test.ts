@@ -106,7 +106,7 @@ const KEY_IDENTITIES: Record<
         type?: string;
         name?: string | null;
         userId?: string | null;
-        byopApp?: { clientKeyId: string } | null;
+        signInApp?: string | null;
     }
 > = {
     // Uploading is secret-key only; publishable keys ship inside public
@@ -116,7 +116,7 @@ const KEY_IDENTITIES: Record<
         type: "publishable",
         name: "alice-public-key",
         userId: "user_alice",
-        byopApp: null,
+        signInApp: null,
     },
     sk_app_alice: {
         id: "key_alice",
@@ -124,14 +124,14 @@ const KEY_IDENTITIES: Record<
         type: "secret",
         name: "alice-key",
         userId: "user_alice",
-        byopApp: { clientKeyId: "pk_app_1" },
+        signInApp: "pk_app_1",
     },
     sk_app_bob: {
         valid: true,
         type: "secret",
         name: "bob-key",
         userId: "user_bob",
-        byopApp: null,
+        signInApp: null,
     },
     // Enter reports no user for x402 prepaid keys, which share one account.
     sk_prepaid: {
@@ -139,7 +139,14 @@ const KEY_IDENTITIES: Record<
         type: "secret",
         name: "prepaid-key",
         userId: null,
-        byopApp: null,
+        signInApp: null,
+    },
+    // A check without the key's app scope, as from an older Enter.
+    sk_unscoped: {
+        valid: true,
+        type: "secret",
+        name: "unscoped",
+        userId: "user_alice",
     },
     // Deleting media is secret-key only, so delete tests use these.
     sk_alice: {
@@ -147,14 +154,14 @@ const KEY_IDENTITIES: Record<
         type: "secret",
         name: "alice-secret",
         userId: "user_alice",
-        byopApp: null,
+        signInApp: null,
     },
     sk_bob: {
         valid: true,
         type: "secret",
         name: "bob-secret",
         userId: "user_bob",
-        byopApp: null,
+        signInApp: null,
     },
     // A secret key another app received through Alice's sign-in (BYOP).
     sk_alice_app2: {
@@ -162,7 +169,7 @@ const KEY_IDENTITIES: Record<
         type: "secret",
         name: "alice-app2",
         userId: "user_alice",
-        byopApp: { clientKeyId: "pk_app_2" },
+        signInApp: "pk_app_2",
     },
     // An agent run token reports its parent key's identity, type included.
     ag_alice: {
@@ -170,7 +177,7 @@ const KEY_IDENTITIES: Record<
         type: "secret",
         name: "alice-secret",
         userId: "user_alice",
-        byopApp: null,
+        signInApp: null,
     },
 };
 
@@ -342,7 +349,9 @@ describe("media.pollinations.ai", () => {
                 "public, max-age=31536000, immutable",
             );
             expect(response.headers.get("content-security-policy")).toBe(
-                "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+                contentType === "audio/mpeg" || contentType === "video/mp4"
+                    ? "default-src 'none'; style-src 'unsafe-inline'; sandbox; media-src 'self'"
+                    : "default-src 'none'; style-src 'unsafe-inline'; sandbox",
             );
             expect(response.headers.get("content-disposition")).toBe(
                 'inline; filename="generated"',
@@ -941,6 +950,7 @@ describe("media.pollinations.ai", () => {
             [await rawUpload("text/html; charset=utf-8"), "attachment"],
             // Browsers take the last type in a list.
             [await rawUpload("image/png,text/html"), "attachment"],
+            [await rawUpload("video/mp4,text/html"), "attachment"],
             [formRes, "attachment; filename*=UTF-8''poc.svg"],
         ] as const) {
             expect(uploadRes.status).toBe(200);
@@ -1353,6 +1363,16 @@ describe("media.pollinations.ai", () => {
         const { status, body } = await uploadViaForm("sk_prepaid");
         expect(status).toBe(403);
         expect(body).toMatchObject({ error: PREPAID_KEY_REFUSAL });
+    });
+
+    it("refuses a key whose app scope Enter did not report", async () => {
+        const response = await SELF.fetch(
+            "https://media.pollinations.ai/media/mine",
+            {
+                headers: { Authorization: "Bearer sk_unscoped" },
+            },
+        );
+        expect(response.status).toBe(503);
     });
 
     it("allows an expired unlisted custom ID to be reused", async () => {
@@ -1932,6 +1952,91 @@ describe("media.pollinations.ai", () => {
         expect(body.error).toContain("Unsupported content type");
     });
 
+    it("matches multipart and JSON upload types by case-insensitive media type essence", async () => {
+        const jsonBody = JSON.stringify({
+            data: Buffer.from([1, 2, 3]).toString("base64"),
+            contentType: "image/png",
+        });
+        const jsonRes = await SELF.fetch(
+            "https://media.pollinations.ai/upload",
+            {
+                method: "POST",
+                body: jsonBody,
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "Application/JSON; Charset=UTF-8",
+                    "Content-Length": String(
+                        new TextEncoder().encode(jsonBody).byteLength,
+                    ),
+                },
+            },
+        );
+        expect(jsonRes.status).toBe(200);
+        const jsonUpload = (await jsonRes.json()) as UploadResponse;
+        expect(jsonUpload).toMatchObject({
+            contentType: "image/png",
+            size: 3,
+        });
+        expect(
+            new Uint8Array(
+                await (await SELF.fetch(jsonUpload.url)).arrayBuffer(),
+            ),
+        ).toEqual(new Uint8Array([1, 2, 3]));
+
+        const boundary = "upper-multipart";
+        const prefix = new TextEncoder().encode(
+            `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="upper.png"\r\nContent-Type: image/png\r\n\r\n`,
+        );
+        const suffix = new TextEncoder().encode(`\r\n--${boundary}--\r\n`);
+        const multipartRes = await SELF.fetch(
+            "https://media.pollinations.ai/upload",
+            {
+                method: "POST",
+                body: new Blob([prefix, TINY_PNG, suffix]),
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": `Multipart/Form-Data; boundary=${boundary}`,
+                    "Content-Length": String(
+                        prefix.byteLength + TINY_PNG.length + suffix.byteLength,
+                    ),
+                },
+            },
+        );
+        expect(multipartRes.status).toBe(200);
+        const multipartUpload = (await multipartRes.json()) as UploadResponse;
+        expect(multipartUpload).toMatchObject({
+            contentType: "image/png",
+            size: TINY_PNG.length,
+        });
+        const multipartGet = await SELF.fetch(multipartUpload.url);
+        expect(new Uint8Array(await multipartGet.arrayBuffer())).toEqual(
+            TINY_PNG,
+        );
+    });
+
+    it("stores JSON-derived raw media types as raw uploads, not base64 JSON", async () => {
+        const raw = new TextEncoder().encode(
+            '[{"op":"add","path":"/a","value":1}]',
+        );
+        const res = await SELF.fetch("https://media.pollinations.ai/upload", {
+            method: "POST",
+            body: raw,
+            headers: {
+                Authorization: `Bearer ${VALID_KEY}`,
+                "Content-Type": "application/json-patch+json",
+                "Content-Length": String(raw.byteLength),
+            },
+        });
+        expect(res.status).toBe(200);
+        const upload = (await res.json()) as UploadResponse;
+        expect(upload).toMatchObject({
+            contentType: "application/json-patch+json",
+            size: raw.byteLength,
+        });
+        const stored = await SELF.fetch(upload.url);
+        expect(new Uint8Array(await stored.arrayBuffer())).toEqual(raw);
+    });
+
     it("applies the size limit to file bytes, not total request bytes", async () => {
         const bucket = createTestR2Bucket();
         const form = new FormData();
@@ -2291,7 +2396,9 @@ describe("media.pollinations.ai", () => {
     it("real R2 aged seek skips rewrite and byte zero refreshes", async () => {
         const id = "range-real-r2-probe";
         const bytes = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]);
-        await env.MEDIA_BUCKET.put(id, bytes);
+        await env.MEDIA_BUCKET.put(id, bytes, {
+            httpMetadata: { contentType: "video/mp4" },
+        });
         const put = vi.spyOn(env.MEDIA_BUCKET, "put");
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 16 * 86400000);
         try {
@@ -2310,6 +2417,9 @@ describe("media.pollinations.ai", () => {
                 expect(response.status).toBe(range ? 206 : 200);
                 expect(response.headers.get("content-disposition")).toMatch(
                     /^attachment/,
+                );
+                expect(response.headers.get("content-security-policy")).toBe(
+                    "default-src 'none'; style-src 'unsafe-inline'; sandbox",
                 );
                 expect(new Uint8Array(await response.arrayBuffer())).toEqual(
                     range ? bytes.slice(0, 4) : bytes,

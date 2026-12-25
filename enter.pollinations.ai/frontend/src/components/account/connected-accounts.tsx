@@ -52,8 +52,9 @@ type Account = NonNullable<
 type ConnectionProps = {
     githubUsername: string;
     discordAvailable: boolean;
-    signOut: ReactNode;
     signInProvider?: string | null;
+    // Shown on the card of the login in use, or alone when no card can show it.
+    signOut: ReactNode;
     signInImage?: string | null;
 };
 
@@ -88,7 +89,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                 {error ? (
                     <Alert intent="danger">{error}</Alert>
                 ) : (
-                    <CardLoading className="h-40" />
+                    <CardLoading className="h-68" />
                 )}
             </>
         );
@@ -101,7 +102,12 @@ export function ConnectedAccounts(props: ConnectionProps) {
         setError(undefined);
         setPending(provider);
         const { error } = await authClient
-            .linkSocial({ provider, callbackURL: "/account" })
+            .linkSocial({
+                provider,
+                callbackURL: "/account",
+                // Names the provider on the recovery screen.
+                errorCallbackURL: `/error?provider=${provider}`,
+            })
             .catch(() => ({ error: true }));
         if (error) {
             setError(
@@ -142,17 +148,20 @@ export function ConnectedAccounts(props: ConnectionProps) {
     function card(provider: Provider, account?: Account) {
         const { name, Icon, description } = providers[provider];
         const current = account && account === active;
-        const reason =
-            account && provider === "github"
-                ? "GitHub stays connected because quests and community models use your GitHub ID."
-                : account && provider === "google" && !github
-                  ? "Google is your only sign-in method."
-                  : account && provider === "google" && active !== github
-                    ? "Sign in with GitHub first to disconnect Google."
-                    : undefined;
+        // A lone Google is the only way in (and always the current session).
+        const permanent = account && provider === "google" && !github;
+        // GitHub stays: quests and community models key on it.
+        const reason = !account
+            ? undefined
+            : provider === "github"
+              ? "GitHub stays connected: quests and community models use it."
+              : provider === "google" && active !== github
+                ? "Sign in with GitHub first to disconnect Google."
+                : undefined;
         const unavailable =
             provider === "discord" &&
             (!props.discordAvailable || config.isolatedStaging);
+
         const action = account ? "Disconnect" : "Connect";
         return (
             <AccountCard
@@ -184,7 +193,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                 action={
                     current ? (
                         props.signOut
-                    ) : reason ? (
+                    ) : permanent ? null : reason ? (
                         <Tooltip
                             ariaLabel={`Disconnect ${name} — unavailable`}
                             content={reason}
@@ -249,11 +258,13 @@ export function ConnectedAccounts(props: ConnectionProps) {
 
     return (
         <>
-            {!active && <div className="flex justify-end">{props.signOut}</div>}
             {error && <Alert intent="danger">{error}</Alert>}
             {card("google", google)}
             {card("github", github)}
             {card("discord", discord)}
+            {!active && props.signOut && (
+                <div className="flex justify-end">{props.signOut}</div>
+            )}
             {google && (
                 <ConfirmationDialog
                     open={confirmGoogle}
@@ -261,8 +272,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                     confirmLabel="Disconnect Google"
                     onCancel={() => setConfirmGoogle(false)}
                     onConfirm={() => void disconnect(google)}
-                    confirmDisabled={!!pending}
-                    cancelDisabled={!!pending}
+                    loading={!!pending}
                 >
                     <Text>
                         Use GitHub to sign in afterwards. Your account, balance

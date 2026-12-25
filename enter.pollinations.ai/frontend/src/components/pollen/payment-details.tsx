@@ -183,7 +183,7 @@ const PortalLink: FC<{
             <ExternalLinkButton
                 size="sm"
                 intent="neutral"
-                disabled={opening}
+                loading={opening}
                 onClick={async () => {
                     setOpening(true);
                     const message = await openBillingPortal(returnToTopUp);

@@ -1,4 +1,4 @@
-TOKEN tinybird_read READ
+TOKEN tinybird_grafana_read READ
 
 DESCRIPTION >
     Latest complete d1_user snapshot. Ignore partial uploads and expired rows awaiting cleanup.

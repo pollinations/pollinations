@@ -1,11 +1,13 @@
 import { Buffer } from "node:buffer";
 import type { UserBalance } from "@shared/billing/balance.ts";
+import { UNSIZED_HOLD } from "@shared/billing/hold-limits.ts";
 import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import {
     POLLEN_BILLING_PRECISION,
     roundPollenLedgerAmount,
 } from "@shared/billing/precision.ts";
+import { recordQuestBackupSpend } from "@shared/billing/quest-backup-budget.ts";
 import {
     atRequestLimit,
     type HoldBucket,
@@ -43,7 +45,11 @@ export type WalletHold = {
     id: string;
     bucket: HoldBucket;
     amount: number;
+    /** Only unsized holds can shrink to a smaller balance on a paid backup. */
+    minimum?: number;
     keyReserved?: number;
+    /** What a Quest-funded paid backup set aside from that day's backup cap. */
+    questBackup?: { day: string; amount: number };
 };
 
 // English text averages about four bytes per token. Dense text can run to
@@ -57,10 +63,6 @@ export const ASSUMED_OUTPUT_TOKENS = 16_384;
 export const HELD_SHARE_OF_OUTPUT_LIMIT = 0.25;
 // An attached image bills a bounded number of tokens whatever its file size.
 const IMAGE_TOKENS = 4096;
-// Set aside for a request whose cost is not known before it runs, or all
-// that is left when the balance is smaller. Every request holds something,
-// so a balance bounds how many can run at once.
-export const UNSIZED_HOLD = 0.25;
 const INPUT_UNITS = new Set([
     "promptTextTokens",
     "promptCachedTokens",
@@ -81,7 +83,7 @@ const IMAGE_UNIT = "promptImageTokens";
 const OUTPUT_CAP_PARAMETERS = ["max_tokens", "max_completion_tokens"] as const;
 // Responses requests name their answer limit differently.
 const OUTPUT_LIMITS = [...OUTPUT_CAP_PARAMETERS, "max_output_tokens"] as const;
-const SIZED_CATEGORIES = new Set(["text", "decision"]);
+const SIZED_CATEGORIES = new Set(["text", "decision", "safety"]);
 const IMAGE_PARTS = new Set(["image_url", "input_image"]);
 // Audio, video and files bill by length, which their bytes show only when
 // sent inline. One sent by link or file id may fill the context window.
@@ -130,7 +132,7 @@ function priceSheets(definition: ModelDefinition) {
 }
 
 /**
- * What a text or decision attempt is expected to bill, sized from
+ * What a text, decision or safety attempt is expected to bill, sized from
  * the request alone, at the customer price. Charges its size cannot show
  * make it `{ atLeast }`. Undefined only when the model bills nothing by the
  * token. An estimate that stops abuse, not a ceiling: unusually dense input
@@ -244,6 +246,7 @@ export async function reserveFunds(
     paidOnly: boolean,
     cost: AttemptCost,
     balances?: UserBalance,
+    applyMarkup = Boolean(c.var.auth?.apiKey?.byopMarkupApplies),
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth?.user?.id;
     if (!userId || (typeof cost === "number" && cost <= 0)) return;
@@ -261,7 +264,7 @@ export async function reserveFunds(
         admitted?.[`v1:meter:${bucket}`] ??
         (bucket === "tier" ? balances?.tierBalance : balances?.packBalance);
     const priced = (amount: number) =>
-        roundUp(withByopMarkup(amount, Boolean(apiKey?.byopMarkupApplies)));
+        roundUp(withByopMarkup(amount, applyMarkup));
     const least = typeof cost === "number" ? 0 : priced(cost?.atLeast ?? 0);
     const amount =
         typeof cost === "number" ? priced(cost) : Math.max(UNSIZED_HOLD, least);
@@ -281,6 +284,7 @@ export async function reserveFunds(
         tried = true;
         if (!(await reserveWalletHold(db, { id, userId, ...hold }))) continue;
         const held: WalletHold = { id, ...hold };
+        if (typeof cost !== "number") held.minimum = least;
         try {
             await reserveKeyBudget(
                 c,
@@ -328,6 +332,9 @@ export async function reserveKeyBudget(
     const least = roundPollenLedgerAmount(atLeast);
     if (least <= (hold.keyReserved ?? 0) && amount <= (hold.keyReserved ?? 0))
         return;
+    // A safety fee earlier in the request may have spent the rest.
+    if (apiKey.pollenBalance <= 0)
+        throw keyReservationFailed(c, least, undefined);
     const db = drizzle(c.env.DB);
     const reserved = await reserveKeyHold(db, {
         id: hold.id,
@@ -355,7 +362,13 @@ export async function releaseFunds(
     const userId = c.var.auth?.user?.id;
     if (!userId || !hold) return;
     try {
-        await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
+        const db = drizzle(c.env.DB);
+        const reserved = hold.questBackup;
+        hold.questBackup = undefined;
+        await releaseWalletHold(db, userId, hold.id);
+        // Unbilled, so the backup's estimate goes back to its day's budget.
+        if (reserved)
+            await recordQuestBackupSpend(db, -reserved.amount, reserved.day);
     } catch (error) {
         c.var.log.error("Wallet hold {holdId} not released: {error}", {
             holdId: hold.id,

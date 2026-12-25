@@ -179,7 +179,7 @@ describe("callKreaImageAPI", () => {
             callKreaImageAPI("a red apple", baseParams),
         ).rejects.toMatchObject({
             status: 502,
-            message: "Krea returned an invalid status",
+            message: "fal.ai job ended with status UNKNOWN",
         });
     });
 });

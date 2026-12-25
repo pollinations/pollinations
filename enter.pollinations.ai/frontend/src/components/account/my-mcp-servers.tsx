@@ -11,7 +11,7 @@ import { MY_MCP_TOOL_CALL } from "@shared/registry/mcp.ts";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { accountClient } from "../../api.ts";
 import { readError } from "../community-endpoints/types.ts";
-import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
+import { CardLoading, LoadError } from "../layout/dashboard-loading.tsx";
 
 export type MyMcpServer = {
     name: string;
@@ -127,7 +127,9 @@ export function MyMcpServers() {
                     {loadError}
                 </LoadError>
             )}
-            <SectionContent loading={loading}>
+            {loading ? (
+                <CardLoading className="h-24" />
+            ) : (
                 <div className="flex flex-col gap-2">
                     {servers.map((server) => (
                         <Surface
@@ -170,7 +172,7 @@ export function MyMcpServers() {
                         </Surface>
                     ))}
                 </div>
-            </SectionContent>
+            )}
             <form className="grid gap-2 sm:grid-cols-2" onSubmit={save}>
                 <Input
                     placeholder="Name, e.g. docs"

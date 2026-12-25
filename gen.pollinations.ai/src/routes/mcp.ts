@@ -3,10 +3,16 @@ import {
     isPrepaidKey,
     PREPAID_KEY_REFUSAL,
 } from "@shared/auth/api-key-metadata.ts";
-import { canGrantKeysByLink } from "@shared/auth/authorize-config.ts";
+import {
+    isLoopbackHostname,
+    parseAuthorizeRedirectUrl,
+} from "@shared/auth/redirect-uri.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
-import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
+import {
+    handleBalanceDeduction,
+    paidBalanceBeforeCharge,
+} from "@shared/billing/track-helpers.ts";
 import { isOwnAgentRun } from "@shared/community-endpoints.ts";
 import { myMcpServer } from "@shared/db/my-mcp-servers.ts";
 import { getErrorCode } from "@shared/error.ts";
@@ -171,6 +177,7 @@ async function settleUsage(
         });
     }
     const endedAt = new Date();
+    const paidBefore = deduction ? paidBalanceBeforeCharge(deduction) : null;
     const event: TinybirdEvent = {
         id: crypto.randomUUID(),
         requestId: c.get("requestId"),
@@ -185,6 +192,9 @@ async function settleUsage(
         ...(deduction?.payerBucket
             ? payerBucketToMeter(deduction.payerBucket)
             : {}),
+        ...(paidBefore != null && {
+            balances: { "v1:meter:pack": paidBefore },
+        }),
         modelRequested: server.id,
         resolvedModelRequested: server.id,
         modelUsed: server.id,
@@ -334,11 +344,17 @@ async function forwardMyMcp(
             message: "Only your own agents can use your MCP servers",
         });
     }
-    // A key an app got through sign-in acts for that app, not for you.
+    // A key an app got through sign-in acts for that app, not for you. Clients
+    // on your own computer sign in through a loopback redirect and are fine.
     const apiKey = c.var.auth.apiKey;
+    const redirectOrigin = apiKey?.metadata?.redirectOrigin;
     if (
         apiKey?.byopClientKeyId ||
-        !canGrantKeysByLink(apiKey?.metadata?.redirectOrigin)
+        (redirectOrigin !== undefined &&
+            !isLoopbackHostname(
+                parseAuthorizeRedirectUrl(String(redirectOrigin))?.hostname ??
+                    "",
+            ))
     ) {
         throw new HTTPException(403, {
             message: "Keys given to apps can't use your MCP servers",
@@ -446,7 +462,7 @@ export const mcpRoutes = new Hono<Env>()
         }),
     )
     .use("/mcp/my/:name", auth())
-    .post("/mcp/my/:name", async (c, next) => {
+    .use("/mcp/my/:name", async (c, next) => {
         c.var.auth.requireUser();
         return limitMcpBody(c, next);
     })
@@ -454,7 +470,12 @@ export const mcpRoutes = new Hono<Env>()
         handleMcp(c, `my/${c.req.param("name")}`),
     )
     .use("/mcp/:serverId", auth())
-    .post("/mcp/:serverId", async (c, next) => {
+    // The cap must cover every method that can carry a body, not only POST:
+    // the proxy handler below forwards request.body for PUT/PATCH/DELETE too
+    // (requestForMcp drops bodies only for GET/HEAD), so a .post-only cap
+    // left non-POST requests unbounded. bodyLimit is a no-op for bodyless
+    // GET/HEAD, so mounting it here is safe for every method.
+    .use("/mcp/:serverId", async (c, next) => {
         c.var.auth.requireUser();
         return limitMcpBody(c, next);
     })
@@ -489,11 +510,6 @@ async function handleMcp(c: Context<Env>, serverId: string) {
     if (!server) {
         throw new HTTPException(404, { message: "MCP server not found" });
     }
-    if (server.agents === false && c.var.auth.agentRun) {
-        throw new HTTPException(403, {
-            message: `Agents can't use ${server.name}`,
-        });
-    }
     // Code Mode runs a sandbox per call: an API key (not a session) and a
     // per-account limit, then a spendable balance like any paid call.
     if (server.id === "pollinations-code") {
@@ -527,6 +543,11 @@ async function handleMcp(c: Context<Env>, serverId: string) {
         if (server.id === "repo" && tool === "search_code") {
             await limit(c, "REPO_SEARCH_RATE_LIMITER", `user:${user.id}`, 60);
         }
+        // Each FFmpeg call starts its own container from a pool of 100,
+        // so one account may not keep the whole pool busy.
+        if (server.id === "ffmpeg") {
+            await limit(c, "FFMPEG_RATE_LIMITER", `user:${user.id}`, 60);
+        }
         if (price !== 0) hold = await requireAccountFunds(c, price);
     }
     const binding = c.env[server.binding] as Fetcher;
@@ -537,7 +558,7 @@ async function handleMcp(c: Context<Env>, serverId: string) {
         const mcpUser = mcpUserId(
             user.id,
             c.var.auth.apiKey,
-            c.var.auth.agentRun?.agentModelId,
+            c.var.auth.agentRun?.managedAgentId,
         );
         const response = await binding.fetch(
             requestForMcp(c.req.raw, server, user, mcpUser),

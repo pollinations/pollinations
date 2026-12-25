@@ -1,10 +1,7 @@
 import { z } from "zod";
 import { isCommunityModelAllowedGithubId } from "./auth/github-id-list.ts";
 import { AgentMcpServerSchema, MY_MCP_SERVER_LIMIT } from "./my-mcp.ts";
-import {
-    AGENT_MCP_SERVER_IDS,
-    getMcpServerDefinition,
-} from "./registry/mcp.ts";
+import { MCP_SERVER_IDS } from "./registry/mcp.ts";
 import type { ModelCapability } from "./registry/model-info.ts";
 import {
     type Category,
@@ -541,11 +538,16 @@ export function staticFallbackRejection(
         primary.modality,
     );
     if (!isVisibleModelDefinition(target)) return "is not a public model";
+    // Safety models that chat also answer text requests; the endpoint check
+    // below rejects those that only serve /v1/moderations.
+    const servesCategory =
+        target.category === spec.category ||
+        (primary.modality === "text" && target.category === "safety");
     // Gen links a target only if it serves every endpoint of the primary.
     // Static video models default to image routes without /video/{prompt}.
     if (
         primary.modality === "video" ||
-        target.category !== spec.category ||
+        !servesCategory ||
         (target.supportedEndpoints &&
             !communityEndpointSupportedEndpoints(
                 primary.modality,
@@ -735,32 +737,19 @@ export type ProxyListingPayload = z.infer<typeof ProxyListingPayloadSchema>;
  * A managed prompt agent Gen runs locally. Its row id is also the model used
  * to load this configuration from the same row.
  */
-const AgentMcpServersSchema = z
-    .array(AgentMcpServerSchema)
-    .max(AGENT_MCP_SERVER_IDS.length + MY_MCP_SERVER_LIMIT)
-    .refine((servers) => new Set(servers).size === servers.length, {
-        message: "Duplicate MCP servers are not allowed",
-    });
 export const PromptAgentConfigSchema = z.object({
     systemPrompt: z.string().trim().min(1).max(8000),
     baseModel: z.string().trim().min(1).max(253),
-    // A saved agent can list a server agents have since lost (Connectors, or
-    // a save the previous Enter version accepted mid-deploy). It runs
-    // without that server instead of dropping out of the catalog.
     mcpServers: z
-        .array(z.string())
-        .transform((servers) =>
-            servers.filter(
-                (id) => getMcpServerDefinition(id)?.agents !== false,
-            ),
-        )
-        .pipe(AgentMcpServersSchema)
+        .array(AgentMcpServerSchema)
+        .max(MCP_SERVER_IDS.length + MY_MCP_SERVER_LIMIT)
+        .refine((servers) => new Set(servers).size === servers.length, {
+            message: "Duplicate MCP servers are not allowed",
+        })
         .optional()
         .default([]),
 });
-export const PromptAgentInputSchema = PromptAgentConfigSchema.extend({
-    mcpServers: AgentMcpServersSchema.optional().default([]),
-}).strict();
+export const PromptAgentInputSchema = PromptAgentConfigSchema.strict();
 
 export type PromptAgentListingPayload = z.infer<typeof PromptAgentConfigSchema>;
 

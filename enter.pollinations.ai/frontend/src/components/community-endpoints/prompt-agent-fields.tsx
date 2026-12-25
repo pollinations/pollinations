@@ -1,7 +1,7 @@
 import { Field, InfoTip, InlineLink, Textarea } from "@pollinations/ui";
 import { AuthAccessItem } from "@pollinations/ui/auth";
 import type { AgentMcpServer } from "@shared/my-mcp.ts";
-import { AGENT_MCP_SERVER_IDS, MCP_SERVERS } from "@shared/registry/mcp.ts";
+import { MCP_SERVERS } from "@shared/registry/mcp.ts";
 import { useEffect, useState } from "react";
 import { config } from "../../config.ts";
 import {
@@ -104,9 +104,7 @@ export function PromptAgentTools({
                         "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))",
                 }}
             >
-                {MCP_SERVERS.filter((server) =>
-                    AGENT_MCP_SERVER_IDS.includes(server.id),
-                ).map((server) => (
+                {MCP_SERVERS.map((server) => (
                     <AuthAccessItem
                         key={server.id}
                         checked={form.mcpServers.includes(server.id)}

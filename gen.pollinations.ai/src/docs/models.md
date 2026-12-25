@@ -31,7 +31,7 @@ To search or narrow a list instead of fetching the whole catalog, add any of:
 | Parameter | Effect |
 |-----------|--------|
 | `query` | Case-insensitive search of the name, aliases, title, description and publisher; every word must match |
-| `category` | Model category (`text`, `image`, `audio`, `video`, `3d`, `embedding`, `realtime`, `decision`); `type` is an alias |
+| `category` | Model category (`text`, `image`, `audio`, `video`, `3d`, `embedding`, `realtime`, `decision`, `safety`); `type` is an alias |
 | `capabilities` | Comma-separated list (`tool_calling`, `reasoning`, `web_search`, `code_execution`, `pollinations_models`); a model needs all of them |
 | `agent` | `true`/`1` for agents only, `false`/`0` to exclude agents |
 | `free` | `true`/`1` for zero-price models that accept a Quest balance and have no surcharges. Excludes agents. |
@@ -119,10 +119,12 @@ Community models and agents use a canonical `community/owner/model` id and appea
 
 The old `owner/model` IDs remain generation aliases in each model's `aliases` array.
 
-API key model permissions list model categories and model IDs. A category (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime` or `decision`) allows every model in it, including models added later. Decision models need `decision` on `/alpha/decisions`; on chat endpoints `text` also allows them. A model ID or alias allows only that model and is stored as its canonical ID. Fallback models configured by a community publisher are skipped unless the key also allows them. Internal provider routes use the public model’s permission.
+API key model permissions list model categories and model IDs. A category (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime`, `decision` or `safety`) allows every model in it, including models added later. Decision models need `decision` on `/alpha/decisions`; on chat endpoints `text` also allows them. `text` also allows every safety model. A model ID or alias allows only that model and is stored as its canonical ID. Fallback models configured by a community publisher are skipped unless the key also allows them. Internal provider routes use the public model’s permission.
 
 The `source=community` and `source=official` filters are equivalent source filters
 for discovery. Source, access, and status filters combine with AND semantics.
+
+For a listing with publisher-selected safety checks, `required_safety` lists the checks it runs, including those of its configured fallbacks. Callers pay the safety fee on top of the model price, even when the generation price is $0, at the rates listed under [Safety](https://gen.pollinations.ai/docs/tag/safety). Checks a caller enables with `safe` cost the same.
 
 For registration, publishing, pricing, fallbacks, and health monitoring, see [Publish a Model](https://gen.pollinations.ai/docs/tag/publish-a-model). For ownership endpoints and schemas, see [Community Models](https://gen.pollinations.ai/docs/tag/community-models) under Resources.
 
@@ -131,7 +133,8 @@ For registration, publishing, pricing, fallbacks, and health monitoring, see [Pu
 Models matching [`GET /models?free=true`](https://gen.pollinations.ai/models?free=true)
 require a **positive Quest or paid balance** that the API key can use.
 The filter excludes paid-only models, which require a positive paid balance
-even at zero price. Free requests do not reserve or deduct credit.
+even at zero price. Free requests do not reserve or deduct credit, except for
+safety checks enabled with `safe`.
 
 All zero-price models, including paid-only models, share two limits per account
 across all API keys. Agents are excluded because they can bill for delegated work.

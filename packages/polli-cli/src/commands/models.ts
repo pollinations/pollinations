@@ -81,6 +81,7 @@ export const modelsCommand = new Command("models")
                 "3d",
                 "embedding",
                 "realtime",
+                "safety",
                 "all",
             ])
             .default("all"),

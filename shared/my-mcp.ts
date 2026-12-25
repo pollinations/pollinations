@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 import { validateCommunityEndpointUrl } from "./community-endpoint-urls.ts";
-import { AGENT_MCP_SERVER_IDS } from "./registry/mcp.ts";
+import { MCP_SERVER_IDS } from "./registry/mcp.ts";
 
 export const MY_MCP_SERVER_LIMIT = 10;
 const TIMEOUT_MS = 60_000;
@@ -31,7 +31,7 @@ export const MyMcpNameSchema = z
 
 /** An agent's server: a hosted server's id, or my/<name> for one its owner saved. */
 export const AgentMcpServerSchema = z.union([
-    z.enum(AGENT_MCP_SERVER_IDS),
+    z.enum(MCP_SERVER_IDS),
     z.templateLiteral(["my/", MyMcpNameSchema]),
 ]);
 export type AgentMcpServer = z.infer<typeof AgentMcpServerSchema>;

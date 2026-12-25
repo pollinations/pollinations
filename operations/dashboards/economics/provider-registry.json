@@ -1071,7 +1071,9 @@
     "microsoft/mai-image-2.5-flash",
     "google/gemini-omni-1.1-flash",
     "deepseek/deepseek-v4-flash",
-    "deepseek/deepseek-v4.1-flash"
+    "deepseek/deepseek-v4.1-flash",
+    "kandinskylab/kandinsky-6.0-lite",
+    "google/gemma-4-31b-it:turbo"
   ],
   "pollenVendorOverrides": [
     {
@@ -6836,6 +6838,7 @@
       "id": "vercel",
       "aliases": [],
       "modelLabels": {
+        "bfl/flux-3.1-image": "black-forest-labs/flux-3-1-image",
         "meta/muse-image-2.0": "meta/muse-image-2:vercel",
         "meta/muse-video-2.0": "meta/muse-video-2:vercel",
         "meta/muse-spark-1.1": "muse-spark-1.1",

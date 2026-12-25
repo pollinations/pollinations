@@ -5,6 +5,11 @@ DESCRIPTION >
     A spender with no identity is never counted as external: an unattributed row
     must not be able to complete a quest that requires a real user to pay.
 
+    paid_consumption counts only the spend the payer's paid credit covered
+    (balances holds it as it was just before the charge), so an overdraft
+    cannot advance a paid-usage quest.
+    DEPLOYMENT_METHOD alter keeps existing rows: only new events use this rule.
+
 NODE byop_app_payer_daily_mv_node
 SQL >
     SELECT
@@ -36,7 +41,9 @@ SQL >
                 AND response_status < 300
                 AND is_billed_usage
                 AND selected_meter_slug IN ('v1:meter:pack', 'local:pack'),
-                total_price,
+                -- Only the part the payer's paid credit covered.
+                -- Older sandbox and MCP rows carry no balances and count in full.
+                if(mapContains(balances, 'v1:meter:pack'), least(total_price, greatest(0, balances['v1:meter:pack'])), total_price),
                 0
             )
         ) AS paid_consumption
@@ -50,3 +57,4 @@ SQL >
 
 TYPE MATERIALIZED
 DATASOURCE byop_app_payer_daily
+DEPLOYMENT_METHOD alter

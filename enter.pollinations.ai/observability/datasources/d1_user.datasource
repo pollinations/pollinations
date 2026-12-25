@@ -1,4 +1,3 @@
-TOKEN tinybird_read READ
 TOKEN tinybird_d1_append APPEND
 
 DESCRIPTION >
@@ -17,6 +16,7 @@ SCHEMA >
     `banned` UInt8 `json:$.banned` DEFAULT 0,
     `ban_reason` Nullable(String) `json:$.ban_reason`,
     `ban_expires` Nullable(Int64) `json:$.ban_expires`,
+    `quest_pollen_restricted` Nullable(UInt8) `json:$.quest_pollen_restricted`,
     `github_id` Nullable(Int32) `json:$.github_id`,
     `github_username` Nullable(String) `json:$.github_username`,
     `tier` String `json:$.tier` DEFAULT 'spore',

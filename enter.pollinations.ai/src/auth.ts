@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import {
     authAdditionalFields,
@@ -12,7 +13,6 @@ import { ACCOUNT_RESTRICTED_MESSAGE, isUserBanned } from "@shared/auth/ban.ts";
 import * as betterAuthSchema from "@shared/db/better-auth.ts";
 import {
     account as accountTable,
-    session as sessionTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import {
@@ -41,7 +41,7 @@ import {
 import { admin, openAPI } from "better-auth/plugins";
 import { defaultRoles, userAc } from "better-auth/plugins/admin/access";
 import { github } from "better-auth/social-providers";
-import { and, DrizzleQueryError, eq } from "drizzle-orm";
+import { and, DrizzleQueryError, eq, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { discordConfigFromEnv } from "./services/discord.ts";
 import { restrictQuestPollenAtSignup } from "./services/quest-restrictions.ts";
@@ -64,10 +64,6 @@ function isDatabaseError(value: unknown): boolean {
 }
 
 const DELETE_ACCOUNT_FRESH_SESSION_MS = 10 * 60 * 1000;
-
-function isVerifiedGoogleSession(session: Record<string, unknown> | undefined) {
-    return session?.googleVerified === true && !session.impersonatedBy;
-}
 
 export function createAuth(
     env: Cloudflare.Env,
@@ -173,13 +169,6 @@ export function createAuth(
             // Confirm the existing session before signing in to a dashboard.
             shouldRedirect: () => true,
         },
-        // The registered OAuth clients are internal. A GitHub session can
-        // still use the public product, but cannot continue to these apps.
-        postLogin: {
-            page: "/app/sign-in",
-            consentReferenceId: () => undefined,
-            shouldRedirect: ({ session }) => !isVerifiedGoogleSession(session),
-        },
         allowPublicClientPrelogin: true,
         // Only trusted internal dashboard clients are registered, so
         // consent is skipped. Explicit consent requests fail closed here.
@@ -191,29 +180,14 @@ export function createAuth(
         // Apps recheck UserInfo throughout their 12-hour session; no refresh grant.
         accessTokenExpiresIn: 43_200,
         disableJwtPlugin: true,
-        customUserInfoClaims: async ({ user, jwt }) => {
+        customUserInfoClaims: ({ user, jwt }) => {
             const admin =
                 typeof user.role === "string" &&
                 user.role.split(",").some((role) => role.trim() === "admin");
-            if (user.banned || !admin || typeof jwt.sid !== "string")
-                return { role: "user" };
-            // Also covers access tokens issued before the Google requirement.
-            // Check the session that issued this token, never the user's other logins.
-            const session = await db
-                .select({
-                    googleVerified: sessionTable.googleVerified,
-                    impersonatedBy: sessionTable.impersonatedBy,
-                })
-                .from(sessionTable)
-                .where(
-                    and(
-                        eq(sessionTable.id, jwt.sid),
-                        eq(sessionTable.userId, user.id),
-                    ),
-                )
-                .get();
+            // Any sign-in method works; the role decides. Better Auth rejects a
+            // token whose session expired, and sign-out clears its sid.
             return {
-                role: isVerifiedGoogleSession(session) ? "admin" : "user",
+                role: admin && typeof jwt.sid === "string" ? "admin" : "user",
             };
         },
     });
@@ -335,24 +309,14 @@ export function createAuth(
                             }),
                         );
                 }
-                // The path is the route pattern, not the resolved URL, so the
-                // provider comes from params. Only with a code: a denial at
-                // GitHub comes back without one and is a loss on their side,
-                // not a failure of our callback.
-                if (
-                    authContext.path === "/callback/:id" &&
-                    ["github", "google"].includes(
-                        authContext.params?.id ?? "",
-                    ) &&
-                    authContext.query?.code
-                ) {
+                const returned = await countedReturn(authContext);
+                if (returned)
                     ctx?.waitUntil(
                         captureProductEvent(env, "sign_in_returned", "", {
                             ...visitorCountry(authContext.headers),
-                            provider: authContext.params?.id,
+                            ...returned,
                         }),
                     );
-                }
                 const linkProvider = authContext.body?.provider;
                 if (
                     authContext.path === "/link-social" &&
@@ -448,19 +412,38 @@ export function createAuth(
                     return;
                 }
                 if (authContext.path !== "/callback/:id") return;
-                const link = (await getOAuthState())?.link;
                 const provider = authContext.params?.id ?? "";
-                if (link && (await hasAccount(link.userId, provider)))
-                    ctx?.waitUntil(
-                        captureProductEvent(
-                            env,
-                            "link_completed",
-                            link.userId,
-                            {
+                // A failed callback redirects to the error page with Better
+                // Auth's reason (state_mismatch, invalid_code, BANNED_USER).
+                // Recorded for the returns sign_in_returned counts, so Infra
+                // Watch can tell a stale link from a failure of ours. Only
+                // without a session: a success can redirect to a page whose
+                // own URL carries ?error=.
+                const error = callbackErrorCode(authContext.context.returned);
+                if (error && !authContext.context.newSession) {
+                    const returned = await countedReturn(authContext);
+                    if (returned)
+                        ctx?.waitUntil(
+                            captureProductEvent(env, "sign_in_failed", "", {
                                 ...visitorCountry(authContext.headers),
-                                provider,
-                            },
-                        ),
+                                ...returned,
+                                reason: signInFailureReason(error),
+                            }),
+                        );
+                }
+                const link = (await getOAuthState())?.link;
+                if (!link) return;
+                const event = (await hasAccount(link.userId, provider))
+                    ? "link_completed"
+                    : error === "account_already_linked_to_different_user"
+                      ? "link_conflict"
+                      : undefined;
+                if (event)
+                    ctx?.waitUntil(
+                        captureProductEvent(env, event, link.userId, {
+                            ...visitorCountry(authContext.headers),
+                            provider,
+                        }),
                     );
             }),
         },
@@ -573,6 +556,24 @@ export function createAuth(
                                 account.providerId,
                             ))
                         ) {
+                            // A sign-in found this account by email: name the
+                            // GitHub that signs in to it.
+                            if (
+                                account.providerId === "github" &&
+                                !(await getOAuthState())?.link
+                            ) {
+                                const [user] = await db
+                                    .select({
+                                        username: userTable.githubUsername,
+                                    })
+                                    .from(userTable)
+                                    .where(eq(userTable.id, account.userId))
+                                    .limit(1);
+                                throw new APIError("BAD_REQUEST", {
+                                    code: "EMAIL_ACCOUNT_HAS_GITHUB",
+                                    message: user?.username ?? "",
+                                });
+                            }
                             throw accountAlreadyConnected(account.providerId);
                         }
                         return withoutStagingTokens(account);
@@ -582,16 +583,26 @@ export function createAuth(
                         // These authorization fields stay read-only in Better
                         // Auth, so persist the verified provider profile here.
                         const githubId = Number(account.accountId);
-                        await db
+                        const githubUsername =
+                            githubProfile?.id === githubId
+                                ? githubProfile.username
+                                : undefined;
+                        const update = db
                             .update(userTable)
-                            .set({
-                                githubId,
-                                githubUsername:
-                                    githubProfile?.id === githubId
-                                        ? githubProfile.username
-                                        : undefined,
-                            })
+                            .set({ githubId, githubUsername })
                             .where(eq(userTable.id, account.userId));
+                        if (githubUsername) {
+                            await db.batch([
+                                releaseGithubUsername(
+                                    db,
+                                    account.userId,
+                                    githubUsername,
+                                ),
+                                update,
+                            ]);
+                        } else {
+                            await update;
+                        }
                     },
                 },
             },
@@ -734,6 +745,27 @@ export function createAuth(
     });
 }
 
+/**
+ * GitHub handles are reused after a rename, and community model ids are
+ * community/<handle>/<name>. Before a user takes a handle, clear it from any
+ * other account that still holds it; the unique index rejects duplicates.
+ */
+function releaseGithubUsername(
+    db: ReturnType<typeof drizzle>,
+    userId: string,
+    githubUsername: string,
+) {
+    return db
+        .update(userTable)
+        .set({ githubUsername: null })
+        .where(
+            and(
+                sql`lower(${userTable.githubUsername}) = lower(${githubUsername})`,
+                ne(userTable.id, userId),
+            ),
+        );
+}
+
 export type Auth = ReturnType<typeof createAuth>;
 export type Session = Auth["$Infer"]["Session"]["session"];
 export type User = Auth["$Infer"]["Session"]["user"];
@@ -767,6 +799,84 @@ function githubProfileSyncPlugin(
  * Users who signed in with Google and never connected GitHub have no
  * github_id; they are skipped.
  */
+// The ?error= codes a GitHub or Google callback can fail with: Better Auth
+// 1.7.29's (oauth2/errors.mjs, state.mjs, the callback route's lowercased
+// result errors), the admin plugin's ban and our own hooks'. Anything else
+// is "other", since a provider's redirect can carry any string.
+const SIGN_IN_FAILURE_REASONS = new Set([
+    "state_not_found",
+    "state_mismatch",
+    "state_invalid",
+    "internal_server_error",
+    "no_code",
+    "oauth_provider_not_found",
+    "issuer_missing",
+    "issuer_mismatch",
+    "invalid_code",
+    "nonce_binding_missing",
+    "unable_to_get_user_info",
+    "no_callback_url",
+    "unable_to_link_account",
+    "email_does_not_match",
+    "account_already_linked_to_different_user",
+    "email_not_found",
+    "email_not_verified",
+    "signup_disabled",
+    "unable_to_create_user",
+    "unable_to_create_session",
+    "account_not_linked",
+    "access_denied",
+    "BANNED_USER",
+    "EMAIL_ACCOUNT_HAS_GITHUB",
+    "GITHUB_ACCOUNT_ALREADY_CONNECTED",
+    "GOOGLE_ACCOUNT_ALREADY_CONNECTED",
+]);
+export function signInFailureReason(error: string): string {
+    return SIGN_IN_FAILURE_REASONS.has(error) ? error : "other";
+}
+
+// The ?error= of the redirect a failed OAuth callback returns. The redirect
+// is better-call's APIError, a different class from better-auth/api's.
+function callbackErrorCode(returned: unknown): string | null {
+    const headers = (returned as { headers?: unknown } | undefined)?.headers;
+    const location =
+        headers instanceof Headers ? headers.get("location") : null;
+    return location
+        ? new URL(location, "http://localhost").searchParams.get("error")
+        : null;
+}
+
+// Analytics for a GitHub or Google callback that counts as a sign-in
+// return. The path is the route pattern, not the resolved URL, so
+// the provider comes from params. Only with a code: a denial at the provider
+// comes back without one and is a loss on their side, not a failure of our
+// callback. Nor is a callback from a start this browser already replaced:
+// Better Auth keeps one state cookie and rejects the older callback by
+// design. A missing cookie still counts.
+async function countedReturn(context: GenericEndpointContext) {
+    const provider = callbackProvider(context);
+    if (!["github", "google"].includes(provider) || !context.query?.code)
+        return;
+    const latest = await context.getSignedCookie(
+        context.context.createAuthCookie("state").name,
+        context.context.secret,
+    );
+    const state = context.query.state;
+    if (latest && latest !== state) return;
+    // Better Auth draws a new state per start. Tag retries even after the
+    // cookie is gone, without sending OAuth state or code to analytics.
+    const flow_id =
+        typeof state === "string" && state
+            ? createHmac(
+                  "sha256",
+                  `pollinations-signin:v1\0${context.context.secret}`,
+              )
+                  .update(state)
+                  .digest("hex")
+            : undefined;
+    return { provider, flow_id };
+}
+
 // The provider of an OAuth callback; "" for sessions from other flows, such
 // as the CLI device flow.
 function callbackProvider(context?: GenericEndpointContext | null): string {
@@ -841,13 +951,20 @@ export function onAfterSessionCreate(
                         (profile.login !== user?.githubUsername ||
                             githubName !== user?.name)
                     ) {
-                        await db
-                            .update(userTable)
-                            .set({
-                                githubUsername: profile.login,
-                                name: githubName,
-                            })
-                            .where(eq(userTable.id, session.userId));
+                        await db.batch([
+                            releaseGithubUsername(
+                                db,
+                                session.userId,
+                                profile.login,
+                            ),
+                            db
+                                .update(userTable)
+                                .set({
+                                    githubUsername: profile.login,
+                                    name: githubName,
+                                })
+                                .where(eq(userTable.id, session.userId)),
+                        ]);
                     }
                 } catch {
                     console.error(

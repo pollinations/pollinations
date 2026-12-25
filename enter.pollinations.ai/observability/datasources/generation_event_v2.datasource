@@ -1,5 +1,6 @@
-TOKEN tinybird_ingest APPEND
-TOKEN tinybird_read READ
+TOKEN tinybird_gen_append APPEND
+TOKEN tinybird_grafana_read READ
+TOKEN tinybird_developer_read READ
 
 DESCRIPTION >
 Principal generation-event datasource for direct ingestion and analytics.

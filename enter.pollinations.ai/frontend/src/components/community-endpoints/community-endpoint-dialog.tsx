@@ -45,6 +45,7 @@ import { SafetyFeatureSelector } from "./safety-feature-selector.tsx";
 import {
     type ActionState,
     type CommunityEndpointTestResponse,
+    canCheckPrompts,
     type EditableEndpoint,
     type EndpointFormState,
     type EndpointPayload,
@@ -65,6 +66,7 @@ export function getCommunityEndpointSubmitDisabledReason({
     isEdit,
     isEndpointAgent,
     hasToken,
+    originChanged,
     needsTest,
     testState,
     testRequirementMet,
@@ -75,6 +77,7 @@ export function getCommunityEndpointSubmitDisabledReason({
     isEdit: boolean;
     isEndpointAgent: boolean;
     hasToken: boolean;
+    originChanged: boolean;
     needsTest: boolean;
     testState: ActionState;
     testRequirementMet: boolean;
@@ -94,6 +97,9 @@ export function getCommunityEndpointSubmitDisabledReason({
     }
     if (!isEndpointAgent && !isEdit && !hasToken) {
         return "Enter an API bearer token";
+    }
+    if (originChanged && !hasToken) {
+        return "Enter the API bearer token for the new endpoint";
     }
     if (needsTest && !testRequirementMet) {
         if (!hasToken) {
@@ -201,6 +207,12 @@ export function CommunityEndpointDialog({
     }, [open, endpointId, isEndpointAgent]);
 
     const hasToken = form.bearerToken.trim().length > 0;
+    // A saved token stays with the origin it was saved for.
+    const originChanged =
+        endpoint !== undefined &&
+        !isEndpointAgent &&
+        URL.parse(form.url)?.origin !==
+            URL.parse(endpointToForm(endpoint).url)?.origin;
     const tokenForRequest = { bearerToken: form.bearerToken.trim() };
     const canFetchModels =
         form.modality !== "text" || form.api === "chat_completions";
@@ -415,7 +427,7 @@ export function CommunityEndpointDialog({
         isEndpointAgent ||
         (needsTest
             ? testRequirementMet && (isEdit || hasToken)
-            : isEdit || hasToken);
+            : (isEdit && !originChanged) || hasToken);
     // A saved model's eligible targets are computed server-side with the same
     // rule the update endpoint validates against, so every id offered can be
     // saved. Creating a model has no id to ask about yet, so it falls back to
@@ -468,6 +480,7 @@ export function CommunityEndpointDialog({
                   isEdit,
                   isEndpointAgent,
                   hasToken,
+                  originChanged,
                   needsTest,
                   testState,
                   testRequirementMet,
@@ -480,7 +493,7 @@ export function CommunityEndpointDialog({
             icon={<BeakerIcon />}
             type="submit"
             intent="commit"
-            className="disabled:opacity-50"
+            loading={isSubmitting}
             disabled={!canSubmit}
         >
             {isSubmitting
@@ -746,7 +759,7 @@ export function CommunityEndpointDialog({
                                         label="API bearer token"
                                         help={
                                             isEdit
-                                                ? "Leave blank to keep the saved token. Enter a token to fetch models, test, or replace it."
+                                                ? "Leave blank to keep the saved token. Enter a token to fetch models, test, replace it, or move to another host."
                                                 : "Stored encrypted and sent as Authorization: Bearer to your endpoint."
                                         }
                                     >
@@ -766,7 +779,9 @@ export function CommunityEndpointDialog({
                                                 data-lpignore="true"
                                                 data-1p-ignore="true"
                                                 data-bwignore="true"
-                                                required={!isEdit}
+                                                required={
+                                                    !isEdit || originChanged
+                                                }
                                                 onChange={(e) =>
                                                     updateForm(
                                                         "bearerToken",
@@ -797,12 +812,14 @@ export function CommunityEndpointDialog({
                                                         size="sm"
                                                         intent="info"
                                                         className="shrink-0 text-sm"
+                                                        loading={
+                                                            modelListState.status ===
+                                                            "loading"
+                                                        }
                                                         disabled={
                                                             !hasToken ||
                                                             form.url.trim() ===
-                                                                "" ||
-                                                            modelListState.status ===
-                                                                "loading"
+                                                                ""
                                                         }
                                                         onClick={() =>
                                                             void handleFetchModels()
@@ -880,10 +897,9 @@ export function CommunityEndpointDialog({
                                         type="button"
                                         intent="info"
                                         onClick={() => void handleTest()}
+                                        loading={testState.status === "loading"}
                                         disabled={
-                                            !hasToken ||
-                                            form.url.trim() === "" ||
-                                            testState.status === "loading"
+                                            !hasToken || form.url.trim() === ""
                                         }
                                     >
                                         {testState.status === "loading"
@@ -925,7 +941,7 @@ export function CommunityEndpointDialog({
                                     label="Accepted balance"
                                     help={
                                         form.paidOnly
-                                            ? "Only the paid balance qualifies. At zero price, callers need a positive paid balance. No credit is deducted and shared limits still apply."
+                                            ? "Only the paid balance qualifies. At zero price, callers need a positive paid balance. Generation deducts no credit, but safety fees and shared limits still apply."
                                             : "Callers can use their Quest or paid balance. At zero price, either balance must be positive."
                                     }
                                 >
@@ -989,9 +1005,10 @@ export function CommunityEndpointDialog({
                             </ModelFormRow>
                         </div>
                     </AuthInfoCard>
-                    {!isEndpointAgent && (
+                    {!isEndpointAgent && canCheckPrompts(form.modality) && (
                         <AuthInfoCard>
                             <SafetyFeatureSelector
+                                hasFallbacks={form.fallbacks.length > 0}
                                 value={form.requiredSafetyFeatures}
                                 disabled={isSubmitting}
                                 onChange={(requiredSafetyFeatures) =>

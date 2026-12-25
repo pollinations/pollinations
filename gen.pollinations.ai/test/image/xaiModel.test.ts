@@ -124,6 +124,40 @@ describe("xaiModel usage accounting", () => {
         });
     });
 
+    it("forwards an explicit aspectRatio when dimensions are not explicit", async () => {
+        syncImageEnv({ XAI_API_KEY: "xai-test-key" } as CloudflareBindings, [
+            "XAI_API_KEY",
+        ]);
+        const requests: XaiRequest[] = [];
+        mockXaiFetch(requests);
+
+        await callXaiImageAPI("test prompt", {
+            ...baseParams,
+            aspectRatio: "16:9",
+            dimensionsExplicit: false,
+        });
+
+        expect(requests[0].body.aspect_ratio).toBe("16:9");
+    });
+
+    it("lets explicit dimensions override aspectRatio", async () => {
+        syncImageEnv({ XAI_API_KEY: "xai-test-key" } as CloudflareBindings, [
+            "XAI_API_KEY",
+        ]);
+        const requests: XaiRequest[] = [];
+        mockXaiFetch(requests);
+
+        await callXaiImageAPI("test prompt", {
+            ...baseParams,
+            width: 1920,
+            height: 1080,
+            aspectRatio: "9:16",
+            dimensionsExplicit: true,
+        });
+
+        expect(requests[0].body.aspect_ratio).toBe("16:9");
+    });
+
     it("forwards and bills every reference image", async () => {
         syncImageEnv({ XAI_API_KEY: "xai-test-key" } as CloudflareBindings, [
             "XAI_API_KEY",

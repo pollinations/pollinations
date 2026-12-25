@@ -14,6 +14,7 @@ import {
     type ConsentPermission,
 } from "@shared/auth/authorize-config.ts";
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
+import { getMcpServerDefinition } from "@shared/registry/mcp.ts";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { accountClient } from "../api.ts";
@@ -114,9 +115,14 @@ function GrantPage() {
                     : undefined,
         [category, model, permission],
     );
-    // A category or a model ID goes into the key's model list.
+    const mcpServer = model ? getMcpServerDefinition(model) : undefined;
+    // A category, model ID or MCP server ID goes into the key's model list.
     const modelEntry = category ?? model;
-    const title = modelEntry ? "Allow model access" : "Allow account access";
+    const title = mcpServer
+        ? "Allow MCP server access"
+        : modelEntry
+          ? "Allow model access"
+          : "Allow account access";
 
     useEffect(() => {
         const from = preferredReturnUrl(redirect);
@@ -170,6 +176,8 @@ function GrantPage() {
     const findListing = (modelId?: string) =>
         catalog?.find((item) => getCatalogModelId(item) === modelId);
     const displayName = (modelId: string) => {
+        const mcp = getMcpServerDefinition(modelId);
+        if (mcp) return mcp.name;
         const listing = findListing(modelId);
         return listing ? getCatalogDisplayName(listing, modelId) : modelId;
     };
@@ -352,9 +360,13 @@ function GrantPage() {
             )}
             {modelEntry && (
                 <Text size="sm">
-                    {category ? "These models" : "This model"} may spend from
-                    your balance when used. The key’s existing spending limit
-                    still applies.
+                    {category
+                        ? "These models"
+                        : mcpServer
+                          ? "This MCP server"
+                          : "This model"}{" "}
+                    may spend from your balance when used. The key’s existing
+                    spending limit still applies.
                 </Text>
             )}
         </AuthFlowScreen>

@@ -1,4 +1,4 @@
-import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
+import type { AgentRunClaims, Grant } from "@shared/auth/agent-run-token.ts";
 import {
     type AuthenticatedApiKey,
     type AuthUser,
@@ -9,11 +9,19 @@ import {
 } from "@shared/auth/api-key.ts";
 import { SESSION_TOKEN_PREFIX } from "@shared/auth/session-token.ts";
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
-import { AUTHENTICATION_REQUIRED_MESSAGE } from "@shared/http/fix-link.ts";
+import {
+    AUTHENTICATION_REQUIRED_MESSAGE,
+    type RefusalContext,
+} from "@shared/http/fix-link.ts";
 import { permissionRequired } from "@shared/http/permission-required-error.ts";
 import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import {
+    getMcpServerDefinition,
+    type McpServerDefinition,
+} from "@shared/registry/mcp.ts";
+import {
     isModelCategory,
+    keyAllowsMcpServer,
     keyAllowsModel,
 } from "@shared/registry/model-permissions.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
@@ -56,6 +64,43 @@ export type AuthEnv = {
     Variables: LoggerVariables & AuthVariables & Partial<ModelVariables>;
 };
 
+function refuseModelAccess(
+    c: RefusalContext,
+    models: readonly string[] | undefined,
+    grant: Extract<Grant, { category: string } | { model: string }>,
+    target: string,
+): never {
+    const allowed = models?.length
+        ? `is limited to ${models.join(", ")}`
+        : "allows no models";
+    throw permissionRequired(
+        c,
+        grant,
+        `${target} is not allowed for this API key, which ${allowed}.`,
+    );
+}
+
+/**
+ * Checks that a key with a model list explicitly includes `server.id` (no
+ * category fallback). Keys without a model list are allowed.
+ */
+export function requireMcpAccess(
+    c: RefusalContext,
+    server: Pick<McpServerDefinition, "id">,
+): void {
+    const apiKey = c.var.auth?.apiKey;
+    if (!apiKey) return;
+    const models = apiKey.permissions?.models;
+    if (!keyAllowsMcpServer(models, server.id)) {
+        refuseModelAccess(
+            c,
+            models,
+            { model: server.id },
+            `MCP server '${server.id}'`,
+        );
+    }
+}
+
 function installAuth(
     c: Context<AuthEnv>,
     authResult: {
@@ -91,18 +136,15 @@ function installAuth(
             )
         ) {
             // A key limited to specific models asks for this one model; a key
-            // limited to categories asks for the model's category.
-            const grant = models?.some((value) => !isModelCategory(value))
+            // limited to categories (ignoring MCP server IDs) asks for the
+            // model's category.
+            const grant = models?.some(
+                (value) =>
+                    !isModelCategory(value) && !getMcpServerDefinition(value),
+            )
                 ? { model: model.resolved }
                 : { category: model.definition.category };
-            const allowed = models?.length
-                ? `is limited to ${models.join(", ")}`
-                : "allows no models";
-            throw permissionRequired(
-                c,
-                grant,
-                `Model '${model.requested}' is not allowed for this API key, which ${allowed}.`,
-            );
+            refuseModelAccess(c, models, grant, `Model '${model.requested}'`);
         }
     }
 

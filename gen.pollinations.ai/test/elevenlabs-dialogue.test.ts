@@ -46,7 +46,7 @@ describe("ElevenLabs voice names", () => {
         ["sarah", "OZ0L6eISlOejga3XjDFt"],
         ["charlie", "jSuBIjxMKhqIfb0wCK1F"],
         ["george", "6WwXjDDEMyNmFG95zycZ"],
-        ["callum", "fs2OqxduwXgp9foh2xjK"],
+        ["callum", "5OSluWlAJntR1KG2pWaB"],
         ["liam", "ktkP7Nsj67dw2zcplQYt"],
         ["matilda", "QtY3JBOUKEB5xzrRfOKc"],
         ["brian", "8dEUmyPMdDdK91vboYih"],

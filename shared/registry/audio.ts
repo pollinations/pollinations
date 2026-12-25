@@ -41,7 +41,7 @@ export const VOICE_MAPPING: Record<string, string> = {
     charlie: "jSuBIjxMKhqIfb0wCK1F", // Casual Australian
     james: "ZQe5CZNOzWyzPSCn5a3c", // Calm, old British
     fin: "D38z5RcWu1voky8WS1ja", // Sailor, Irish
-    callum: "fs2OqxduwXgp9foh2xjK", // Intense, transatlantic
+    callum: "5OSluWlAJntR1KG2pWaB", // Intense, transatlantic
     liam: "ktkP7Nsj67dw2zcplQYt", // Articulate, neutral
     george: "6WwXjDDEMyNmFG95zycZ", // Warm, British
     brian: "8dEUmyPMdDdK91vboYih", // Deep, American narrator

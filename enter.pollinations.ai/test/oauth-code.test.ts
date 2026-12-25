@@ -127,6 +127,22 @@ describe("POST /api/oauth/token (authorization_code + PKCE)", () => {
         expect(replayBody.error).toBe("invalid_grant");
     });
 
+    // MCP clients send the server address as an RFC 8707 resource indicator.
+    test("accepts a resource parameter", async () => {
+        const code = crypto.randomUUID();
+        await putCode(code);
+        const res = await SELF.fetch(
+            `${BASE}/api/oauth/token`,
+            formPost({
+                ...validTokenParams(code),
+                resource: "https://gen.pollinations.ai/mcp/pollinations",
+            }),
+        );
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as { access_token: string };
+        expect(body.access_token).toBe("sk_test_access_token");
+    });
+
     test("accepts a JSON body as well as form encoding", async () => {
         const code = crypto.randomUUID();
         await putCode(code);

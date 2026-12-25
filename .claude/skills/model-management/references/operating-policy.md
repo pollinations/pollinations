@@ -17,6 +17,8 @@ These are strategic defaults. The user's explicit, confirmed contract for a spec
 ## Access and economics
 
 - `paidOnly: false` means the model accepts the Quest balance. Do not move such a service from a funded/credit route to a route that creates cash spend merely because its posted unit price is lower.
+- Quest credit (`paidOnly: false`) is for models whose primary route is Azure with enough quota for quest traffic. Every other route, Fireworks included, is `paidOnly: true` unless both maintainers agree otherwise for that model.
+- Moving a model from quest credit to paid-only is a customer-visible change: announce it with the same notice as a retirement before it takes effect.
 - Provider credits are consumed by traffic volume, not catalog breadth. Prefer moving existing high-volume cash-spend traffic onto an equivalent credit-eligible route over adding low-volume models. When the public price should stay unchanged, set that route's multiplier explicitly.
 - InferencePort migrations are eligible only for existing `paidOnly: true` services. A new InferencePort model must also be proposed as `paidOnly: true`.
 - Confirm `paidOnly` and `priceMultiplier` for every model. Never infer either from the provider name.
@@ -27,6 +29,7 @@ These are strategic defaults. The user's explicit, confirmed contract for a spec
 
 - Add a model only when it is differentiated from the public catalog: a new capability, a materially different price or quality point, or a clear user niche. Close older versions of an already-public family as superseded instead of queuing them.
 - Migrate public models facing a provider retirement before starting new additions. Decide the successor, alias, and fallback well before the retirement date.
+- When a model retires, keep its ID as an alias of the closest successor so existing apps keep working. Retirement candidates come from the usage rule in `operations/scheduled-tasks/model-retirements.md`.
 - Do not start or merge a new model whose earliest credible deprecation or retirement date is less than two calendar months away. When provider sources disagree, use the earliest date.
 - Treat Preview routes as short-lived: state the retirement date and successor plan in the launch decision.
 

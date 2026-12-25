@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Rarebird — the odd answer wins",
+    "url": "https://dolfijn004.github.io/rarebird",
+    "description": "Daily trivia: four open questions, free-text answers, and an AI-simulated crowd. Pollinations judges validity, and the rarest right answer scores most. Paid from your own quest credit.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "Dolfijn004",
+    "githubUserId": "41448624",
+    "repositoryUrl": "https://github.com/Dolfijn004/rarebird",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-22",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23972",
+    "approvedDate": "2026-12-25",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/970504a8-953e-4f46-91e6-de1660f0ffb3"
+  },
+  {
     "emoji": "✍️",
     "name": "Geppetto AI",
     "url": "https://geppetto.pollinations.app",

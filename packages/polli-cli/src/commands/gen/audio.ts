@@ -23,6 +23,8 @@ interface AudioOptions {
     negativePrompt?: string;
     steps?: string;
     seed?: string;
+    safe?: boolean;
+    referenceVideo?: string;
 }
 
 async function generateSimple(
@@ -40,6 +42,8 @@ async function generateSimple(
     if (opts.steps !== undefined)
         params.set("steps", String(Number(opts.steps)));
     if (opts.seed) params.set("seed", opts.seed);
+    if (opts.safe) params.set("safe", "true");
+    if (opts.referenceVideo) params.set("reference_video", opts.referenceVideo);
 
     return fetchGen(`/audio/${encodeURIComponent(text)}?${params}`);
 }
@@ -56,6 +60,7 @@ async function generateWithTimestamps(
     if (opts.model) body.model = opts.model;
     if (opts.format) body.response_format = opts.format;
     if (opts.seed) body.seed = Number(opts.seed);
+    if (opts.safe) body.safe = true;
 
     const res = await fetchGen("/v1/audio/speech/with-timestamps", {
         method: "POST",
@@ -109,6 +114,11 @@ export function createAudioCommand() {
             "Sampling steps (stability-ai/stable-audio-3-medium 1-100, stability-ai/stable-audio-3 4-8)",
         )
         .option("--seed <n>", "Seed for deterministic output")
+        .option("--safe", "Enable safety filters")
+        .option(
+            "--reference-video <url>",
+            "Video URL to make sound effects for (sonilo/sonilo-1.1-sfx)",
+        )
         .option("--output <path>", "Save to file")
         .option("--play", "Play the audio after saving (platform player)")
         .option(

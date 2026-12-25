@@ -478,4 +478,29 @@ describe("gen audio output", () => {
             rmSync(folder, { recursive: true });
         }
     });
+
+    it("sends --safe and --reference-video", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-audio-safe-"));
+        try {
+            process.chdir(folder);
+            setKeyOverride("sk_test");
+            vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+            const requests: string[] = [];
+            vi.stubGlobal("fetch", async (url: string) => {
+                requests.push(url);
+                return new Response(new Uint8Array([1]));
+            });
+            const video = "https://example.com/clip.mp4";
+            await createAudioCommand().parseAsync(
+                ["steps", "--safe", "--reference-video", video],
+                { from: "user" },
+            );
+            const query = new URLSearchParams(requests[0].split("?")[1]);
+            expect(query.get("safe")).toBe("true");
+            expect(query.get("reference_video")).toBe(video);
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
 });

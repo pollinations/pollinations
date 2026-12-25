@@ -140,7 +140,7 @@ BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
 AZURE_SANDBOX_TENANT_ID = "f542dd61-ecf3-4524-8905-30f2e2a2e967"
 AZURE_SANDBOX_CLIENT_ID = "e1653f2d-5948-466a-bf34-1addc9f45b15"
 AZURE_SANDBOX_GROUP_URL = "https://management.eastus.azuredevcompute.io/subscriptions/7725a3f5-6483-4079-ba51-a317aa4fc09e/resourceGroups/rg-pollinations-sandboxes/sandboxGroups/pollisbx-staging"
-AZURE_SANDBOX_IMAGE = "3755c6b9-badf-45f0-8cec-6de417fec162"
+AZURE_SANDBOX_IMAGE = "23f3232d-fa79-4ef2-9373-214564b68be9"
 [dev]
 port = 8788
 
@@ -421,7 +421,7 @@ BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
 AZURE_SANDBOX_TENANT_ID = "f542dd61-ecf3-4524-8905-30f2e2a2e967"
 AZURE_SANDBOX_CLIENT_ID = "6917c58e-9b41-45bb-9685-0972f7fbd35f"
 AZURE_SANDBOX_GROUP_URL = "https://management.eastus.azuredevcompute.io/subscriptions/7725a3f5-6483-4079-ba51-a317aa4fc09e/resourceGroups/rg-pollinations-sandboxes/sandboxGroups/pollisbx-production"
-AZURE_SANDBOX_IMAGE = "0ba892f0-3cbd-4c29-bd87-3825c9792479"
+AZURE_SANDBOX_IMAGE = "301d14ff-338e-491b-a27a-bb1ce9f334cb"
 
 # Build inputs only. deploy-isolated-staging.mjs supplies the .dev account and resources.
 [env.staging]

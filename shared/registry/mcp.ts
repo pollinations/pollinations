@@ -110,7 +110,8 @@ export type McpBindingName =
     | "NEWS_MCP"
     | "RESEARCH_MCP"
     | "REPO_MCP"
-    | "VISUALS_MCP";
+    | "VISUALS_MCP"
+    | "TEXT_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -364,6 +365,20 @@ export const MCP_SERVERS = [
             basis: "sandbox",
             description:
                 "Sandboxes bill per running second while active; paused sandboxes cost nothing. No additional MCP fee.",
+            rates: [],
+        },
+    },
+    {
+        id: "text",
+        alpha: true,
+        name: "Text Tools",
+        description:
+            "Line diffs, text statistics, case conversion and capped regular-expression matching.",
+        binding: "TEXT_MCP",
+        priceMultiplier: 1,
+        billing: "downstream",
+        pricing: {
+            description: "Local text utilities. Free.",
             rates: [],
         },
     },

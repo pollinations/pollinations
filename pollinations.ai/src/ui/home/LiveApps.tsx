@@ -4,7 +4,6 @@ import {
     ClockIcon,
     ContentHeader,
     EmptyState,
-    ScrollArea,
     Skeleton,
     TabButton,
     TrendUpIcon,
@@ -64,20 +63,16 @@ export function LiveApps() {
                     <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
                 </Button>
             </div>
+            <output className="sr-only">{loading ? "Loading apps…" : ""}</output>
             {loading ? (
-                <ScrollArea
-                    axis="x"
-                    tabIndex={0}
-                    aria-label="Loading apps built on Pollinations"
-                    className="flex gap-4 pb-4"
-                >
+                <div className="flex flex-wrap gap-4 pb-4">
                     {[0, 1, 2].map((i) => (
                         <Skeleton
                             key={`skeleton-${i}`}
                             className="h-67 w-59 flex-none"
                         />
                     ))}
-                </ScrollArea>
+                </div>
             ) : failed ? (
                 <EmptyState>Apps couldn’t be loaded right now.</EmptyState>
             ) : (

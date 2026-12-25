@@ -24,11 +24,6 @@
         "deploy-cloudflare-production.yml:deploy-media",
         "deploy-website-cloudflare.yml:deploy"
       ]
-    },
-    "24249": {
-      "merge_sha": "5f51ae145aca41e748d12e5b08bcabce79c570d2",
-      "merged_at": "2026-12-25T22:08:29Z",
-      "required": []
     }
   },
   "production": "4b05d036c1a840ff4d4a6f533f9556c464883932",

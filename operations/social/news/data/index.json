@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-24T06:08:11.312121+00:00",
+  "generated_at": "2026-12-25T06:07:36.376428+00:00",
   "models": [
     {
       "id": "2026-11-26:openai/gpt-oss-20b",
@@ -6273,6 +6273,310 @@
           }
         }
       }
+    },
+    {
+      "id": "2026-12-24:black-forest-labs/flux-3-image",
+      "model_id": "black-forest-labs/flux-3-image",
+      "title": "FLUX.3 Image",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "image",
+      "date": "2026-12-24",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionImageTokens": "0.05064"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionImageTokens": "0.048"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-24:black-forest-labs/flux-3-1-image",
+      "model_id": "black-forest-labs/flux-3-1-image",
+      "title": "FLUX.3.1 Image",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "image",
+      "date": "2026-12-24",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionImageTokens": "0.015825"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionImageTokens": "0.01125"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-24:z-ai/glm-5.3-flashx",
+      "model_id": "z-ai/glm-5.3-flashx",
+      "title": "GLM-5.3-FlashX",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-24",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000039035",
+            "promptCachedTokens": "0.000000079125",
+            "completionTextTokens": "0.00000131875"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000037",
+            "promptCachedTokens": "0.000000075",
+            "completionTextTokens": "0.00000125"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-24:alibaba/happywan",
+      "model_id": "alibaba/happywan",
+      "title": "HappyWan",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-24",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.05"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.025"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-24:alibaba/happywan-prime",
+      "model_id": "alibaba/happywan-prime",
+      "title": "HappyWan Prime",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-24",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.068"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.034"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-24:thinkingmachines/inkling-small",
+      "model_id": "thinkingmachines/inkling-small",
+      "title": "Inkling Small",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-24",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "context_length": {
+          "before": 524288,
+          "after": 262144
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000047475",
+            "promptCachedTokens": "0.0000001055",
+            "completionTextTokens": "0.000001266"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000003",
+            "promptCachedTokens": "0.00000006",
+            "completionTextTokens": "0.0000012"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-24:inclusionai/ling-3.2-flash",
+      "model_id": "inclusionai/ling-3.2-flash",
+      "title": "Ling 3.2 Flash",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-24",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "context_length": {
+          "before": 1048576,
+          "after": 262144
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000003165",
+            "promptCachedTokens": "0.0000000633",
+            "completionTextTokens": "0.0000009495"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000003",
+            "promptCachedTokens": "0.00000006",
+            "completionTextTokens": "0.0000009"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-24:mistralai/mistral-small-3.2",
+      "model_id": "mistralai/mistral-small-3.2",
+      "title": "Mistral Small 3.2",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-24",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000079125",
+            "completionTextTokens": "0.000000211"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000000633",
+            "completionTextTokens": "0.0000001688"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-24:meta/muse-wonder-1.0",
+      "model_id": "meta/muse-wonder-1.0",
+      "title": "Muse Wonder 1.0",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-24",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000422",
+            "promptCachedTokens": "0.000000211",
+            "promptImageTokens": "0.00000422",
+            "completionTextTokens": "0.0000211"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000004",
+            "promptCachedTokens": "0.0000002",
+            "promptImageTokens": "0.000004",
+            "completionTextTokens": "0.00002"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-24:bytedance/seedream-4.5",
+      "model_id": "bytedance/seedream-4.5",
+      "title": "Seedream 4.5",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "image",
+      "date": "2026-12-24",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionImageTokens": "0.0422"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionImageTokens": "0.04"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-24:bytedance/seedream-5.0-pro",
+      "model_id": "bytedance/seedream-5.0-pro",
+      "title": "Seedream 5.0 Pro",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "image",
+      "date": "2026-12-24",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionImageTokens": "0.09"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptImageTokens": "0.003",
+            "completionImageTokens": "0.09"
+          }
+        }
+      }
     }
   ],
   "api": [
@@ -6815,6 +7119,26 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-24",
+      "emoji": "🎨",
+      "title": "Transparent Nano Banana 3",
+      "text": "Generate transparent PNGs with `google/gemini-nano-banana-3` using `transparent=true` or `background=transparent`. The PNG keeps its alpha channel; `output_format=png` alone does not request transparency. [View the model](https://enter.pollinations.ai/models?q=google/gemini-nano-banana-3).",
+      "prs": [
+        24170
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-24",
+      "emoji": "🤖",
+      "title": "One cheaper Gemma 4",
+      "text": "`google/gemma-4-31b-it` now uses the former Turbo per-token pricing, with discounted cached input. The Turbo ID remains an alias, and answers are limited to 16,384 tokens. [View the model](https://enter.pollinations.ai/models?q=google/gemma-4-31b-it).",
+      "prs": [
+        24192
+      ],
+      "kind": "model"
+    },
     {
       "date": "2026-12-23",
       "emoji": "🤖",
@@ -8438,57 +8762,6 @@
       "text": "Prompt-agent entries in the model catalog and OpenAI-compatible model list now include `mcp_servers` when their tools are visible to Gen. Clients can use the registry IDs to show which MCP servers an agent can call. [Browse models](https://enter.pollinations.ai/models).",
       "prs": [
         20652
-      ],
-      "kind": "api"
-    },
-    {
-      "date": "2026-11-24",
-      "emoji": "🤖",
-      "title": "HeyGen Decision 1",
-      "text": "Use paid-only `heygen/heygen-decision-1` to get typed Yes/No, Choice, or Score decisions from text, image, audio, or video input through `/alpha/decisions` or chat completions. [View the model](https://enter.pollinations.ai/models?q=heygen/heygen-decision-1).",
-      "prs": [
-        20419
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-24",
-      "emoji": "🤖",
-      "title": "Inkling 2 Mini",
-      "text": "Use paid-only `thinkingmachines/inkling-2-mini` with text or image input, tools, JSON responses, reasoning parameters, and a 1,048,576-token context window. [View the model](https://enter.pollinations.ai/models?q=thinkingmachines/inkling-2-mini).",
-      "prs": [
-        20436
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-24",
-      "emoji": "🚀",
-      "title": "Auto mode for sandboxes",
-      "text": "Choose opt-in Auto mode to let an Azure sandbox suspend when idle and resume on a request to a shared port. Leases are prepaid, and the UI has a 10-minute minimum duration. [Read the API docs](https://gen.pollinations.ai/docs).",
-      "prs": [
-        20521
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-24",
-      "emoji": "🎨",
-      "title": "Opposite Prompt agent",
-      "text": "Give Opposite Prompt text or an image and ask for a visual opposite. It can make an image, video, GIF, or vector graphic.",
-      "prs": [
-        20530
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-24",
-      "emoji": "🔗",
-      "title": "Discord commands for sandbox ports",
-      "text": "Share an Azure sandbox port with a Discord application's `discordPublicKey` to accept signed interactions. Verification pings leave the sandbox asleep; slash commands are acknowledged before it wakes and receives the request. [Read the API docs](https://gen.pollinations.ai/docs).",
-      "prs": [
-        20579,
-        20582
       ],
       "kind": "api"
     }

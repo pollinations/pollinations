@@ -110,7 +110,8 @@ export type McpBindingName =
     | "NEWS_MCP"
     | "RESEARCH_MCP"
     | "REPO_MCP"
-    | "VISUALS_MCP";
+    | "VISUALS_MCP"
+    | "ICAL_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -364,6 +365,20 @@ export const MCP_SERVERS = [
             basis: "sandbox",
             description:
                 "Sandboxes bill per running second while active; paused sandboxes cost nothing. No additional MCP fee.",
+            rates: [],
+        },
+    },
+    {
+        id: "ical",
+        alpha: true,
+        name: "iCalendar",
+        description:
+            "Parse, create and filter iCalendar (.ics) events with unfolding, escaping and proper DATE/DATE-TIME handling.",
+        binding: "ICAL_MCP",
+        priceMultiplier: 1,
+        billing: "downstream",
+        pricing: {
+            description: "Local iCalendar utilities. Free.",
             rates: [],
         },
     },

@@ -263,6 +263,7 @@ async function runTool(params, env, dependencies, reportUsage) {
                     outputExtension: params.outputExtension,
                     url: output.url,
                     mimeType: output.contentType,
+                    expiresAt: output.expiresAt,
                 }),
             },
         ],

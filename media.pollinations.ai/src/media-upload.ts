@@ -9,6 +9,7 @@ import {
     DEFAULT_R2_TTL_REFRESH_AGE_MS,
     matchR2UploadTime,
     putGenerationResult,
+    R2_LIFECYCLE_TTL_MS,
 } from "@shared/r2-storage.ts";
 import { storedInputId } from "@shared/stored-input.ts";
 import {
@@ -128,7 +129,16 @@ export type UnlistedMediaUploadResult = {
     url: string;
     contentType: string;
     size: number;
+    /** ISO timestamp when the R2 lifecycle deletes the file (upload + 30 days). */
+    expiresAt: string;
 };
+
+/** ISO expiry for a file stored at `uploadedAt`, matching the R2 lifecycle. */
+function expiresAtFor(uploadedAt: string | number): string {
+    const ms =
+        typeof uploadedAt === "string" ? Date.parse(uploadedAt) : uploadedAt;
+    return new Date(ms + R2_LIFECYCLE_TTL_MS).toISOString();
+}
 
 const FILENAME_EXT_PARAM = /(?:^|;)\s*filename\*\s*=\s*UTF-8''([^;\s]+)/i;
 
@@ -179,13 +189,24 @@ export async function uploadUnlistedMedia(
     }
     const id = input.id ?? newId;
     const contentType = input.contentType || "application/octet-stream";
-    if (input.id && (await env.MEDIA_BUCKET.head(id))) {
-        return {
-            id,
-            url: mediaUrl(id, env.MEDIA_ORIGIN),
-            contentType,
-            size: input.size,
-        };
+    if (input.id) {
+        const existing = await env.MEDIA_BUCKET.head(id);
+        if (existing) {
+            const storedAtMs = Date.parse(
+                existing.customMetadata?.uploadedAt ?? "",
+            );
+            return {
+                id,
+                url: mediaUrl(id, env.MEDIA_ORIGIN),
+                contentType,
+                size: input.size,
+                expiresAt: expiresAtFor(
+                    Number.isNaN(storedAtMs)
+                        ? existing.uploaded.getTime()
+                        : storedAtMs,
+                ),
+            };
+        }
     }
     const upload = new FixedLengthStream(input.size);
     const pipe = body.pipeTo(upload.writable);
@@ -218,6 +239,7 @@ export async function uploadUnlistedMedia(
         url: mediaUrl(id, env.MEDIA_ORIGIN),
         contentType,
         size: input.size,
+        expiresAt: expiresAtFor(storedAt),
     };
 }
 

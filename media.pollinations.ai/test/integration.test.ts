@@ -610,6 +610,7 @@ describe("media.pollinations.ai", () => {
         );
 
         expect(upload.url).toBe(`https://media.pollinations.ai/${upload.id}`);
+        expect(Date.parse(upload.expiresAt)).toBeGreaterThan(Date.now());
         const object = bucket.getObject(upload.id);
         expect(object?.body).toEqual(TINY_PNG);
         expect(object?.httpMetadata?.contentType).toBe("image/png");
@@ -656,6 +657,7 @@ describe("media.pollinations.ai", () => {
             input,
         );
         expect(second.url).toBe(first.url);
+        expect(second.expiresAt).toBe(first.expiresAt);
         const stored = await storage.get(id);
         expect(stored).not.toBeNull();
         expect(new Uint8Array(await stored?.arrayBuffer())).toEqual(TINY_PNG);

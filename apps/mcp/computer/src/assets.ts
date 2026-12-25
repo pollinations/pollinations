@@ -6,7 +6,13 @@ export type MediaService = {
     upload(
         body: ReadableStream<Uint8Array>,
         input: { contentType: string; fileName?: string; size: number },
-    ): Promise<{ id: string; url: string; contentType: string; size: number }>;
+    ): Promise<{
+        id: string;
+        url: string;
+        contentType: string;
+        size: number;
+        expiresAt: string;
+    }>;
     get(id: string): Promise<Response | null>;
 };
 

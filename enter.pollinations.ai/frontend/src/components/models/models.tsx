@@ -603,7 +603,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         </div>
                     </div>
                     {activeTab !== "mcp" && (
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="ml-auto flex flex-wrap items-center gap-2">
                             <ModelSortMenu
                                 value={activeSort}
                                 onChange={setActiveSort}

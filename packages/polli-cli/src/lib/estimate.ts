@@ -36,8 +36,9 @@ export interface MediaModel {
 
 export interface MediaRequest {
     kind: "image" | "video";
-    width: number;
-    height: number;
+    // Omitted when the caller sends no size and lets the model pick its own.
+    width?: number;
+    height?: number;
     references: number;
     resolution?: string;
     duration?: number;
@@ -92,9 +93,15 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
             });
         };
 
-        if (field === "completionImageTokens" && declared?.unit === "megapixel")
-            add((req.width * req.height) / 1_000_000, "megapixel");
-        else if (field === "completionImageTokens" && perImage) add(1, "image");
+        if (
+            field === "completionImageTokens" &&
+            declared?.unit === "megapixel"
+        ) {
+            if (req.width === undefined || req.height === undefined)
+                unpriced.push(field);
+            else add((req.width * req.height) / 1_000_000, "megapixel");
+        } else if (field === "completionImageTokens" && perImage)
+            add(1, "image");
         else if (field === "promptImageTokens" && req.references === 0)
             continue;
         else if (field === "promptImageTokens" && perImage && !declared)
@@ -200,6 +207,14 @@ export async function printEstimate(modelName: string, req: MediaRequest) {
     const notes = ["The final charge uses the usage the provider reports."];
     if (unpriced.length)
         notes.unshift(`Not included in the estimate (${unpriced.join(", ")}).`);
+    if (
+        req.kind === "image" &&
+        (req.width === undefined || req.height === undefined) &&
+        unpriced.includes("completionImageTokens")
+    )
+        notes.unshift(
+            "No image size was sent; the model's default size applies. Pass --width and --height for an exact estimate.",
+        );
     if (!lines.length && !unpriced.length)
         notes.unshift("This model lists no price.");
     const others = model?.pricing_variants?.filter((v) => v !== variant) ?? [];

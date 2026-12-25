@@ -28,16 +28,17 @@ import {
     handleSimpleTextLocal,
     handleTextContentLocal,
 } from "@/text/handler.ts";
+import { limitInputImages } from "@/text/responses/request.ts";
 import { skipsModel, withModelFallbackResponse } from "../fallback.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { assertStreamContentType } from "../utils/upstream-response.ts";
 import { textAttemptCost } from "../utils/wallet-hold.ts";
 
 /**
- * What each text attempt sets aside, sized from the request as sent. The
- * entry check uses the same number, so it refuses before a shared run. An
- * agent's work is its own model calls, each set aside when it runs, so the
- * call to the agent itself holds nothing.
+ * What each text attempt sets aside, sized from the request as sent, less the
+ * images `/v1/responses` leaves out. The entry check uses the same number, so
+ * it refuses before a shared run. An agent's work is its own model calls, each
+ * set aside when it runs, so the call to the agent itself holds nothing.
  */
 export const textRequestCost = createMiddleware<Env>(async (c, next) => {
     const body =
@@ -50,7 +51,10 @@ export const textRequestCost = createMiddleware<Env>(async (c, next) => {
     c.set("attemptCost", ({ definition, communityEndpoint }) =>
         communityEndpoint && usesAgentRunToken(communityEndpoint)
             ? 0
-            : textAttemptCost(definition, body),
+            : textAttemptCost(
+                  definition,
+                  limitInputImages(body, definition?.maxReferenceImages),
+              ),
     );
     await next();
 });

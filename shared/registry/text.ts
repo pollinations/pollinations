@@ -718,7 +718,8 @@ const TEXT_BASE_SERVICES = {
             "Solve long-running reasoning tasks with image inputs and tool calls.",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
-        maxReferenceImages: 10,
+        // Azure rejects more: "Exceeded maximum number of images (50)".
+        maxReferenceImages: 50,
         tools: true,
         reasoning: true,
         contextLength: 1050000,

@@ -110,7 +110,8 @@ export type McpBindingName =
     | "NEWS_MCP"
     | "RESEARCH_MCP"
     | "REPO_MCP"
-    | "VISUALS_MCP";
+    | "VISUALS_MCP"
+    | "GEO_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -364,6 +365,20 @@ export const MCP_SERVERS = [
             basis: "sandbox",
             description:
                 "Sandboxes bill per running second while active; paused sandboxes cost nothing. No additional MCP fee.",
+            rates: [],
+        },
+    },
+    {
+        id: "geo",
+        alpha: true,
+        name: "Geo & Units",
+        description:
+            "Great-circle distances and bearings, geohash encoding/decoding, DMS conversion and exact unit conversion.",
+        binding: "GEO_MCP",
+        priceMultiplier: 1,
+        billing: "downstream",
+        pricing: {
+            description: "Local geodetic and unit-conversion utilities. Free.",
             rates: [],
         },
     },

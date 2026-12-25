@@ -384,7 +384,7 @@ test("RDAP follows registry redirects, normalizes domain and network records, an
         lastUrl = input;
         const url = new URL(input);
         assert.equal(url.hostname, "rdap.org");
-        assert.equal(init.redirect, "follow");
+        assert.equal(init.redirect, "manual");
         assert.equal(new Headers(init.headers).get("authorization"), null);
         assert.equal(new Headers(init.headers).get("cookie"), null);
         assert.ok(init.signal instanceof AbortSignal);

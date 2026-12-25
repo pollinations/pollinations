@@ -3287,6 +3287,35 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "moonshotai/kimi-k3.2-flash": {
+        supportedParameters: CHAT_PARAMETERS.vercelKimiK31,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Moonshot AI",
+        category: "text",
+        addedDate: new Date("2026-12-25").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        // Vercel AI Gateway list rates (2026-12-25), no gateway fee; cache
+        // writes and image input bill at the input rate.
+        // https://ai-gateway.vercel.sh/v1/models/moonshotai/kimi-k3.2-flash/endpoints
+        cost: {
+            promptTextTokens: perMillion(0.3),
+            promptCachedTokens: perMillion(0.006),
+            promptCacheWriteTokens: perMillion(0.3),
+            promptImageTokens: perMillion(0.3),
+            completionTextTokens: perMillion(1.2),
+        },
+        title: "Kimi K3.2 Flash",
+        description:
+            "Run high-volume or latency-sensitive coding and agent tasks at low cost, with screenshots, tools and reasoning that is always on.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
     "moonshotai/kimi-k3": {
         supportedParameters: CHAT_PARAMETERS.bedrockKimi,
         aliases: ["kimi-k3"],

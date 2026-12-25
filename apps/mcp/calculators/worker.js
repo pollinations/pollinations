@@ -22,6 +22,7 @@ import { levenshteinTools } from "./tools/levenshtein.js";
 import { loanTools } from "./tools/loan.js";
 import { modularTools } from "./tools/modular.js";
 import { qrTools } from "./tools/qr.js";
+import { readabilityTools } from "./tools/readability.js";
 import { roboticsTools } from "./tools/robotics.js";
 import { rruleTools } from "./tools/rrule.js";
 import { statsTools } from "./tools/stats.js";
@@ -69,6 +70,7 @@ const handler = createMcpHandler(
             ...urlTools,
             ...levenshteinTools,
             ...encodingTools,
+            ...readabilityTools,
             ...textTools,
         ]) {
             server.registerTool(

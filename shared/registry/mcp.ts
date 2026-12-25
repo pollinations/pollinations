@@ -110,7 +110,8 @@ export type McpBindingName =
     | "NEWS_MCP"
     | "RESEARCH_MCP"
     | "REPO_MCP"
-    | "VISUALS_MCP";
+    | "VISUALS_MCP"
+    | "EMAIL_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -364,6 +365,20 @@ export const MCP_SERVERS = [
             basis: "sandbox",
             description:
                 "Sandboxes bill per running second while active; paused sandboxes cost nothing. No additional MCP fee.",
+            rates: [],
+        },
+    },
+    {
+        id: "email",
+        alpha: true,
+        name: "Email Tools",
+        description:
+            "Parse raw RFC 5322 emails, extract and deduplicate addresses, and validate email syntax with specific reasons.",
+        binding: "EMAIL_MCP",
+        priceMultiplier: 1,
+        billing: "downstream",
+        pricing: {
+            description: "Local email utilities. Free.",
             rates: [],
         },
     },

@@ -86,6 +86,7 @@ for (const modern of [false, true])
                 "modular_power",
                 "combinatorics",
                 "date_weekday",
+                "date_diff",
                 "add_business_days",
                 "iso_week",
                 "distance_between",
@@ -2273,6 +2274,35 @@ test("iso_week follows ISO week-year boundaries", async (t) => {
             ).isError,
             true,
             date,
+        );
+});
+
+test("date_diff returns signed whole-day differences and rejects impossible dates", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "date_diff", {
+            from: "2026-01-01",
+            to: "2026-01-08",
+        }),
+        { from: "2026-01-01", to: "2026-01-08", days: 7, weeks: 1 },
+    );
+    assert.deepEqual(
+        await call(client, "date_diff", {
+            from: "2026-03-01",
+            to: "2026-02-28",
+        }),
+        { from: "2026-03-01", to: "2026-02-28", days: -1, weeks: -1 / 7 },
+    );
+    for (const args of [
+        { from: "2026-02-29", to: "2026-03-01" },
+        { from: "2026-01-01", to: "2026-13-01" },
+        { from: "2026-01-01", to: "2026-04-31" },
+    ])
+        assert.equal(
+            (await client.callTool({ name: "date_diff", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
         );
 });
 

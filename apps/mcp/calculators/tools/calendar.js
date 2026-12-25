@@ -61,6 +61,25 @@ export const calendarTools = [
         },
     ],
     [
+        "date_diff",
+        "Signed difference between two ISO Gregorian dates in whole days and weeks. A positive result means the second date is later; dates are calendar dates only, with no clock, locale or time zone.",
+        {
+            from: isoDate.describe("Start date, ISO YYYY-MM-DD"),
+            to: isoDate.describe("End date, ISO YYYY-MM-DD"),
+        },
+        ({ from, to }) => {
+            const start = plainDate(from);
+            const end = plainDate(to);
+            const days = start.until(end, { largestUnit: "days" }).days;
+            return {
+                from: start.toString(),
+                to: end.toString(),
+                days,
+                weeks: days / 7,
+            };
+        },
+    ],
+    [
         "add_business_days",
         "Business-day calendar math from an ISO date, which is itself never counted. With days, returns the next N business dates after it; with until, counts the business days in (from, until]. Weekends are Saturday and Sunday unless weekend says otherwise, and listed holidays are skipped; public holidays are not built in. Fails if the dates would pass year 9999.",
         {

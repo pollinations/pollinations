@@ -55,10 +55,20 @@ export function abstractToText(html) {
     let text = "";
     let inTag = false;
     let tagName = "";
+    let quote = "";
 
     for (let index = 0; index < input.length; index += 1) {
         const char = input[index];
         if (inTag) {
+            // A legal ">" inside a quoted attribute value is not the tag end.
+            if (quote) {
+                if (char === quote) quote = "";
+                continue;
+            }
+            if (char === '"' || char === "'") {
+                quote = char;
+                continue;
+            }
             if (char === ">") {
                 inTag = false;
                 const name = tagName
@@ -86,6 +96,7 @@ export function abstractToText(html) {
             ) {
                 inTag = true;
                 tagName = "";
+                quote = "";
                 continue;
             }
         }

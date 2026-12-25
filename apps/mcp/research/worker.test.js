@@ -5,6 +5,7 @@ import {
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { abstractToText } from "./tools/europe-pmc.js";
+import { stripMarkupTags } from "./tools/markup.js";
 import { extractSection } from "./tools/rfc.js";
 import worker from "./worker.js";
 
@@ -1334,6 +1335,19 @@ test("self-closing break tags separate abstract words", () => {
     assert.equal(
         abstractToText("One<br/>Two<br />Three"),
         "One\n\nTwo\n\nThree",
+    );
+});
+
+test("quoted attributes with > do not leak into abstract text", () => {
+    assert.equal(
+        abstractToText(
+            "<p title=\"p > 0\">First.</p><p data-rule='a > b'>Second.</p>",
+        ),
+        "First.\n\nSecond.",
+    );
+    assert.equal(
+        stripMarkupTags('<jats:p title="p > 0">Marked up.</jats:p>').trim(),
+        "Marked up.",
     );
 });
 

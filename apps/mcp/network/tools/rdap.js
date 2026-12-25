@@ -1,26 +1,51 @@
 import { z } from "zod";
 import { readResponseText } from "../../../../shared/response-bytes.ts";
 import { validAddress } from "./cidr.js";
+import { publicUrl } from "./http.js";
 
 // Adapted from hellway803-creator's RDAP Whois server.
 // RDAP.org redirects to the authoritative registry; no caller key is forwarded.
 const cache = new Map();
 const MAX_CACHE = 200;
 const TTL_MS = 10 * 60 * 1000;
+const MAX_REDIRECTS = 5;
+async function fetchRdap(url) {
+    let current = url;
+    for (let redirects = 0; ; redirects += 1) {
+        const response = await fetch(current, {
+            headers: {
+                Accept: "application/rdap+json, application/json",
+                "User-Agent": "Pollinations-Network/0.1 (hello@pollinations.ai)",
+            },
+            redirect: "manual",
+            signal: AbortSignal.timeout(10000),
+        });
+        const location = response.headers.get("location");
+        if (
+            [301, 302, 303, 307, 308].includes(response.status) &&
+            location
+        ) {
+            if (redirects >= MAX_REDIRECTS)
+                throw new Error("Stopped after five redirects");
+            const next = publicUrl(new URL(location, current).href);
+            if (next.protocol !== "https:")
+                throw new Error(
+                    "RDAP redirect must use a public HTTPS URL",
+                );
+            await response.body?.cancel();
+            current = next;
+            continue;
+        }
+        return response;
+    }
+}
 async function lookup(kind, target) {
     // Callers validate the target first. Encoding it would turn IPv6
     // colons into %3A, which rdap.org answers with 400.
     const url = `https://rdap.org/${kind}/${target}`;
     const hit = cache.get(url);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
-    const response = await fetch(url, {
-        headers: {
-            Accept: "application/rdap+json, application/json",
-            "User-Agent": "Pollinations-Network/0.1 (hello@pollinations.ai)",
-        },
-        redirect: "follow",
-        signal: AbortSignal.timeout(10000),
-    });
+    const response = await fetchRdap(url);
     try {
         if (!response.ok)
             throw new Error(

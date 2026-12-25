@@ -45,6 +45,28 @@ it("passes filters to /models and matches --type on category", async () => {
     expect(JSON.parse(String(write.mock.calls[0][0]))).toEqual([gptAudio]);
 });
 
+it("excludes paid-only models with --quest-credit", async () => {
+    const freeText = { name: "free-text", category: "text" };
+    const fetch = vi.fn().mockResolvedValue(
+        Response.json([
+            freeText,
+            { name: "paid-text", category: "text", paid_only: true },
+            { name: "free-img", category: "image" },
+        ]),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const write = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true);
+    setOutputMode("json");
+
+    await modelsCommand.parseAsync(["--quest-credit", "--type", "text"], {
+        from: "user",
+    });
+
+    expect(JSON.parse(String(write.mock.calls[0][0]))).toEqual([freeText]);
+});
+
 it("filters stats by the searchable catalog and model category", async () => {
     const rows = [
         {

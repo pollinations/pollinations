@@ -4,6 +4,7 @@ import { Command } from "commander";
 
 import { acpCommand } from "./commands/acp.js";
 import { agentsCommand } from "./commands/agents.js";
+import { completionCommand } from "./commands/completion.js";
 import { authCommand, whoamiCommand } from "./commands/auth.js";
 import { docsCommand } from "./commands/docs.js";
 import { earningsCommand } from "./commands/earnings.js";
@@ -94,6 +95,9 @@ program.addCommand(docsCommand);
 
 // Self-update
 program.addCommand(updateCommand);
+
+// Shell completion
+program.addCommand(completionCommand);
 
 configureHelp(program);
 

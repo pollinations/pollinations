@@ -100,6 +100,10 @@ export const modelsCommand = new Command("models")
     )
     .option("--voices", "List each model's voices")
     .option(
+        "--quest-credit",
+        "Only list models quest credit can pay for (excludes paid-only models)",
+    )
+    .option(
         "--verbose",
         "Show additional details (publisher, context length, pricing)",
     )
@@ -120,7 +124,8 @@ export const modelsCommand = new Command("models")
             (await gen<ModelEntry[]>(`/models?${params}`)).filter(
                 (m) =>
                     (opts.type === "all" || m.category === opts.type) &&
-                    (!opts.voices || m.voices?.length),
+                    (!opts.voices || m.voices?.length) &&
+                    (!opts.questCredit || !m.paid_only),
             );
 
         if (opts.stats) {

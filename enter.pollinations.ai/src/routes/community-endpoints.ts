@@ -54,6 +54,11 @@ import {
     requireTinybirdReadToken,
 } from "../services/tinybird.ts";
 import {
+    chosenVisibility,
+    requireNoSharedAgentOnModel,
+    requireValidBaseModel,
+} from "./community-endpoints/base-model.ts";
+import {
     type FallbackPrimary,
     fallbackTargetRejection,
     resolveFallbacks,
@@ -1143,6 +1148,40 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 user.id,
                 input.visibility ?? currentVisibility,
             );
+            if (
+                endpoint.type === "prompt_agent" &&
+                input.visibility !== undefined &&
+                input.visibility !== "private" &&
+                input.visibility !== chosenVisibility(endpoint)
+            ) {
+                const agent = parseListingPayload(
+                    "prompt_agent",
+                    endpoint.payload,
+                );
+                if (!agent) {
+                    throw new Error(
+                        `Invalid prompt_agent payload for ${endpoint.id}`,
+                    );
+                }
+                await requireValidBaseModel(
+                    db,
+                    user.id,
+                    agent.baseModel,
+                    input.visibility,
+                );
+            }
+            if (
+                endpoint.type === "proxy" &&
+                input.visibility === "private" &&
+                currentVisibility !== "private"
+            ) {
+                await requireNoSharedAgentOnModel(
+                    db,
+                    user.id,
+                    ownerGithubUsername,
+                    endpoint.name,
+                );
+            }
             // Leaving public, or staying off it, is immediate; publishing waits.
             const unpublish =
                 input.visibility === "public" ? undefined : input.visibility;

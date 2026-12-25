@@ -12,28 +12,42 @@ const VARIATIONS = { 2: "two_stems_v1", 6: "six_stems_v1" } as const;
 // The stems arrive as a ZIP. Read its central directory with zlib instead of
 // adding a zip dependency; entries are either stored (0) or deflated (8).
 function unzip(zip: Buffer): { name: string; data: Buffer }[] {
+    const badZip = () => fail("Stem separation did not return a valid ZIP file");
     const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-    if (end < 0) fail("Stem separation did not return a ZIP file");
+    if (end < 0 || end + 22 > zip.length) return badZip();
     let entry = zip.readUInt32LE(end + 16);
     const files: { name: string; data: Buffer }[] = [];
     for (let i = zip.readUInt16LE(end + 10); i > 0; i--) {
+        if (entry + 46 > zip.length || zip.readUInt32LE(entry) !== 0x02014b50)
+            return badZip();
         const method = zip.readUInt16LE(entry + 10);
         const size = zip.readUInt32LE(entry + 20);
         const nameEnd = entry + 46 + zip.readUInt16LE(entry + 28);
+        if (nameEnd + 4 > zip.length) return badZip();
         const name = zip.toString("utf8", entry + 46, nameEnd);
         const local = zip.readUInt32LE(entry + 42);
+        if (local + 30 > zip.length || zip.readUInt32LE(local) !== 0x04034b50)
+            return badZip();
         const start =
             local +
             30 +
             zip.readUInt16LE(local + 26) +
             zip.readUInt16LE(local + 28);
+        if (start + size > zip.length) return badZip();
         const raw = zip.subarray(start, start + size);
         if (method !== 0 && method !== 8)
             fail(`Unsupported compression in stem ZIP entry ${name}`);
-        // basename: an entry path can't write outside the output folder.
-        if (!name.endsWith("/"))
+        // Normalize Windows separators too so POSIX basename strips traversal paths.
+        const normalized = name.replace(/\\/g, "/");
+        const safeName = basename(normalized);
+        if (
+            !normalized.endsWith("/") &&
+            safeName &&
+            safeName !== "." &&
+            safeName !== ".."
+        )
             files.push({
-                name: basename(name),
+                name: safeName,
                 data: method === 8 ? inflateRawSync(raw) : raw,
             });
         entry =

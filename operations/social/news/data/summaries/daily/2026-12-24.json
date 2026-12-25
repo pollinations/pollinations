@@ -1,0 +1,92 @@
+{
+  "date": "2026-12-24",
+  "period_start": "2026-12-24",
+  "period_end": "2026-12-24",
+  "title": "Transparent Nano Banana 3 images",
+  "summary": "Transparent Nano Banana 3 images arrived alongside a cheaper Gemma 4 31B, reasoning fixes, and a round of model-route changes.\n\nNano Banana 3 can return PNGs with an alpha channel when callers set `transparent=true` or `background=transparent`. Transparent requests skip fallbacks that cannot preserve transparency. FLUX.3 Image and Seedream 4.5 moved to new primary routes, and both have lower image prices.\n\nGemma 4 31B and Turbo became one lower-priced model, with the Turbo ID retained as an alias and answers capped at 16,384 tokens. Inkling Small, Muse Wonder 1.0, GLM-5.3 FlashX, and Ling 3.2 Flash changed routes. Inkling Small and Ling 3.2 Flash now list 262,144-token context limits.\n\nQwen3.7 Flash now accepts low and medium reasoning effort with small output limits by scaling its reasoning budget to the requested limit. Reasoning-off Chat requests for GLM-5.4 and Beam 1.0 no longer fail on their fallbacks; those routes use low effort while preserving the caller's choice to hide reasoning. The Responses API docs reflect Qwen3.7 Flash's output-token behavior.",
+  "pr_count": 15,
+  "prs": [
+    {
+      "number": 24128,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24142,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24143,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24146,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24157,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24169,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24170,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24171,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24172,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24173,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24174,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24176,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24177,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24181,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24192,
+      "date": "2026-12-24"
+    }
+  ],
+  "generated_at": "2026-12-25T06:06:18.266574+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "Transparent Nano Banana 3",
+      "text": "Generate transparent PNGs with `google/gemini-nano-banana-3` using `transparent=true` or `background=transparent`. The PNG keeps its alpha channel; `output_format=png` alone does not request transparency. [View the model](https://enter.pollinations.ai/models?q=google/gemini-nano-banana-3).",
+      "prs": [
+        24170
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "One cheaper Gemma 4",
+      "text": "`google/gemma-4-31b-it` now uses the former Turbo per-token pricing, with discounted cached input. The Turbo ID remains an alias, and answers are limited to 16,384 tokens. [View the model](https://enter.pollinations.ai/models?q=google/gemma-4-31b-it).",
+      "prs": [
+        24192
+      ],
+      "kind": "model"
+    }
+  ],
+  "changelog": []
+}

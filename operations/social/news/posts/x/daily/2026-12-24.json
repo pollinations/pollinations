@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-24",
+  "period_start": "2026-12-24",
+  "period_end": "2026-12-24",
+  "generated_at": "2026-12-25T06:06:18.266574+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/d1fa80af93af1d22cf0d6e7d5d981e26a396e2af7284978c5ffea1cf4f502603"
+    }
+  ],
+  "text": "Nano Banana 3 now returns transparent PNGs with `transparent=true` or `background=transparent`. Those requests skip fallbacks that would drop the alpha channel. Qwen3.7 Flash also handles low and medium reasoning with small output limits."
+}

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💬",
+    "name": "Later You",
+    "url": "https://patbing.github.io/later-you",
+    "description": "Ask a real question. You tomorrow, in a year, in ten years and at eighty answer in turn, out loud, and pick up what the last one said. Runs on Pollinations text and speech; quest credit works.",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "patbing",
+    "githubUserId": "188037210",
+    "repositoryUrl": "https://github.com/patbing/later-you",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24047",
+    "approvedDate": "2026-12-25",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/7f98d9ac-fd33-4fce-9b2e-123280df225c"
+  },
+  {
     "emoji": "🎮",
     "name": "Amended",
     "url": "https://patbing.github.io/amended",

@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Cover Story",
+    "url": "https://patbing.github.io/cover-story",
+    "description": "Daily writing game: hide a suspicious word in a sentence that still reads as the cover topic. Pollinations embeddings run the checkpoint and show which words gave you away. Quest credit works.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "patbing",
+    "githubUserId": "188037210",
+    "repositoryUrl": "https://github.com/patbing/cover-story",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24045",
+    "approvedDate": "2026-12-25",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/1d6a750b-9e25-4f18-ae79-178fa63eb6c4"
+  },
+  {
+    "emoji": "🎮",
     "name": "Rarebird — the odd answer wins",
     "url": "https://dolfijn004.github.io/rarebird",
     "description": "Daily trivia: four open questions, free-text answers, and an AI-simulated crowd. Pollinations judges validity, and the rarest right answer scores most. Paid from your own quest credit.",

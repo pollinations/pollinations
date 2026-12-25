@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [✍️ Geppetto AI](https://geppetto.pollinations.app) | Geppetto AI turns one character idea into a polished RP companion card with intro scene, creator notes and image prompt. Visitors sign in with Pollinations and spend their own credits. | [@LinaLeena](https://github.com/LinaLeena) |
 | [🎮 Gamelon Quest – Star Monsters](https://gamelon-quest.gamelon.workers.dev) | A 2D platformer in Telegram: run, jump, free and tame star monsters, then build your own levels. Players sign in with Pollinations to draw monster art in the workshop. | [@patrick23725](https://github.com/patrick23725) |
 | [🖼️ Pollinations Image Studio for Blender](https://github.com/SvirepyiBambr/polli-blender) | Generates textures, reference images and HDRIs inside Blender 4.2+ and wires them into the scene. Users sign in and spend their own Pollen balance: quest credit first, then paid credit. | [@SvirepyiBambr](https://github.com/SvirepyiBambr) |
 | [📚 Study Time](https://studytimeapp.github.io/study-time) | Turkish exam practice on an optical answer sheet. Pollinations text models write the questions; wrong answers become a new test. Users sign in and pay from their own credit. | [@studytimeapp](https://github.com/studytimeapp) |
@@ -31,7 +32,6 @@
 | [💼 Zenit](https://easylandx.github.io/pol) | Google Calendar view for today, week, month, and year at a glance, with a plain-language chat assistant powered by Pollinations. | [@easylandx](https://github.com/easylandx) |
 | [🖼️ Pollinations Paint-Over](https://github.com/patbing/pollinations-paintover) | Blender extension that repaints your viewport or camera render as concept art with Pollinations image models. Sign in with Pollinations and pay from your own balance; quest credit works. | [@patbing](https://github.com/patbing) |
 | [✍️ Storybook Studio](https://github.com/measurerain-hash/pollinations-storybook) | Agent skill that turns a theme into a six-spread illustrated children's storybook with read-aloud narration and a page-turn HTML reader, using Pollinations text, image, and TTS. | [@measurerain-hash](https://github.com/measurerain-hash) |
-| [🎬 KinoProof](https://kinoproof.vercel.app) | Turns a prompt into a checked MP4: plans shots, generates on Pollinations, edits with FFmpeg, reviews frames and repairs. Includes a live Studio and public viewers. | [@GekkeTovie](https://github.com/GekkeTovie) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Token Employee",
+    "url": "https://token-employee-xr86m0.freebuff.site",
+    "description": "A browser game where the AI is the boss: do absurd tasks, get reviewed, get paid in compute credits. Uses Pollinations text models; your own balance or quest credit pays per request.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "Dolfijn004",
+    "githubUserId": "41448624",
+    "repositoryUrl": "https://github.com/Dolfijn004/token-employee",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-22",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23967",
+    "approvedDate": "2026-12-25",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/42b47d94-c15b-458f-ac9f-eb5bc706fe14"
+  },
+  {
+    "emoji": "🎮",
     "name": "Cover Story",
     "url": "https://patbing.github.io/cover-story",
     "description": "Daily writing game: hide a suspicious word in a sentence that still reads as the cover topic. Pollinations embeddings run the checkpoint and show which words gave you away. Quest credit works.",

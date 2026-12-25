@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Token Employee](https://token-employee-xr86m0.freebuff.site) | A browser game where the AI is the boss: do absurd tasks, get reviewed, get paid in compute credits. Uses Pollinations text models; your own balance or quest credit pays per request. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [🎮 Cover Story](https://patbing.github.io/cover-story) | Daily writing game: hide a suspicious word in a sentence that still reads as the cover topic. Pollinations embeddings run the checkpoint and show which words gave you away. Quest credit works. | [@patbing](https://github.com/patbing) |
 | [🎮 Rarebird — the odd answer wins](https://dolfijn004.github.io/rarebird) | Daily trivia: four open questions, free-text answers, and an AI-simulated crowd. Pollinations judges validity, and the rarest right answer scores most. Paid from your own quest credit. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [✍️ Geppetto AI](https://geppetto.pollinations.app) | Geppetto AI turns one character idea into a polished RP companion card with intro scene, creator notes and image prompt. Visitors sign in with Pollinations and spend their own credits. | [@LinaLeena](https://github.com/LinaLeena) |
@@ -31,7 +32,6 @@
 | [🎬 Pollinations Video Director](https://github.com/adhhart/pollinations-video-director) | Agent that turns one prompt into a finished narrated video: plans shots, generates visuals and voice with Pollinations, composes with code, checks the result and fixes problems itself. | [@adhhart](https://github.com/adhhart) |
 | [🎮 Tower of Agents](https://tower-of-agents.app.workbuddy.host/?sharecode=QP2CXZXRQ7) | A 3D tower of companies, each run by its own published Pollinations agent. Agents do real shift work and hand the owner one decision; your choice shapes their next shift. Visitors pay via Connect. | [@baimoyan2005](https://github.com/baimoyan2005) |
 | [📚 Singback](https://sugamdeol.github.io/singback) | Practise singing or speaking with feedback you can check: a live pitch trace against a target note, or a word-by-word read-aloud check. Runs on Pollinations, paid from your own Pollen. | [@Sugamdeol](https://github.com/Sugamdeol) |
-| [💼 Zenit](https://easylandx.github.io/pol) | Google Calendar view for today, week, month, and year at a glance, with a plain-language chat assistant powered by Pollinations. | [@easylandx](https://github.com/easylandx) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

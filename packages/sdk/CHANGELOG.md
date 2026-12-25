@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.65] - 2026-12-25
+
+### Added
+
+- `@pollinations/sdk/agent` type-only entrypoint: `CodeAgent`, `CodeAgentContext`, `CodeAgentMcp`, `McpToolDefinition` and `CODE_AGENT_LIMITS` for `agent.ts` code agents (#23902).
+
 ## [5.1.0-alpha.64] - 2026-12-23
 
 ### Fixed

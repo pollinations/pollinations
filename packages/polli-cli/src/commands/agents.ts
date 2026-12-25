@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import chalk from "chalk";
 import { Command } from "commander";
+import { agentRunCommand } from "./agent-run.js";
 import { gen, requireKey } from "../lib/api.js";
 import {
     ExitSignal,
@@ -292,6 +293,7 @@ const sync = new Command("sync")
 
 export const agentsCommand = new Command("agents")
     .description("Manage agents")
+    .addCommand(agentRunCommand)
     .addCommand(list)
     .addCommand(get)
     .addCommand(create)

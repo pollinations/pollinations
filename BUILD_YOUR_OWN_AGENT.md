@@ -104,6 +104,31 @@ To deploy the newest default-branch revision after a push, save an API key with 
 
 The sync route accepts only the agent's owner. It redeploys the current commit with the latest bundled runtime even when the source is unchanged, and is limited to once every 30 seconds.
 
+## Type-check and test locally
+
+Published types live in `@pollinations/sdk/agent` (`CodeAgent`, `CodeAgentContext`, `CODE_AGENT_LIMITS`) and match the bundled `ai` 7.0.66 / `@ai-sdk/openai-compatible` 3.0.30 runtime:
+
+```ts
+import type { CodeAgent } from "@pollinations/sdk/agent";
+import { stepCountIs } from "ai";
+
+const agent: CodeAgent = async ({ model, respond, mcp }) =>
+    respond({
+        model: model("openai-fast"),
+        instructions: "Answer using tools when needed.",
+        tools: await mcp.tools("pollinations"),
+        stopWhen: stepCountIs(4),
+    });
+
+export default agent;
+```
+
+Run the same `agent.ts` against the real API with your own key (uses your balance) and the production limits — 16 `mcp.tools` calls, 8 steps by default, 64 outgoing requests:
+
+```bash
+polli agents run ./agent.ts "What can you do?"
+```
+
 ## Code agent examples
 
 Fork an example, then enter **your fork's URL** when creating a code agent in the dashboard. Each example is a separate repository with `agent.ts` at its root:

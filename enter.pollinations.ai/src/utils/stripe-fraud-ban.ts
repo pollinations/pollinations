@@ -79,6 +79,13 @@ export async function runFraudBanCheck(
         if (customerId) customers.add(customerId);
         for (const id of metadataIds) ids.add(id);
     }
+    // "Top me up" payments, counted apart from people's own purchases.
+    const linkPayments = payments.filter((payment) => payment.paidForOther);
+    const topUpLink = {
+        payments: linkPayments.length,
+        flagged: linkPayments.filter(({ fraud, fd, ew }) => fraud || fd || ew)
+            .length,
+    };
     const users = await loadFraudUsers(query, ids, customers);
     const result = scoreStripePayments(payments, users);
     const excluded = new Set([FRAUD_BAN_EXCLUDED_USER_ID, ...excludedUserIds]);
@@ -100,6 +107,7 @@ export async function runFraudBanCheck(
             unmapped: result.unmapped,
             conflicting: result.conflicting,
             candidates: candidates.length,
+            topUpLink,
         }),
     );
     if (apply) {
@@ -120,6 +128,7 @@ export async function runFraudBanCheck(
         applied: apply ? candidates.length : 0,
         charges: result.charges,
         unmapped: result.unmapped,
+        topUpLink,
         // Private report of accounts still needing action; never printed to public logs.
         report: candidates
             .filter((user) => !isActiveBan(user))

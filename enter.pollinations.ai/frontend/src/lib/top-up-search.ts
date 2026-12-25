@@ -12,7 +12,7 @@ const isTrue = (value: unknown) => value === true || value === "true";
 export function checkoutReturnSearch(search: Record<string, unknown>): {
     session_id?: string;
     stripe_canceled?: boolean;
-    checkout_error?: "failed" | "rate_limited";
+    checkout_error?: "failed" | "rate_limited" | "daily_limit";
 } {
     return {
         ...(isTrue(search.stripe_success) &&
@@ -23,7 +23,8 @@ export function checkoutReturnSearch(search: Record<string, unknown>): {
         stripe_canceled: isTrue(search.stripe_canceled) || undefined,
         checkout_error:
             search.checkout_error === "failed" ||
-            search.checkout_error === "rate_limited"
+            search.checkout_error === "rate_limited" ||
+            search.checkout_error === "daily_limit"
                 ? search.checkout_error
                 : undefined,
     };
@@ -32,10 +33,12 @@ export function checkoutReturnSearch(search: Record<string, unknown>): {
 /** The line a page shows when the buyer is back without a purchase. */
 export function checkoutNotice(search: {
     stripe_canceled?: boolean;
-    checkout_error?: "failed" | "rate_limited";
+    checkout_error?: "failed" | "rate_limited" | "daily_limit";
 }): string | undefined {
     if (search.checkout_error === "rate_limited")
         return "Too many billing sessions. Try again in a minute.";
+    if (search.checkout_error === "daily_limit")
+        return "This account can receive up to $50 a day. Choose a smaller amount or try again tomorrow.";
     if (search.checkout_error === "failed")
         return "Couldn’t load checkout. Choose an amount to try again.";
     if (search.stripe_canceled)
@@ -45,6 +48,8 @@ export function checkoutNotice(search: {
 
 type TopUpSearch = ReturnType<typeof checkoutReturnSearch> & {
     pack?: PollenPackKey;
+    /** The code of someone's "Top me up" link: they get the credit. */
+    for?: string;
     redirect?: string;
     stripe_success?: boolean;
     stripe_billing_return?: boolean;
@@ -60,6 +65,9 @@ export function validateTopUpSearch(
             typeof search.pack === "string" && isPollenPackKey(search.pack)
                 ? search.pack
                 : undefined,
+        // Kept even when malformed: dropping it would show the payer's own
+        // top-up page instead of "this link is switched off".
+        for: search.for === undefined ? undefined : String(search.for),
         redirect: parseAppUrl(search.redirect) ?? undefined,
         stripe_success: isTrue(search.stripe_success) || undefined,
         ...checkoutReturnSearch(search),

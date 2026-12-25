@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 2026-12-13**
+**Last updated: 2026-12-23**
 
 ## 1) Scope & Roles
 
@@ -15,6 +15,7 @@ This policy covers (a) the paid dashboard/API, (b) the pollinations.ai community
 * **Billing & balances (commercial):** plan, invoices, payment status, VAT ID, company details, top-ups, Quest balance, paid balance, grants, rewards, developer earnings, refunds, chargebacks, and balance adjustments. Card data is handled by our payment provider; we do not store full card numbers.
 * **API usage records (commercial):** We record when a request ran, the endpoint, model and provider, and whether it succeeded. A request can be linked to your account, app and API key by their IDs. We measure input and output quantities (such as token counts), costs, credits charged to each balance, app markups and developer earnings. Technical records can include a network prefix and a hash of the IP address, the Polli command-line client version, rate-limit events, safety check results and error messages. Older records may also contain GitHub usernames and full referring URLs. Older diagnostic logs may include stack traces showing where an error occurred.
 * **Free API Classic usage (no account):** timestamps, endpoints, request status, IP address and country, and the referring site or app name a request carries. We use the IP address to apply the free limit and prevent abuse. Usage records keep a keyed hash and the network prefix of the IP address instead of the full address; the hash counts distinct callers.
+* **Top me up link (commercial):** if you switch on your link, signed-in people who open it see your GitHub username or display name. For each payment through it we record both the paying and the receiving account.
 * **Quests & rewards (commercial/community):** quest availability, progress, completions, reward amounts, credited balance bucket, source references, and display/audit metadata such as quest titles, app names/URLs, app-directory approval records, GitHub issue/PR numbers, issue titles/URLs, assignees, labels, and completion timestamps.
 * **Prompts/outputs (commercial & demos):** processed transiently to deliver results; not retained beyond what's necessary to run the Service, except configuration you save and short-lived response caches. Generated responses may be cached temporarily for performance, reliability, cost control, and abuse prevention. Generated media cache identifiers and image metadata may include prompt-derived data.
 * **Media library (commercial):** We associate your account and, where applicable, the connected app with files you upload or receive from image, video and audio generation. This includes results served from cache. Your library lists file links, types, dates and expiry. It does not record your prompt. Anyone with a file link can open it. Tags publish uploads to public galleries.

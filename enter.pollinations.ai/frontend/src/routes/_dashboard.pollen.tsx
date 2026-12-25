@@ -21,6 +21,7 @@ import {
     PollenBalance,
 } from "../components/pollen";
 import { CheckoutConfirmation } from "../components/pollen/checkout-confirmation.tsx";
+import { TopUpLinkPanel } from "../components/pollen/top-up-link.tsx";
 import { BALANCE_PATH } from "../hooks/use-account-balance.ts";
 import { checkoutNotice, checkoutReturnSearch } from "../lib/top-up-search.ts";
 import { Route as DashboardRoute, useDashboardRetry } from "./_dashboard.tsx";
@@ -66,6 +67,10 @@ export const Route = createFileRoute("/_dashboard/pollen")({
                   })
                   .catch(() => null)
             : Promise.resolve(null),
+        topUpLink: apiClient.stripe["top-up-link"]
+            .$get()
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
         billing: apiClient.stripe.billing
             .$get()
             .then((r) => (r.ok ? r.json() : null))
@@ -85,7 +90,9 @@ function PollenPage() {
     // Balance and billing both come from loaders; rerun them once credited.
     const reloadWallet = () => void router.invalidate();
     const { balance } = useDeferredValue(DashboardRoute.useLoaderData());
-    const { billing, earnings } = useDeferredValue(Route.useLoaderData());
+    const { billing, earnings, topUpLink } = useDeferredValue(
+        Route.useLoaderData(),
+    );
 
     return (
         <>
@@ -139,6 +146,24 @@ function PollenPage() {
                                 initialPack={pack}
                             />
                         )}
+                    </Await>
+                </Suspense>
+            </Section>
+            <Section title="Top me up" id="top-me-up">
+                <Suspense fallback={<CardLoading className="h-24" />}>
+                    <Await promise={topUpLink}>
+                        {(link) =>
+                            link ? (
+                                <TopUpLinkPanel initial={link} />
+                            ) : (
+                                <LoadError
+                                    onRetry={reloadWallet}
+                                    paths={["/api/stripe/top-up-link"]}
+                                >
+                                    Couldn’t load your link.
+                                </LoadError>
+                            )
+                        }
                     </Await>
                 </Suspense>
             </Section>

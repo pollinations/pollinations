@@ -26,7 +26,7 @@ export function buildFraudReport(result, apply) {
     const mode = apply
         ? `bans applied: ${result.applied}`
         : `read-only · ${result.candidates} candidate${result.candidates === 1 ? "" : "s"}`;
-    const content = `Fraud ban check · ${mode} · ${result.report.length} awaiting review · ${result.charges} charges scanned, ${result.unmapped} unmapped`;
+    const content = `Fraud ban check · ${mode} · ${result.report.length} awaiting review · ${result.charges} charges scanned, ${result.unmapped} unmapped\nTop me up links · ${result.topUpLink.payments} payments, ${result.topUpLink.flagged} disputed or reported`;
     if (!result.report.length) return { content, file: null };
     const lines = result.report.map(
         (user) => `${user.score.toFixed(2)}\t${user.id}\t${user.name ?? ""}`,

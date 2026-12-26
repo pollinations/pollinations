@@ -24,6 +24,25 @@ function splitStream(bytes: Uint8Array<ArrayBuffer>, split: number) {
     });
 }
 
+it("keeps a rejected tool's usage when a reset completes a CR-delimited terminal", async () => {
+    const source = new ReadableStream<Uint8Array<ArrayBuffer>>({
+        start(controller) {
+            controller.enqueue(
+                encoder.encode(
+                    `data: {"type":"response.output_item.done","item":{"type":"function_call","name":""}}\n\n${responseUsage.replace(/\n/g, "\r")}`,
+                ),
+            );
+        },
+        pull(controller) {
+            controller.error(new Error("provider reset"));
+        },
+    });
+    const text = await new Response(requireResponsesStreamUsage(source)).text();
+    expect(text).toContain('"code":"invalid_output_item"');
+    expect(text).toContain('"unbilledUsage":{"input_tokens":1');
+    expect(text).not.toContain("response.completed");
+});
+
 it.each(["Responses", "Chat"])(
     "sends a clean %s error if the provider resets after a rejected tool",
     async (protocol) => {

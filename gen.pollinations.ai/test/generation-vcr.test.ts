@@ -146,6 +146,8 @@ function createGenerationMocks() {
             | false
             | "server_error"
             | "content_filter"
+            | "early_tool_filter"
+            | "duplicate_tool"
             | "early_tool"
             | "malformed_tool"
             | "nested_error"
@@ -233,22 +235,43 @@ function createGenerationMocks() {
             responsesState.failResponse &&
             responsesState.requests.length === 1
         ) {
-            if (responsesState.failResponse === "early_tool") {
-                const events = [
-                    {
-                        type: "response.output_item.done",
-                        item: {
-                            type: "function_call",
-                            call_id: "broken",
-                            name: "",
-                            arguments: "{}",
-                        },
+            if (
+                responsesState.failResponse === "early_tool" ||
+                responsesState.failResponse === "early_tool_filter" ||
+                responsesState.failResponse === "duplicate_tool"
+            ) {
+                const duplicate =
+                    responsesState.failResponse === "duplicate_tool";
+                const tool = {
+                    type: "response.output_item.done",
+                    item: {
+                        type: "function_call",
+                        call_id: "broken",
+                        name: duplicate ? "lookup" : "",
+                        arguments: "{}",
                     },
+                };
+                const events = [
+                    tool,
+                    ...(duplicate ? [tool] : []),
                     {
                         type: "response.output_text.delta",
                         delta: "must stay hidden",
                     },
-                    { type: "response.completed", response },
+                    responsesState.failResponse === "early_tool_filter"
+                        ? {
+                              type: "response.failed",
+                              response: {
+                                  ...response,
+                                  output: [],
+                                  status: "failed",
+                                  error: {
+                                      code: "content_filter",
+                                      message: "provider failed",
+                                  },
+                              },
+                          }
+                        : { type: "response.completed", response },
                 ];
                 return new Response(
                     events
@@ -2516,6 +2539,7 @@ test.for([false, true])(
 );
 
 test.for([
+    { chat: true, failure: "duplicate_tool" },
     { chat: true, failure: "early_tool" },
     { chat: false, failure: "early_tool" },
     { chat: false, failure: "malformed_tool" },
@@ -2565,6 +2589,51 @@ test.for([
         expect(
             (await getUserBalance(drizzle(env.DB), caller.userId)).packBalance,
         ).toBe(100);
+    },
+);
+
+test.for([true, false])(
+    "malformed tools never override a provider refusal on buffered routes (chat=%s)",
+    async (chat, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const state = mocks.responsesDirect.state;
+        state.failResponse = "early_tool_filter";
+        state.reportMedia = true;
+        const content = crypto.randomUUID();
+        const { response, wait } = await fetchWorker(
+            chat ? "/v1/chat/completions" : "/v1/responses",
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${paidApiKey}`,
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-6.3-astra",
+                    stream: false,
+                    ...(chat
+                        ? { messages: [{ role: "user", content }] }
+                        : { input: content }),
+                }),
+            },
+        );
+        const text = await response.text();
+        await wait();
+        expect(state.requests).toHaveLength(1);
+        expect(response.status).toBe(chat ? 422 : 200);
+        if (!chat)
+            expect(JSON.parse(text)).toMatchObject({
+                status: "failed",
+                error: { code: "content_filter" },
+            });
+        expect(mocks.tinybird.state.events).toHaveLength(1);
+        const [event] = mocks.tinybird.state.events;
+        expect(event).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+            tokenCountPromptVideo: 3,
+        });
+        expect(event.totalCost).toBeCloseTo(0.0003628, 12);
     },
 );
 

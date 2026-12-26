@@ -432,7 +432,7 @@ export function responsesToChatStream(
         item: ResponseItem,
     ) => {
         const call = ResponseFunctionCallSchema.safeParse(item);
-        if (!call.success) {
+        if (!call.success || functionCalls.has(call.data.call_id)) {
             fail(
                 controller,
                 "Responses provider returned a malformed function call",

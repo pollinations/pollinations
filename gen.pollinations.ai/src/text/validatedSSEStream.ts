@@ -98,12 +98,12 @@ export function validatedSSEStream(
                     result = await reader.read();
                 } catch (error) {
                     reader.releaseLock();
-                    // Events completed by the end of input still validate;
-                    // one that fails leaves the stream failed by the reset.
+                    // A final CR can complete the receipt for an already
+                    // rejected item. Keep its failure and usage on reset.
                     try {
                         forward(new Uint8Array(), controller, true);
                     } catch {
-                        throw error;
+                        if (!validator.suppressOutput) throw error;
                     }
                     if (validator.suppressOutput) {
                         finish(controller);

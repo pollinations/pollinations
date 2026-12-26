@@ -198,7 +198,14 @@ async function finalStreamResponse(
     // Match the streaming adapter: accept a final event closed by EOF.
     parser.feed(`${await response.text()}\n\n`);
     parser.reset({ consume: true });
-    if (rejectedItem && isPlainObject(final)) {
+    // Keep an explicit provider refusal authoritative. Reclassifying it as
+    // malformed output would turn an unbilled policy failure into a retry.
+    if (
+        rejectedItem &&
+        isPlainObject(final) &&
+        final.status !== "failed" &&
+        !final.error
+    ) {
         throw invalidFunctionOutput(requestUrl, final.usage);
     }
     if (final !== undefined) return final;

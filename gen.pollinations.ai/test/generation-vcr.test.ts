@@ -2150,48 +2150,55 @@ test.for([
     },
 );
 
-test("Astra media accounting keeps failed Azure cost and charges only the Global retry", async ({
-    mocks,
-}) => {
-    await mocks.enable("tinybird", "responsesDirect");
-    mocks.responsesDirect.state.reportMedia = true;
-    mocks.responsesDirect.state.failResponse = "server_error";
-    const caller = await createTestApiKey({
-        user: { packBalance: 100, tierBalance: 0 },
-    });
-    const { response, wait } = await fetchWorker("/v1/chat/completions", {
-        method: "POST",
-        headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${caller.key}`,
-        },
-        body: JSON.stringify({
-            model: "openai/gpt-6.3-astra",
-            messages: [{ role: "user", content: crypto.randomUUID() }],
-        }),
-    });
-    const body = await response.text();
-    await wait();
-    expect(response.status, body).toBe(200);
-    expect(
-        mocks.responsesDirect.state.requests.map((r) => r.body.model),
-    ).toEqual(["gpt-6.3-astra", "global.openai.gpt-6.3-astra"]);
-    expect(mocks.tinybird.state.events).toHaveLength(2);
-    for (const event of mocks.tinybird.state.events) {
-        expect(event.tokenCountPromptVideo).toBe(3);
-        expect(event.tokenCountPromptAudio).toBe(2);
-        expect(event.totalCost).toBeCloseTo(0.0003628, 12);
-        expect(event.isBilledUsage).toBe(
-            event.modelUsed === "openai/gpt-6.3-astra:aws",
-        );
-        expect(event.totalPrice).toBeCloseTo(
-            event.isBilledUsage ? 0.0002721 : 0,
-            10,
-        );
-    }
-    const balance = await getUserBalance(drizzle(env.DB), caller.userId);
-    expect(balance.packBalance).toBeCloseTo(100 - 0.0002721, 8);
-});
+test.for([
+    { deployment: "gpt-6.3-astra", cost: 0.0003628, price: 0.0002721 },
+    { deployment: "gpt-6.2-astra", cost: 0.0003628, price: 0.0002721 },
+    // The ledger rounds the customer quote to eight decimal places.
+    { deployment: "gpt-6.2-sol", cost: 0.0000907, price: 0.00006803 },
+])(
+    "Global retry accounting for $deployment records both costs and charges once",
+    async ({ deployment, cost, price }, { mocks }) => {
+        const model = `openai/${deployment}`;
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.reportMedia = true;
+        mocks.responsesDirect.state.failResponse = "server_error";
+        const caller = await createTestApiKey({
+            user: { packBalance: 100, tierBalance: 0 },
+        });
+        const { response, wait } = await fetchWorker("/v1/chat/completions", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${caller.key}`,
+            },
+            body: JSON.stringify({
+                model,
+                messages: [{ role: "user", content: crypto.randomUUID() }],
+            }),
+        });
+        const body = await response.text();
+        await wait();
+        expect(response.status, body).toBe(200);
+        expect(
+            mocks.responsesDirect.state.requests.map((r) => r.body.model),
+        ).toEqual([deployment, `global.openai.${deployment}`]);
+        expect(mocks.tinybird.state.events).toHaveLength(2);
+        for (const event of mocks.tinybird.state.events) {
+            expect(event.tokenCountPromptVideo).toBe(3);
+            expect(event.tokenCountPromptAudio).toBe(2);
+            expect(event.totalCost).toBeCloseTo(cost, 12);
+            expect(event.isBilledUsage).toBe(
+                event.modelUsed === `${model}:aws`,
+            );
+            expect(event.totalPrice).toBeCloseTo(
+                event.isBilledUsage ? price : 0,
+                10,
+            );
+        }
+        const balance = await getUserBalance(drizzle(env.DB), caller.userId);
+        expect(balance.packBalance).toBeCloseTo(100 - price, 8);
+    },
+);
 
 test("Chat-over-Responses streaming converts events and bills terminal usage", async ({
     paidApiKey,

@@ -804,6 +804,7 @@ const USAGE_CSV_COLUMNS = [
     "output_video_seconds",
     "cost_usd",
     "response_time_ms",
+    "input_video_tokens",
 ] as const;
 
 const DAILY_USAGE_CSV_COLUMNS = [
@@ -997,6 +998,9 @@ async function respondDetailedUsage(
                 before_event_id: params.beforeEventId,
             },
         );
+
+        // The previous Tinybird endpoint can still serve rows during rollout.
+        for (const row of usage) row.input_video_tokens ??= 0;
 
         if (params.format === "csv") {
             const csv = toCsv(USAGE_CSV_COLUMNS, usage);
@@ -1237,6 +1241,13 @@ const usageRecordSchema = z.object({
         .number()
         .nullable()
         .describe("Response time in milliseconds"),
+    input_video_tokens: z
+        .number()
+        .int()
+        .nonnegative()
+        .describe(
+            "Provider-reported video input tokens. Zero when unavailable, including for older records.",
+        ),
 });
 
 type UsageRecordWithCursor = z.infer<typeof usageRecordSchema>;

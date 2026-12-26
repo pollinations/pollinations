@@ -420,6 +420,36 @@ describe("Chat Completions over Responses", () => {
         ).rejects.toMatchObject({ status: 502 });
     });
 
+    it("retains usage privately when a terminal tool call invalidates the stream", async () => {
+        mockStream([
+            `data: ${JSON.stringify({
+                type: "response.completed",
+                response: {
+                    status: "completed",
+                    usage: usage(),
+                    output: [
+                        {
+                            type: "function_call",
+                            call_id: "call_1",
+                            name: "",
+                            arguments: "{}",
+                        },
+                    ],
+                },
+            })}\n\n`,
+        ]);
+        const completion = await callChatViaResponses(
+            [{ role: "user", content: "Call it" }],
+            { model: "provider-model", modelConfig, stream: true },
+        );
+        const events = await streamEvents(completion);
+        expect(events.at(-1)).toMatchObject({
+            error: { code: "upstream_error" },
+            unbilledUsage: { prompt_tokens: 10, completion_tokens: 5 },
+        });
+        expect(events.some((event) => event?.usage)).toBe(false);
+    });
+
     it("fails a stream when a completed function call is malformed", async () => {
         mockStream([
             'data: {"type":"response.output_item.added","item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"weather"}}\n\n',

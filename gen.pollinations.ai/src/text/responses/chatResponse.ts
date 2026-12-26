@@ -20,6 +20,10 @@ import {
 import { textProviderRejection } from "../errors.js";
 import type { ChatCompletion, ChatMessage, ServiceError } from "../types.js";
 import { createResponsesStreamUsageValidator } from "./stream.js";
+import {
+    RESPONSE_TERMINAL_EVENT_TYPES,
+    responsesErrorEnvelope,
+} from "./tracking.js";
 
 type JsonObject = Record<string, unknown>;
 type TextDeltaKind = "content" | "refusal" | "reasoning_content";
@@ -265,6 +269,8 @@ export function responsesToChatCompletion(
                     ? { error: data.error, error_type: data.error_type }
                     : data,
             ),
+            // Error bodies can be returned to callers. Keep accounting private.
+            { unbilledUsage: data.usage },
             textProviderRejection(data),
         );
     }
@@ -286,7 +292,14 @@ export function responsesToChatCompletion(
         );
     }
 
-    const message = responseMessage(data.output, requestUrl);
+    let message: ChatMessage;
+    try {
+        message = responseMessage(data.output, requestUrl);
+    } catch (error) {
+        if (error instanceof Error)
+            Object.assign(error, { unbilledUsage: usage.data });
+        throw error;
+    }
     return withUpstreamRequestUrl(
         {
             id: data.id ?? `chatcmpl-${crypto.randomUUID()}`,
@@ -339,6 +352,10 @@ export function responsesToChatStream(
     let model = requestedModel;
     let roleSent = false;
     let terminal = false;
+    let processingItem = false;
+    let rejectedItem: string | undefined;
+    // A terminal answer may still fail validation while converting its tools.
+    let terminalUsage: ResponseUsage | null | undefined;
     const functionCalls = new Map<string, ResponseFunctionCall>();
     const functionResultsSent = new Set<string>();
     const mcpCallsSent = new Set<string>();
@@ -370,11 +387,19 @@ export function responsesToChatStream(
         message: string,
         code = "upstream_error",
         status?: number,
+        reportedUsage: unknown = terminalUsage,
     ) => {
         if (terminal) return;
+        // An output item can fail before the provider reports its usage.
+        if (processingItem) {
+            rejectedItem = message;
+            return;
+        }
+        const usage = ResponseUsageSchema.safeParse(reportedUsage);
         controller.enqueue(
             dataEvent({
                 error: { message, type: "upstream_error", code, status },
+                ...(usage.success && { unbilledUsage: chatUsage(usage.data) }),
             }),
         );
         terminal = true;
@@ -407,7 +432,7 @@ export function responsesToChatStream(
         item: ResponseItem,
     ) => {
         const call = ResponseFunctionCallSchema.safeParse(item);
-        if (!call.success) {
+        if (!call.success || functionCalls.has(call.data.call_id)) {
             fail(
                 controller,
                 "Responses provider returned a malformed function call",
@@ -500,6 +525,21 @@ export function responsesToChatStream(
                             ? payload.type
                             : event.event;
 
+                    if (rejectedItem) {
+                        if (
+                            type === "error" ||
+                            (type && RESPONSE_TERMINAL_EVENT_TYPES.has(type))
+                        ) {
+                            fail(
+                                controller,
+                                rejectedItem,
+                                "upstream_error",
+                                undefined,
+                                responsesErrorEnvelope(payload).usage,
+                            );
+                        }
+                        return;
+                    }
                     if (type === "response.created") {
                         const response = (payload.response ??
                             {}) as ResponsesData;
@@ -578,6 +618,7 @@ export function responsesToChatStream(
                         return;
                     }
                     if (type === "response.output_item.done") {
+                        processingItem = true;
                         const item = (payload.item ?? {}) as ResponseItem;
                         if (item.type === "mcp_call") {
                             emitMcpCall(controller, item);
@@ -606,6 +647,7 @@ export function responsesToChatStream(
                                 }
                             }
                         }
+                        processingItem = false;
                         return;
                     }
                     if (type === "response.failed" || type === "error") {
@@ -624,6 +666,7 @@ export function responsesToChatStream(
                             typeof payload.status === "number"
                                 ? payload.status
                                 : undefined,
+                            responsesErrorEnvelope(payload).usage,
                         );
                         return;
                     }
@@ -650,6 +693,7 @@ export function responsesToChatStream(
                         );
                         return;
                     }
+                    terminalUsage = usage.data;
                     id = response.id ?? id;
                     created = response.created_at ?? created;
                     model = response.model ?? model;
@@ -784,7 +828,8 @@ export function responsesToChatStream(
                     if (!terminal) {
                         fail(
                             controller,
-                            "Responses provider ended unexpectedly before completion",
+                            rejectedItem ??
+                                "Responses provider ended unexpectedly before completion",
                         );
                     }
                 },
@@ -825,7 +870,7 @@ function endAfterTerminal(
                 reader.releaseLock();
                 // The input has ended, so a final CR is a whole line end.
                 if (endsWithCR) observe(new Uint8Array([10]));
-                if (!validator.ended) throw error;
+                if (!validator.ended && !validator.suppressOutput) throw error;
                 controller.close();
             }
         },

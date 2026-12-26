@@ -562,6 +562,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-09-04").getTime(),
         // Provider retires this route on 2028-01-11.
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         paidOnly: false,
         cost: {
             promptTextTokens: perMillion(10.0),
@@ -677,6 +678,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-12-11").getTime(),
         paidOnly: false,
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         cost: {
             promptTextTokens: perMillion(8),
             promptCachedTokens: perMillion(0.4),
@@ -734,6 +736,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-11-17").getTime(),
         paidOnly: false,
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         cost: {
             promptTextTokens: perMillion(8),
             promptCachedTokens: perMillion(0.4),
@@ -790,6 +793,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-11-17").getTime(),
         paidOnly: false,
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         cost: {
             promptTextTokens: perMillion(2),
             promptCachedTokens: perMillion(0.1),

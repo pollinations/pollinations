@@ -598,6 +598,42 @@ describe("direct Responses transport", () => {
         });
     });
 
+    it.each([undefined, "30m", "12h", null, 30])(
+        "checks breakpoint TTL %s on input and tools",
+        (ttl) => {
+            const prompt_cache_breakpoint = { mode: "explicit", ttl };
+            for (const fields of [
+                {
+                    input: [
+                        {
+                            role: "user",
+                            prompt_cache_breakpoint,
+                            content: "prefix",
+                        },
+                    ],
+                },
+                {
+                    tools: [
+                        {
+                            type: "function",
+                            name: "test",
+                            prompt_cache_breakpoint,
+                        },
+                    ],
+                },
+            ]) {
+                const parsed = CreateResponseRequestSchema.parse({
+                    ...request(),
+                    ...fields,
+                });
+                const validate = () => validateDirectResponsesRequest(parsed);
+                if (ttl === undefined || ttl === "30m")
+                    expect(validate).not.toThrow();
+                else expect(validate).toThrow(/30m/);
+            }
+        },
+    );
+
     it("accepts replayed encrypted reasoning but not stored item references", () => {
         const parsed = CreateResponseRequestSchema.parse({
             model: "qwen/qwen3.8-flash",

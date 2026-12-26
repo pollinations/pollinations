@@ -71,6 +71,7 @@ const MCP_SERVER_ABILITIES: Record<
     "ask-jev": OTHER_TOOLS,
     repo: OTHER_TOOLS,
     visuals: OTHER_TOOLS,
+    filings: OTHER_TOOLS,
 };
 
 export function modelAbilities(model: AbilityModel) {

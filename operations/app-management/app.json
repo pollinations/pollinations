@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "StrokeLab",
+    "url": "https://suraj7450.github.io/strokelab",
+    "description": "Watch AI paint a canvas stroke by stroke. Choose a scene and style, then pause, scrub, replay or export the artwork. Uses Pollinations Pay and a Quest-eligible model.",
+    "language": "en",
+    "category": "image",
+    "platform": "web",
+    "githubUsername": "Suraj7450",
+    "githubUserId": "110301452",
+    "repositoryUrl": "https://github.com/Suraj7450/strokelab",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-22",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24010",
+    "approvedDate": "2026-12-26",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/59ca41b8-bd43-4248-85ca-3cf05751f7d5"
+  },
+  {
     "emoji": "🎮",
     "name": "Vector Vials",
     "url": "https://vector-vials.pollinations.app",

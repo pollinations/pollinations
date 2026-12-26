@@ -2194,6 +2194,33 @@ test("rfc_section finds the indented subsection headings of older RFCs", () => {
     assert.deepEqual(read("C.2"), [19, 19]);
 });
 
+test("rfc_section finds indented headings that start with punctuation", () => {
+    const text = [
+        "     2.  NOTATIONAL CONVENTIONS",
+        "",
+        "     2.2.  RULE1 / RULE2:  ALTERNATIVES",
+        "",
+        "     2.3.  (RULE1 RULE2):  LOCAL ALTERNATIVES",
+        "",
+        "     2.4.  *RULE:  REPETITION",
+        "",
+        "     2.5.  [RULE]:  OPTIONAL",
+        "",
+        "     2.7.  #RULE:  LISTS",
+        "",
+        "     2.8.  ; COMMENTS",
+    ].join("\n");
+    for (const [section, line] of [
+        ["2.3", 5],
+        ["2.4", 7],
+        ["2.5", 9],
+        ["2.7", 11],
+        ["2.8", 13],
+    ]) {
+        assert.equal(extractSection(text, { section }).startLine, line);
+    }
+});
+
 test("rfc_section finds indented top-level headings of older RFCs", () => {
     const text = [
         "     RFC #  822",

@@ -4,6 +4,7 @@ import {
     responsesUsageToUsage,
 } from "@shared/registry/usage-headers.ts";
 import { ResponseTerminalEventSchema } from "@shared/schemas/openai.ts";
+import { isPlainObject } from "../utils/objectCleaners.js";
 
 export const RESPONSE_TERMINAL_EVENT_TYPES = new Set([
     "response.completed",
@@ -28,21 +29,22 @@ export function normalizeResponsesTerminalEvent(
     return { ...(event as Record<string, unknown>), type: sseEvent };
 }
 
+// Errors can carry usage directly or inside their response envelope.
+export function responsesErrorEnvelope(event: Record<string, unknown>) {
+    return isPlainObject(event.response) && event.response.usage != null
+        ? event.response
+        : event;
+}
+
 export function getResponsesEventUsage(event: unknown): {
     model?: string;
     usage: Usage;
     hasExplicitCacheHit: boolean;
 } | null {
-    // A provider error can carry usage directly instead of a failed envelope.
-    if (
-        event &&
-        typeof event === "object" &&
-        "type" in event &&
-        event.type === "error"
-    ) {
+    if (isPlainObject(event) && event.type === "error") {
         event = {
             type: "response.failed",
-            response: "response" in event ? event.response : event,
+            response: responsesErrorEnvelope(event),
         };
     }
     const parsed = ResponseTerminalEventSchema.safeParse(event);

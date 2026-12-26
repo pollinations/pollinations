@@ -20,6 +20,7 @@ import {
 import { textProviderRejection } from "../errors.js";
 import type { ChatCompletion, ChatMessage, ServiceError } from "../types.js";
 import { createResponsesStreamUsageValidator } from "./stream.js";
+import { responsesErrorEnvelope } from "./tracking.js";
 
 type JsonObject = Record<string, unknown>;
 type TextDeltaKind = "content" | "refusal" | "reasoning_content";
@@ -288,7 +289,14 @@ export function responsesToChatCompletion(
         );
     }
 
-    const message = responseMessage(data.output, requestUrl);
+    let message: ChatMessage;
+    try {
+        message = responseMessage(data.output, requestUrl);
+    } catch (error) {
+        if (error instanceof Error)
+            Object.assign(error, { unbilledUsage: usage.data });
+        throw error;
+    }
     return withUpstreamRequestUrl(
         {
             id: data.id ?? `chatcmpl-${crypto.randomUUID()}`,
@@ -341,6 +349,8 @@ export function responsesToChatStream(
     let model = requestedModel;
     let roleSent = false;
     let terminal = false;
+    // A terminal answer may still fail validation while converting its tools.
+    let terminalUsage: ResponseUsage | null | undefined;
     const functionCalls = new Map<string, ResponseFunctionCall>();
     const functionResultsSent = new Set<string>();
     const mcpCallsSent = new Set<string>();
@@ -372,7 +382,7 @@ export function responsesToChatStream(
         message: string,
         code = "upstream_error",
         status?: number,
-        reportedUsage?: unknown,
+        reportedUsage: unknown = terminalUsage,
     ) => {
         if (terminal) return;
         const usage = ResponseUsageSchema.safeParse(reportedUsage);
@@ -629,7 +639,7 @@ export function responsesToChatStream(
                             typeof payload.status === "number"
                                 ? payload.status
                                 : undefined,
-                            response.usage,
+                            responsesErrorEnvelope(payload).usage,
                         );
                         return;
                     }
@@ -656,6 +666,7 @@ export function responsesToChatStream(
                         );
                         return;
                     }
+                    terminalUsage = usage.data;
                     id = response.id ?? id;
                     created = response.created_at ?? created;
                     model = response.model ?? model;

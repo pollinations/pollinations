@@ -18,7 +18,10 @@ import type { ChatMessage, ServiceError, TransformOptions } from "../types.js";
 import { resolveModelConfig } from "../utils/modelResolver.js";
 import { isPlainObject } from "../utils/objectCleaners.js";
 import { buildDirectResponsesRequestBody } from "./request.js";
-import { RESPONSE_TERMINAL_EVENT_TYPES } from "./tracking.js";
+import {
+    RESPONSE_TERMINAL_EVENT_TYPES,
+    responsesErrorEnvelope,
+} from "./tracking.js";
 import { fetchVercelSonar } from "./vercelSonar.js";
 
 type JsonObject = Record<string, unknown>;
@@ -191,7 +194,7 @@ async function finalStreamResponse(
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
     throw Object.assign(
         error,
-        { unbilledUsage: failure?.usage },
+        { unbilledUsage: failure && responsesErrorEnvelope(failure).usage },
         textProviderRejection(failure),
     );
 }

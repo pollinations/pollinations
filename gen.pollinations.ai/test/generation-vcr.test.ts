@@ -142,7 +142,12 @@ function createGenerationMocks() {
         }>;
         omitUsage: boolean;
         failStatus: number | null;
-        failResponse: false | "server_error" | "content_filter";
+        failResponse:
+            | false
+            | "server_error"
+            | "content_filter"
+            | "malformed_tool"
+            | "nested_error";
         reportMedia?: boolean;
         wrongStreamContentType: boolean;
         terminalTypeInEventOnly: boolean;
@@ -226,6 +231,36 @@ function createGenerationMocks() {
             responsesState.failResponse &&
             responsesState.requests.length === 1
         ) {
+            if (
+                responsesState.failResponse === "malformed_tool" ||
+                responsesState.failResponse === "nested_error"
+            ) {
+                const event =
+                    responsesState.failResponse === "nested_error"
+                        ? {
+                              type: "error",
+                              message: "provider failed",
+                              response: { usage: response.usage },
+                          }
+                        : {
+                              type: "response.completed",
+                              response: {
+                                  ...response,
+                                  output: [
+                                      {
+                                          type: "function_call",
+                                          call_id: "call_1",
+                                          name: "",
+                                          arguments: "{}",
+                                      },
+                                  ],
+                              },
+                          };
+                return new Response(
+                    `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
+                    { headers: { "content-type": "text/event-stream" } },
+                );
+            }
             const failed = {
                 ...response,
                 output: [],
@@ -2151,17 +2186,38 @@ test.for([
 );
 
 test.for([
-    { deployment: "gpt-6.3-astra", cost: 0.0003628, price: 0.0002721 },
-    { deployment: "gpt-6.2-astra", cost: 0.0003628, price: 0.0002721 },
+    {
+        deployment: "gpt-6.3-astra",
+        cost: 0.0003628,
+        price: 0.0002721,
+        failure: "malformed_tool",
+    },
+    {
+        deployment: "gpt-6.3-astra",
+        cost: 0.0003628,
+        price: 0.0002721,
+        failure: "nested_error",
+    },
+    {
+        deployment: "gpt-6.2-astra",
+        cost: 0.0003628,
+        price: 0.0002721,
+        failure: "server_error",
+    },
     // The ledger rounds the customer quote to eight decimal places.
-    { deployment: "gpt-6.2-sol", cost: 0.0000907, price: 0.00006803 },
-])(
-    "Global retry accounting for $deployment records both costs and charges once",
-    async ({ deployment, cost, price }, { mocks }) => {
+    {
+        deployment: "gpt-6.2-sol",
+        cost: 0.0000907,
+        price: 0.00006803,
+        failure: "server_error",
+    },
+] as const)(
+    "Global retry accounting for $deployment after $failure records both costs and charges once",
+    async ({ deployment, cost, price, failure }, { mocks }) => {
         const model = `openai/${deployment}`;
         await mocks.enable("tinybird", "responsesDirect");
         mocks.responsesDirect.state.reportMedia = true;
-        mocks.responsesDirect.state.failResponse = "server_error";
+        mocks.responsesDirect.state.failResponse = failure;
         const caller = await createTestApiKey({
             user: { packBalance: 100, tierBalance: 0 },
         });

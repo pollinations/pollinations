@@ -2,6 +2,7 @@ import {
     createExecutionContext,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { MCP_SERVER_IDS } from "@shared/registry/mcp.ts";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index.ts";
 
@@ -52,5 +53,37 @@ describe("RFC 9728 protected resource metadata", () => {
             resource: "http://127.0.0.1:8788",
             authorization_servers: ["https://enter.pollinations.ai"],
         });
+    });
+
+    it.each(MCP_SERVER_IDS)(
+        "describes /mcp/%s as its own resource",
+        async (id) => {
+            const path = `/.well-known/oauth-protected-resource/mcp/${id}`;
+            const res = await fetchWorker(path);
+            expect(res.status).toBe(200);
+            const metadata = (await res.json()) as {
+                scopes_supported: string[];
+            };
+            expect(metadata).toMatchObject({
+                resource: `${ORIGIN}/mcp/${id}`,
+                authorization_servers: ["https://enter.pollinations.dev"],
+                scopes_supported: ["machines", "pollinations-code"].includes(id)
+                    ? ["generate", "machines"]
+                    : ["generate"],
+            });
+
+            const denied = await fetchWorker(`/mcp/${id}`);
+            expect(denied.status).toBe(401);
+            expect(denied.headers.get("WWW-Authenticate")).toBe(
+                `Bearer resource_metadata="${ORIGIN}${path}", scope="${metadata.scopes_supported.join(" ")}"`,
+            );
+        },
+    );
+
+    it("has no metadata for an unknown MCP server", async () => {
+        const res = await fetchWorker(
+            "/.well-known/oauth-protected-resource/mcp/nope",
+        );
+        expect(res.status).toBe(404);
     });
 });

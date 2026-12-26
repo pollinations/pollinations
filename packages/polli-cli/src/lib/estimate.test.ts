@@ -68,6 +68,21 @@ describe("estimateMediaCost", () => {
         expect(edit.unpriced).toEqual(["promptImageTokens"]);
     });
 
+    it("leaves a megapixel estimate open when no size is sent", () => {
+        const model: MediaModel = {
+            name: "qwen/qwen-image-2.1",
+            flat_rate: true,
+            pricing: { currency: "pollen", completionImageTokens: "0.02" },
+            pricing_units: { completionImageTokens: { unit: "megapixel" } },
+        };
+        const out = estimateMediaCost(model, {
+            kind: "image",
+            references: 0,
+        });
+        expect(out.total).toBeNull();
+        expect(out.unpriced).toEqual(["completionImageTokens"]);
+    });
+
     it("applies the declared quantity of a megapixel rate", () => {
         const model: MediaModel = {
             name: "qwen-image-2.1",

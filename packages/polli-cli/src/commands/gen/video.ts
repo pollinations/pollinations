@@ -104,8 +104,14 @@ export function createVideoCommand() {
             if (opts.estimate)
                 return printEstimate(modelName, {
                     kind: "video",
-                    width: Number(opts.width),
-                    height: Number(opts.height),
+                    width:
+                        opts.width === undefined
+                            ? undefined
+                            : Number(opts.width),
+                    height:
+                        opts.height === undefined
+                            ? undefined
+                            : Number(opts.height),
                     references: opts.image?.length ?? 0,
                     resolution: opts.resolution,
                     duration,

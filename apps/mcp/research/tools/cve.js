@@ -65,18 +65,36 @@ function cweList(problemTypes) {
 function affectedList(affected) {
     if (!Array.isArray(affected))
         return { items: [], total: 0, truncated: false };
+    // Some records name the product only by packageName/collectionURL
+    // (CVE-2024-3094's xz entry has no vendor or product), so those
+    // entries are kept too; only fully unnamed placeholders are dropped.
     const usable = affected.filter(
         (a) =>
-            a && typeof a === "object" && !(isNA(a.vendor) && isNA(a.product)),
+            a &&
+            typeof a === "object" &&
+            !(
+                isNA(a.vendor) &&
+                isNA(a.product) &&
+                isNA(a.packageName) &&
+                isNA(a.collectionURL)
+            ),
     );
     return {
         total: usable.length,
         truncated: usable.length > 10,
         items: usable.slice(0, 10).map((a) => {
             const versions = Array.isArray(a.versions) ? a.versions : [];
+            const platforms = cleanList(a.platforms).filter((p) => !isNA(p));
             return {
                 vendor: a.vendor ?? null,
                 product: a.product ?? null,
+                ...(!isNA(a.packageName)
+                    ? { packageName: String(a.packageName).trim() }
+                    : {}),
+                ...(!isNA(a.collectionURL)
+                    ? { collectionURL: String(a.collectionURL).trim() }
+                    : {}),
+                ...(platforms.length ? { platforms } : {}),
                 defaultStatus: a.defaultStatus ?? null,
                 versionsTotal: versions.length,
                 versionsTruncated: versions.length > 10,
@@ -104,7 +122,7 @@ function affectedList(affected) {
 export const cveTools = [
     [
         "cve_record",
-        "Look up the canonical CVE record for one CVE ID from the CVE Program (CVE.org): title, description, affected vendor/product/version ranges, CWE types, references and publication dates, plus the CNA's CVSS score when the CNA published one. No key needed.",
+        "Look up the canonical CVE record for one CVE ID from the CVE Program (CVE.org): title, description, affected vendor/product/package and version ranges, CWE types, references and publication dates, plus the CNA's CVSS score when the CNA published one. No key needed.",
         {
             cve: z.string().trim().min(1).max(30),
         },
@@ -152,11 +170,12 @@ export const cveTools = [
                 affectedTruncated: affected.truncated,
                 referencesTotal: references.length,
                 referencesTruncated: references.length > 20,
-                references: references.slice(0, 20).map((r) => ({
-                    url: r.url,
-                    name: r.name ?? null,
-                    tags: cleanList(r.tags),
-                })),
+                references: references.slice(0, 20)
+                    .map((r) => ({
+                        url: r.url,
+                        name: r.name ?? null,
+                        tags: cleanList(r.tags),
+                    })),
                 url: `https://www.cve.org/CVERecord?id=${meta.cveId ?? id}`,
             };
         },

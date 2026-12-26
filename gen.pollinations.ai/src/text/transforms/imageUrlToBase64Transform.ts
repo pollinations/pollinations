@@ -3,7 +3,11 @@ import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import debug from "debug";
 import { fetchUserImage, MAX_IMAGE_SIZE, UserImageError } from "@/userImage.ts";
 import { arrayBufferToBase64 } from "@/util.ts";
-import type { TransformFn } from "../types.js";
+import type {
+    ChatMessage,
+    TransformOptions,
+    TransformResult,
+} from "../types.js";
 
 const log = debug("pollinations:transforms:imageUrl");
 
@@ -120,10 +124,11 @@ async function processMessageContent(
  * Creates a transform that converts HTTP image URLs to base64 data URLs
  * for providers/models that require inline image data.
  */
-export const imageUrlToBase64Transform: TransformFn = async (
-    messages,
-    options,
-) => {
+export async function imageUrlToBase64Transform(
+    messages: ChatMessage[],
+    options: TransformOptions,
+    inlineFileBytes = 0,
+): Promise<TransformResult> {
     const config = options?.modelConfig as Record<string, unknown> | undefined;
     const provider = config?.provider as string | undefined;
     const requiresBase64ImageUrls = config?.requiresBase64ImageUrls === true;
@@ -137,7 +142,7 @@ export const imageUrlToBase64Transform: TransformFn = async (
 
     const context: ImageConversionContext = {
         imageCount: 0,
-        totalBytes: 0,
+        totalBytes: inlineFileBytes,
         maxImages: maxImageUrls(options?.requestedModel),
     };
     const processedMessages = [];
@@ -157,4 +162,4 @@ export const imageUrlToBase64Transform: TransformFn = async (
 
     log("Image URL conversion complete");
     return { messages: processedMessages, options };
-};
+}

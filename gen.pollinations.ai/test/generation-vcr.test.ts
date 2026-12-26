@@ -2235,6 +2235,35 @@ test("large Responses at exactly 100 MiB reuse the same Media URL as Chat", asyn
     ).toHaveLength(2);
 });
 
+test("large Responses count stored images and PDFs together before adapted Bedrock dispatch", async ({
+    mocks,
+    paidApiKey,
+}) => {
+    await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
+    const payload = "A".repeat(17 * 1024 * 1024);
+    const body = new Blob([
+        '{"model":"anthropic/claude-fable-5","input":[{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,',
+        payload,
+        '"},{"type":"input_file","file_data":"data:application/pdf;base64,',
+        payload,
+        '"}]}]}',
+    ]);
+    const { response, wait } = await fetchWorker("/v1/responses", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            "content-length": String(body.size),
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body: body.stream(),
+    });
+    const text = await response.text();
+    await wait();
+    expect(response.status, text.slice(0, 200)).toBe(400);
+    expect(text).toContain("20 MiB");
+    expect(mocks.portkeyDirect.state.requests).toHaveLength(0);
+    expect(mocks.responsesDirect.state.requests).toHaveLength(0);
+});
 test("large Responses skip a backup that cannot inline 27 MiB of repeated images", async ({
     mocks,
     paidApiKey,
@@ -2486,12 +2515,16 @@ test.for([false, true])(
     },
 );
 
-test.for([true, false])(
-    "malformed streamed tool before usage records only our cost (chat=%s)",
-    async (chat, { mocks }) => {
+test.for([
+    { chat: true, failure: "early_tool" },
+    { chat: false, failure: "early_tool" },
+    { chat: false, failure: "malformed_tool" },
+] as const)(
+    "malformed streamed tool records only our cost (chat=$chat, $failure)",
+    async ({ chat, failure }, { mocks }) => {
         await mocks.enable("tinybird", "responsesDirect");
         mocks.responsesDirect.state.reportMedia = true;
-        mocks.responsesDirect.state.failResponse = "early_tool";
+        mocks.responsesDirect.state.failResponse = failure;
         const caller = await createTestApiKey({
             user: { packBalance: 100, tierBalance: 0 },
         });
@@ -2535,6 +2568,45 @@ test.for([true, false])(
     },
 );
 
+test.for(["early_tool", "malformed_tool"] as const)(
+    "JSON Responses discard %s, keep its cost and bill only the valid retry",
+    async (failure, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.reportMedia = true;
+        mocks.responsesDirect.state.failResponse = failure;
+        const { response, wait } = await fetchWorker("/v1/responses", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${paidApiKey}`,
+            },
+            body: JSON.stringify({
+                model: "openai/gpt-6.3-astra",
+                input: crypto.randomUUID(),
+                stream: false,
+            }),
+        });
+        const text = await response.text();
+        await wait();
+        expect(response.status, text.slice(0, 200)).toBe(200);
+        expect(text).not.toMatch(/broken|function_call|unbilledUsage/);
+        expect(
+            mocks.responsesDirect.state.requests.map((r) => r.body.model),
+        ).toEqual(["gpt-6.3-astra", "global.openai.gpt-6.3-astra"]);
+        expect(mocks.tinybird.state.events).toHaveLength(2);
+        for (const event of mocks.tinybird.state.events) {
+            expect(event.tokenCountPromptVideo).toBe(3);
+            expect(event.totalCost).toBeCloseTo(0.0003628, 12);
+            expect(event.isBilledUsage).toBe(
+                event.modelUsed === "openai/gpt-6.3-astra:aws",
+            );
+            expect(event.totalPrice).toBeCloseTo(
+                event.isBilledUsage ? 0.0002721 : 0,
+                10,
+            );
+        }
+    },
+);
 test.for([
     { chat: true, stream: false, failed: false },
     { chat: true, stream: true, failed: false },

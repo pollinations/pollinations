@@ -870,7 +870,7 @@ function endAfterTerminal(
                 reader.releaseLock();
                 // The input has ended, so a final CR is a whole line end.
                 if (endsWithCR) observe(new Uint8Array([10]));
-                if (!validator.ended) throw error;
+                if (!validator.ended && !validator.suppressOutput) throw error;
                 controller.close();
             }
         },

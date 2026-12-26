@@ -53,6 +53,7 @@ import {
 import {
     callDirectResponses,
     type DirectResponsesTarget,
+    invalidFunctionOutput,
     resolveDirectResponsesTarget,
     responsesTargetFromConfig,
 } from "./client.js";
@@ -63,7 +64,7 @@ import {
     validateDirectResponsesRequest,
 } from "./request.js";
 import { applySafetyToResponseRequest } from "./safety.js";
-import { requireResponsesStreamUsage } from "./stream.js";
+import { requireResponsesStreamUsage, validFunctionOutput } from "./stream.js";
 
 type ResponsesContext = Context<Env>;
 
@@ -163,8 +164,14 @@ async function callAdaptedChat(
     request: CreateResponseRequest,
     chatRequest: RequestData,
     attempt: DirectResponsesCandidate,
+    inlineFileBytes: number,
 ): Promise<DirectResponsesResult> {
-    const completion = await generateChatAttempt(c, chatRequest, attempt);
+    const completion = await generateChatAttempt(
+        c,
+        chatRequest,
+        attempt,
+        inlineFileBytes,
+    );
     const requestUrl = completion.upstreamRequestUrl ?? new URL(c.req.url);
     const requestId = completion.upstreamRequestId;
     if (request.stream) {
@@ -202,17 +209,21 @@ async function prepareStoredMedia(
     c: ResponsesContext,
     request: CreateResponseRequest,
     attempt: DirectResponsesCandidate,
-): Promise<CreateResponseRequest> {
+): Promise<{ prepared: CreateResponseRequest; inlineFileBytes: number }> {
+    const unchanged = { prepared: request, inlineFileBytes: 0 };
     const stored = c.var.storedInputs;
     if (!stored || attempt.communityEndpoint || !Array.isArray(request.input))
-        return request;
+        return unchanged;
     const provider = attempt.definition?.provider;
-    if (provider === "openrouter") return request;
+    if (provider === "openrouter") return unchanged;
 
     // Avoid reading tens of MiB from Media just to discover this route cannot
     // inline them. Each occurrence counts, even when the upload was deduplicated.
     let remaining = MAX_IMAGE_SIZE;
-    if (attempt.responsesTarget?.imageConversionModel) {
+    if (
+        attempt.responsesTarget?.imageConversionModel ||
+        (attempt.adapted && provider === "aws")
+    ) {
         mapInputParts(request.input, "input_image", (part) => {
             if (typeof part.image_url === "string")
                 remaining -= stored.get(part.image_url)?.byteLength ?? 0;
@@ -248,15 +259,18 @@ async function prepareStoredMedia(
             "This route requires inline media and can convert at most 20 MiB of decoded inputs.",
             "image_too_large",
         );
-    if (!changed) return request;
+    if (!changed) return unchanged;
+    // Linked images of unknown size must share this same limit at fetch time.
+    let inlineFileBytes = 0;
     for (const { part, url } of files) {
         const { bytes } = await fetchUserImage(url, {
             maxBytes: stored.get(url)?.byteLength,
         });
+        inlineFileBytes += bytes.byteLength;
         part.file_data = `data:application/pdf;base64,${arrayBufferToBase64(bytes)}`;
         part.filename ??= "document.pdf";
     }
-    return { ...request, input };
+    return { prepared: { ...request, input }, inlineFileBytes };
 }
 
 async function handleDirectResponse(
@@ -297,7 +311,11 @@ async function handleDirectResponse(
         const { result, candidate } = await withModelFallback(
             candidates,
             async (attempt): Promise<DirectResponsesResult> => {
-                const prepared = await prepareStoredMedia(c, request, attempt);
+                const { prepared, inlineFileBytes } = await prepareStoredMedia(
+                    c,
+                    request,
+                    attempt,
+                );
                 if (attempt.adapted && chatRequest) {
                     return callAdaptedChat(
                         c,
@@ -306,6 +324,7 @@ async function handleDirectResponse(
                             ? chatRequest
                             : responsesToChatRequest(prepared),
                         attempt,
+                        inlineFileBytes,
                     );
                 }
                 // An upstream without SSE is asked for JSON, then its answer
@@ -326,6 +345,7 @@ async function handleDirectResponse(
                             responsesClient.fetcher,
                             request.stream === true && !buffered,
                         ),
+                    inlineFileBytes,
                 );
                 if (request.stream && !buffered) {
                     assertStreamContentType(
@@ -366,6 +386,15 @@ async function handleDirectResponse(
                             "Responses provider returned a non-terminal response",
                         requestUrl: result.requestUrl,
                     });
+                }
+                if (
+                    parsed.data.status !== "failed" &&
+                    !validFunctionOutput(parsed.data.output)
+                ) {
+                    throw invalidFunctionOutput(
+                        result.requestUrl,
+                        parsed.data.usage,
+                    );
                 }
                 if (buffered) {
                     // Billing reads usage from the replayed terminal event.

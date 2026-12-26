@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { requireChatStreamUsage } from "../../src/text/chat/usage.js";
+import { streamingChatCompletion } from "../../src/text/responses/chatResponse.js";
 import { requireResponsesStreamUsage } from "../../src/text/responses/stream.js";
 
 const encoder = new TextEncoder();
@@ -22,6 +23,35 @@ function splitStream(bytes: Uint8Array<ArrayBuffer>, split: number) {
         },
     });
 }
+
+it.each(["Responses", "Chat"])(
+    "sends a clean %s error if the provider resets after a rejected tool",
+    async (protocol) => {
+        const source = new ReadableStream<Uint8Array<ArrayBuffer>>({
+            start(controller) {
+                controller.enqueue(
+                    encoder.encode(
+                        'data: {"type":"response.output_item.done","item":{"type":"function_call","name":"","call_id":"bad-call","arguments":"{}"}}\n\n',
+                    ),
+                );
+            },
+            pull(controller) {
+                controller.error(new Error("provider reset"));
+            },
+        });
+        const output =
+            protocol === "Responses"
+                ? requireResponsesStreamUsage(source)
+                : streamingChatCompletion(
+                      source,
+                      "test",
+                      new URL("https://example.test"),
+                  ).responseStream;
+        const text = await new Response(output).text();
+        expect(text).toContain("error");
+        expect(text).not.toMatch(/bad-call|unbilledUsage|\[DONE\]/);
+    },
+);
 
 describe.each([
     ["Chat", requireChatStreamUsage, delta, `${chatUsage}data: [DONE]\n\n`],

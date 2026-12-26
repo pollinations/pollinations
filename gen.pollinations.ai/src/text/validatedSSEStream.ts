@@ -105,6 +105,10 @@ export function validatedSSEStream(
                     } catch {
                         throw error;
                     }
+                    if (validator.suppressOutput) {
+                        finish(controller);
+                        return;
+                    }
                     if (!validator.ended) throw error;
                     controller.close();
                     return;

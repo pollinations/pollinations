@@ -18,6 +18,7 @@ import type { ChatMessage, ServiceError, TransformOptions } from "../types.js";
 import { resolveModelConfig } from "../utils/modelResolver.js";
 import { isPlainObject } from "../utils/objectCleaners.js";
 import { buildDirectResponsesRequestBody } from "./request.js";
+import { outputItemValidator } from "./stream.js";
 import {
     RESPONSE_TERMINAL_EVENT_TYPES,
     responsesErrorEnvelope,
@@ -161,11 +162,24 @@ function errorMessage(details: unknown, response: Response): string {
     return `${response.status} ${response.statusText}`;
 }
 
+export function invalidFunctionOutput(requestUrl: URL, unbilledUsage: unknown) {
+    return Object.assign(
+        new Error("Responses provider returned malformed function items"),
+        {
+            status: 502,
+            requestUrl,
+            unbilledUsage,
+        },
+    );
+}
+
 /** The response object carried by a Responses stream's terminal event. */
 async function finalStreamResponse(
     response: Response,
     requestUrl: URL,
 ): Promise<unknown> {
+    const validItem = outputItemValidator();
+    let rejectedItem = false;
     let final: unknown;
     let failure: Record<string, unknown> | undefined;
     const parser = createParser({
@@ -173,6 +187,8 @@ async function finalStreamResponse(
             const event = parseJson(message.data);
             if (!isPlainObject(event)) return;
             const type = event.type ?? message.event;
+            if (type === "response.output_item.done" && !rejectedItem)
+                rejectedItem = !validItem(event.item);
             if (type === "error") failure = event;
             if (RESPONSE_TERMINAL_EVENT_TYPES.has(String(type))) {
                 final = event.response;
@@ -182,6 +198,9 @@ async function finalStreamResponse(
     // Match the streaming adapter: accept a final event closed by EOF.
     parser.feed(`${await response.text()}\n\n`);
     parser.reset({ consume: true });
+    if (rejectedItem && isPlainObject(final)) {
+        throw invalidFunctionOutput(requestUrl, final.usage);
+    }
     if (final !== undefined) return final;
     const error = new Error(
         failure
@@ -203,6 +222,7 @@ export async function callDirectResponses(
     request: CreateResponseRequest,
     target: DirectResponsesTarget,
     fetcher: typeof fetch = fetch,
+    inlineFileBytes?: number,
 ): Promise<{ response: Response; requestUrl: URL; requestId?: string }> {
     if (
         target.minOutputTokens !== undefined &&
@@ -219,6 +239,7 @@ export async function callDirectResponses(
             { ...request, stream: true },
             target,
             fetcher,
+            inlineFileBytes,
         );
         const final = await finalStreamResponse(
             result.response,
@@ -243,6 +264,7 @@ export async function callDirectResponses(
                 requestedModel: target.imageConversionModel,
                 modelConfig: { requiresBase64ImageUrls: true },
             },
+            inlineFileBytes,
         );
         let index = 0;
         request = {

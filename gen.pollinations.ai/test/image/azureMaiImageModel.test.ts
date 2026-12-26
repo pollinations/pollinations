@@ -219,7 +219,7 @@ describe("Azure Content Safety", () => {
             expect(isRetryableFallbackError(error)).toBe(false);
         });
 
-        it.each([undefined, 9522])(
+        it.each([undefined, 9522, 9523])(
             "is refused as unavailable when resizing fails with code %s",
             async (code) => {
                 vi.spyOn(console, "error").mockImplementation(() => undefined);

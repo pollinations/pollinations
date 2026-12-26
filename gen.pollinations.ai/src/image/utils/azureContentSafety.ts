@@ -17,9 +17,9 @@ const MAX_TEXT_LENGTH = 10_000;
 // across a boundary is still read together.
 const TEXT_OVERLAP = 1_000;
 // Cloudflare Images codes for a file it can't read: not an image, over 100
-// megapixels, unsupported format, invalid format.
+// megapixels, unsupported format. Not 9523, which Workers also uses for outages.
 // https://developers.cloudflare.com/images/reference/troubleshooting/
-const UNREADABLE_IMAGE_CODES = [9412, 9413, 9520, 9523];
+const UNREADABLE_IMAGE_CODES = [9412, 9413, 9520];
 
 type ContentSafetyResults = {
     safe: boolean;

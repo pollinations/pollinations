@@ -551,6 +551,28 @@ describe("computer MCP worker", () => {
         await client.close();
     });
 
+    it("does not reuse a stale GitHub author when a later request has no header", async () => {
+        const linked = await connect("user-github-stale", "583231+octocat");
+        const first = await bash(
+            linked,
+            "echo 1 > a.txt && git init . >/dev/null && git add a.txt && git commit -m one >/dev/null && git log -1 --format=%an",
+            undefined,
+            "/workspace",
+        );
+        expect(first.text.trim()).toBe("octocat");
+        await linked.close();
+
+        const unlinked = await connect("user-github-stale");
+        const second = await bash(
+            unlinked,
+            "echo 2 > a.txt && git add a.txt && git commit -m two >/dev/null && git log -1 --format='%an <%ae>'",
+            undefined,
+            "/workspace",
+        );
+        expect(second.text.trim()).toBe("Pollinations Agent <agent@pollinations.ai>");
+        await unlinked.close();
+    });
+
     it("supports mv, rebase, ranges and log formats", async () => {
         const client = await connect("user-git-more");
         const result = await bash(

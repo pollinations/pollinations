@@ -182,6 +182,10 @@ export class Computer extends withWorkspace(
 
         // Commits are authored as the caller's GitHub account, which GitHub
         // links to the profile; `git config user.name/email` overrides it.
+        // Reset first so a warm Durable Object never keeps a previous caller's
+        // identity when this request has no GitHub header.
+        this.gitIdentity.name = "Pollinations Agent";
+        this.gitIdentity.email = "agent@pollinations.ai";
         const github = request.headers.get(MCP_USER_GITHUB_HEADER);
         if (github) {
             this.gitIdentity.name = github.slice(github.indexOf("+") + 1);

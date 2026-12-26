@@ -64,6 +64,7 @@ export function AccountPermissionsInput({
                         ? keysPermissionWarning
                         : id === "profile" &&
                             accessContext === "app" &&
+                            visiblePermissions?.has("profile") &&
                             !value?.includes("profile")
                           ? "Some apps need your name and email to sign you in. If sign-in fails, try allowing this permission."
                           : undefined

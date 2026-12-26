@@ -66,6 +66,9 @@ describe("key permissions layout", () => {
         ).toContain(warning);
         expect(renderToStaticMarkup(<Editor />)).not.toContain(warning);
         expect(
+            renderToStaticMarkup(<Editor accessContext="app" />),
+        ).not.toContain(warning);
+        expect(
             renderToStaticMarkup(
                 <Editor
                     accessContext="app"

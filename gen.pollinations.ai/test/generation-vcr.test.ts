@@ -147,7 +147,8 @@ function createGenerationMocks() {
             | "server_error"
             | "content_filter"
             | "malformed_tool"
-            | "nested_error";
+            | "nested_error"
+            | "unavailable";
         reportMedia?: boolean;
         wrongStreamContentType: boolean;
         terminalTypeInEventOnly: boolean;
@@ -231,6 +232,12 @@ function createGenerationMocks() {
             responsesState.failResponse &&
             responsesState.requests.length === 1
         ) {
+            if (responsesState.failResponse === "unavailable") {
+                return Response.json(
+                    { error: { message: "provider unavailable" } },
+                    { status: 503 },
+                );
+            }
             if (
                 responsesState.failResponse === "malformed_tool" ||
                 responsesState.failResponse === "nested_error"
@@ -452,6 +459,10 @@ function createGenerationMocks() {
                 "myceli-prod-eastus-b.openai.azure.com": responsesHandler,
                 "api.perplexity.ai": responsesHandler,
                 "bedrock-runtime.us-east-1.amazonaws.com": responsesHandler,
+                "media.pollinations.ai": async (request: Request) =>
+                    (await env.MEDIA.get(
+                        new URL(request.url).pathname.slice(1),
+                    )) ?? new Response(null, { status: 404 }),
                 "dashscope-intl.aliyuncs.com": chatOrResponsesHandler,
             },
             reset: () => {
@@ -2082,6 +2093,182 @@ test.for([
         }
     },
 );
+
+test("large Responses keep the 32 MiB inline boundary and reject invalid uploads before dispatch", async ({
+    mocks,
+    paidApiKey,
+}) => {
+    await mocks.enable("tinybird", "responsesDirect");
+    const image = `data:image/png;base64,${png1x1Base64}`;
+    const post = async (url: string, size: number, authenticated = true) => {
+        const json = JSON.stringify({
+            model: "openai/gpt-6.3-astra",
+            input: [
+                {
+                    role: "user",
+                    content: [{ type: "input_image", image_url: url }],
+                },
+            ],
+        });
+        const body = new Blob([json, " ".repeat(size - json.length)]);
+        const result = await fetchWorker("/v1/responses", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                "content-length": String(size),
+                ...(authenticated && { authorization: `Bearer ${paidApiKey}` }),
+            },
+            body: body.stream(),
+        });
+        await result.response.text();
+        await result.wait();
+        return result.response.status;
+    };
+    const limit = 32 * 1024 * 1024;
+    expect(await post(image, limit)).toBe(200);
+    expect(mocks.responsesDirect.state.requests[0].body.input).toMatchObject([
+        { content: [{ image_url: image }] },
+    ]);
+    expect(await post(image, limit + 1, false)).toBe(401);
+    expect(await post("data:text/html;base64,YQ==", limit + 1)).toBe(400);
+    expect(
+        await post(
+            `data:image/png;base64,${"A".repeat(20 * 1024 * 1024)}`,
+            limit + 1,
+        ),
+    ).toBe(413);
+    expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+});
+
+test("large Responses at exactly 100 MiB reuse the same Media URL as Chat", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "responsesDirect");
+    const { key } = await createTestApiKey({ user: { packBalance: 100 } });
+    const model = "openai/gpt-6.3-astra";
+    const base64 = "A".repeat(12 * 1024 * 1024);
+    const uri = `data:image/png;base64,${base64}`;
+    const chatPart = JSON.stringify({
+        type: "image_url",
+        image_url: { url: uri },
+    });
+    const image = JSON.stringify({ type: "input_image", image_url: uri });
+    const state = mocks.responsesDirect.state;
+    const json = new Blob([
+        `{"model":"${model}","input":[{"role":"user","content":[`,
+        ...Array.from({ length: 8 }, (_, i) =>
+            i ? [",", image] : [image],
+        ).flat(),
+        "]}]}",
+    ]);
+    const length = 100 * 1024 * 1024;
+    const large = new Blob([json, " ".repeat(length - json.size)]);
+    const chat = new Blob([
+        `{"model":"${model}","messages":[{"role":"user","content":[`,
+        chatPart,
+        ",",
+        chatPart,
+        "]}]}",
+    ]);
+    for (const [path, body] of [
+        ["responses", large],
+        ["chat/completions", chat],
+    ] as const) {
+        const result = await fetchWorker(`/v1/${path}`, {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                "content-length": String(body.size),
+                authorization: `Bearer ${key}`,
+            },
+            body: body.stream(),
+        });
+        const text = await result.response.text();
+        await result.wait();
+        expect(result.response.status, text.slice(0, 200)).toBe(200);
+    }
+    expect(state.requests.map((r) => r.body.model)).toEqual([
+        "gpt-6.3-astra",
+        "gpt-6.3-astra",
+    ]);
+    const urls = state.requests.map((r) =>
+        (
+            r.body.input as Array<{ content: Array<{ image_url: string }> }>
+        )[0].content.map((p) => p.image_url),
+    );
+    expect(urls.map((list) => list.length)).toEqual([8, 2]);
+    expect(new Set(urls.flat()).size).toBe(1);
+    expect(urls[0][0]).toMatch(
+        /^https:\/\/media\.pollinations\.ai\/i_[a-f0-9]{64}$/,
+    );
+    expect(await env.MEDIA.has(new URL(urls[0][0]).pathname.slice(1))).toBe(
+        true,
+    );
+    expect(
+        mocks.tinybird.state.events.filter((e) => e.isBilledUsage),
+    ).toHaveLength(2);
+});
+
+test("large Responses stream retries from stored input when the backup needs base64", async ({
+    mocks,
+    paidApiKey,
+}) => {
+    await mocks.enable("tinybird", "responsesDirect");
+    const state = mocks.responsesDirect.state;
+    state.failResponse = "unavailable";
+    const image = `data:image/png;base64,${png1x1Base64}`;
+    const json = JSON.stringify({
+        model: "openai/gpt-6.3-astra",
+        stream: true,
+        input: [
+            {
+                role: "user",
+                content: [{ type: "input_image", image_url: image }],
+            },
+        ],
+    });
+    // The first byte above the inline boundary takes the Media path.
+    const body = new Blob([
+        json,
+        " ".repeat(32 * 1024 * 1024 + 1 - json.length),
+    ]);
+    const { response, wait } = await fetchWorker("/v1/responses", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            "content-length": String(body.size),
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body: body.stream(),
+    });
+    const text = await response.text();
+    await wait();
+    expect(response.status, text.slice(0, 200)).toBe(200);
+    expect(text).toContain("response.completed");
+    expect(state.requests.map((r) => r.body)).toMatchObject([
+        {
+            model: "gpt-6.3-astra",
+            input: [
+                {
+                    content: [
+                        {
+                            image_url: expect.stringMatching(
+                                /^https:\/\/media\.pollinations\.ai\/i_/,
+                            ),
+                        },
+                    ],
+                },
+            ],
+        },
+        {
+            model: "global.openai.gpt-6.3-astra",
+            input: [{ content: [{ image_url: image }] }],
+        },
+    ]);
+    expect(
+        mocks.tinybird.state.events.filter((e) => e.isBilledUsage),
+    ).toHaveLength(1);
+});
 
 test.for([false, true])(
     "rejects nested 12h cache breakpoints before dispatch (stream=%s)",

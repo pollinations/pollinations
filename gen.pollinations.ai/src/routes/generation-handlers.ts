@@ -30,6 +30,7 @@ import {
 } from "@/text/handler.ts";
 import { limitInputImages } from "@/text/responses/request.ts";
 import { skipsModel, withModelFallbackResponse } from "../fallback.ts";
+import { TEXT_BODY_BYTES } from "../middleware/large-chat-body.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { assertStreamContentType } from "../utils/upstream-response.ts";
 import { textAttemptCost } from "../utils/wallet-hold.ts";
@@ -60,7 +61,7 @@ export const textRequestCost = createMiddleware<Env>(async (c, next) => {
 });
 
 export const textBodyLimit = bodyLimit({
-    maxSize: 32 * 1024 * 1024,
+    maxSize: TEXT_BODY_BYTES,
     onError: () => {
         throw new HTTPException(413, {
             message:

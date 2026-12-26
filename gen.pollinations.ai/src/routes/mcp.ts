@@ -282,23 +282,81 @@ function mcpToolCallHoldPrice(
     return undefined;
 }
 
+type McpTool = { name: string; description?: string; inputSchema: unknown };
+
+const TOOL_LIST_TTL_MS = 60 * 60 * 1000;
+const toolLists = new Map<string, { at: number; tools: McpTool[] }>();
+
+// The catalog reads each server's own tools/list, so it can't drift from what
+// the server answers. The workers only read the bearer token when a tool runs.
+async function listServerTools(
+    c: Context<Env>,
+    server: McpServerDefinition,
+): Promise<McpTool[] | undefined> {
+    const cached = toolLists.get(server.id);
+    if (cached && Date.now() - cached.at < TOOL_LIST_TTL_MS) {
+        return cached.tools;
+    }
+    try {
+        const response = await (c.env[server.binding] as Fetcher).fetch(
+            "https://mcp.internal/",
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    accept: "application/json, text/event-stream",
+                    authorization: "Bearer catalog",
+                },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/list",
+                }),
+            },
+        );
+        if (!response.ok) throw new Error(`status ${response.status}`);
+        const text = await response.text();
+        const payload = text.startsWith("{")
+            ? text
+            : text.match(/^data: (.*)$/m)?.[1];
+        const tools = JSON.parse(payload ?? "null")?.result?.tools;
+        if (!Array.isArray(tools)) throw new Error("no tools in response");
+        const list = tools.map(({ name, description, inputSchema }) => ({
+            name,
+            description,
+            inputSchema,
+        }));
+        toolLists.set(server.id, { at: Date.now(), tools: list });
+        return list;
+    } catch (error) {
+        c.var.log.error("MCP tool list failed for {server}: {error}", {
+            server: server.id,
+            error: String(error),
+        });
+        return undefined;
+    }
+}
+
 const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
 
 export const mcpRoutes = new Hono<Env>()
     .use("/mcp", edgeRateLimit)
     .use("/mcp/*", edgeRateLimit)
-    .get("/mcp", (c) =>
-        c.json({
-            data: MCP_SERVERS.map((server) => ({
+    .get("/mcp", async (c) => {
+        const data = await Promise.all(
+            MCP_SERVERS.map(async (server) => ({
                 id: server.id,
                 name: server.name,
                 description: server.description,
                 alpha: server.alpha,
                 url: `${getPublicOrigin(c)}/mcp/${server.id}`,
                 pricing: getMcpPricingInfo(server),
+                tools: await listServerTools(c, server),
             })),
-        }),
-    )
+        );
+        c.header("Cache-Control", "public, max-age=300");
+        return c.json({ data });
+    })
     .use("/mcp/:serverId", auth())
     // The cap must cover every method that can carry a body, not only POST:
     // the proxy handler below forwards request.body for PUT/PATCH/DELETE too

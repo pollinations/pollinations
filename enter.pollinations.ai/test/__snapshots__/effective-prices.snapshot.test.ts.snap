@@ -7065,14 +7065,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "upstage/solar-mini-4-5": {
     "cost": {
-      "completionTextTokens": 0.0000001266,
-      "promptCachedTokens": 0.000000003165,
-      "promptTextTokens": 0.00000003165,
+      "completionTextTokens": 0.0000003376,
+      "promptCachedTokens": 0.00000000844,
+      "promptTextTokens": 0.0000000844,
     },
     "price": {
-      "completionTextTokens": 0.0000001266,
-      "promptCachedTokens": 0.000000003165,
-      "promptTextTokens": 0.00000003165,
+      "completionTextTokens": 0.0000003376,
+      "promptCachedTokens": 0.00000000844,
+      "promptTextTokens": 0.0000000844,
     },
   },
   "x-ai/grok-4.20": {

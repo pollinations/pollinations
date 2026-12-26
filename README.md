@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Vector Vials](https://vector-vials.pollinations.app) | Vector Vials is a daily word-alchemy game: Pollinations embeddings turn A − B + C into a target vector, and you brew words to match its cosine score. Sign in and pay from your own balance. | [@giel-arch](https://github.com/giel-arch) |
 | [📚 Factline](https://dolfijn004.github.io/factline) | Factline checks claims in videos, podcasts and transcripts. Pollinations transcribes, searches the web and returns every verdict with real sources. Users sign in and pay from their own balance. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [🎮 Stroke Race](https://patbing.github.io/stroke-race) | Two models draw the same secret word stroke by stroke. A third sees only the canvas and guesses; the first to be recognised wins. Runs on Pollinations text models; quest credit works. | [@patbing](https://github.com/patbing) |
 | [📚 Without This](https://patbing.github.io/without-this) | Take a wind-up music box apart. Guess what happens without a part, pull it out and hear the box play that way. A Pollinations model checks guesses against hand-written facts. Quest credit works. | [@patbing](https://github.com/patbing) |
@@ -31,7 +32,6 @@
 | [💬 Later You](https://patbing.github.io/later-you) | Ask a real question. You tomorrow, in a year, in ten years and at eighty answer in turn, out loud, and pick up what the last one said. Runs on Pollinations text and speech; quest credit works. | [@patbing](https://github.com/patbing) |
 | [🎮 Amended](https://patbing.github.io/amended) | Keep the letter of a rule while dodging its point. An AI judge rules and says why, and every loophole you find is closed with a new clause. Runs on Pollinations text models; quest credit works. | [@patbing](https://github.com/patbing) |
 | [🎮 Token Employee](https://token-employee-xr86m0.freebuff.site) | A browser game where the AI is the boss: do absurd tasks, get reviewed, get paid in compute credits. Uses Pollinations text models; your own balance or quest credit pays per request. | [@Dolfijn004](https://github.com/Dolfijn004) |
-| [🎮 Cover Story](https://patbing.github.io/cover-story) | Daily writing game: hide a suspicious word in a sentence that still reads as the cover topic. Pollinations embeddings run the checkpoint and show which words gave you away. Quest credit works. | [@patbing](https://github.com/patbing) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

@@ -15,6 +15,7 @@ import {
     skipsModel,
     withModelFallback,
 } from "../fallback.ts";
+import { refuseBannedImage } from "../middleware/terms-filter.ts";
 import { fetchUserImage, UserImageError } from "../userImage.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import {
@@ -529,6 +530,9 @@ export async function generateImageOrVideoResponse(
             "stream" in result
                 ? result.mimeType
                 : result.mimeType || detectMimeType(result.buffer);
+        if ("buffer" in result) {
+            await refuseBannedImage(c, result.buffer, contentType);
+        }
         const headers = mediaHeaders(
             originalPrompt,
             params,

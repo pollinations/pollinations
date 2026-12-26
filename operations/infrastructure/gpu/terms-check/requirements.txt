@@ -1,0 +1,8 @@
+fastapi
+httpx
+pillow
+timm
+torch
+torchvision
+transformers
+uvicorn

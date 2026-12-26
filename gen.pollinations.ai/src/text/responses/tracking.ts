@@ -17,7 +17,8 @@ export function normalizeResponsesTerminalEvent(
 ): unknown {
     if (
         !sseEvent ||
-        !RESPONSE_TERMINAL_EVENT_TYPES.has(sseEvent) ||
+        (sseEvent !== "error" &&
+            !RESPONSE_TERMINAL_EVENT_TYPES.has(sseEvent)) ||
         !event ||
         typeof event !== "object" ||
         typeof (event as { type?: unknown }).type === "string"
@@ -32,6 +33,18 @@ export function getResponsesEventUsage(event: unknown): {
     usage: Usage;
     hasExplicitCacheHit: boolean;
 } | null {
+    // A provider error can carry usage directly instead of a failed envelope.
+    if (
+        event &&
+        typeof event === "object" &&
+        "type" in event &&
+        event.type === "error"
+    ) {
+        event = {
+            type: "response.failed",
+            response: "response" in event ? event.response : event,
+        };
+    }
     const parsed = ResponseTerminalEventSchema.safeParse(event);
     if (!parsed.success) return null;
     if (!parsed.data.response.usage) return null;

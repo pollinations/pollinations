@@ -142,14 +142,15 @@ function createGenerationMocks() {
         }>;
         omitUsage: boolean;
         failStatus: number | null;
-        failStream: boolean;
+        failResponse: false | "server_error" | "content_filter";
+        reportMedia?: boolean;
         wrongStreamContentType: boolean;
         terminalTypeInEventOnly: boolean;
     } = {
         requests: [],
         omitUsage: false,
         failStatus: null,
-        failStream: false,
+        failResponse: false,
         wrongStreamContentType: false,
         terminalTypeInEventOnly: false,
     };
@@ -208,6 +209,10 @@ function createGenerationMocks() {
                       input_tokens_details: {
                           cached_tokens: 2,
                           cache_write_tokens: 1,
+                          ...(responsesState.reportMedia && {
+                              audio_tokens: 2,
+                              video_tokens: 3,
+                          }),
                       },
                       output_tokens: 7,
                       output_tokens_details: { reasoning_tokens: 3 },
@@ -217,15 +222,30 @@ function createGenerationMocks() {
         if (responsesState.omitUsage) {
             delete (response as { usage?: unknown }).usage;
         }
+        if (
+            responsesState.failResponse &&
+            responsesState.requests.length === 1
+        ) {
+            const failed = {
+                ...response,
+                output: [],
+                status: "failed",
+                error: {
+                    code: responsesState.failResponse,
+                    message: "provider failed",
+                },
+                usage: responsesState.reportMedia ? response.usage : null,
+            };
+            return body.stream
+                ? new Response(
+                      `event: response.failed\ndata: ${JSON.stringify({ type: "response.failed", response: failed })}\n\n`,
+                      { headers: { "content-type": "text/event-stream" } },
+                  )
+                : Response.json(failed);
+        }
         if (body.stream) {
             if (responsesState.wrongStreamContentType) {
                 return Response.json(response);
-            }
-            if (responsesState.failStream) {
-                return new Response(
-                    'event: response.failed\ndata: {"type":"response.failed","response":{"status":"failed","error":{"message":"provider failed"},"usage":null}}\n\n',
-                    { headers: { "content-type": "text/event-stream" } },
-                );
             }
             const terminalEvent = {
                 ...(responsesState.terminalTypeInEventOnly
@@ -396,13 +416,15 @@ function createGenerationMocks() {
                 "myceli-prod-eastus.openai.azure.com": responsesHandler,
                 "myceli-prod-eastus-b.openai.azure.com": responsesHandler,
                 "api.perplexity.ai": responsesHandler,
+                "bedrock-runtime.us-east-1.amazonaws.com": responsesHandler,
                 "dashscope-intl.aliyuncs.com": chatOrResponsesHandler,
             },
             reset: () => {
                 responsesState.requests = [];
                 responsesState.omitUsage = false;
                 responsesState.failStatus = null;
-                responsesState.failStream = false;
+                responsesState.failResponse = false;
+                responsesState.reportMedia = false;
                 responsesState.wrongStreamContentType = false;
                 responsesState.terminalTypeInEventOnly = false;
             },
@@ -2026,6 +2048,151 @@ test.for([
     },
 );
 
+test.for([false, true])(
+    "rejects nested 12h cache breakpoints before dispatch (stream=%s)",
+    async (stream, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { response, wait } = await fetchWorker("/v1/responses", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${paidApiKey}`,
+            },
+            body: JSON.stringify({
+                model: "openai/gpt-6.3-astra",
+                stream,
+                input: [
+                    {
+                        role: "user",
+                        content: [
+                            {
+                                type: "input_text",
+                                text: "prefix",
+                                prompt_cache_breakpoint: {
+                                    mode: "explicit",
+                                    ttl: "12h",
+                                },
+                            },
+                        ],
+                    },
+                ],
+            }),
+        });
+        const body = await response.text();
+        await wait();
+        expect(response.status, body).toBe(400);
+        expect(body).toContain("30m");
+        expect(mocks.responsesDirect.state.requests).toHaveLength(0);
+    },
+);
+
+test.for([
+    { chat: true, stream: false, failed: false },
+    { chat: true, stream: true, failed: false },
+    { chat: false, stream: false, failed: false },
+    { chat: false, stream: true, failed: false },
+    { chat: true, stream: false, failed: true },
+    { chat: false, stream: false, failed: true },
+    { chat: true, stream: true, failed: true },
+    { chat: false, stream: true, failed: true },
+])(
+    "Astra media accounting chat=$chat stream=$stream failed=$failed",
+    async ({ chat, stream, failed }, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.reportMedia = true;
+        mocks.responsesDirect.state.failResponse = failed && "content_filter";
+        const caller = await createTestApiKey({
+            user: { packBalance: 100, tierBalance: 0 },
+        });
+        const content = crypto.randomUUID();
+        const { response, wait } = await fetchWorker(
+            chat ? "/v1/chat/completions" : "/v1/responses",
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${caller.key}`,
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-6.3-astra",
+                    stream,
+                    ...(chat
+                        ? { messages: [{ role: "user", content }] }
+                        : { input: content }),
+                }),
+            },
+        );
+        const body = await response.text();
+        await wait();
+        expect(response.status, body).toBe(
+            failed && chat && !stream ? 422 : 200,
+        );
+        if (failed && chat)
+            expect(body).not.toMatch(/unbilledUsage|audio_tokens|video_tokens/);
+        expect(mocks.tinybird.state.events).toHaveLength(1);
+        const [event] = mocks.tinybird.state.events;
+        expect(event).toMatchObject({
+            tokenCountPromptText: 4,
+            tokenCountPromptAudio: 2,
+            tokenCountPromptVideo: 3,
+            tokenCountPromptCached: 2,
+            tokenCountPromptCacheWrite: 1,
+            tokenPricePromptAudio: 6e-6,
+            tokenPricePromptVideo: 6e-6,
+            isBilledUsage: !failed,
+        });
+        const cost = (9 * 8 + 2 * 0.4 + 10 + 7 * 40) / 1e6;
+        const price = failed ? 0 : cost * 0.75;
+        expect(event.totalCost).toBeCloseTo(cost, 12);
+        expect(event.totalPrice).toBeCloseTo(price, 10);
+        const balance = await getUserBalance(drizzle(env.DB), caller.userId);
+        expect(balance.packBalance).toBeCloseTo(100 - price, 8);
+    },
+);
+
+test("Astra media accounting keeps failed Azure cost and charges only the Global retry", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "responsesDirect");
+    mocks.responsesDirect.state.reportMedia = true;
+    mocks.responsesDirect.state.failResponse = "server_error";
+    const caller = await createTestApiKey({
+        user: { packBalance: 100, tierBalance: 0 },
+    });
+    const { response, wait } = await fetchWorker("/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${caller.key}`,
+        },
+        body: JSON.stringify({
+            model: "openai/gpt-6.3-astra",
+            messages: [{ role: "user", content: crypto.randomUUID() }],
+        }),
+    });
+    const body = await response.text();
+    await wait();
+    expect(response.status, body).toBe(200);
+    expect(
+        mocks.responsesDirect.state.requests.map((r) => r.body.model),
+    ).toEqual(["gpt-6.3-astra", "global.openai.gpt-6.3-astra"]);
+    expect(mocks.tinybird.state.events).toHaveLength(2);
+    for (const event of mocks.tinybird.state.events) {
+        expect(event.tokenCountPromptVideo).toBe(3);
+        expect(event.tokenCountPromptAudio).toBe(2);
+        expect(event.totalCost).toBeCloseTo(0.0003628, 12);
+        expect(event.isBilledUsage).toBe(
+            event.modelUsed === "openai/gpt-6.3-astra:aws",
+        );
+        expect(event.totalPrice).toBeCloseTo(
+            event.isBilledUsage ? 0.0002721 : 0,
+            10,
+        );
+    }
+    const balance = await getUserBalance(drizzle(env.DB), caller.userId);
+    expect(balance.packBalance).toBeCloseTo(100 - 0.0002721, 8);
+});
+
 test("Chat-over-Responses streaming converts events and bills terminal usage", async ({
     paidApiKey,
     mocks,
@@ -2121,7 +2288,7 @@ test("Chat-over-Responses stream failure is tracked as an upstream error and rem
     mocks,
 }) => {
     await mocks.enable("tinybird", "responsesDirect");
-    mocks.responsesDirect.state.failStream = true;
+    mocks.responsesDirect.state.failResponse = "server_error";
     const caller = await createTestApiKey({
         name: "failed-adapted-responses-stream",
         user: { packBalance: 100 },
@@ -2373,7 +2540,7 @@ test("direct Responses SSE is unchanged and terminal usage bills once", async ({
 
 test("direct Responses stream failure remains unbilled", async ({ mocks }) => {
     await mocks.enable("tinybird", "responsesDirect");
-    mocks.responsesDirect.state.failStream = true;
+    mocks.responsesDirect.state.failResponse = "server_error";
     const caller = await createTestApiKey({
         name: "failed-native-responses-stream",
         user: { packBalance: 100 },

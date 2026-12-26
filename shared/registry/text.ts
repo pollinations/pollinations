@@ -562,6 +562,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-09-04").getTime(),
         // Provider retires this route on 2028-01-11.
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         paidOnly: false,
         cost: {
             promptTextTokens: perMillion(10.0),
@@ -677,10 +678,9 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-12-11").getTime(),
         paidOnly: false,
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         cost: {
             promptTextTokens: perMillion(8),
-            // Rate provider-reported audio without enabling audio requests.
-            promptAudioTokens: perMillion(8),
             promptCachedTokens: perMillion(0.4),
             promptCacheWriteTokens: perMillion(10),
             completionTextTokens: perMillion(40),
@@ -689,7 +689,6 @@ const TEXT_BASE_SERVICES = {
             {
                 long_context: {
                     promptTextTokens: perMillion(16),
-                    promptAudioTokens: perMillion(16),
                     promptCachedTokens: perMillion(0.8),
                     promptCacheWriteTokens: perMillion(20),
                     completionTextTokens: perMillion(60),
@@ -737,6 +736,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-11-17").getTime(),
         paidOnly: false,
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         cost: {
             promptTextTokens: perMillion(8),
             promptCachedTokens: perMillion(0.4),
@@ -793,6 +793,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-11-17").getTime(),
         paidOnly: false,
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         cost: {
             promptTextTokens: perMillion(2),
             promptCachedTokens: perMillion(0.1),

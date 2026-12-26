@@ -1017,6 +1017,35 @@ describe("static provider fallbacks", () => {
         });
     });
 
+    it.each([
+        "openai/gpt-6-astra",
+        "openai/gpt-6.2-astra",
+        "openai/gpt-6.3-astra",
+        "openai/gpt-6.2-sol",
+    ] as const)(
+        "keeps audio and video input disabled across %s routes",
+        (model) => {
+            const primary = TEXT_SERVICES[model];
+            for (const id of [model, ...(primary.fallbacks ?? [])]) {
+                for (const type of [
+                    "input_audio",
+                    "audio_url",
+                    "input_video",
+                    "video_url",
+                ]) {
+                    expect(
+                        textCapabilityError(
+                            TEXT_SERVICES[id as keyof typeof TEXT_SERVICES],
+                            {
+                                input: [{ role: "user", content: [{ type }] }],
+                            },
+                        ),
+                    ).toMatch(/does not support (audio|video) input/);
+                }
+            }
+        },
+    );
+
     it("keeps the Azure GPT-6.3 Astra quote on Bedrock Global", () => {
         const model = "openai/gpt-6.3-astra";
         const primary = TEXT_SERVICES[model];
@@ -1031,15 +1060,6 @@ describe("static provider fallbacks", () => {
             provider: "bedrock",
             model: "global.openai.gpt-6.3-astra",
         });
-        for (const route of [primary, fallback]) {
-            expect(
-                textCapabilityError(route, {
-                    input: [
-                        { role: "user", content: [{ type: "input_audio" }] },
-                    ],
-                }),
-            ).toMatch(/does not support audio input/);
-        }
         const billing = calculateUsageBilling({
             model,
             usage: { promptTextTokens: 1000, completionTextTokens: 100 },

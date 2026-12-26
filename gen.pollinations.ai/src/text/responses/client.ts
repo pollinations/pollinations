@@ -189,7 +189,11 @@ async function finalStreamResponse(
     error.requestUrl = requestUrl;
     error.details = failure;
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
-    throw Object.assign(error, textProviderRejection(failure));
+    throw Object.assign(
+        error,
+        { unbilledUsage: failure?.usage },
+        textProviderRejection(failure),
+    );
 }
 
 export async function callDirectResponses(

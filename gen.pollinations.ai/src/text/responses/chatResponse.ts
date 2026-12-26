@@ -265,6 +265,8 @@ export function responsesToChatCompletion(
                     ? { error: data.error, error_type: data.error_type }
                     : data,
             ),
+            // Error bodies can be returned to callers. Keep accounting private.
+            { unbilledUsage: data.usage },
             textProviderRejection(data),
         );
     }
@@ -370,11 +372,14 @@ export function responsesToChatStream(
         message: string,
         code = "upstream_error",
         status?: number,
+        reportedUsage?: unknown,
     ) => {
         if (terminal) return;
+        const usage = ResponseUsageSchema.safeParse(reportedUsage);
         controller.enqueue(
             dataEvent({
                 error: { message, type: "upstream_error", code, status },
+                ...(usage.success && { unbilledUsage: chatUsage(usage.data) }),
             }),
         );
         terminal = true;
@@ -624,6 +629,7 @@ export function responsesToChatStream(
                             typeof payload.status === "number"
                                 ? payload.status
                                 : undefined,
+                            response.usage,
                         );
                         return;
                     }

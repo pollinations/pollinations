@@ -380,37 +380,87 @@ describe("long-context cost variants", () => {
     );
 
     it.each([
-        [272_000, 8],
-        [272_001, 16],
-    ])(
-        "bills reported Astra 6.3 audio once at %i input tokens",
-        (input, rate) => {
-            const usage = responsesUsageToUsage({
-                input_tokens: input,
-                input_tokens_details: { audio_tokens: 1_200 },
-                output_tokens: 0,
-                total_tokens: input,
-            });
-            const model = "openai/gpt-6.3-astra";
-            for (const billing of [
-                bill(model, usage),
-                fallbackBill(model, "openai/gpt-6.3-astra:aws", usage),
+        ["openai/gpt-6-astra", 10],
+        ["openai/gpt-6.2-astra", 8],
+        ["openai/gpt-6.3-astra", 8],
+        ["openai/gpt-6.2-sol", 2],
+    ] as const)(
+        "rates reported audio and video once without advertising them on %s",
+        (model, base) => {
+            const definition = getRegistryModelDefinition(model);
+            const info = modelInfoFromDefinition(model, definition);
+            expect(info.input_modalities).toEqual(["text", "image"]);
+            for (const sheet of [
+                info.pricing,
+                ...(info.pricing_variants ?? []).map((v) => v.pricing),
             ]) {
-                expect(billing.cost.promptAudioTokens).toBeCloseTo(
-                    (1_200 * rate) / 1e6,
-                    12,
-                );
-                expect(billing.cost.totalCost).toBeCloseTo(
-                    (input * rate) / 1e6,
-                    12,
-                );
-                expect(billing.price.totalPrice).toBeCloseTo(
-                    (input * rate * 0.75) / 1e6,
-                    12,
-                );
+                expect(sheet).not.toHaveProperty("promptAudioTokens");
+                expect(sheet).not.toHaveProperty("promptVideoTokens");
+            }
+            for (const input of [272_000, 272_001]) {
+                const rate = (input > 272_000 ? 2 * base : base) / 1e6;
+                const usage = responsesUsageToUsage({
+                    input_tokens: input,
+                    input_tokens_details: {
+                        audio_tokens: 1_200,
+                        video_tokens: 800,
+                        image_tokens: 100,
+                    },
+                    output_tokens: 0,
+                    total_tokens: input,
+                });
+                expect(totalPromptTokens(usage)).toBe(input);
+                for (const billing of [
+                    bill(model, usage),
+                    ...(definition.fallbacks ?? []).map((id) =>
+                        fallbackBill(model, id as ModelName, usage),
+                    ),
+                ]) {
+                    expect(billing.cost.promptAudioTokens).toBeCloseTo(
+                        1_200 * rate,
+                        12,
+                    );
+                    expect(billing.cost.promptVideoTokens).toBeCloseTo(
+                        800 * rate,
+                        12,
+                    );
+                    expect(billing.cost.totalCost).toBeCloseTo(
+                        input * rate,
+                        12,
+                    );
+                    expect(billing.price.totalPrice).toBeCloseTo(
+                        input * rate * 0.75,
+                        12,
+                    );
+                    expect(
+                        billing.priceDefinition.promptAudioTokens,
+                    ).toBeCloseTo(rate * 0.75, 12);
+                    expect(
+                        billing.priceDefinition.promptVideoTokens,
+                    ).toBeCloseTo(rate * 0.75, 12);
+                }
             }
         },
     );
+
+    it("keeps Astra eligible as a community text fallback without media rates", () => {
+        expect(
+            staticFallbackRejection(
+                {
+                    modality: "text",
+                    imagePricing: "request",
+                    paidOnly: false,
+                    prices: communityEndpointPrices({
+                        promptTextPrice: 20e-6,
+                        promptCachedPrice: 5e-6,
+                        promptCacheWritePrice: 30e-6,
+                        completionTextPrice: 100e-6,
+                    }),
+                },
+                getRegistryModelDefinition("openai/gpt-6.3-astra"),
+            ),
+        ).toBeNull();
+    });
 
     it("counts every prompt token modality, but not audio seconds", () => {
         expect(

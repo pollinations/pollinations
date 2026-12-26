@@ -4667,7 +4667,11 @@ describe("trackResponse missing usage", () => {
 });
 
 describe("trackResponse community proxy usage", () => {
-    const proxy = createCommunityEndpoint("proxy-usage-owner");
+    // Cheap enough that both token ceilings stay under the price ceiling.
+    const proxy = createCommunityEndpoint("proxy-usage-owner", {
+        promptTextPrice: 0.000001,
+        completionTextPrice: 0.000002,
+    });
     const agent: CommunityEndpointRuntime = {
         ...proxy,
         type: "endpoint_agent",
@@ -4888,6 +4892,74 @@ describe("trackResponse community proxy usage", () => {
             expect(tracking).toMatchObject({
                 responseStatus: 200,
                 isBilledUsage: true,
+            });
+        },
+    );
+
+    // $50 per million tokens, the most a listing can charge.
+    const pricey = createCommunityEndpoint("proxy-usage-owner", {
+        promptTextPrice: 0.00005,
+        completionTextPrice: 0.00005,
+    });
+    const quotedAs = (endpoint: CommunityEndpointRuntime) => ({
+        ...requestTrackingFixture(),
+        modelDefinition: communityModelDefinition(endpoint),
+    });
+
+    it.each([
+        ["$5 exactly", pricey, pricey, 100_000, true],
+        ["more than $5", pricey, pricey, 100_001, false],
+        // The owner's reward follows the price of the model that served.
+        ["a fallback's own price over $5", proxy, pricey, 100_001, false],
+        ["a caller's price over $5", pricey, proxy, 100_001, false],
+    ])(
+        "bills a proxy call only within the price ceiling: %s",
+        async (_name, requested, serving, tokens, isBilledUsage) => {
+            const answered = await trackResponse(
+                "generate.text",
+                quotedAs(requested),
+                json({ "x-usage-completion-text-tokens": String(tokens) }),
+                served(serving),
+            );
+            expect(answered).toMatchObject({
+                responseStatus: isBilledUsage ? 200 : 502,
+                isBilledUsage,
+            });
+
+            const failed = await trackResponse(
+                "generate.text",
+                quotedAs(requested),
+                new Response(null, { status: 502 }),
+                served(serving),
+                undefined,
+                new UpstreamError(502, {
+                    message: "Provider returned an empty response",
+                    billedUsage: { completionTextTokens: tokens },
+                }),
+            );
+            expect(failed.isBilledUsage).toBe(isBilledUsage);
+        },
+    );
+
+    it.each([
+        ["$5", 5, true],
+        ["more than $5", 5.01, false],
+    ])(
+        "bills a disconnected proxy stream only within the price ceiling: %s",
+        async (_name, held, isBilledUsage) => {
+            const tracking = await trackResponse(
+                "generate.text",
+                {
+                    ...requestTrackingFixture(true, undefined, "chat"),
+                    disconnect: { deadline: AbortSignal.abort(), held },
+                },
+                stream("data: {}\n\n"),
+                served(pricey),
+            );
+            expect(tracking).toMatchObject({
+                responseStatus: 499,
+                isBilledUsage,
+                errorTracking: { errorResponseCode: "client_disconnected" },
             });
         },
     );

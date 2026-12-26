@@ -3288,7 +3288,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "moonshotai/kimi-k3.2-flash": {
-        supportedParameters: CHAT_PARAMETERS.vercelKimiK31,
+        supportedParameters: CHAT_PARAMETERS.vercelReasoningSampled,
         aliases: [],
         provider: "vercel",
         publisher: "Moonshot AI",

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💬",
+    "name": "Dissent",
+    "url": "https://palmunix.github.io/dissent",
+    "description": "Ask one real decision and five people with different stakes answer at once, then a report shows where they agree, where they split, and who you should hear twice. Billed from your own Pollen credits.",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "palmunix",
+    "githubUserId": "98686547",
+    "repositoryUrl": "https://github.com/palmunix/dissent",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24056",
+    "approvedDate": "2026-12-26",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/f91c7f53-dae0-4f05-831c-c481496ef7e6"
+  },
+  {
     "emoji": "🎮",
     "name": "Gull Rock",
     "url": "https://rekty.github.io/gull-rock",

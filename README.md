@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [💬 Dissent](https://palmunix.github.io/dissent) | Ask one real decision and five people with different stakes answer at once, then a report shows where they agree, where they split, and who you should hear twice. Billed from your own Pollen credits. | [@palmunix](https://github.com/palmunix) |
 | [🎮 Gull Rock](https://rekty.github.io/gull-rock) | Post a rule for Gull Rock, a tiny island of five residents. Watch moods, four town meters and unexpected side effects change each week. Keep, change or repeal the rule. Quest credit works. | [@rekty](https://github.com/rekty) |
 | [🎮 BridgeWords](https://suraj7450.github.io/bridgewords) | Find a word connecting two distant ideas. Pollinations embeddings score both affinities; play five rounds with authored practice scores or live Quest-eligible generation. | [@Suraj7450](https://github.com/Suraj7450) |
 | [📚 Inside Things](https://30behesht.github.io/inside-things) | Disassemble everyday objects, trace how they work and solve virtual faults. A Pollinations AI guide answers using your own quest credit. | [@30behesht](https://github.com/30behesht) |
@@ -31,7 +32,6 @@
 | [🖼️ StrokeLab](https://suraj7450.github.io/strokelab) | Watch AI paint a canvas stroke by stroke. Choose a scene and style, then pause, scrub, replay or export the artwork. Uses Pollinations Pay and a Quest-eligible model. | [@Suraj7450](https://github.com/Suraj7450) |
 | [🎮 Vector Vials](https://vector-vials.pollinations.app) | Vector Vials is a daily word-alchemy game: Pollinations embeddings turn A − B + C into a target vector, and you brew words to match its cosine score. Sign in and pay from your own balance. | [@giel-arch](https://github.com/giel-arch) |
 | [📚 Factline](https://dolfijn004.github.io/factline) | Factline checks claims in videos, podcasts and transcripts. Pollinations transcribes, searches the web and returns every verdict with real sources. Users sign in and pay from their own balance. | [@Dolfijn004](https://github.com/Dolfijn004) |
-| [🎮 Stroke Race](https://patbing.github.io/stroke-race) | Two models draw the same secret word stroke by stroke. A third sees only the canvas and guesses; the first to be recognised wins. Runs on Pollinations text models; quest credit works. | [@patbing](https://github.com/patbing) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

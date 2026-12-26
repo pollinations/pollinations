@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Factline",
+    "url": "https://dolfijn004.github.io/factline",
+    "description": "Factline checks claims in videos, podcasts and transcripts. Pollinations transcribes, searches the web and returns every verdict with real sources. Users sign in and pay from their own balance.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "Dolfijn004",
+    "githubUserId": "41448624",
+    "repositoryUrl": "https://github.com/Dolfijn004/factline",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-22",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23990",
+    "approvedDate": "2026-12-26",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/84d1beec-ced3-48fc-a1bb-18f59d056979"
+  },
+  {
     "emoji": "🎮",
     "name": "Stroke Race",
     "url": "https://patbing.github.io/stroke-race",

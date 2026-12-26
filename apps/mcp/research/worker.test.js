@@ -2625,3 +2625,108 @@ test("cve_record returns the canonical CNA record, caps references and drops n/a
     }
     assert.equal(requests.length, 4);
 });
+test("cve_record keeps packageName-only affected entries like CVE-2024-3094 xz", async (t) => {
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        assert.equal(url.hostname, "cveawg.mitre.org");
+        assert.equal(url.pathname, "/api/cve/CVE-2024-3094");
+        return Response.json({
+            dataType: "CVE_RECORD",
+            dataVersion: "5.1",
+            cveMetadata: {
+                state: "PUBLISHED",
+                cveId: "CVE-2024-3094",
+                assignerShortName: "redhat",
+            },
+            containers: {
+                cna: {
+                    descriptions: [
+                        {
+                            lang: "en",
+                            value: "Malicious code was discovered in the upstream tarballs of xz, starting with version 5.6.0.",
+                        },
+                    ],
+                    affected: [
+                        {
+                            packageName: "xz",
+                            collectionURL:
+                                "https://github.com/tukaani-project/xz",
+                            platforms: ["Linux"],
+                            defaultStatus: "unaffected",
+                            versions: [
+                                { version: "5.6.0", status: "affected" },
+                                { version: "5.6.1", status: "affected" },
+                            ],
+                        },
+                        {
+                            vendor: "Red Hat",
+                            product: "Red Hat Enterprise Linux 9",
+                            packageName: "xz",
+                            collectionURL:
+                                "https://access.redhat.com/downloads/content/package-browser/",
+                            defaultStatus: "unaffected",
+                        },
+                        {
+                            vendor: "n/a",
+                            product: "n/a",
+                            versions: [{ version: "n/a", status: "affected" }],
+                        },
+                    ],
+                    references: [],
+                },
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "cve_record", { cve: "CVE-2024-3094" });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const record = value(result);
+    assert.equal(record.affectedTotal, 2);
+    assert.equal(record.affectedTruncated, false);
+    assert.deepEqual(record.affected, [
+        {
+            vendor: null,
+            product: null,
+            packageName: "xz",
+            collectionURL: "https://github.com/tukaani-project/xz",
+            platforms: ["Linux"],
+            defaultStatus: "unaffected",
+            versionsTotal: 2,
+            versionsTruncated: false,
+            versions: [
+                {
+                    version: "5.6.0",
+                    status: "affected",
+                    lessThan: null,
+                    lessThanOrEqual: null,
+                    versionType: null,
+                    changesTotal: 0,
+                    changesTruncated: false,
+                    changes: [],
+                },
+                {
+                    version: "5.6.1",
+                    status: "affected",
+                    lessThan: null,
+                    lessThanOrEqual: null,
+                    versionType: null,
+                    changesTotal: 0,
+                    changesTruncated: false,
+                    changes: [],
+                },
+            ],
+        },
+        {
+            vendor: "Red Hat",
+            product: "Red Hat Enterprise Linux 9",
+            packageName: "xz",
+            collectionURL:
+                "https://access.redhat.com/downloads/content/package-browser/",
+            defaultStatus: "unaffected",
+            versionsTotal: 0,
+            versionsTruncated: false,
+            versions: [],
+        },
+    ]);
+});

@@ -117,6 +117,24 @@ describe("API URL card", () => {
         expect(example).toContain("-o output.mp3");
     });
 
+    it.each([
+        "google/gemini-3.8-flash-tts",
+        "google/gemini-3.8-flash-lite-tts",
+        "qwen/qwen3-tts-flash",
+        "qwen/qwen-audio-3.0-tts-flash",
+    ])("saves %s speech to a WAV file", (model) => {
+        const example = apiExample(
+            "https://gen.pollinations.ai/v1/audio/speech",
+            {
+                model,
+                input: "I'm ready",
+                voice: "alloy",
+            },
+        );
+        expect(example).toContain("-o output.wav");
+        expect(example).not.toContain("output.mp3");
+    });
+
     it("uses the canonical file field for voice transforms", () => {
         const example = apiExample(
             "https://gen.pollinations.ai/v1/audio/voice-changer",

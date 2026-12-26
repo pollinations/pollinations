@@ -138,7 +138,7 @@ export function effectiveEndpointRpm(
     if (!("perUserRpm" in endpoint)) return null;
     if (
         endpoint.type === "proxy" &&
-        (endpoint.visibility === "private" || isFreeCommunityEndpoint(endpoint))
+        (endpoint.visibility !== "public" || isFreeCommunityEndpoint(endpoint))
     ) {
         return freeModelRpm(endpoint.perUserRpm);
     }
@@ -218,6 +218,7 @@ export type ModelListingFormState = {
     title: string;
     description: string;
     // private → owner-only, shown only to the owner, no owner-set price;
+    // unlisted → callable by anyone with the id, not listed, no owner-set price;
     // public → globally listed + billed to callers.
     // Public is selectable only by allowlisted owners; defaults private.
     visibility: CommunityEndpointVisibility;
@@ -330,6 +331,7 @@ export const idleAction: ActionState = { status: "idle" };
 
 export const VISIBILITY_LABELS: Record<CommunityEndpointVisibility, string> = {
     private: "Private",
+    unlisted: "Unlisted",
     public: "Public",
 };
 
@@ -626,7 +628,9 @@ export function toEndpointPayload(form: EndpointFormState): EndpointPayload {
         ),
         upstreamModel: form.upstreamModel.trim() || form.name.trim(),
         paidOnly: form.paidOnly,
-        requiredSafetyFeatures: form.requiredSafetyFeatures,
+        requiredSafetyFeatures: canCheckPrompts(modality)
+            ? form.requiredSafetyFeatures
+            : [],
         fallbacks: form.fallbacks,
         ...formPricesToPayload(form, modality, imagePricing),
     };
@@ -640,6 +644,11 @@ export function isValidPerUserRpm(value: string): boolean {
 }
 
 /** Suggest a public model ID from the provider model when creating a listing. */
+/** Embedding inputs and transcription prompts are never safety checked. */
+export const canCheckPrompts = (
+    modality: EndpointFormState["modality"],
+): boolean => modality !== "embedding" && modality !== "transcription";
+
 export function nextFormState(
     current: EndpointFormState,
     key: keyof EndpointFormState,

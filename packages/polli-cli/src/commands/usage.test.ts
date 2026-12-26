@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as configModule from "../lib/config.js";
 import { setKeyOverride } from "../lib/config.js";
+import * as outputModule from "../lib/output.js";
 import { ExitSignal, setOutputMode } from "../lib/output.js";
 import {
     filterDailyRows,
@@ -9,8 +11,20 @@ import {
     tokensIn,
     tokensOut,
     type UsageKeyInfo,
-    usageCommand,
 } from "./usage.js";
+
+// Commander stores parsed option values on the Command instance, so a
+// command reused across runs leaks --daily/--model/--csv/--limit into the
+// next parse. Re-import usage.ts to get a fresh command per run, while
+// keeping the shared config and output modules so state set by the test
+// (key override, output mode, ExitSignal) still reaches the fresh module.
+async function freshUsageCommand() {
+    vi.resetModules();
+    vi.doMock("../lib/config.js", () => configModule);
+    vi.doMock("../lib/output.js", () => outputModule);
+    const { usageCommand } = await import("./usage.js");
+    return usageCommand;
+}
 
 const keys: UsageKeyInfo[] = [
     { id: "id_kimi", name: "kimi" },
@@ -262,7 +276,9 @@ describe("usage command output", () => {
                 return Response.json({ usage: [record], count: 1 });
             return Response.json(balanceBody);
         });
-        await usageCommand.parseAsync(args, { from: "user" });
+        await (await freshUsageCommand()).parseAsync(args, {
+            from: "user",
+        });
         return writes.join("");
     }
 
@@ -337,9 +353,10 @@ describe("usage command output", () => {
                     .spyOn(process.stderr, "write")
                     .mockImplementation(() => true);
                 await expect(
-                    usageCommand.parseAsync([modeFlag, "--days", days], {
-                        from: "user",
-                    }),
+                    (await freshUsageCommand()).parseAsync(
+                        [modeFlag, "--days", days],
+                        { from: "user" },
+                    ),
                 ).rejects.toThrow(ExitSignal);
                 expect(stderr.mock.calls).toEqual([
                     [
@@ -374,9 +391,10 @@ describe("usage command output", () => {
                 .spyOn(process.stderr, "write")
                 .mockImplementation(() => true);
             await expect(
-                usageCommand.parseAsync(["--history", "--limit", limit], {
-                    from: "user",
-                }),
+                (await freshUsageCommand()).parseAsync(
+                    ["--history", "--limit", limit],
+                    { from: "user" },
+                ),
             ).rejects.toThrow(ExitSignal);
             expect(stderr.mock.calls).toEqual([
                 [
@@ -409,9 +427,10 @@ describe("usage command output", () => {
                 .spyOn(process.stderr, "write")
                 .mockImplementation(() => true);
             await expect(
-                usageCommand.parseAsync(["--daily", "--limit", limit], {
-                    from: "user",
-                }),
+                (await freshUsageCommand()).parseAsync(
+                    ["--daily", "--limit", limit],
+                    { from: "user" },
+                ),
             ).rejects.toThrow(ExitSignal);
             expect(stderr.mock.calls).toEqual([
                 [
@@ -442,9 +461,10 @@ describe("usage command output", () => {
         setOutputMode("json");
         vi.spyOn(process.stderr, "write").mockImplementation(() => true);
         await expect(
-            usageCommand.parseAsync(["--history", "--days", "91"], {
-                from: "user",
-            }),
+            (await freshUsageCommand()).parseAsync(
+                ["--history", "--days", "91"],
+                { from: "user" },
+            ),
         ).rejects.toThrow(ExitSignal);
         expect(fetch).not.toHaveBeenCalled();
     });

@@ -2,7 +2,6 @@ DESCRIPTION >
     Successful final requests through verified official Pollinations app keys.
     Explicit IDs exclude unrelated apps and internal dashboard login clients.
 TOKEN tinybird_kpi_read READ
-TOKEN tinybird_read READ
 NODE official_app_counts
 SQL >
     %

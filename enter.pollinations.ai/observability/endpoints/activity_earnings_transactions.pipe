@@ -2,7 +2,6 @@ DESCRIPTION >
     Recent earnings transactions for the last-events feed.
     Includes BYOP app markup and community model reward earnings.
 
-TOKEN "tinybird_read" READ
 TOKEN "tinybird_enter_read" READ
 
 NODE activity_earnings_transactions_node

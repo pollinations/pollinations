@@ -36,7 +36,7 @@ import {
 import { syncTextEnvironment } from "../environment.js";
 import { throwTextError } from "../errors.js";
 import {
-    supportsTextFallbackRequest,
+    supportsTextRouteRequest,
     textCapabilityError,
 } from "../fallbackCompatibility.js";
 import { generateChatAttempt } from "../handler.ts";
@@ -52,7 +52,9 @@ import {
     resolveDirectResponsesTarget,
     responsesTargetFromConfig,
 } from "./client.js";
+import { publicResponse, publicResponsesStream } from "./public.js";
 import {
+    limitInputImages,
     ResponsesInvalidRequestError,
     validateDirectResponsesRequest,
 } from "./request.js";
@@ -70,7 +72,7 @@ type DirectResponsesCandidate = FallbackCandidate & {
 
 type DirectResponsesResult = Awaited<ReturnType<typeof callDirectResponses>> & {
     usage: ResponseUsage | null;
-    /** Chat-shaped body for billing, exactly what Chat would track. */
+    /** Unfiltered body for billing. Adapted routes track the Chat body. */
     trackingBody?: ReadableStream | string;
 };
 
@@ -93,8 +95,11 @@ function directResponsesCandidates(
         c.var.model,
     ).entries()) {
         if (
-            index > 0 &&
-            !supportsTextFallbackRequest(candidate.definition, request)
+            !supportsTextRouteRequest(
+                candidate.definition,
+                request,
+                index === 0,
+            )
         ) {
             continue;
         }
@@ -257,9 +262,11 @@ async function handleDirectResponse(
                     return { ...result, usage: null };
                 }
 
+                let trackingBody: string;
                 let data: unknown;
                 try {
-                    data = await result.response.clone().json();
+                    trackingBody = await result.response.text();
+                    data = JSON.parse(trackingBody);
                 } catch (cause) {
                     throw new UpstreamError(502, {
                         message: "Responses provider returned invalid JSON",
@@ -294,7 +301,12 @@ async function handleDirectResponse(
                     );
                     return { ...result, response, usage: null };
                 }
-                return { ...result, usage: parsed.data.usage };
+                return {
+                    ...result,
+                    response: Response.json(publicResponse(data)),
+                    usage: parsed.data.usage,
+                    trackingBody,
+                };
             },
             c.var.track?.attempts,
             (attempt) => requireModelAttemptAccess(c, attempt),
@@ -339,7 +351,7 @@ async function handleDirectResponse(
             // Client and billing must see the same validation errors.
             const [clientBody, trackingBody] =
                 requireResponsesStreamUsage(responseBody).tee();
-            responseBody = clientBody;
+            responseBody = publicResponsesStream(clientBody);
             trackingResponse = new Response(trackingBody, { headers });
             streamProtocol = "responses";
         }
@@ -364,6 +376,12 @@ export async function generateCreateResponse(
         ...(c.req.valid("json" as never) as CreateResponseRequest),
         model: c.var.model.resolved,
     });
-    const response = await handleDirectResponse(c, requestBody);
+    const response = await handleDirectResponse(
+        c,
+        limitInputImages(
+            requestBody,
+            c.var.model.definition?.maxReferenceImages,
+        ),
+    );
     return withSafetyHeaders(c, response);
 }

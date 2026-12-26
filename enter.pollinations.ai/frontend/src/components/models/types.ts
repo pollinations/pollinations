@@ -13,7 +13,8 @@ export type ModelCategory =
     | "3d"
     | "embedding"
     | "realtime"
-    | "decision";
+    | "decision"
+    | "safety";
 
 export type ModelCapability =
     | "tool_calling"

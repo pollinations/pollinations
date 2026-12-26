@@ -1061,6 +1061,29 @@ describe("Account Key Management API", () => {
             expect((await updated.json()).permissions.models).toEqual(["text"]);
         });
 
+        test("a text key can grant safety, but a safety key cannot grant text", async ({
+            accountToken,
+        }) => {
+            const grant = async (from: string, to: string) => {
+                const caller = await (
+                    await call(accountToken, "/keys", "POST", {
+                        name: `${from}-caller`,
+                        accountPermissions: ["keys"],
+                        allowedModels: [from],
+                        expiresIn: 3600,
+                    })
+                ).json();
+                const child = await call(caller.key, "/keys", "POST", {
+                    name: `${to}-child`,
+                    allowedModels: [to],
+                    expiresIn: 60,
+                });
+                return child.status;
+            };
+            expect(await grant("text", "safety")).toBe(200);
+            expect(await grant("safety", "text")).toBe(403);
+        });
+
         test("a child key drops a caller's stale model instead of inheriting it", async ({
             accountToken,
         }) => {

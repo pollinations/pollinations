@@ -130,11 +130,10 @@ export async function getModelHealthLookup(
                   entry.id,
                   entry.eventType.replace("generate.", ""),
               );
-        // Official and owner-only private models are never filtered. An agent
+        // Official and nonpublic community models are never filtered. An agent
         // whose base model is gone has no rows for the cron to judge.
         const listed =
-            !isCommunity(entry) ||
-            entry.communityEndpoint?.visibility === "private" ||
+            entry.communityEndpoint?.visibility !== "public" ||
             (hidden
                 ? !entry.baseModelMissing && !hidden.has(entry.id)
                 : isModelReliable(health.successRate, health.requests));
@@ -213,11 +212,7 @@ export async function filterCatalogEntries(
     const reliable = filtered
         .map((entry) => attachModelHealth(entry, lookup))
         .filter((entry) => {
-            if (
-                !isCommunity(entry) ||
-                entry.communityEndpoint?.visibility === "private"
-            )
-                return true;
+            if (entry.communityEndpoint?.visibility !== "public") return true;
             const health = entry.info.health;
             // An explicit cutoff replaces the default reliable threshold and
             // counts only measured traffic: an agent whose base model is gone

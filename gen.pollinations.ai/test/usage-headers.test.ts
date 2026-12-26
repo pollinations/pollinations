@@ -89,6 +89,15 @@ describe("hasExplicitPromptCacheHit", () => {
                 input_tokens_details: { cache_type: "ephemeral" },
             }),
         ).toBe(true);
+        // Alibaba's Responses API, probed 2026-12-23.
+        expect(
+            hasExplicitPromptCacheHit({
+                input_tokens_details: { cached_tokens: 100 },
+                x_details: [
+                    { prompt_tokens_details: { cache_type: "ephemeral" } },
+                ],
+            }),
+        ).toBe(true);
     });
 
     it("does not treat an explicit-cache request or implicit hit as a hit", () => {
@@ -98,6 +107,12 @@ describe("hasExplicitPromptCacheHit", () => {
             }),
         ).toBe(false);
         expect(hasExplicitPromptCacheHit({ cached_tokens: 100 })).toBe(false);
+        expect(
+            hasExplicitPromptCacheHit({
+                input_tokens_details: { cached_tokens: 100 },
+                x_details: [{ prompt_tokens_details: { cached_tokens: 100 } }],
+            }),
+        ).toBe(false);
     });
 });
 

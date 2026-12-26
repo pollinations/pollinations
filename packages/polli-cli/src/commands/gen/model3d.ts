@@ -23,6 +23,7 @@ export function createModel3dCommand() {
             "low/medium/high (microsoft/trellis-2 only)",
         )
         .option("--seed <n>", "Seed for varied generations")
+        .option("--safe", "Enable safety filters")
         .option(
             "--image <url...>",
             "Reference image URL(s) for image-to-3D (repeatable)",
@@ -51,6 +52,7 @@ export function createModel3dCommand() {
             const params = new URLSearchParams({ model });
             if (opts.resolution) params.set("resolution", opts.resolution);
             if (opts.seed) params.set("seed", opts.seed);
+            if (opts.safe) params.set("safe", "true");
             if (images.length) params.set("image", images.join("|"));
 
             const encodedPrompt = encodeURIComponent(promptArg || "model");

@@ -1136,6 +1136,7 @@ export class Pollinations {
             repetition_penalty: options.repetitionPenalty,
             stop: options.stop,
             seed: options.seed,
+            safe: options.safe,
             stream,
             stream_options: options.streamOptions,
             response_format: options.responseFormat,
@@ -1388,8 +1389,8 @@ export class Pollinations {
      * for await (const event of pollinations.responsesStream({ input: 'Hi' })) {
      *   if (event.type === 'response.output_text.delta')
      *     process.stdout.write(event.delta);
-     *   if (event.type === 'response.completed')
-     *     console.log(event.response.usage);
+     *   if (event.type === 'response.completed' || event.type === 'response.incomplete')
+     *     console.log(event.response.status, event.response.usage);
      * }
      * ```
      */
@@ -1437,6 +1438,7 @@ export class Pollinations {
             model: options.model,
             duration: options.duration,
             seed: options.seed,
+            safe: options.safe,
             response_format: options.responseFormat,
             instrumental: options.instrumental,
             instructions: options.instructions,
@@ -1507,6 +1509,7 @@ export class Pollinations {
             model: options.model,
             duration: options.duration,
             seed: options.seed,
+            safe: options.safe,
             instrumental: options.instrumental,
             instructions: options.instructions,
             speed: options.speed,

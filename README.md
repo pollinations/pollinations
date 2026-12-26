@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Teach Pip](https://teach-pip-mmbm.surge.sh) | Teach a curious AI pupil something you know, then watch Pip try and score itself. Sign in with Pollinations; runs on quest credit with a free model, paid from your own balance. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
 | [🎮 Yukemuri Town Rules](https://kycodeclaude.github.io/yukemuri-town-rules) | Be mayor of a tiny Japanese hot-spring town. Enact one rule a day and watch eight AI residents live with it — joy, side effects and chaos included. Players sign in and pay from their own quest credit. | [@kycodeclaude](https://github.com/kycodeclaude) |
 | [💬 The Five Chairs](https://dolfijn004.github.io/the-five-chairs) | Ask a real-life question: four distinct voices answer in parallel, then a Chair turns their disagreement into one practical plan. Runs in your browser on Pollinations; your own quest credit pays. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [🖼️ StrokeLab](https://suraj7450.github.io/strokelab) | Watch AI paint a canvas stroke by stroke. Choose a scene and style, then pause, scrub, replay or export the artwork. Uses Pollinations Pay and a Quest-eligible model. | [@Suraj7450](https://github.com/Suraj7450) |
@@ -31,7 +32,6 @@
 | [📚 Without This](https://patbing.github.io/without-this) | Take a wind-up music box apart. Guess what happens without a part, pull it out and hear the box play that way. A Pollinations model checks guesses against hand-written facts. Quest credit works. | [@patbing](https://github.com/patbing) |
 | [📚 Little Apprentice](https://30behesht.github.io/little-apprentice) | Teach Pico a skill, test it in new missions, score each action, and coach it to improve. Uses Pollinations text models with your own quest credit, plus a free scripted demo. | [@30behesht](https://github.com/30behesht) |
 | [🎮 One Cable Car](https://patbing.github.io/one-cable-car) | Write one rule for a mountain village. Eight AI residents plan a day around it, one four-seat cable car joins the two halves, and code counts who lost out. Runs on Pollinations; quest credit works. | [@patbing](https://github.com/patbing) |
-| [🖼️ Drape](https://dolfijn004.github.io/drape) | A Chromium extension and web demo that show a product photo on your own photo with Pollinations image editing. Sign in with Pollinations Pay; $0.005 per try-on on quest credit. | [@Dolfijn004](https://github.com/Dolfijn004) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "Inside Things",
+    "url": "https://30behesht.github.io/inside-things",
+    "description": "Disassemble everyday objects, trace how they work and solve virtual faults. A Pollinations AI guide answers using your own quest credit.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "30behesht",
+    "githubUserId": "105698379",
+    "repositoryUrl": "https://github.com/30behesht/inside-things",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24122",
+    "approvedDate": "2026-12-26",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/91810995-7823-49ee-b480-c07563601af5"
+  },
+  {
+    "emoji": "📚",
     "name": "Teach Pip",
     "url": "https://teach-pip-mmbm.surge.sh",
     "description": "Teach a curious AI pupil something you know, then watch Pip try and score itself. Sign in with Pollinations; runs on quest credit with a free model, paid from your own balance.",

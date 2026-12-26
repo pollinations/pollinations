@@ -1,3 +1,4 @@
+import { noteDisconnect } from "@shared/caller-disconnect.ts";
 import type { Usage } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
@@ -268,6 +269,7 @@ export function proxyGeminiLive(
     const disconnect = () => {
         if (disconnected || lifetime.signal.aborted) return;
         disconnected = true;
+        noteDisconnect(c.req.raw.signal);
         if (selected && "disconnect" in events) events.disconnect();
         if (selected && events.pendingTurn()) {
             // Give Google a bounded opportunity to send usage for an in-flight turn.

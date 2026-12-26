@@ -378,7 +378,7 @@ test("lists the MCP servers exposed through Gen", async () => {
                 alpha: true,
                 name: "News & Feeds",
                 description:
-                    "Hacker News, RSS/Atom feeds, archived snapshots and USGS earthquakes.",
+                    "Hacker News, RSS/Atom feeds, archived snapshots, USGS earthquakes and US weather alerts and forecasts.",
                 url: "https://gen.pollinations.ai/mcp/news",
                 pricing: {
                     description: "Free public sources. Upstream limits apply.",

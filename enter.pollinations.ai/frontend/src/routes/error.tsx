@@ -30,6 +30,11 @@ const linkErrors: Record<string, string> = {
     unable_to_link_account:
         "Couldn’t connect that account. Verify its email address and try again.",
 };
+const providerNames: Record<string, string> = {
+    github: "GitHub",
+    google: "Google",
+    discord: "Discord",
+};
 
 function ErrorPage() {
     const { error, provider, error_description } = Route.useSearch();
@@ -44,7 +49,9 @@ function ErrorPage() {
     const isStagingInviteOnly = error === "staging_is_invite-only";
     const linkError = Object.hasOwn(linkErrors, error)
         ? linkErrors[error]
-        : undefined;
+        : error && Object.hasOwn(providerNames, provider)
+          ? `Couldn’t connect your ${providerNames[provider]} account. Please try again.`
+          : undefined;
     // A sign-in failure is stale once a session exists (a retried callback,
     // a reused link); account-state errors still apply to the signed-in user.
     if (session?.user && !isBanned && !isStagingInviteOnly && !linkError)

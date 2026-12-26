@@ -568,6 +568,52 @@ test("refuses a GitHub account that belongs to another user", async ({
     );
 });
 
+test("records why Discord refused a connection", async ({
+    mocks,
+    sessionToken,
+}) => {
+    await mocks.enable("discord", "tinybird");
+    const cookie = `better-auth.session_token=${sessionToken}`;
+    const connect = async () =>
+        finishOAuth(
+            await postWithSession(cookie, "/link-social", {
+                provider: "discord",
+                callbackURL: "/account",
+                errorCallbackURL: "/error?provider=discord",
+            }),
+            "discord",
+            cookie,
+        );
+
+    for (const tokenError of [
+        {
+            status: 400,
+            body: {
+                error: "invalid_grant",
+                error_description: "private detail",
+            },
+        },
+        { status: 429, body: { error: "private detail" } },
+    ] as const) {
+        mocks.discord.state.tokenError = tokenError;
+        // The error page needs the provider to stay open while signed in.
+        expect((await connect()).headers.get("Location")).toBe(
+            "/error?provider=discord&error=invalid_code",
+        );
+    }
+
+    const failures = () =>
+        mocks.tinybird.state.productEvents.filter(
+            (row) => row.event === "sign_in_failed",
+        );
+    await vi.waitFor(() => expect(failures()).toHaveLength(2));
+    expect(failures()).toMatchObject([
+        { provider: "discord", reason: "invalid_code:invalid_grant" },
+        { provider: "discord", reason: "invalid_code:http_429" },
+    ]);
+    expect(JSON.stringify(failures())).not.toMatch(/private detail|test-code/);
+});
+
 test("requires complete Discord configuration", () => {
     expect(
         discordConfigFromEnv({

@@ -76,6 +76,8 @@ export function createAuth(
     const discordConfig = discordConfigFromEnv(env);
     // createAuth is request-scoped. Only the Google callback can set this.
     let verifiedGoogleEmail: string | undefined;
+    // Why the provider refused this callback's code, for sign_in_failed.
+    let codeRefusal: string | undefined;
     let signInName: string | undefined;
     let signInImage: string | undefined;
     let githubProfile: { id: number; username: string } | undefined;
@@ -268,6 +270,9 @@ export function createAuth(
         },
         logger: {
             log: (level, ...args) => {
+                // Better Auth only logs this; the error page gets invalid_code.
+                if (args[0] === "Failed to validate authorization code")
+                    codeRefusal = codeRefusalReason(args[1]);
                 // Preserve the database alert without forwarding OAuth URLs,
                 // SQL parameters or arbitrary error objects to either sink.
                 const message = args.some(isDatabaseError)
@@ -421,13 +426,20 @@ export function createAuth(
                 // own URL carries ?error=.
                 const error = callbackErrorCode(authContext.context.returned);
                 if (error && !authContext.context.newSession) {
-                    const returned = await countedReturn(authContext);
+                    // Discord only connects, so it has no sign_in_returned.
+                    const returned =
+                        provider === "discord" && authContext.query?.code
+                            ? { provider }
+                            : await countedReturn(authContext);
                     if (returned)
                         ctx?.waitUntil(
                             captureProductEvent(env, "sign_in_failed", "", {
                                 ...visitorCountry(authContext.headers),
                                 ...returned,
-                                reason: signInFailureReason(error),
+                                reason:
+                                    error === "invalid_code" && codeRefusal
+                                        ? `invalid_code:${codeRefusal}`
+                                        : signInFailureReason(error),
                             }),
                         );
                 }
@@ -833,6 +845,24 @@ const SIGN_IN_FAILURE_REASONS = new Set([
 ]);
 export function signInFailureReason(error: string): string {
     return SIGN_IN_FAILURE_REASONS.has(error) ? error : "other";
+}
+
+// The token endpoint's error codes (RFC 6749, section 5.2).
+const TOKEN_ERRORS = new Set([
+    "invalid_request",
+    "invalid_client",
+    "invalid_grant",
+    "unauthorized_client",
+    "unsupported_grant_type",
+    "invalid_scope",
+]);
+
+// Only a known code or the HTTP status: the rest of the response can hold
+// anything.
+function codeRefusalReason(refusal: unknown): string {
+    const { error, status } = (refusal ?? {}) as Record<string, unknown>;
+    if (typeof error === "string" && TOKEN_ERRORS.has(error)) return error;
+    return typeof status === "number" ? `http_${status}` : "other";
 }
 
 // The ?error= of the redirect a failed OAuth callback returns. The redirect

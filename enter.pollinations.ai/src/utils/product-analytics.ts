@@ -64,7 +64,8 @@ export async function captureProductEvent(
         provider?: string;
         // signup_completed only: the private email domain (signup-domains).
         email_domain?: string;
-        // sign_in_failed only: Better Auth's error code.
+        // sign_in_failed only: Better Auth's error code. invalid_code adds
+        // the provider's own, as in invalid_code:invalid_grant.
         reason?: string;
     } = {},
 ): Promise<void> {

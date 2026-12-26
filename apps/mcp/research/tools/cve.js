@@ -170,12 +170,11 @@ export const cveTools = [
                 affectedTruncated: affected.truncated,
                 referencesTotal: references.length,
                 referencesTruncated: references.length > 20,
-                references: references.slice(0, 20)
-                    .map((r) => ({
-                        url: r.url,
-                        name: r.name ?? null,
-                        tags: cleanList(r.tags),
-                    })),
+                references: references.slice(0, 20).map((r) => ({
+                    url: r.url,
+                    name: r.name ?? null,
+                    tags: cleanList(r.tags),
+                })),
                 url: `https://www.cve.org/CVERecord?id=${meta.cveId ?? id}`,
             };
         },

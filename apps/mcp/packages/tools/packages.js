@@ -13,7 +13,7 @@ function pypiLicense({ license_expression, license, classifiers }) {
     const declared =
         license?.trim().toUpperCase() === "UNKNOWN" ? undefined : license;
     const short = declared?.length <= 100 && declared;
-    return license_expression || short || named || license;
+    return license_expression || short || named || declared;
 }
 
 // Registry metadata selection from xiaotian1171 (#17699).

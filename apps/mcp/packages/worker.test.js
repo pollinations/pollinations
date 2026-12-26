@@ -697,6 +697,7 @@ test("PyPI licence comes from the classifiers when the fields hold no name", asy
         [{ license: "UNKNOWN", classifiers }, "BSD License"],
         [{ license: "MIT", classifiers }, "MIT"],
         [{ license: text, classifiers: [] }, text],
+        [{ license: "UNKNOWN", classifiers: [] }, undefined],
     ]) {
         info = { name: "example", version: "1.0", ...fields };
         const data = await lookup({ ecosystem: "pypi", name: "example" });

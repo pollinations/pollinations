@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Stroke Race](https://patbing.github.io/stroke-race) | Two models draw the same secret word stroke by stroke. A third sees only the canvas and guesses; the first to be recognised wins. Runs on Pollinations text models; quest credit works. | [@patbing](https://github.com/patbing) |
 | [📚 Without This](https://patbing.github.io/without-this) | Take a wind-up music box apart. Guess what happens without a part, pull it out and hear the box play that way. A Pollinations model checks guesses against hand-written facts. Quest credit works. | [@patbing](https://github.com/patbing) |
 | [📚 Little Apprentice](https://30behesht.github.io/little-apprentice) | Teach Pico a skill, test it in new missions, score each action, and coach it to improve. Uses Pollinations text models with your own quest credit, plus a free scripted demo. | [@30behesht](https://github.com/30behesht) |
 | [🎮 One Cable Car](https://patbing.github.io/one-cable-car) | Write one rule for a mountain village. Eight AI residents plan a day around it, one four-seat cable car joins the two halves, and code counts who lost out. Runs on Pollinations; quest credit works. | [@patbing](https://github.com/patbing) |
@@ -31,7 +32,6 @@
 | [🎮 Token Employee](https://token-employee-xr86m0.freebuff.site) | A browser game where the AI is the boss: do absurd tasks, get reviewed, get paid in compute credits. Uses Pollinations text models; your own balance or quest credit pays per request. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [🎮 Cover Story](https://patbing.github.io/cover-story) | Daily writing game: hide a suspicious word in a sentence that still reads as the cover topic. Pollinations embeddings run the checkpoint and show which words gave you away. Quest credit works. | [@patbing](https://github.com/patbing) |
 | [🎮 Rarebird — the odd answer wins](https://dolfijn004.github.io/rarebird) | Daily trivia: four open questions, free-text answers, and an AI-simulated crowd. Pollinations judges validity, and the rarest right answer scores most. Paid from your own quest credit. | [@Dolfijn004](https://github.com/Dolfijn004) |
-| [✍️ Geppetto AI](https://geppetto.pollinations.app) | Geppetto AI turns one character idea into a polished RP companion card with intro scene, creator notes and image prompt. Visitors sign in with Pollinations and spend their own credits. | [@LinaLeena](https://github.com/LinaLeena) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

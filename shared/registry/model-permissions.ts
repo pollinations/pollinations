@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { isUserBanned } from "../auth/ban.ts";
 import {
     COMMUNITY_MODALITY_SPEC,
+    canAccessCommunityModel,
     communityModelId,
     effectiveCommunityEndpointVisibility,
     legacyCommunityModelId,
@@ -239,12 +240,17 @@ async function communityModels(
         // oracle through key creation, editing or delegated grants.
         if (
             isUserBanned(row) ||
-            (row.ownerUserId !== ownerUserId &&
-                effectiveCommunityEndpointVisibility(
-                    row.visibility,
-                    row.pendingVisibility,
-                    row.pendingAt,
-                ) === "private")
+            !canAccessCommunityModel(
+                {
+                    ownerUserId: row.ownerUserId,
+                    visibility: effectiveCommunityEndpointVisibility(
+                        row.visibility,
+                        row.pendingVisibility,
+                        row.pendingAt,
+                    ),
+                },
+                ownerUserId,
+            )
         )
             continue;
         // As in gen's catalog: agents are text models and a proxy's modality

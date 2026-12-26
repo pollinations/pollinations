@@ -64,10 +64,52 @@ const reasoningAsEffort: TransformFn = (messages, options) => {
         },
     };
 };
-// Alibaba gives Qwen3.7 `low` and `medium` fixed thinking budgets (8192 and
-// 32768 tokens) and answers 400 when the caller's token limit is not above
-// them, so size the budget from that limit, with OpenRouter's shares.
-const effortBudgetShare: Record<string, number> = { low: 0.2, medium: 0.5 };
+// Reasoning switched on without a level means medium, as on OpenRouter.
+// DeepInfra's Gemma reasons only when given an effort.
+const gemmaReasoning: TransformFn = (messages, options) => {
+    const reasoning = options.reasoning as
+        | { enabled?: boolean; effort?: string }
+        | undefined;
+    return reasoningAsEffort(messages, {
+        ...options,
+        ...(reasoning?.enabled === true &&
+            !reasoning.effort && {
+                reasoning: { ...reasoning, effort: "medium" },
+            }),
+    });
+};
+// OpenRouter endpoints with mandatory reasoning answer 400 to an off request.
+// Leaving it out would run their default, `max`, so reasoningEffortMap sends
+// `low`. Of the reasoning object, only the caller's visibility choice is kept.
+const noneToLow = { none: "low" };
+const reasoningOffAsEffort: TransformFn = (messages, options) => {
+    const reasoning = options.reasoning as
+        | { enabled?: boolean; effort?: string; exclude?: boolean }
+        | undefined;
+    // Off in either field wins over a level or budget sent with it.
+    if (
+        options.reasoning_effort !== "none" &&
+        reasoning?.enabled !== false &&
+        reasoning?.effort !== "none"
+    )
+        return { messages, options };
+    return {
+        messages,
+        options: {
+            ...options,
+            reasoning_effort: "none",
+            reasoning: reasoning && { exclude: reasoning.exclude },
+        },
+    };
+};
+// Alibaba gives Qwen3.7 `low` and `medium` default thinking budgets and reserves
+// them in full: a caller's token limit at or under the budget returns 400, one
+// just above it cuts the answer off. So use OpenRouter's share of the limit, up
+// to Alibaba's default.
+const effortBudgets: Record<string, { max: number; share: number }> = {
+    low: { max: 8192, share: 0.2 },
+    medium: { max: 32768, share: 0.5 },
+};
 const alibabaQwen37Reasoning = pipe(
     reasoningAsEffort,
     fireworksThinking,
@@ -77,11 +119,14 @@ const alibabaQwen37Reasoning = pipe(
             | { max_tokens?: number }
             | undefined;
         const limit = options.max_tokens ?? options.max_completion_tokens;
-        const share = effortBudgetShare[options.reasoning_effort ?? ""];
+        const effort = effortBudgets[options.reasoning_effort ?? ""];
         const budget =
             reasoning?.max_tokens ??
-            (limit && share
-                ? Math.max(1, Math.floor(limit * share))
+            (limit && effort
+                ? Math.min(
+                      effort.max,
+                      Math.max(1, Math.floor(limit * effort.share)),
+                  )
                 : undefined);
         return {
             messages,
@@ -712,7 +757,7 @@ const models: ModelDefinition[] = [
     {
         name: "qwen/qwen3.7-flash",
         config: portkeyConfig["qwen3.7-flash-alibaba"],
-        transform: createReasoningEffortTransform("toggle"),
+        transform: alibabaQwen37Reasoning,
     },
     {
         name: "qwen/qwen3.7-flash:openrouter:alibaba",
@@ -826,15 +871,12 @@ const models: ModelDefinition[] = [
     },
     {
         name: "google/gemma-4-31b-it",
-        config: portkeyConfig["google/gemma-4-31b-it"],
-    },
-    {
-        name: "google/gemma-4-31b-it:deepinfra",
-        config: portkeyConfig["google/gemma-4-31B-it"],
-    },
-    {
-        name: "google/gemma-4-31b-it:turbo",
         config: portkeyConfig["google/gemma-4-31B-it-turbo"],
+        transform: gemmaReasoning,
+    },
+    {
+        name: "google/gemma-4-31b-it:openrouter:primeintellect-fp8",
+        config: portkeyConfig["google/gemma-4-31b-it"],
     },
     {
         name: "deepseek/deepseek-v4-pro",
@@ -1607,6 +1649,8 @@ const models: ModelDefinition[] = [
     {
         name: "reflection/beam-1.0:openrouter",
         config: portkeyConfig["reflection/beam-1.0:openrouter"],
+        transform: reasoningOffAsEffort,
+        reasoningEffortMap: noneToLow,
     },
     {
         name: "tencent/hy4-flash",
@@ -1641,6 +1685,7 @@ const models: ModelDefinition[] = [
     {
         name: "thinkingmachines/inkling-small",
         config: portkeyConfig["thinkingmachines/inkling-small"],
+        transform: mediaToVercelFiles,
     },
     {
         name: "nvidia/nemotron-3-ultra",
@@ -1741,6 +1786,8 @@ const models: ModelDefinition[] = [
     {
         name: "z-ai/glm-5.4:openrouter:primeintellect",
         config: portkeyConfig["z-ai/glm-5.4:openrouter:primeintellect"],
+        transform: reasoningOffAsEffort,
+        reasoningEffortMap: noneToLow,
     },
     {
         name: "z-ai/glm-5.3",
@@ -1767,9 +1814,13 @@ const models: ModelDefinition[] = [
     {
         name: "z-ai/glm-5.3-flashx",
         config: portkeyConfig["z-ai/glm-5.3-flashx"],
-        // Reasoning is mandatory; off requests keep the upstream default.
-        // Confirmed live (#15178 review): reasoning.enabled=false and
-        // reasoning_effort="none" 400 without this transform.
+        // OpenRouter answers 400 to off requests, so both routes keep the
+        // upstream default and a retry behaves the same.
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8",
+        config: portkeyConfig["z-ai/glm-5.3-flashx:openrouter:z-ai-fp8"],
         transform: mandatoryReasoning,
     },
     {
@@ -1785,6 +1836,10 @@ const models: ModelDefinition[] = [
     {
         name: "inclusionai/ling-3.2-flash",
         config: portkeyConfig["inclusionai/ling-3.2-flash"],
+    },
+    {
+        name: "inclusionai/ling-3.2-flash:openrouter",
+        config: portkeyConfig["inclusionai/ling-3.2-flash:openrouter"],
     },
     {
         name: "inclusionai/ling-3.2-air",
@@ -1898,8 +1953,8 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "meta/muse-wonder-1.0:vercel",
-        config: portkeyConfig["meta/muse-wonder-1.0:vercel"],
+        name: "meta/muse-wonder-1.0:openrouter:meta",
+        config: portkeyConfig["meta/muse-wonder-1.0:openrouter:meta"],
         transform: mandatoryReasoning,
     },
     {

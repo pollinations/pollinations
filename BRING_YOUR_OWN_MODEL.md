@@ -53,9 +53,11 @@ Text-to-speech is synchronous and OpenAI-shaped. Pollinations calls your `/v1/au
 
 Realtime and 3D endpoints cannot currently be registered through this workflow.
 
-## Private and Public Models
+## Private, Unlisted and Public Models
 
 Any signed-in user can register and call a private model. Private models are owner-only, do not appear in the public catalog, and have a $0 generation price. Callers still pay the safety fee for any safety checks you select.
+
+Unlisted models are public by id but not listed: anyone who knows the `community/owner/model` id can call it, look it up and scope a key to it, but it stays out of `/models`, status pages, public stats and other owners' fallbacks. Generation costs $0, callers pay any safety fees, and your upstream provider may charge you for every call. Unlisting needs no publisher access and takes effect immediately. IDs are easy to guess, so keep confidential prompts and metered upstreams private.
 
 Publishing a model requires account-level community publisher access while community model publishing is in alpha. Submit a [publisher access request](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml); the request enables public publishing for the account but does not register a model for you.
 
@@ -152,7 +154,7 @@ curl https://gen.pollinations.ai/v1/chat/completions \
   }'
 ```
 
-Authenticated model-list requests include your own private models. Public discovery endpoints accept `community=true` to return only community models.
+Authenticated model-list requests include your own private and unlisted models. Public discovery endpoints accept `community=true` to return only community models.
 
 Each text registration declares one upstream API with `{ "api": "responses" | "chat_completions", "url": "https://…" }`. A Responses model advertises both `/v1/responses` and `/v1/chat/completions` in `supported_endpoints`. Responses calls go to the registered URL; Chat Completions calls use that same upstream through Pollinations' stateless adapter. A Chat Completions registration also advertises both: Responses calls run through its Chat Completions URL and are translated back. Both paths require valid terminal usage for billing; missing or malformed usage fails the request and produces no generation charge.
 
@@ -170,7 +172,7 @@ Public and private community models can nominate up to three compatible communit
 
 Public model lists show community proxies with more than 80% success across their last 50 eligible final requests within seven days. Once hidden, a model returns only above 85%, so a model near 80% does not move in and out of lists every few days; `health.listed` shows the current verdict. Fallback rescues, owner requests, and monitor probes count. Final 4xx are excluded. A text answer that reports prompt tokens but no output tokens counts as a failure. Models with fewer than 5 requests and models without recent data remain listed. Private models remain visible to their owners.
 
-Models filtered for reliability still work by exact ID and can serve as fallbacks. Use `?reliability=all` on a model-list endpoint to include them. Private models remain owner-only; this option does not bypass access controls.
+Models filtered for reliability still work by exact ID and can serve as fallbacks. Use `?reliability=all` on a model-list endpoint to include them. Private models remain owner-only and unlisted models stay unlisted; this option does not bypass access controls.
 
 The monitor helps diagnose issues and selectively probes text/image models, normally no more than once every four hours with longer gaps after repeated failures. It no longer hides or relists models. Listing visibility updates automatically every 5 minutes as new requests change the sample. View time-windowed diagnostics at [model-monitor.pollinations.ai](https://model-monitor.pollinations.ai).
 

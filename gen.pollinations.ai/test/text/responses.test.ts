@@ -138,6 +138,8 @@ describe("direct Responses transport", () => {
         ["openai/gpt-6-astra:aws", "minimal", "low"],
         ["openai/gpt-5.3-codex:openai", "minimal", "low"],
         ["openai/gpt-oss-20b", "minimal", "minimal"],
+        ["z-ai/glm-5.4:openrouter:primeintellect", "none", "low"],
+        ["reflection/beam-1.0:openrouter", "none", "low"],
         ...[
             "openai/gpt-6.2-astra",
             "openai/gpt-6.2-astra:aws",
@@ -666,10 +668,10 @@ describe("direct Responses transport", () => {
                 request({ model: "step-flash" }),
             ),
         ).toBeNull();
-        // Alibaba's Responses API ignores this model's reasoning limits.
-        expect(
-            resolveDirectResponsesTarget("qwen/qwen3.7-plus", request()),
-        ).toBeNull();
+        // Alibaba's Responses API ignores these models' reasoning limits.
+        for (const model of ["qwen/qwen3.7-plus", "qwen/qwen3.7-flash"]) {
+            expect(resolveDirectResponsesTarget(model, request())).toBeNull();
+        }
     });
 
     it.each([

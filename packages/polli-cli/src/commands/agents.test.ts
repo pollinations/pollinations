@@ -11,6 +11,12 @@ describe("agentBody", () => {
         });
     });
 
+    it("accepts unlisted visibility", () => {
+        expect(agentBody(undefined, { visibility: "unlisted" })).toEqual({
+            visibility: "unlisted",
+        });
+    });
+
     it("combines prompt config with listing fields", () => {
         const directory = mkdtempSync(join(tmpdir(), "polli-agent-"));
         const config = join(directory, "agent.json");

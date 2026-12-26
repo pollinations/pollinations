@@ -311,6 +311,8 @@ export type ModelDefinition = {
     supportsJsonMode?: boolean;
     /** False when the fallback cannot return requested log probabilities. */
     supportsLogprobs?: boolean;
+    /** False when the fallback returns one answer whatever `n` asks for. */
+    supportsMultipleChoices?: boolean;
     /** False when the fallback's Chat adapter cannot forward verbosity. */
     supportsChatVerbosity?: boolean;
     /** False when the fallback only supports automatic prompt caching. */

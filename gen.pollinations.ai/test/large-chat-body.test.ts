@@ -166,7 +166,7 @@ describe("large chat route", () => {
         bytes.write("%PDF-1.4\n");
         const base64 = bytes.toString("base64");
         const body = JSON.stringify({
-            model: "thinkingmachines/inkling-small",
+            model: "thinkingmachines/inkling-2-mini",
             messages: [
                 {
                     role: "user",

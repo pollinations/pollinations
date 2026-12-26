@@ -4,7 +4,6 @@ DESCRIPTION >
     price_usd is the gross price charged to the end user for BYOP rows; for
     community model rows it is the baseline (dev) price the reward is based on.
 
-TOKEN "tinybird_read" READ
 
 SCHEMA >
     `dev_user_id` String,

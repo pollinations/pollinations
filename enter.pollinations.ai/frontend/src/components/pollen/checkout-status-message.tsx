@@ -17,6 +17,7 @@ import type { FC, ReactNode } from "react";
 export type CheckoutConfirmationState =
     | { status: "checking" }
     | { status: "credited"; pollen: number }
+    | { status: "refunded" }
     | { status: "expired" }
     | { status: "failed" }
     | { status: "timeout" };
@@ -34,6 +35,12 @@ export const CheckoutStatusMessage: FC<{
                     <strong className="font-semibold text-theme-text-base">
                         +${formatPollenPackValue(state.pollen)} added
                     </strong>
+                </StatusLine>
+            );
+        case "refunded":
+            return (
+                <StatusLine icon={<CheckIcon />}>
+                    This top-up was refunded.
                 </StatusLine>
             );
         case "expired":

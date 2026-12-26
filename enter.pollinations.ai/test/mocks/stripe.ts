@@ -63,6 +63,9 @@ type StripeCheckoutSession = {
     ui_mode?: string;
     metadata?: Record<string, string>;
     payment_status?: "paid" | "unpaid";
+    amount_total?: number;
+    amount_subtotal?: number;
+    currency?: string;
     payment_intent?: string | null;
 };
 
@@ -183,6 +186,8 @@ export type MockStripeState = {
     fraudWarnings: Record<string, unknown>[];
     failFraudWarnings: boolean;
     failCustomerUpdates: boolean;
+    // Refunds are succeeded unless a test says otherwise.
+    refundStatus: Record<string, string>;
     requests: StripeRequest[];
     onCheckoutSessionCreated: (() => Promise<void>) | null;
     customerCreateByIdempotencyKey: Record<string, string>;
@@ -246,6 +251,14 @@ export function createMockStripe(): MockAPI<MockStripeState> {
                       },
                       404,
                   );
+        })
+        .get("/v1/refunds/:id", (c) => {
+            const id = c.req.param("id");
+            return c.json({
+                id,
+                object: "refund",
+                status: state.refundStatus[id] ?? "succeeded",
+            });
         })
         .get("/v1/disputes", (c) => fraudPage(c, state.fraudDisputes))
         .get("/v1/radar/early_fraud_warnings", (c) =>
@@ -394,8 +407,10 @@ export function createMockStripe(): MockAPI<MockStripeState> {
             recordRequest(c, state);
             const customer = c.req.query("customer");
             const status = c.req.query("status");
+            const intent = c.req.query("payment_intent");
             const data = state.checkoutSessions.filter(
                 (session) =>
+                    (!intent || session.payment_intent === intent) &&
                     (!customer || session.customer === customer) &&
                     (!status || session.status === status),
             );
@@ -731,6 +746,7 @@ function createInitialState(): MockStripeState {
         fraudWarnings: [],
         failFraudWarnings: false,
         failCustomerUpdates: false,
+        refundStatus: {},
         requests: [],
         onCheckoutSessionCreated: null,
         customerCreateByIdempotencyKey: {},

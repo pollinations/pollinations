@@ -11,11 +11,11 @@ export const RequestLimitText: FC<{ requestLimit: number }> = ({
         <strong className="font-semibold text-theme-text-strong">
             {`You can run up to ${requestLimit} paid requests at the same time.`}
         </strong>{" "}
-        Buying a credit pack ($2 or more) removes this limit for good.
+        Buying a credit pack ($2 or more) removes this limit.
     </>
 );
 
-/** Shown until the account tops up, which lifts its request limit for good. */
+/** The balance endpoint reports the limit while no qualifying purchase remains. */
 export const RequestLimitBanner: FC<Pick<AccountBalance, "requestLimit">> = ({
     requestLimit,
 }) =>

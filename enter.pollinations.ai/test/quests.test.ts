@@ -958,6 +958,40 @@ test("top-up 100 quest records for exactly $100 in top-ups", async ({
     });
 });
 
+test("refunded checkouts give no progress or new top-up rewards", async ({
+    apiKey: _apiKey,
+    mocks,
+}) => {
+    const db = drizzle(env.DB, { schema });
+    const user = await getOnlyUser();
+    await mocks.enable("github", "tinybird");
+    await db.insert(schema.stripeCheckoutCredits).values({
+        sessionId: "cs_refunded",
+        eventId: "evt_purchase",
+        eventType: "checkout.session.completed",
+        userId: user.id,
+        pollenCredited: 100,
+        createdAt: AFTER_QUEST_REWARDS_LAUNCH_DATE,
+        refundId: "re_full",
+    });
+
+    const result = await checkQuestsForUser(env, user.id);
+    expect(result.progress).toContainEqual(
+        expect.objectContaining({
+            questId: TOP_UP_100_SINCE_LAUNCH_QUEST_ID,
+            current: 0,
+        }),
+    );
+    const rewards = await db
+        .select({ quest: schema.rewards.questId })
+        .from(schema.rewards)
+        .where(eq(schema.rewards.userId, user.id));
+    expect(rewards).not.toContainEqual({ quest: TOP_UP_SINCE_LAUNCH_QUEST_ID });
+    expect(rewards).not.toContainEqual({
+        quest: TOP_UP_100_SINCE_LAUNCH_QUEST_ID,
+    });
+});
+
 test("top-up quests ignore paid top-ups before quest launch", async ({
     apiKey: _apiKey,
     mocks,

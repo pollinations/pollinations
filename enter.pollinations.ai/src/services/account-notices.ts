@@ -2,6 +2,8 @@ import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { getLogger } from "@logtape/logtape";
 import { LOW_BALANCE_SHARE } from "@shared/billing/auto-top-up.ts";
+import { formatUsdCents } from "@shared/pollen-packs.ts";
+import type Stripe from "stripe";
 
 // Account emails: facts about the user's own account, sent through the
 // Cloudflare Email Service binding. Running low goes out once per pack bought
@@ -14,7 +16,7 @@ const FROM = {
     email: "notifications@notify.pollinations.ai",
     name: "Pollinations",
 };
-const REPLY_TO = "billing@pollinations.ai";
+const BILLING_EMAIL = "billing@pollinations.ai";
 const ADDRESS = "Myceli.AI OÜ · Tornimäe tn 5, 10145 Tallinn, Estonia";
 // The wallet's paid colour (--polli-color-paid-deep in @pollinations/ui) as
 // hex, because email clients can't read oklch.
@@ -186,7 +188,7 @@ export async function sendNotice(
         await env.EMAIL.send({
             to: user.email,
             from: FROM,
-            replyTo: REPLY_TO,
+            replyTo: BILLING_EMAIL,
             subject: notice.subject,
             // One-click unsubscribe (RFC 8058), which Gmail and Yahoo expect.
             headers: {
@@ -201,6 +203,48 @@ export async function sendNotice(
             code: (error as { code?: string }).code ?? "unknown",
             error: error instanceof Error ? error.message : String(error),
         });
+    }
+}
+
+// Only alert on a debit that actually happened. A failed refund can produce
+// both refund.updated and refund.failed, as well as duplicate deliveries.
+export async function alertReversedRefund(
+    env: CloudflareBindings,
+    {
+        id: refundId,
+        status,
+        amount,
+        currency,
+    }: Pick<Stripe.Refund, "id" | "status" | "amount" | "currency">,
+) {
+    if (status !== "failed" && status !== "canceled") return;
+    const purchase = await env.DB.prepare(
+        `UPDATE stripe_checkout_credits SET refund_alerted_at = unixepoch()
+         WHERE refund_id = ? AND refund_alerted_at IS NULL
+         RETURNING session_id, pollen_credited`,
+    )
+        .bind(refundId)
+        .first<{ session_id: string; pollen_credited: number }>();
+    if (!purchase) return;
+    try {
+        await env.EMAIL.send({
+            from: FROM,
+            to: BILLING_EMAIL,
+            subject: `Review Stripe refund ${refundId} — ${status}`,
+            text: [
+                `Stripe refund ${refundId} for ${currency === "usd" ? formatUsdCents(amount) : `${amount} ${currency.toUpperCase()} minor units`} is now ${status}.`,
+                `Checkout ${purchase.session_id} already had $${purchase.pollen_credited} removed from Paid.`,
+                "Check the refund in Stripe and reconcile the wallet manually. No credit was restored automatically.",
+            ].join("\n"),
+        });
+    } catch (error) {
+        // Let Stripe retry the delivery if the mail service was unavailable.
+        await env.DB.prepare(
+            "UPDATE stripe_checkout_credits SET refund_alerted_at = NULL WHERE refund_id = ?",
+        )
+            .bind(refundId)
+            .run();
+        throw error;
     }
 }
 

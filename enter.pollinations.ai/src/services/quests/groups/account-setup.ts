@@ -210,6 +210,7 @@ export async function evaluateUser(
                SUM(stripe_checkout_credits.pollen_credited) AS totalPollen
         FROM stripe_checkout_credits
         WHERE stripe_checkout_credits.user_id = ${user.id}
+          AND stripe_checkout_credits.refund_id IS NULL
           AND (
             (
               stripe_checkout_credits.created_at > ${TIMESTAMP_MILLIS_THRESHOLD}

@@ -1063,7 +1063,7 @@ function writtenAnswerLength(body: string, survey: Survey): number {
 export function pollenBoughtSql(userId: string | SQL): SQL {
     return sql`(
             (SELECT COALESCE(SUM(pollen_credited), 0) FROM stripe_checkout_credits
-             WHERE user_id = ${userId})
+             WHERE user_id = ${userId} AND refund_id IS NULL)
           + (SELECT COALESCE(SUM(amount_usd), 0) FROM stripe_auto_top_up_attempt
              WHERE user_id = ${userId} AND +status = 'paid')
           + (SELECT COALESCE(SUM(pollen_credited), 0) FROM polar_checkout_credits

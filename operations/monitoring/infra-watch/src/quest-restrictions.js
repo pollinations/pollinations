@@ -1,3 +1,7 @@
+import { PURCHASED_SQL } from "../../../../shared/billing/quest-purchases.ts";
+
+export { PURCHASED_SQL };
+
 // KV is a domain-detection input. D1 owns account policy: null = not checked,
 // 1 = restricted, 0 = explicitly cleared by a purchase or maintainer.
 const literal = (value) => `'${value.replaceAll("'", "''")}'`;
@@ -24,22 +28,18 @@ export function restrictionCandidatesSql(domain, since) {
     return `SELECT id FROM user WHERE created_at >= ${since} AND quest_pollen_restricted IS NULL AND ${condition}`;
 }
 
-// Credit rows, never pack_balance, prove a purchase: earnings also enter it.
-// Use the user index for top-ups; SQLite otherwise chooses the status index
-// and walks every paid attempt for each candidate account.
-export const PURCHASED_SQL = `EXISTS (SELECT 1 FROM stripe_checkout_credits p WHERE p.user_id = user.id)
-    OR EXISTS (SELECT 1 FROM stripe_auto_top_up_attempt p INDEXED BY idx_stripe_auto_top_up_attempt_user_id WHERE p.user_id = user.id AND p.status = 'paid')
-    OR EXISTS (SELECT 1 FROM polar_checkout_credits p WHERE p.user_id = user.id)`;
-
 // Shared with the one-time backfill. Recheck purchases and explicit clears in
 // the write itself, because either can happen after the candidate read.
 export function restrictionSql(userIds, approvedIds = []) {
     if (!userIds.length || userIds.length > 200)
         throw new Error("Restriction updates require 1–200 user IDs");
     const approved = userIds.filter((id) => approvedIds.includes(id));
-    return `UPDATE user SET quest_pollen_restricted = CASE WHEN ${
-        approved.length ? `id IN (${approved.map(literal).join(",")}) OR ` : ""
-    }${PURCHASED_SQL} THEN 0 ELSE 1 END
+    const cleared = approved.length
+        ? `id IN (${approved.map(literal).join(",")})`
+        : "0";
+    return `UPDATE user SET
+        quest_pollen_restricted = CASE WHEN ${cleared} OR ${PURCHASED_SQL} THEN 0 ELSE 1 END,
+        quest_hold_lifted_by_purchase = CASE WHEN ${cleared} THEN 0 ELSE (${PURCHASED_SQL}) END
         WHERE id IN (${userIds.map(literal).join(",")}) AND quest_pollen_restricted IS NULL`;
 }
 
@@ -48,10 +48,12 @@ export function restrictionSql(userIds, approvedIds = []) {
 const RELEASE_PAGE_SIZE = 500;
 export async function releasePage(db, domain, cursor) {
     const condition = domainCondition(domain);
+    const held =
+        "(quest_pollen_restricted = 1 OR quest_hold_lifted_by_purchase = 1)";
     const { results } = await db
         .prepare(
             `SELECT created_at, rowid,
-            CASE WHEN quest_pollen_restricted = 1 AND ${condition} THEN id END AS target
+            CASE WHEN ${held} AND ${condition} THEN id END AS target
          FROM user INDEXED BY idx_user_created_at
          WHERE (created_at, rowid) > (?, ?) AND created_at <= ?
          ORDER BY created_at, rowid LIMIT ${RELEASE_PAGE_SIZE}`,
@@ -64,8 +66,8 @@ export async function releasePage(db, domain, cursor) {
     if (ids.length)
         await db
             .prepare(
-                `UPDATE user SET quest_pollen_restricted = 0
-             WHERE id IN (${ids.join(",")}) AND quest_pollen_restricted = 1 AND ${condition}`,
+                `UPDATE user SET quest_pollen_restricted = 0, quest_hold_lifted_by_purchase = 0
+             WHERE id IN (${ids.join(",")}) AND ${held} AND ${condition}`,
             )
             .run();
     if (results.length < RELEASE_PAGE_SIZE) return null;

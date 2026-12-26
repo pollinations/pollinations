@@ -1,6 +1,27 @@
 [
   {
     "emoji": "💬",
+    "name": "Councilroom",
+    "url": "https://suraj7450.github.io/councilroom",
+    "description": "Explore a decision through three independent AI-guided perspectives. Councilroom synthesizes common ground, tradeoffs and practical next steps, using Pollinations Pay with Quest-eligible generation.",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "Suraj7450",
+    "githubUserId": "110301452",
+    "repositoryUrl": "https://github.com/Suraj7450/councilroom",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-22",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24008",
+    "approvedDate": "2026-12-26",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/7dca5673-904e-4a67-848b-c5bf5a085270"
+  },
+  {
+    "emoji": "💬",
     "name": "Dissent",
     "url": "https://palmunix.github.io/dissent",
     "description": "Ask one real decision and five people with different stakes answer at once, then a report shows where they agree, where they split, and who you should hear twice. Billed from your own Pollen credits.",

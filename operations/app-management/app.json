@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Yukemuri Town Rules",
+    "url": "https://kycodeclaude.github.io/yukemuri-town-rules",
+    "description": "Be mayor of a tiny Japanese hot-spring town. Enact one rule a day and watch eight AI residents live with it — joy, side effects and chaos included. Players sign in and pay from their own quest credit.",
+    "language": "ja",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "kycodeclaude",
+    "githubUserId": "334017306",
+    "repositoryUrl": "https://github.com/kycodeclaude/yukemuri-town-rules",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24065",
+    "approvedDate": "2026-12-26",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/56b32ac9-9d01-46e4-a8c0-7c7cba79f220"
+  },
+  {
     "emoji": "💬",
     "name": "The Five Chairs",
     "url": "https://dolfijn004.github.io/the-five-chairs",

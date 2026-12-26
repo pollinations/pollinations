@@ -448,7 +448,8 @@ describe("computer MCP worker", () => {
             "assets publish /workspace/report.html",
         );
         expect(publish.isError).toBe(false);
-        const url = publish.text.trim();
+        const [url, expires] = publish.text.trim().split("\n");
+        expect(expires).toMatch(/^expiresAt: \d{4}-\d\d-\d\dT/);
         expect(url).toMatch(
             /^https:\/\/media\.pollinations\.ai\/[0-9a-f-]{36}$/,
         );

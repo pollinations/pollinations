@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.65] - 2026-12-26
+
+### Added
+
+- `UsageRecord.input_video_tokens` reports video input tokens in detailed usage records.
+
 ## [5.1.0-alpha.64] - 2026-12-23
 
 ### Fixed

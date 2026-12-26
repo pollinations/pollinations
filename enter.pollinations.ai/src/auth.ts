@@ -488,16 +488,38 @@ export function createAuth(
                 },
             },
             user: {
-                // Admin removal skips deleteUser.beforeDelete. Sessions and
-                // logins are already gone here, so a failure is logged rather
-                // than leaving the account half-deleted.
                 delete: {
-                    before: async (user) => {
-                        await removeUserSites(env, user.id).catch(() =>
-                            console.error(
-                                `Failed to remove sites of user ${user.id}`,
-                            ),
-                        );
+                    // Runs for both ways to delete an account, before anything
+                    // is deleted, so a failure aborts and can be retried.
+                    before: async (user, context) => {
+                        // A failed removal still leaves them locked out.
+                        if (context?.path === "/admin/remove-user") {
+                            await db.batch([
+                                db
+                                    .update(userTable)
+                                    .set({ banned: true, banExpires: null })
+                                    .where(eq(userTable.id, user.id)),
+                                db
+                                    .delete(betterAuthSchema.apikey)
+                                    .where(
+                                        eq(
+                                            betterAuthSchema.apikey.referenceId,
+                                            user.id,
+                                        ),
+                                    ),
+                            ]);
+                        }
+                        await removeUserSites(env, user.id);
+                        // Deleting the logins can outlast the removal's lock.
+                        // Ends by itself in case the deletion fails.
+                        await db
+                            .update(userTable)
+                            .set({
+                                sitesLockedUntil: new Date(
+                                    Date.now() + 24 * 60 * 60 * 1000,
+                                ),
+                            })
+                            .where(eq(userTable.id, user.id));
                     },
                 },
                 create: {
@@ -644,12 +666,7 @@ export function createAuth(
               ],
         user: {
             additionalFields: authAdditionalFields.user,
-            deleteUser: {
-                enabled: true,
-                // Runs before anything is deleted, so a Cloudflare failure
-                // aborts the deletion cleanly.
-                beforeDelete: (user) => removeUserSites(env, user.id),
-            },
+            deleteUser: { enabled: true },
         },
         account: {
             additionalFields: isolatedStaging

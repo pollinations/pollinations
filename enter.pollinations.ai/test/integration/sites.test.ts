@@ -1,4 +1,4 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import {
     account as accountTable,
@@ -8,6 +8,8 @@ import { site as siteTable } from "@shared/db/sites.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect } from "vitest";
+import worker from "../../src/index.ts";
+import { removeUserSites } from "../../src/services/sites.ts";
 import { test } from "../fixtures.ts";
 
 const MiB = 1024 * 1024;
@@ -230,6 +232,28 @@ describe("/api/account/sites", () => {
         });
     });
 
+    test("a name isn't claimed where hosting is not configured", async ({
+        accountToken,
+    }) => {
+        const response = await worker.fetch(
+            new Request(
+                "http://localhost:3000/api/account/sites/my-site/upload",
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${accountToken}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({ manifest }),
+                },
+            ),
+            { ...env, SITES_DISPATCH_NAMESPACE: undefined },
+            createExecutionContext(),
+        );
+        expect(response.status).toBe(503);
+        expect(await drizzle(env.DB).select().from(siteTable)).toEqual([]);
+    });
+
     test("keeps names owned by another account", async ({ accountToken }) => {
         const calls = fakeCloudflare();
         const db = drizzle(env.DB);
@@ -305,6 +329,166 @@ describe("/api/account/sites", () => {
             (await sites(accountToken, "DELETE", "/late-block")).status,
         ).toBe(200);
         expect((await upload(accountToken, "late-block")).status).toBe(403);
+    });
+
+    // Runs `during` once, while the first matching request waits on Cloudflare.
+    function whileCloudflare(method: string, during: () => Promise<void>) {
+        const faked = globalThis.fetch;
+        let done = false;
+        globalThis.fetch = (async (
+            input: RequestInfo | URL,
+            init?: RequestInit,
+        ) => {
+            const url = String(input instanceof Request ? input.url : input);
+            if (
+                !done &&
+                init?.method === method &&
+                /\/scripts(\/my-site$|\?tags=)/.test(url)
+            ) {
+                done = true;
+                await during();
+            }
+            return faked(input, init);
+        }) as typeof fetch;
+    }
+
+    test("a site can't be freed while it is published or deleted", async ({
+        accountToken,
+    }) => {
+        fakeCloudflare();
+        await upload(accountToken, "my-site");
+        const publish = () =>
+            sites(accountToken, "PUT", "/my-site", { jwt: "completion-jwt" });
+        const remove = () => sites(accountToken, "DELETE", "/my-site");
+        const during: number[] = [];
+
+        whileCloudflare("PUT", async () => {
+            during.push((await remove()).status, (await publish()).status);
+        });
+        expect((await publish()).status).toBe(200);
+        whileCloudflare("DELETE", async () => {
+            during.push((await remove()).status, (await publish()).status);
+        });
+        expect((await remove()).status).toBe(200);
+
+        expect(during).toEqual([409, 409, 409, 409]);
+        expect(await drizzle(env.DB).select().from(siteTable)).toEqual([]);
+    });
+
+    test("an account can't be deleted while a site is published", async ({
+        accountToken,
+        sessionToken,
+    }) => {
+        const calls = fakeCloudflare();
+        await upload(accountToken, "my-site");
+        await upload(accountToken, "other-site");
+        const db = drizzle(env.DB);
+        whileCloudflare("PUT", async () => {
+            expect((await deleteAccount(sessionToken)).status).toBe(409);
+        });
+
+        const published = await sites(accountToken, "PUT", "/my-site", {
+            jwt: "completion-jwt",
+        });
+        expect(published.status).toBe(200);
+        // Nothing was deleted or left locked, so a retry works at once.
+        expect(calls.some(({ method }) => method === "DELETE")).toBe(false);
+        expect((await deleteAccount(sessionToken)).status).toBe(200);
+        expect(await db.select().from(siteTable)).toEqual([]);
+    });
+
+    test("a site can't be claimed while the account is deleted", async ({
+        accountToken,
+        sessionToken,
+    }) => {
+        fakeCloudflare();
+        await upload(accountToken, "my-site");
+        let claim: Response | undefined;
+        whileCloudflare("DELETE", async () => {
+            claim = await upload(accountToken, "late-site");
+        });
+
+        expect((await deleteAccount(sessionToken)).status).toBe(200);
+        expect(claim?.status).toBe(409);
+        expect(await drizzle(env.DB).select().from(siteTable)).toEqual([]);
+    });
+
+    test("sites stay unclaimable until the account is gone", async ({
+        accountToken,
+        sessionToken,
+    }) => {
+        fakeCloudflare();
+        await env.DB.exec(
+            "CREATE TRIGGER keep_user BEFORE DELETE ON user BEGIN SELECT RAISE(ABORT, 'kept'); END",
+        );
+        try {
+            expect((await deleteAccount(sessionToken)).ok).toBe(false);
+            // A second deletion that stops at a busy site keeps the lock.
+            const [{ id: userId }] = await drizzle(env.DB)
+                .select()
+                .from(userTable);
+            await drizzle(env.DB)
+                .insert(siteTable)
+                .values({
+                    name: "busy-site",
+                    userId,
+                    createdAt: new Date(),
+                    lockedUntil: new Date(Date.now() + 60_000),
+                });
+            await expect(removeUserSites(env, userId)).rejects.toThrow();
+        } finally {
+            await env.DB.exec("DROP TRIGGER keep_user");
+        }
+
+        const [owner] = await drizzle(env.DB).select().from(userTable);
+        expect(owner.sitesLockedUntil?.getTime()).toBeGreaterThan(
+            Date.now() + 60 * 60 * 1000,
+        );
+        expect((await upload(accountToken, "late-site")).status).toBe(409);
+    });
+
+    test("a takedown during a publish asks the admin to repeat it", async ({
+        accountToken,
+    }) => {
+        fakeCloudflare();
+        await upload(accountToken, "my-site");
+        whileCloudflare("PUT", async () => {
+            const blocked = await SELF.fetch(
+                "http://localhost:3000/api/admin/sites/my-site/block",
+                {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${env.PLN_ENTER_TOKEN}` },
+                },
+            );
+            expect(blocked.status).toBe(409);
+        });
+        expect(
+            (await sites(accountToken, "PUT", "/my-site", { jwt: "x" })).status,
+        ).toBe(403);
+        const [row] = await drizzle(env.DB).select().from(siteTable);
+        expect(row.blockedAt).not.toBeNull();
+    });
+
+    test("a refused upload can be published again at once", async ({
+        accountToken,
+    }) => {
+        fakeCloudflare();
+        await upload(accountToken, "my-site");
+        const faked = globalThis.fetch;
+        globalThis.fetch = (async (
+            input: RequestInfo | URL,
+            init?: RequestInit,
+        ) =>
+            init?.method === "PUT" &&
+            String(input).startsWith("https://api.cloudflare.com/")
+                ? Response.json({ success: false }, { status: 400 })
+                : faked(input, init)) as typeof fetch;
+        const publish = () =>
+            sites(accountToken, "PUT", "/my-site", { jwt: "expired" });
+
+        expect((await publish()).status).toBe(400);
+        globalThis.fetch = faked;
+        expect((await publish()).status).toBe(200);
     });
 
     test("publishes inline files in one request", async ({ accountToken }) => {
@@ -449,6 +633,58 @@ describe("/api/account/sites", () => {
         const db = drizzle(env.DB);
         expect(await db.select().from(accountTable)).not.toEqual([]);
         expect(await db.select().from(siteTable)).toHaveLength(1);
+
+        // Also when only a takedown is left, whose script may still be up.
+        await db
+            .update(siteTable)
+            .set({ blockedAt: new Date(), lockedUntil: null });
+        expect((await deleteAccount(sessionToken)).ok).toBe(false);
+        expect(await db.select().from(accountTable)).not.toEqual([]);
+    });
+
+    test("an admin removing a user waits for a site being published", async ({
+        sessionToken,
+    }) => {
+        fakeCloudflare();
+        const db = drizzle(env.DB);
+        await db
+            .update(userTable)
+            .set({ role: "admin" })
+            .where(eq(userTable.id, await fixtureUserId()));
+        await db.insert(userTable).values({
+            id: "other-user",
+            name: "Other",
+            email: "other@example.com",
+        });
+        await db.insert(siteTable).values({
+            name: "their-site",
+            userId: "other-user",
+            createdAt: new Date(),
+            lockedUntil: new Date(Date.now() + 60_000),
+        });
+        const remove = () =>
+            SELF.fetch("http://localhost:3000/api/auth/admin/remove-user", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                    Origin: "http://localhost:3000",
+                },
+                body: JSON.stringify({ userId: "other-user" }),
+            });
+        const other = () =>
+            db
+                .select({ banned: userTable.banned })
+                .from(userTable)
+                .where(eq(userTable.id, "other-user"));
+
+        expect((await remove()).status).toBe(409);
+        expect(await other()).toEqual([{ banned: true }]);
+
+        await db.update(siteTable).set({ lockedUntil: null });
+        expect((await remove()).status).toBe(200);
+        expect(await other()).toEqual([]);
+        expect(await db.select().from(siteTable)).toEqual([]);
     });
 
     test("an admin removing a user deletes their sites", async ({

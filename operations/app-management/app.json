@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Teach Pip",
+    "url": "https://teach-pip-mmbm.surge.sh",
+    "description": "Teach a curious AI pupil something you know, then watch Pip try and score itself. Sign in with Pollinations; runs on quest credit with a free model, paid from your own balance.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "mickymontaz-star",
+    "githubUserId": "328016661",
+    "repositoryUrl": "https://github.com/mickymontaz-star/teach-pip",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24081",
+    "approvedDate": "2026-12-26",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/88122327-b197-4591-a3ef-84dd09b581dd"
+  },
+  {
     "emoji": "🎮",
     "name": "Yukemuri Town Rules",
     "url": "https://kycodeclaude.github.io/yukemuri-town-rules",

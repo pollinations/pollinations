@@ -46,7 +46,8 @@ curl -X POST https://media.pollinations.ai/upload \
 #   "id": "3f9c1e2a-7b4d-4e2f-9a1c-8d6b5e4f3a2b",
 #   "url": "https://media.pollinations.ai/3f9c1e2a-7b4d-4e2f-9a1c-8d6b5e4f3a2b",
 #   "contentType": "image/jpeg",
-#   "size": 123456
+#   "size": 123456,
+#   "expiresAt": "2027-01-20T12:00:00.000Z"
 # }
 ```
 
@@ -115,11 +116,18 @@ Publishing requires a key attached to a user account.
   "url": "https://media.pollinations.ai/{id}",
   "contentType": "image/jpeg",
   "size": 123456,
+  "expiresAt": "2027-01-20T12:00:00.000Z",
   "tags": ["sunset", "landscape"]
 }
 ```
 
+`expiresAt` is when the file expires unless renewed (see Retention Policy).
 `tags` is present only when the upload was tagged.
+
+To renew a file before it expires, use the Extend endpoint (see `POST /media/:id/extend`).
+The `expiresAt` value is an ISO 8601 timestamp; compare it with the current time to
+determine how many days remain, and call Extend in the final 15 days to reset the
+30-day lifecycle.
 
 **Errors:**
 - `400` - No file provided, empty file, invalid JSON/base64, or invalid tags

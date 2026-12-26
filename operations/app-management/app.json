@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Drape",
+    "url": "https://dolfijn004.github.io/drape",
+    "description": "A Chromium extension and web demo that show a product photo on your own photo with Pollinations image editing. Sign in with Pollinations Pay; $0.005 per try-on on quest credit.",
+    "language": "en",
+    "category": "image",
+    "platform": "browser-ext",
+    "githubUsername": "Dolfijn004",
+    "githubUserId": "41448624",
+    "repositoryUrl": "https://github.com/Dolfijn004/drape",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-22",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23995",
+    "approvedDate": "2026-12-26",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/61e331f7-9d22-4de9-918c-1b5ec4c39b83"
+  },
+  {
     "emoji": "💬",
     "name": "Later You",
     "url": "https://patbing.github.io/later-you",

@@ -1,5 +1,7 @@
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import type { Env } from "./env.ts";
+import type { TinybirdResult } from "./tinybird-queue.ts";
 
 // Data start date - Oct 1, 2025
 const DATA_START_TIMESTAMP_SEC = Date.UTC(2025, 9, 1) / 1000;
@@ -34,7 +36,8 @@ async function fetchTinybird(
     for (const [k, v] of Object.entries(params)) {
         query.set(k, String(v));
     }
-    const url = `${new URL(env.TINYBIRD_INGEST_URL).origin}/v0/pipes/${pipe}.json?${query}`;
+    const path = `${pipe}.json?${query}`;
+    const url = `${new URL(env.TINYBIRD_INGEST_URL).origin}/v0/pipes/${path}`;
 
     // Check Cloudflare edge cache first
     const cache = await caches.open("admin-kpi");
@@ -71,62 +74,58 @@ async function fetchTinybird(
         }
     }
 
-    const headers = { Authorization: `Bearer ${env.TINYBIRD_READ_TOKEN}` };
-
     for (let attempt = 0; attempt < 2; attempt++) {
+        let result: TinybirdResult;
         try {
-            const res = await fetch(url, { headers });
-            if (res.ok) {
-                const json = (await res.json()) as { data: unknown[] };
-                if (!Array.isArray(json.data))
-                    throw new Error("Missing Tinybird data");
-                const ttl = finishedWeek
-                    ? FINISHED_WEEK_CACHE_TTL
-                    : TINYBIRD_CACHE_TTL;
-                const expiresAt = Math.floor(Date.now() / 1000) + ttl;
-                await Promise.allSettled([
-                    cacheAtEdge(json.data, ttl),
+            const queue = env.KPI_TINYBIRD_QUEUE.getByName("dashboard");
+            result = await queue.query(path);
+        } catch {
+            // Never bypass the shared limit, or render missing weeks as zero.
+            console.error(
+                `[Tinybird] Queue unavailable or timed out for ${pipe}`,
+            );
+            throw new HTTPException(503, {
+                res: Response.json(
+                    { error: "KPI data unavailable", data: [] },
+                    { status: 503 },
+                ),
+            });
+        }
+        if ("data" in result) {
+            const { data, fetchedAt, reused } = result;
+            const ttl = finishedWeek
+                ? FINISHED_WEEK_CACHE_TTL
+                : TINYBIRD_CACHE_TTL;
+            const expiresAt = Math.floor(fetchedAt / 1000) + ttl;
+            const remaining = Math.min(
+                ttl,
+                expiresAt - Math.floor(Date.now() / 1000),
+            );
+            await Promise.allSettled([
+                cacheAtEdge(data, remaining),
+                !reused &&
                     weeks?.put(
                         cacheKey.url,
-                        JSON.stringify({ data: json.data, expiresAt }),
+                        JSON.stringify({ data, expiresAt }),
                         { expiration: expiresAt },
                     ),
-                ]);
-                return { data: json.data };
-            }
-            const body = await res.text();
-            const errorDetail = `pipe=${pipe} params=${JSON.stringify(params)} status=${res.status} body=${body.slice(0, 500)}`;
-            console.error(
-                `[Tinybird] FAILED attempt ${attempt + 1}/2: ${errorDetail}`,
-            );
-            // Retry on 408 (timeout), 429 (rate limit), or 5xx
-            if (
-                attempt === 0 &&
-                (res.status === 408 || res.status === 429 || res.status >= 500)
-            ) {
-                const delay = res.status === 429 ? 2000 : 1000;
-                console.error(
-                    `[Tinybird] Retrying ${pipe} in ${delay}ms (status=${res.status})`,
-                );
-                await new Promise((r) => setTimeout(r, delay));
-                continue;
-            }
-            return {
-                data: [],
-                error: `Tinybird ${res.status}: ${body.slice(0, 300)}`,
-                status: res.status,
-                pipe,
-            };
-        } catch (e) {
-            console.error(
-                `[Tinybird] NETWORK ERROR attempt ${attempt + 1}/2: pipe=${pipe} error=${e}`,
-            );
-            if (attempt === 0) {
-                await new Promise((r) => setTimeout(r, 1000));
-                continue;
-            }
-            return { data: [], error: `Network error: ${e}`, pipe };
+            ]);
+            return { data };
         }
+
+        // Back off outside the queue so other queries can run between attempts.
+        const { status, error } = result;
+        console.error(
+            `[Tinybird] ${pipe} attempt ${attempt + 1}/2 failed (${status})`,
+        );
+        const retryable =
+            status === 0 || status === 408 || status === 429 || status >= 500;
+        if (attempt === 1 || !retryable) {
+            return { data: [], error, status, pipe };
+        }
+        await new Promise((resolve) =>
+            setTimeout(resolve, status === 429 ? 2000 : 1000),
+        );
     }
     return { data: [], error: "Exhausted retries", pipe };
 }

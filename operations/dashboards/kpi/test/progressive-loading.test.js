@@ -72,8 +72,10 @@ it("publishes each source, distinguishes pending from failed, and ignores an old
                 },
             ];
         }
-        await reply(4 + i, body);
+        await reply(4 + i, body, SOURCE_LABELS[i] === "Retention" ? 503 : 200);
     }
+    expect(state.missing).toContain("Retention");
+    expect(state.missing).not.toContain("Health stats");
     expect(state.loading).toBe(false);
     expect(state.done).toEqual(SOURCE_LABELS);
     expect(state.github.stars).toBe(456);

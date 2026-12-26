@@ -151,9 +151,8 @@ test.each(["fallback", "missing-usage", "disconnect", "spoken"])(
         client.send(JSON.stringify({ type: "response.create" }));
         await closed;
         await waitOnExecutionContext(ctx);
-        if (scenario === "disconnect") {
-            expect(disconnectedAt(request.signal)).toBeTypeOf("number");
-        }
+        // The missing-usage error closes the session from the server side.
+        expect(disconnectedAt(request.signal)).toBeTypeOf("number");
         expect(received).toContain("response.output_audio.delta");
         if (scenario !== "missing-usage") {
             const fallback = scenario === "fallback";

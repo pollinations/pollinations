@@ -1119,6 +1119,9 @@ function scheduleRealtimeSettlement(
     tracking: RealtimeBillingContext,
 ): void {
     if (tracking.settled || tracking.settlementInFlight) return;
+    // A provider or the gateway can close the session first. Bound retries
+    // from here unless the client already left before the usage drain.
+    noteDisconnect(c.req.raw.signal);
     const log = c.get("log").getChild("realtime");
     tracking.settlementInFlight = true;
     // Socket callbacks can run outside the upgrade request's async context.
@@ -1665,13 +1668,11 @@ function proxyScribeOpenAIRealtime(
     });
     downstream.addEventListener("close", (event) => {
         closed = true;
-        noteDisconnect(c.req.raw.signal);
         if (upstream) closeSocket(upstream, event.code, event.reason);
         scheduleRealtimeSettlement(c, tracking);
     });
     downstream.addEventListener("error", () => {
         closed = true;
-        noteDisconnect(c.req.raw.signal);
         if (upstream) closeSocket(upstream, 1011, "Realtime proxy error");
         scheduleRealtimeSettlement(c, tracking);
     });

@@ -8,14 +8,19 @@ const SCRIPTS = {
     // Model names contain ":" and options "="; bash splits words there, so
     // re-split the line on spaces and hand back only what readline replaces.
     bash: `_polli() {
-    local IFS=$'\\n' line="\${COMP_LINE:0:COMP_POINT}" cur
+    local line="\${COMP_LINE:0:COMP_POINT}" cur s
     local -a words
     IFS=" " read -ra words <<< "$line"
     [[ $line == *" " ]] && words+=("")
     cur="\${words[\${#words[@]}-1]}"
-    cur="\${cur%"\${cur##*[:=]}"}"
-    COMPREPLY=($(polli completion bash -- "\${words[@]:1}" 2>/dev/null))
-    COMPREPLY=("\${COMPREPLY[@]#"$cur"}")
+    COMPREPLY=()
+    # Inside an unfinished quoted text: leave it alone.
+    [[ $cur == *"$2" ]] || return
+    # $2 is the part readline replaces, so drop only what comes before it.
+    cur="\${cur%"$2"}"
+    while IFS= read -r s; do
+        COMPREPLY+=("\${s#"$cur"}")
+    done < <(polli completion bash -- "\${words[@]:1}" 2>/dev/null)
 }
 complete -o default -F _polli polli
 `,

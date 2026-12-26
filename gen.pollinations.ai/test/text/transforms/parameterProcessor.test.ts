@@ -513,9 +513,9 @@ describe.each(["qwen/qwen3.7-plus", "qwen/qwen3.7-flash"])(
     },
 );
 
-describe.each<[string]>(["moonshotai/kimi-k3.1-pro-highspeed"])(
+describe.each(["moonshotai/kimi-k3.1-pro-highspeed"])(
     "%s reasoning through Responses",
-    (model: string) => {
+    (model) => {
         it("turns enabled: false into reasoning_effort none", async () => {
             // Responses requests reach Chat providers through the adapter, so
             // the catalog transform has to see `enabled: false` as an off

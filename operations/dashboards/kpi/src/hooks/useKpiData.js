@@ -142,6 +142,17 @@ export function useKpiData(weeks = DEFAULT_WEEKS) {
                     .filter(([key]) => key in raw && !raw[key]?.length)
                     .map(([, label]) => label);
 
+                // Optional sources may be empty, but a failed read is unavailable.
+                for (const { key, label } of SOURCES) {
+                    if (
+                        !(key in REQUIRED) &&
+                        key !== "github" &&
+                        raw[key] === null
+                    ) {
+                        missing.push(label);
+                    }
+                }
+
                 const weekMap = new Map();
                 if ("github" in raw && !raw.github?.data?.length) {
                     missing.push("GitHub (star snapshots)");

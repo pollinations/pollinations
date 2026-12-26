@@ -1162,6 +1162,125 @@ describe("media.pollinations.ai", () => {
             );
         }
 
+        // HEIC container carrying a C2PA uuid box (stripped to `free`).
+        const heicWithC2pa = new Uint8Array([
+            0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69,
+            0x63, 0x00, 0x00, 0x00, 0x00, 0x6d, 0x69, 0x66, 0x31, 0x68, 0x65,
+            0x69, 0x63, 0x00, 0x00, 0x00, 0x20, 0x75, 0x75, 0x69, 0x64, 0xd8,
+            0xfe, 0xc3, 0xd6, 0x1b, 0x0e, 0x48, 0x3c, 0x92, 0x97, 0x58, 0x28,
+            0x87, 0x7e, 0xc4, 0x81, 0x6a, 0x75, 0x6d, 0x62, 0x01, 0x02, 0x03,
+            0x04,
+        ]);
+        const heicStripped = await removeMetadata(heicWithC2pa, {
+            preserveOrientation: true,
+            preserveColorProfile: true,
+        });
+        expect(heicStripped.removedMetadata).toContain(
+            "Content Credentials (C2PA)",
+        );
+        const heicRes = await SELF.fetch(
+            "https://media.pollinations.ai/upload?safe=privacy",
+            {
+                method: "POST",
+                body: heicWithC2pa,
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "application/octet-stream",
+                    "Content-Length": String(heicWithC2pa.length),
+                },
+            },
+        );
+        expect(heicRes.status).toBe(200);
+        expect(heicRes.headers.get("X-Safety-Applied")).toBe("privacy");
+        const heicUploaded = (await heicRes.json()) as UploadResponse;
+        const heicStored = await SELF.fetch(heicUploaded.url);
+        expect(new Uint8Array(await heicStored.arrayBuffer())).toEqual(
+            heicStripped.data,
+        );
+
+        // BMP is unsupported by picscrub, so untyped BMP bytes pass through unchanged.
+        const tinyBmp = new Uint8Array([
+            0x42, 0x4d, 0x3a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36,
+            0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x18, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0xff, 0x00,
+        ]);
+        const bmpRes = await SELF.fetch(
+            "https://media.pollinations.ai/upload?safe=privacy",
+            {
+                method: "POST",
+                body: tinyBmp,
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "application/octet-stream",
+                    "Content-Length": String(tinyBmp.length),
+                },
+            },
+        );
+        expect(bmpRes.status).toBe(200);
+        expect(bmpRes.headers.has("X-Safety-Applied")).toBe(false);
+        const bmpUploaded = (await bmpRes.json()) as UploadResponse;
+        const bmpStored = await SELF.fetch(bmpUploaded.url);
+        expect(new Uint8Array(await bmpStored.arrayBuffer())).toEqual(tinyBmp);
+
+        // Non-image raw uploads (single-chunk and multi-chunk) return byte for byte.
+        const rawPayload = new TextEncoder().encode(
+            "0123456789abcdef-not-an-image-payload-across-multiple-chunks!",
+        );
+        const chunkedStream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                for (let i = 0; i < rawPayload.length; i += 7) {
+                    controller.enqueue(rawPayload.subarray(i, i + 7));
+                }
+                controller.close();
+            },
+        });
+        for (const makeBody of [() => rawPayload, () => chunkedStream]) {
+            const rawRes = await SELF.fetch(
+                "https://media.pollinations.ai/upload?safe=privacy",
+                {
+                    method: "POST",
+                    body: makeBody(),
+                    headers: {
+                        Authorization: `Bearer ${VALID_KEY}`,
+                        "Content-Type": "application/octet-stream",
+                        "Content-Length": String(rawPayload.length),
+                    },
+                },
+            );
+            expect(rawRes.status).toBe(200);
+            expect(rawRes.headers.has("X-Safety-Applied")).toBe(false);
+            const rawUploaded = (await rawRes.json()) as UploadResponse;
+            const rawStored = await SELF.fetch(rawUploaded.url);
+            expect(new Uint8Array(await rawStored.arrayBuffer())).toEqual(
+                rawPayload,
+            );
+        }
+
+        // Explicitly typed non-image uploads stay untouched even if bytes look like JPEG.
+        const typedVideoRes = await SELF.fetch(
+            "https://media.pollinations.ai/upload?safe=privacy",
+            {
+                method: "POST",
+                body: GPS_ORIENTATION_JPEG,
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "video/mp4",
+                    "Content-Length": String(GPS_ORIENTATION_JPEG.length),
+                },
+            },
+        );
+        expect(typedVideoRes.status).toBe(200);
+        expect(typedVideoRes.headers.has("X-Safety-Applied")).toBe(false);
+        const typedVideoUploaded =
+            (await typedVideoRes.json()) as UploadResponse;
+        const typedVideoStored = await SELF.fetch(typedVideoUploaded.url);
+        expect(new Uint8Array(await typedVideoStored.arrayBuffer())).toEqual(
+            GPS_ORIENTATION_JPEG,
+        );
+
         const oversized = await app.fetch(
             new Request("https://media.pollinations.ai/upload", {
                 method: "POST",

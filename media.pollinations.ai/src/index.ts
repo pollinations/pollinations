@@ -4,7 +4,6 @@ import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { DELETABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
-import { detectImageMimeType } from "@shared/image-mime.ts";
 import {
     MEDIA_LIBRARY_PAGE_SIZE,
     MEDIA_TYPES,
@@ -31,7 +30,7 @@ import {
     resolver,
     validator,
 } from "hono-openapi";
-import { removeMetadata } from "picscrub";
+import { detectFormat, removeMetadata } from "picscrub";
 import { z } from "zod";
 import type { CatalogItem, CatalogPage } from "./catalog.ts";
 import {
@@ -96,26 +95,25 @@ const MAX_BUFFERED_SIZE = 25 * 1024 * 1024;
 const MAX_PRIVACY_IMAGE_SIZE = 32 * 1024 * 1024;
 
 const IMAGE_SNIFF_BYTES = 32;
+const PRIVACY_IMAGE_FORMATS = new Set(["jpeg", "png", "webp", "gif", "heic"]);
 
 function isImage(contentType: string): boolean {
     return contentType.toLowerCase().startsWith("image/");
 }
 
-function isImageBytes(bytes: Uint8Array | undefined): boolean {
-    return bytes !== undefined && detectImageMimeType(bytes) !== null;
+function isUntypedContentType(contentType: string): boolean {
+    const essence = contentType.split(";", 1)[0].trim().toLowerCase();
+    return (
+        essence === "" ||
+        essence === "text/plain" ||
+        essence === "application/octet-stream"
+    );
 }
 
-function decodeBase64Prefix(base64Data: string): Uint8Array | undefined {
-    try {
-        const binary = atob(base64Data.trimStart().slice(0, 48));
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) {
-            bytes[i] = binary.charCodeAt(i);
-        }
-        return bytes;
-    } catch {
-        return undefined;
-    }
+function isPrivacyImageBytes(bytes: Uint8Array | undefined): boolean {
+    return (
+        bytes !== undefined && PRIVACY_IMAGE_FORMATS.has(detectFormat(bytes))
+    );
 }
 
 async function peekStreamHead(
@@ -837,10 +835,14 @@ api.post(
             let bodySize = size;
             let shouldStripPrivacy =
                 privacyRequested && isImage(requestContentType);
-            if (privacyRequested && !shouldStripPrivacy) {
+            if (
+                privacyRequested &&
+                !shouldStripPrivacy &&
+                isUntypedContentType(requestContentType)
+            ) {
                 const peeked = await peekStreamHead(c.req.raw.body);
                 body = peeked.stream;
-                shouldStripPrivacy = isImageBytes(peeked.head);
+                shouldStripPrivacy = isPrivacyImageBytes(peeked.head);
             }
             if (shouldStripPrivacy) {
                 if (size > MAX_PRIVACY_IMAGE_SIZE) {
@@ -993,8 +995,7 @@ api.post(
                     "application/octet-stream";
                 if (
                     privacyRequested &&
-                    (isImage(contentType) ||
-                        isImageBytes(decodeBase64Prefix(base64Data))) &&
+                    isImage(contentType) &&
                     base64Data.length >
                         Math.ceil((MAX_PRIVACY_IMAGE_SIZE * 4) / 3)
                 ) {
@@ -1084,7 +1085,9 @@ api.post(
                   : stagedUpload?.head;
             if (
                 privacyRequested &&
-                (isImage(contentType) || isImageBytes(uploadHead))
+                (isImage(contentType) ||
+                    (isUntypedContentType(contentType) &&
+                        isPrivacyImageBytes(uploadHead)))
             ) {
                 if (fileSize > MAX_PRIVACY_IMAGE_SIZE) {
                     return c.json(

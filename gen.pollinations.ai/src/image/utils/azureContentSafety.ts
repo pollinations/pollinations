@@ -9,12 +9,17 @@ const logError = debug("pollinations:error");
 const CONTENT_SAFETY_ENDPOINT =
     "https://myceli-prod-eastus.cognitiveservices.azure.com";
 const CATEGORIES = ["Hate", "SelfHarm", "Sexual", "Violence"] as const;
+const SEVERITIES = [0, 2, 4, 6];
 const SEVERITY_THRESHOLD = 4;
 // Azure's limit per call, in Unicode code points.
 const MAX_TEXT_LENGTH = 10_000;
 // Longer prompts are checked in parts that share this much text, so wording
 // across a boundary is still read together.
 const TEXT_OVERLAP = 1_000;
+// Cloudflare Images codes for a file it can't read: not an image, over 100
+// megapixels, unsupported format, invalid format.
+// https://developers.cloudflare.com/images/reference/troubleshooting/
+const UNREADABLE_IMAGE_CODES = [9412, 9413, 9520, 9523];
 
 type ContentSafetyResults = {
     safe: boolean;
@@ -23,11 +28,10 @@ type ContentSafetyResults = {
 };
 
 type ContentViolationCategory = (typeof CATEGORIES)[number];
-type ContentViolationSeverity = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 type ContentViolation = {
     category: ContentViolationCategory;
-    severity: ContentViolationSeverity;
+    severity: number;
 };
 
 const SAFE_RESULT: ContentSafetyResults = {
@@ -46,7 +50,7 @@ function formatViolations(violations: ContentViolation[]): string {
         .join(", ");
 }
 
-/** Returns undefined unless Azure rated every category. */
+/** Returns undefined unless Azure gave every category a valid rating. */
 function readVerdict(body: unknown): ContentSafetyResults | undefined {
     const analysis = (body as { categoriesAnalysis?: unknown } | null)
         ?.categoriesAnalysis;
@@ -57,7 +61,7 @@ function readVerdict(body: unknown): ContentSafetyResults | undefined {
         const severity = analysis.find(
             (entry) => entry?.category === category,
         )?.severity;
-        if (!Number.isInteger(severity)) return undefined;
+        if (!SEVERITIES.includes(severity)) return undefined;
         if (severity >= SEVERITY_THRESHOLD) {
             violations.push({ category, severity });
         }
@@ -169,7 +173,9 @@ export async function analyzeImageSafety(
         width: 1536,
         height: 1536,
         fit: "pad",
-    }).catch(() => {
+    }).catch((error) => {
+        if (!UNREADABLE_IMAGE_CODES.includes(error.cause?.code))
+            throw safetyCheckUnavailable();
         throw new UserImageError(
             "Input image could not be read. Use a valid JPEG, PNG or WebP image.",
             "unsupported_image_media_type",

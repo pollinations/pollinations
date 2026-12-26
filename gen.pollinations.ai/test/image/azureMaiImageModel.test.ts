@@ -118,8 +118,13 @@ describe("Azure Content Safety", () => {
                 (category) => ({ category }),
             ),
         },
+        ...[-1, 3, 8, "0", null].map((severity) => ({
+            categoriesAnalysis: ["Hate", "SelfHarm", "Sexual", "Violence"].map(
+                (category) => ({ category, severity }),
+            ),
+        })),
     ])(
-        "refuses a successful answer without a full verdict: %j",
+        "refuses a successful answer without a valid verdict: %j",
         async (body) => {
             vi.spyOn(console, "error").mockImplementation(() => undefined);
             const fetchMock = vi
@@ -196,7 +201,11 @@ describe("Azure Content Safety", () => {
 
         it("is the caller's error when it cannot be read", async () => {
             vi.spyOn(console, "error").mockImplementation(() => undefined);
-            mockImages(() => Promise.reject(new Error("not an image")));
+            mockImages(() =>
+                Promise.reject(
+                    Object.assign(new Error("not an image"), { code: 9412 }),
+                ),
+            );
             vi.spyOn(globalThis, "fetch").mockImplementation(
                 async () => new Response(null, { status: 400 }),
             );
@@ -209,6 +218,22 @@ describe("Azure Content Safety", () => {
             });
             expect(isRetryableFallbackError(error)).toBe(false);
         });
+
+        it.each([undefined, 9522])(
+            "is refused as unavailable when resizing fails with code %s",
+            async (code) => {
+                vi.spyOn(console, "error").mockImplementation(() => undefined);
+                mockImages(() =>
+                    Promise.reject(Object.assign(new Error("down"), { code })),
+                );
+                vi.spyOn(globalThis, "fetch").mockImplementation(
+                    async () => new Response(null, { status: 400 }),
+                );
+                await expect(
+                    analyzeImageSafety(Buffer.from("image")),
+                ).rejects.toMatchObject(unavailable);
+            },
+        );
     });
 
     it("splits only prompts over Azure's limit, with an overlap", async () => {

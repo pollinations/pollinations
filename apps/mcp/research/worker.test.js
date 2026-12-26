@@ -1768,6 +1768,7 @@ test("DataCite search supports resource_type filtering and formats dataset and s
         "https://doi.org/10.5281/zenodo.1234567",
         "https://doi.org/10.5281/zenodo.1234567?utm_source=example",
         "https://doi.org/10.5281/zenodo.1234567#citation",
+        "https://doi.org/10.5281%2Fzenodo.1234567",
         "https://doi.org/10.5281/zenodo.1234567?utm_source=example#citation",
     ]) {
         const doiRes = await call(c, "datacite_doi", { doi: doiInput });
@@ -1787,7 +1788,7 @@ test("DataCite search supports resource_type filtering and formats dataset and s
             subjects: ["climate", "earth science"],
         });
     }
-    assert.equal(requests.length, 6);
+    assert.equal(requests.length, 7);
 });
 
 test("DataCite search accepts every DataCite resource type", async (t) => {
@@ -1874,6 +1875,9 @@ test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch
         "../etc/passwd",
         "10.5281/../other",
         "10.5281/%2e%2e/other",
+        "https://doi.org/10.5281/%2e%2e/other",
+        "https://doi.org/10.5281/zenodo%3Ffoo=bar",
+        "https://doi.org/10.5281/zenodo.%zz",
         "10.5281/zenodo?foo=bar",
         "10.5281/zenodo#frag",
         "10.5281/zenodo\\escape",

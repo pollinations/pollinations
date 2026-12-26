@@ -240,15 +240,18 @@ export async function callVercelGeminiImageAPI(
         const data = (await response.json()) as VercelImageResponse;
         const choice = data.choices?.[0];
         const image = choice?.message?.images?.[0]?.image_url?.url;
+        // The gateway passes the AI SDK's "content-filter" through.
+        const finishReason =
+            choice?.finish_reason === "content-filter"
+                ? "content_filter"
+                : choice?.finish_reason;
         if (!image?.startsWith("data:image/")) {
             throw UpstreamError.fromProvider(
-                choice?.finish_reason === "content_filter" ? 400 : 502,
+                finishReason === "content_filter" ? 400 : 502,
                 {
                     message: "Vercel Google returned no image",
-                    diagnostic: geminiMissingImageDiagnostic(
-                        choice?.finish_reason,
-                    ),
-                    ...(choice?.finish_reason === "content_filter" && {
+                    diagnostic: geminiMissingImageDiagnostic(finishReason),
+                    ...(finishReason === "content_filter" && {
                         errorCode: "content_policy_violation",
                     }),
                 },

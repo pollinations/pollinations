@@ -796,6 +796,17 @@ test("Packagist expands the minified list, ranks non-semver and patch tags and m
     assert.equal(pinned.version, "v3.1.0");
     assert.deepEqual(pinned.dependencies, { php: ">=8.1" });
     assert.equal(pinned.suggest, undefined);
+    for (const [version, tag] of [
+        ["3.10.0", "3.10"],
+        ["3.2", "v3.2.0"],
+    ]) {
+        const found = await call(client, "package_lookup", {
+            ecosystem: "packagist",
+            name: "monolog/monolog",
+            version,
+        });
+        assert.equal(found.version, tag);
+    }
 });
 
 test("Go lookup uses @latest without a version and escapes capitals in path and version", async (t) => {

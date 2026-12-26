@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "./env.ts";
 import type { TinybirdResult } from "./tinybird-queue.ts";
@@ -74,6 +74,9 @@ async function fetchTinybird(
         }
     }
 
+    const target = params.start_date
+        ? `${pipe} week=${params.start_date}`
+        : pipe;
     for (let attempt = 0; attempt < 2; attempt++) {
         let result: TinybirdResult;
         try {
@@ -82,7 +85,7 @@ async function fetchTinybird(
         } catch {
             // Never bypass the shared limit, or render missing weeks as zero.
             console.error(
-                `[Tinybird] Queue unavailable or timed out for ${pipe}`,
+                `[Tinybird] Queue unavailable or timed out for ${target} attempt ${attempt + 1}/2`,
             );
             throw new HTTPException(503, {
                 res: Response.json(
@@ -114,9 +117,9 @@ async function fetchTinybird(
         }
 
         // Back off outside the queue so other queries can run between attempts.
-        const { status, error } = result;
+        const { status, error, requestId } = result;
         console.error(
-            `[Tinybird] ${pipe} attempt ${attempt + 1}/2 failed (${status})`,
+            `[Tinybird] ${target} attempt ${attempt + 1}/2 failed (${status}) ${error} request_id=${requestId ?? "unknown"}`,
         );
         const retryable =
             status === 0 || status === 408 || status === 429 || status >= 500;
@@ -154,31 +157,25 @@ function getWeekMondays(weeksBack: number): string[] {
 
 // Fetch a Tinybird pipe week-by-week (serial) and merge results.
 // Each call queries a single week via start_date, avoiding the 10s timeout.
-async function fetchTinybirdByWeek(
-    env: Env["Bindings"],
-    pipe: string,
-    weeksBack: number,
-): Promise<{ data: unknown[]; errors: string[] }> {
-    const mondays = getWeekMondays(weeksBack);
-    const allData: unknown[] = [];
-    const errors: string[] = [];
-
-    for (const monday of mondays) {
+async function weeklyResponse(c: Context<Env>, pipe: string, label: string) {
+    const data: unknown[] = [];
+    let incomplete = false;
+    for (const monday of getWeekMondays(parseWeeksBack(c))) {
         const finished = Date.parse(monday) + 8 * 86400_000 <= Date.now();
         const result = await fetchTinybird(
-            env,
+            c.env,
             pipe,
             { start_date: monday },
             finished,
         );
-        if (result.error) {
-            errors.push(`${monday}: ${result.error}`);
-        }
-        if (result.data.length > 0) {
-            allData.push(...result.data);
-        }
+        if (result.error) incomplete = true;
+        data.push(...result.data);
     }
-    return { data: allData, errors };
+    // Successful weeks stay cached, but a partial series would hide a failed read.
+    if (incomplete) {
+        return c.json({ error: `${label} unavailable`, data: [] }, 503);
+    }
+    return c.json({ data });
 }
 
 export const kpiRoutes = new Hono<Env>();
@@ -253,63 +250,26 @@ function parseWeeksBack(
 }
 
 // Tinybird: WAU — fetched week-by-week to avoid 10s timeout
-kpiRoutes.get("/wau", async (c) => {
-    const result = await fetchTinybirdByWeek(
-        c.env,
-        "weekly_active_users",
-        parseWeeksBack(c),
-    );
-    return c.json({ data: result.data });
-});
+kpiRoutes.get("/wau", (c) => weeklyResponse(c, "weekly_active_users", "WAU"));
 
 // Tinybird: Usage stats — fetched week-by-week to avoid 10s timeout
-kpiRoutes.get("/usage", async (c) => {
-    const result = await fetchTinybirdByWeek(
-        c.env,
-        "weekly_usage_stats",
-        parseWeeksBack(c),
-    );
-    return c.json({ data: result.data });
-});
+kpiRoutes.get("/usage", (c) =>
+    weeklyResponse(c, "weekly_usage_stats", "Usage"),
+);
 
 // Tinybird: requests and cost across every traffic group, incl. legacy
-kpiRoutes.get("/traffic-totals", async (c) => {
-    const result = await fetchTinybirdByWeek(
-        c.env,
-        "weekly_traffic_totals",
-        parseWeeksBack(c),
-    );
-    return c.json({ data: result.data });
-});
+kpiRoutes.get("/traffic-totals", (c) =>
+    weeklyResponse(c, "weekly_traffic_totals", "Traffic totals"),
+);
 
 // Tinybird: Agent/MCP usage — separate from existing model KPIs.
-kpiRoutes.get("/agent-mcp-usage", async (c) => {
-    const result = await fetchTinybirdByWeek(
-        c.env,
-        "weekly_agent_mcp_usage",
-        parseWeeksBack(c),
-    );
-    // A missing pipe or failed week is unavailable, not zero activity.
-    if (result.errors.length) {
-        return c.json({ error: "Agent/MCP usage unavailable", data: [] }, 503);
-    }
-    return c.json({ data: result.data });
-});
+kpiRoutes.get("/agent-mcp-usage", (c) =>
+    weeklyResponse(c, "weekly_agent_mcp_usage", "Agent/MCP usage"),
+);
 
-kpiRoutes.get("/official-apps", async (c) => {
-    const result = await fetchTinybirdByWeek(
-        c.env,
-        "weekly_official_app_usage",
-        parseWeeksBack(c),
-    );
-    if (result.errors.length) {
-        return c.json(
-            { error: "Official app usage unavailable", data: [] },
-            503,
-        );
-    }
-    return c.json({ data: result.data });
-});
+kpiRoutes.get("/official-apps", (c) =>
+    weeklyResponse(c, "weekly_official_app_usage", "Official app usage"),
+);
 
 // Tinybird: Retention — multi-week cohort query, cannot split by week
 kpiRoutes.get("/retention", async (c) => {
@@ -321,14 +281,9 @@ kpiRoutes.get("/retention", async (c) => {
 });
 
 // Tinybird: Health stats — fetched week-by-week to avoid 10s timeout
-kpiRoutes.get("/health", async (c) => {
-    const result = await fetchTinybirdByWeek(
-        c.env,
-        "weekly_health_stats",
-        parseWeeksBack(c),
-    );
-    return c.json({ data: result.data });
-});
+kpiRoutes.get("/health", (c) =>
+    weeklyResponse(c, "weekly_health_stats", "Health stats"),
+);
 
 // Helper: Get Monday of the week for a date (ISO week starts on Monday)
 function getWeekStart(date: Date): string {
@@ -401,14 +356,9 @@ kpiRoutes.get("/revenue/daily", async (c) => {
 });
 
 // Tinybird: B2B/B2C User Segments — fetched week-by-week to avoid 10s timeout
-kpiRoutes.get("/user-segments", async (c) => {
-    const result = await fetchTinybirdByWeek(
-        c.env,
-        "weekly_user_segment",
-        parseWeeksBack(c),
-    );
-    return c.json({ data: result.data });
-});
+kpiRoutes.get("/user-segments", (c) =>
+    weeklyResponse(c, "weekly_user_segment", "User segments"),
+);
 
 async function fetchPublicGithub(url: string): Promise<Response> {
     // Public kpi-data snapshots. Only successes are cached, so a file that is

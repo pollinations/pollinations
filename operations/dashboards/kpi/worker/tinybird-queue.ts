@@ -4,7 +4,7 @@ type Row = Record<string, string | number | boolean | null>;
 type CachedResult = { data: Row[]; fetchedAt: number };
 export type TinybirdResult =
     | (CachedResult & { reused: boolean })
-    | { status: number; error: string };
+    | { status: number; error: string; requestId?: string };
 
 export function createTinybirdQueue(
     env: Pick<Env["Bindings"], "TINYBIRD_INGEST_URL" | "TINYBIRD_READ_TOKEN">,
@@ -29,10 +29,16 @@ export function createTinybirdQueue(
                 signal: controller.signal,
             });
             if (!res.ok) {
-                const detail = (await res.text()).slice(0, 300);
+                // Keep recognizable reasons without forwarding arbitrary SQL or credentials.
+                const body = await res.text();
+                const reason = body.match(
+                    /too many (?:requests|simultaneous queries|concurrent queries)|(?:rate|memory|v?cpu|concurrency|time) limit(?: exceeded| reached)?|timeout exceeded|permission denied|unauthorized|forbidden|not found/i,
+                )?.[0];
+                const id = res.headers.get("X-Request-ID");
                 return {
                     status: res.status,
-                    error: `Tinybird ${res.status}: ${detail}`,
+                    error: reason ?? `Tinybird HTTP ${res.status}`,
+                    requestId: id && /^[\w-]{1,80}$/.test(id) ? id : undefined,
                 };
             }
             const { data } = (await res.json()) as { data: Row[] };

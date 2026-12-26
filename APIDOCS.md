@@ -642,7 +642,7 @@ curl -X POST "https://gen.pollinations.ai/v1/messages" \
 Generate text responses using AI models. Fully compatible with the OpenAI Chat Completions API. Use an OpenAI SDK by pointing it to `https://gen.pollinations.ai/v1`.
 
 Supports streaming, function calling, vision (image input), structured outputs, and reasoning/thinking modes depending on the model.
-JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf). For requests over 16 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Stored media are unlisted but publicly readable for provider access; retention is 30 days.
+JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf). For requests over 16 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Temporary Media links are unlisted and readable by anyone with the URL. Inputs are scheduled for deletion after two days.
 
 Successful text JSON responses contain usage. Text streams contain a usage chunk before `[DONE]`; missing text-provider usage fails the response.
 
@@ -840,11 +840,12 @@ curl -X POST "https://gen.pollinations.ai/v1/systemone" \
 #### `POST` `/v1/responses` — Create Response
 
 Generate a stateless OpenAI-compatible Response through a model that advertises `/v1/responses` in `supported_endpoints`.
-JSON request bodies may be up to 32 MiB, including inline images.
+JSON bodies up to 32 MiB are accepted inline. Authenticated requests with Content-Length may reach 100 MiB when inline media can be replaced with URLs. Above 32 MiB, each encoded item is limited to 20 MiB and the remaining JSON to 16 MiB. Supported fields are `input_image.image_url`, `input_video.video_url` where supported, and PDF `input_file.file_url` or `input_file.file_data` (data URI or raw base64 with a .pdf filename). Model and provider limits still apply. Routes requiring inline conversion accept up to 20 MiB of decoded media in total. Image conversion defaults to eight images unless the model declares its own limit.
+Temporary Media links are unlisted and readable by anyone with the URL. Inputs are excluded from your library and scheduled for deletion after two days.
 
 Built-in models use their configured Responses URL. Community text models and endpoint agents registered with the Responses API use their selected URL for both Responses and adapted Chat requests. Managed prompt agents serialize Responses JSON and SSE around their configured prompt and MCP tool loop. Every other text model, including community models registered with Chat Completions, runs through the Chat Completions pipeline with the same billing, key permissions, safety, rate limits, caching and fallback; `max_tool_calls`, automatic `truncation`, `top_logprobs` and hosted tools return 400 on these models.
 
-OpenAI prompt_cache_options and prompt_cache_breakpoint controls pass through direct Responses requests and Chat requests adapted to Responses. Managed prompt agents preserve caller breakpoints or apply an explicit breakpoint after their configured static prompt.
+OpenAI prompt_cache_options and prompt_cache_breakpoint controls pass through direct Responses requests and Chat requests adapted to Responses. Omit the cache TTL or set it to 30m. Managed prompt agents preserve caller breakpoints or apply an explicit breakpoint after their configured static prompt.
 
 Response storage, previous response IDs, conversations, background execution, and item references are not supported; encrypted reasoning items may be replayed in input. Prompt and code agents execute their own tools on the server and return caller-supplied function calls for the client to execute. Replay output items with matching function_call_output results to continue. Completed MCP pairs are history, not client tool requests. Caller tool names must not start with mcp__; tool_choice supports only auto.
 
@@ -3589,7 +3590,7 @@ curl -X POST "https://media.pollinations.ai/upload" \
 
 **Custom IDs.** Add `id` to a multipart or base64 JSON upload (for example, `-F id=cover.png` or `"id": "cover.png"`). IDs are case-sensitive, start with a letter or digit, and contain up to 128 letters, digits, dots, underscores, or hyphens. A user-owned API key is required. The returned id includes an opaque account prefix; use the returned URL for retrieval. The same ID works independently for different accounts. Existing files or gallery entries return `409` without replacement, including on retries.
 
-**Uploaded inputs.** Files uploaded to `POST /v1/images/edits` as multipart `image` fields or as base64 data URIs in JSON bodies over 1 MiB, and inline media in chat requests over 32 MiB, are stored before generation at an unlisted public URL, only for the request to read. They are deleted about two days after the latest upload of the same file; deletion usually follows within another day but can take longer. They are not listed in `GET /media/mine` and cannot be extended. A provider that reads an input after it is deleted fails the generation; that failure is charged only if the provider reports charging for it.
+**Uploaded inputs.** Files uploaded to `POST /v1/images/edits` as multipart `image` fields or as base64 data URIs in JSON bodies over 1 MiB, and eligible inline media in Chat requests over 16 MiB and Responses requests over 32 MiB with Content-Length, are stored before generation at an unlisted public URL, only for the request to read. They are deleted about two days after the latest upload of the same file; deletion usually follows within another day but can take longer. They are not listed in `GET /media/mine` and cannot be extended. A provider that reads an input after it is deleted fails the generation; that failure is charged only if the provider reports charging for it.
 
 **Privacy.** Add `safe=privacy` (or the `Pollinations-Safe: privacy` header; `safe=true` includes privacy) to strip image metadata such as GPS location, camera details and embedded text before the file is stored. Orientation and colour profile are kept. Images up to 32 MiB are supported; larger images return `413` and unreadable images return `400`. The response carries `X-Safety-Applied: privacy` when metadata was stripped. This has no safety fee. Without it, files are stored byte for byte.
 
@@ -4935,6 +4936,7 @@ Returns your request history with per-request details: model used, token counts,
 | `usage[].output_video_seconds` * | `number` | Duration of output video in seconds |
 | `usage[].cost_usd` * | `number` | Cost in USD for this request |
 | `usage[].response_time_ms` * | `any` | Response time in milliseconds |
+| `usage[].input_video_tokens` * | `integer` | Provider-reported video input tokens. Zero when unavailable, including for older records. |
 | `count` * | `number` | Number of records returned |
 
 <sub>`*` = required field</sub>
@@ -5380,6 +5382,7 @@ Returns usage history for the API key used in the request. No scope required —
 | `usage[].output_video_seconds` * | `number` | Duration of output video in seconds |
 | `usage[].cost_usd` * | `number` | Cost in USD for this request |
 | `usage[].response_time_ms` * | `any` | Response time in milliseconds |
+| `usage[].input_video_tokens` * | `integer` | Provider-reported video input tokens. Zero when unavailable, including for older records. |
 | `count` * | `number` | Number of records returned |
 
 <sub>`*` = required field</sub>

@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [💬 The Five Chairs](https://dolfijn004.github.io/the-five-chairs) | Ask a real-life question: four distinct voices answer in parallel, then a Chair turns their disagreement into one practical plan. Runs in your browser on Pollinations; your own quest credit pays. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [🖼️ StrokeLab](https://suraj7450.github.io/strokelab) | Watch AI paint a canvas stroke by stroke. Choose a scene and style, then pause, scrub, replay or export the artwork. Uses Pollinations Pay and a Quest-eligible model. | [@Suraj7450](https://github.com/Suraj7450) |
 | [🎮 Vector Vials](https://vector-vials.pollinations.app) | Vector Vials is a daily word-alchemy game: Pollinations embeddings turn A − B + C into a target vector, and you brew words to match its cosine score. Sign in and pay from your own balance. | [@giel-arch](https://github.com/giel-arch) |
 | [📚 Factline](https://dolfijn004.github.io/factline) | Factline checks claims in videos, podcasts and transcripts. Pollinations transcribes, searches the web and returns every verdict with real sources. Users sign in and pay from their own balance. | [@Dolfijn004](https://github.com/Dolfijn004) |
@@ -31,7 +32,6 @@
 | [🎮 One Cable Car](https://patbing.github.io/one-cable-car) | Write one rule for a mountain village. Eight AI residents plan a day around it, one four-seat cable car joins the two halves, and code counts who lost out. Runs on Pollinations; quest credit works. | [@patbing](https://github.com/patbing) |
 | [🖼️ Drape](https://dolfijn004.github.io/drape) | A Chromium extension and web demo that show a product photo on your own photo with Pollinations image editing. Sign in with Pollinations Pay; $0.005 per try-on on quest credit. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [💬 Later You](https://patbing.github.io/later-you) | Ask a real question. You tomorrow, in a year, in ten years and at eighty answer in turn, out loud, and pick up what the last one said. Runs on Pollinations text and speech; quest credit works. | [@patbing](https://github.com/patbing) |
-| [🎮 Amended](https://patbing.github.io/amended) | Keep the letter of a rule while dodging its point. An AI judge rules and says why, and every loophole you find is closed with a new clause. Runs on Pollinations text models; quest credit works. | [@patbing](https://github.com/patbing) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

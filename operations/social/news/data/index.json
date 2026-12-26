@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-25T06:07:36.376428+00:00",
+  "generated_at": "2026-12-26T06:08:33.032989+00:00",
   "models": [
     {
       "id": "2026-11-26:openai/gpt-oss-20b",
@@ -6577,6 +6577,118 @@
           }
         }
       }
+    },
+    {
+      "id": "2026-12-25:deepseek/deepseek-v4.1-flash-1017",
+      "model_id": "deepseek/deepseek-v4.1-flash-1017",
+      "title": "DeepSeek V4.1 Flash 1017",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-25",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000015",
+            "promptCachedTokens": "0.000000003",
+            "promptImageTokens": "0.00000015",
+            "completionTextTokens": "0.0000006"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000225",
+            "promptCachedTokens": "0.0000000045",
+            "promptImageTokens": "0.000000225",
+            "completionTextTokens": "0.0000009"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-25:openai/gpt-6.3-astra",
+      "model_id": "openai/gpt-6.3-astra",
+      "title": "GPT-6.3 Astra",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-25",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 10,
+          "after": 50
+        }
+      }
+    },
+    {
+      "id": "2026-12-25:google/gemma-4-31b-it",
+      "model_id": "google/gemma-4-31b-it",
+      "title": "Gemma 4 31B",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-25",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000001477",
+            "promptCachedTokens": "0.0000001477",
+            "promptImageTokens": "0.0000001477",
+            "completionTextTokens": "0.000000422"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000009",
+            "promptCachedTokens": "0.00000005",
+            "promptImageTokens": "0.00000009",
+            "completionTextTokens": "0.00000034"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-25:moonshotai/kimi-k3.1-pro-highspeed",
+      "model_id": "moonshotai/kimi-k3.1-pro-highspeed",
+      "title": "Kimi K3.1 Pro Highspeed",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-25",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000025",
+            "promptCachedTokens": "0.00000025",
+            "promptCacheWriteTokens": "0.0000025",
+            "completionTextTokens": "0.0000125"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000375",
+            "promptCachedTokens": "0.000000375",
+            "promptCacheWriteTokens": "0.00000375",
+            "completionTextTokens": "0.00001875"
+          }
+        }
+      }
     }
   ],
   "api": [
@@ -7119,6 +7231,26 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-25",
+      "emoji": "🔗",
+      "title": "Share unlisted community models",
+      "text": "Create an unlisted community model or agent and share its `community/owner/name` ID. It stays out of public lists and needs no publisher approval, but anyone with the ID can call it. IDs are easy to guess, so keep confidential prompts and metered upstreams private.",
+      "prs": [
+        23284
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-25",
+      "emoji": "🎨",
+      "title": "More images for Astra",
+      "text": "GPT-6.3 Astra's image limit rose from 10 to 50. In long `/v1/responses` conversations, older images can be omitted when the model's limit is reached; a new turn over the limit still returns HTTP 400. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        24203
+      ],
+      "kind": "api"
+    },
     {
       "date": "2026-12-24",
       "emoji": "🎨",

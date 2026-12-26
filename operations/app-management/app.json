@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "BridgeWords",
+    "url": "https://suraj7450.github.io/bridgewords",
+    "description": "Find a word connecting two distant ideas. Pollinations embeddings score both affinities; play five rounds with authored practice scores or live Quest-eligible generation.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "Suraj7450",
+    "githubUserId": "110301452",
+    "repositoryUrl": "https://github.com/Suraj7450/bridgewords",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24024",
+    "approvedDate": "2026-12-26",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/8967a388-6415-4857-9ea2-e33116967cc4"
+  },
+  {
     "emoji": "📚",
     "name": "Inside Things",
     "url": "https://30behesht.github.io/inside-things",

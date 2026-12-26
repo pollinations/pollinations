@@ -28,6 +28,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, inject } from "vitest";
 import worker from "../src/index.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
+import { contentSafetyResponse } from "./image/mockImageProviderFetch.ts";
 
 const snapshotServerUrl = inject("snapshotServerUrl");
 const png1x1Base64 =
@@ -263,10 +264,14 @@ function createGenerationMocks() {
     };
     const gptImageState: {
         azureStatus: number;
+        azureRequests: number;
+        safetyStatus: number;
         openAIRequests: Record<string, unknown>[];
         imageHostRequests: number;
     } = {
         azureStatus: 429,
+        azureRequests: 0,
+        safetyStatus: 200,
         openAIRequests: [],
         imageHostRequests: 0,
     };
@@ -446,32 +451,44 @@ function createGenerationMocks() {
                     gptImageState.imageHostRequests++;
                     return new Response("not found", { status: 404 });
                 },
-                "content-safety.test": async () =>
-                    Response.json({ categoriesAnalysis: [] }),
+                "myceli-prod-eastus.cognitiveservices.azure.com": async () =>
+                    gptImageState.safetyStatus === 200
+                        ? contentSafetyResponse()
+                        : new Response(null, {
+                              status: gptImageState.safetyStatus,
+                          }),
                 "gptimagemain1-resource.cognitiveservices.azure.com":
-                    async () => Response.json({ categoriesAnalysis: [] }),
+                    async () => contentSafetyResponse(),
                 "myceli-prod-img-2-swedencentral.cognitiveservices.azure.com":
-                    async () =>
-                        Response.json(
+                    async () => {
+                        gptImageState.azureRequests++;
+                        return Response.json(
                             { error: { code: "RateLimitReached" } },
                             { status: gptImageState.azureStatus },
-                        ),
+                        );
+                    },
                 "myceli-prod-img-2-eastus2.cognitiveservices.azure.com":
-                    async () =>
-                        Response.json(
+                    async () => {
+                        gptImageState.azureRequests++;
+                        return Response.json(
                             { error: { code: "RateLimitReached" } },
                             { status: gptImageState.azureStatus },
-                        ),
-                "westus3.api.cognitive.microsoft.com": async () =>
-                    Response.json(
+                        );
+                    },
+                "westus3.api.cognitive.microsoft.com": async () => {
+                    gptImageState.azureRequests++;
+                    return Response.json(
                         { error: { code: "RateLimitReached" } },
                         { status: gptImageState.azureStatus },
-                    ),
-                "polandcentral.api.cognitive.microsoft.com": async () =>
-                    Response.json(
+                    );
+                },
+                "polandcentral.api.cognitive.microsoft.com": async () => {
+                    gptImageState.azureRequests++;
+                    return Response.json(
                         { error: { code: "RateLimitReached" } },
                         { status: gptImageState.azureStatus },
-                    ),
+                    );
+                },
                 "api.openai.com": async (request) => {
                     gptImageState.openAIRequests.push(
                         request.headers
@@ -498,6 +515,8 @@ function createGenerationMocks() {
             },
             reset: () => {
                 gptImageState.azureStatus = 429;
+                gptImageState.azureRequests = 0;
+                gptImageState.safetyStatus = 200;
                 gptImageState.openAIRequests = [];
                 gptImageState.imageHostRequests = 0;
             },
@@ -4461,6 +4480,37 @@ test.for([429, 404, 403, 500, 524])(
             isFinal: true,
             isBilledUsage: true,
         });
+    },
+);
+
+// The first has a backup provider, the second names another model to try.
+test.for(["gpt-image-2", "gpt-image-2,pruna"])(
+    "%s generates nothing while the safety check is down",
+    async (model, { mocks }) => {
+        await mocks.enable("tinybird", "gptImage", "deepInfra");
+        mocks.gptImage.state.safetyStatus = 503;
+        const { key } = await createTestApiKey({ user: { packBalance: 100 } });
+
+        const { response, wait } = await fetchWorker(
+            `/image/safety-outage-${crypto.randomUUID()}?model=${model}&quality=low`,
+            { headers: { authorization: `Bearer ${key}` } },
+        );
+
+        expect(response.status).toBe(503);
+        expect(await response.json()).toMatchObject({
+            error: { code: "safety_check_unavailable" },
+        });
+        await wait();
+        expect(mocks.gptImage.state.azureRequests).toBe(0);
+        expect(mocks.gptImage.state.openAIRequests).toHaveLength(0);
+        expect(mocks.deepInfra.state.requests).toHaveLength(0);
+        expect(mocks.tinybird.state.events).toEqual([
+            expect.objectContaining({
+                responseStatus: 503,
+                isFinal: true,
+                isBilledUsage: false,
+            }),
+        ]);
     },
 );
 

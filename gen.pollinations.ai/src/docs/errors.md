@@ -28,8 +28,9 @@ Pollinations HTTP errors usually include a status and a machine-readable `error.
 
 Some failures replace the generic code with a more specific one, such as the
 budget codes below, `unsupported_parameter` and `content_blocked` (a safety check blocked the prompt) on `400`,
-`community_model_rate_limit` and `CONCURRENCY_LIMIT` on `429`, and
-`content_policy_violation` on `422`.
+`community_model_rate_limit` and `CONCURRENCY_LIMIT` on `429`,
+`content_policy_violation` on `422`, and `safety_check_unavailable` (an image
+model's safety check could not run, so nothing was generated; retry later) on `503`.
 
 A `429 community_model_rate_limit` can indicate a model-specific rate or a shared free-model limit. Zero-price models share 20 requests per minute and 2,000 requests per rolling 24 hours per account. This includes paid-only models and excludes agents. Check the message for the limit reached and wait the number of seconds in `Retry-After` before retrying. If you reach the rolling 24-hour limit, you can switch to a [priced model](https://enter.pollinations.ai/models) your balance covers.
 
@@ -73,7 +74,7 @@ This applies to cache-backed, non-streaming text, embedding, image, video, 3D, a
 Set `model` to a comma-separated list of up to four models of the same category. They are tried in order until one answers, and the `x-model-used` response header names that model. Each model has its own price. Earlier failed attempts are free; only the last model tried can be charged. Repeat a model (`a,a`) to retry it.
 
 - **Next model:** the provider fails (5xx, 401, 402, 403, 404, 408, 429, network error or timeout), your balance, key budget, concurrency limit or the model's Pollinations rate limit doesn't allow it, or your key may not use it.
-- **Stop:** the provider rejects the input (other 4xx, such as `400` or `422`, or content policy), the settings don't fit the model (for example image size or voice), or output has started streaming. The last model's error is returned. When no model could run, the first refusal among the models your key may use is returned, such as `402` or `429`; `403` when your key may use none of them.
+- **Stop:** the provider rejects the input (other 4xx, such as `400` or `422`, or content policy), an image safety check is unavailable (`503 safety_check_unavailable`), the settings don't fit the model (for example image size or voice), or output has started streaming. The last model's error is returned. When no model could run, the first refusal among the models your key may use is returned, such as `402` or `429`; `403` when your key may use none of them.
 
 More than four models, an unknown model, mixed categories or a model that doesn't support the endpoint return `400`. A list replaces each model's own backup providers. Realtime accepts one model only. List responses are cached only for the same key or user.
 

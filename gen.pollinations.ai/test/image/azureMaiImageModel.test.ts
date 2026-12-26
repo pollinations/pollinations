@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isRetryableFallbackError } from "../../src/fallback.ts";
 import type { AuthResult } from "../../src/image/createAndReturnImages.ts";
 import { syncImageEnv } from "../../src/image/env.ts";
 import { callAzureMaiImage } from "../../src/image/models/azureMaiImageModel.ts";
@@ -7,8 +8,12 @@ import {
     analyzeImageSafety,
     analyzeTextSafety,
 } from "../../src/image/utils/azureContentSafety.ts";
+import { setImagesBinding } from "../../src/image/utils/imageTransform.ts";
 
-import { mockImageProviderFetch } from "./mockImageProviderFetch.ts";
+import {
+    contentSafetyResponse,
+    mockImageProviderFetch,
+} from "./mockImageProviderFetch.ts";
 
 const GENERATIONS_ENDPOINT =
     "https://myceli-prod-eastus.services.ai.azure.com/mai/v1/images/generations";
@@ -57,24 +62,210 @@ beforeEach(() => {
 afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    setImagesBinding(undefined);
 });
 
-it("keeps Azure safety failure bodies and exceptions out of logs", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    vi.spyOn(globalThis, "fetch")
-        .mockResolvedValueOnce(new Response("private-marker", { status: 503 }))
-        .mockRejectedValueOnce(new Error("private-marker"));
+describe("Azure Content Safety", () => {
+    const unavailable = {
+        status: 503,
+        errorCode: "safety_check_unavailable",
+    };
 
-    await expect(analyzeTextSafety("private-marker")).resolves.toMatchObject({
-        safe: true,
+    it("refuses after one retry and keeps failure details out of logs", async () => {
+        const log = vi
+            .spyOn(console, "error")
+            .mockImplementation(() => undefined);
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementationOnce(
+                async () => new Response("private-marker", { status: 503 }),
+            )
+            .mockRejectedValue(new Error("private-marker"));
+
+        const error = await analyzeTextSafety("private-marker").catch(
+            (error) => error,
+        );
+        expect(error).toMatchObject(unavailable);
+        // Backup routes may not run this check, so none is tried.
+        expect(isRetryableFallbackError(error)).toBe(false);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+
+        await expect(
+            analyzeImageSafety(Buffer.from("private-marker")),
+        ).rejects.toMatchObject(unavailable);
+        expect(fetchMock).toHaveBeenCalledTimes(4);
+        expect(log.mock.calls.flat().map(String).join(" ")).not.toContain(
+            "private-marker",
+        );
     });
-    await expect(analyzeImageSafety("private-marker")).resolves.toMatchObject({
-        safe: true,
+
+    it("uses the retry's answer", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(new Response(null, { status: 429 }))
+            .mockResolvedValueOnce(contentSafetyResponse({ Hate: 6 }));
+        await expect(analyzeTextSafety("test")).resolves.toMatchObject({
+            safe: false,
+        });
     });
-    expect(log).toHaveBeenCalledTimes(2);
-    expect(log.mock.calls.flat().map(String).join(" ")).not.toContain(
-        "private-marker",
+
+    it.each([
+        {},
+        { categoriesAnalysis: [] },
+        { categoriesAnalysis: [{ category: "Hate", severity: 0 }] },
+        {
+            categoriesAnalysis: ["Hate", "SelfHarm", "Sexual", "Violence"].map(
+                (category) => ({ category }),
+            ),
+        },
+        ...[-1, 3, 8, "0", null].map((severity) => ({
+            categoriesAnalysis: ["Hate", "SelfHarm", "Sexual", "Violence"].map(
+                (category) => ({ category, severity }),
+            ),
+        })),
+    ])(
+        "refuses a successful answer without a valid verdict: %j",
+        async (body) => {
+            vi.spyOn(console, "error").mockImplementation(() => undefined);
+            const fetchMock = vi
+                .spyOn(globalThis, "fetch")
+                .mockImplementation(async () => Response.json(body));
+            await expect(analyzeTextSafety("test")).rejects.toMatchObject(
+                unavailable,
+            );
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+        },
     );
+
+    it("refuses text Azure rejects, but skips a blank prompt", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(new Response(null, { status: 400 }));
+        await expect(analyzeTextSafety("test")).rejects.toMatchObject(
+            unavailable,
+        );
+        expect(fetchMock).toHaveBeenCalledOnce();
+        await expect(analyzeTextSafety(" \n")).resolves.toMatchObject({
+            safe: true,
+        });
+        expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    describe("an image Azure rejects", () => {
+        function mockImages(output: () => Promise<unknown>) {
+            const transform = vi.fn().mockReturnValue({ output });
+            setImagesBinding({
+                input: () => ({ transform }),
+            } as unknown as ImagesBinding);
+            return transform;
+        }
+        const resized = async () => ({
+            response: () => new Response("resized copy"),
+        });
+
+        it("is checked as a resized copy", async () => {
+            vi.spyOn(console, "error").mockImplementation(() => undefined);
+            const transform = mockImages(resized);
+            const sent: string[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (_url, init) => {
+                    const { image } = JSON.parse(String(init?.body));
+                    sent.push(Buffer.from(image.content, "base64").toString());
+                    return sent.length === 1
+                        ? new Response(null, { status: 400 })
+                        : contentSafetyResponse({ Sexual: 6 });
+                },
+            );
+            await expect(
+                analyzeImageSafety(Buffer.from("too large")),
+            ).resolves.toMatchObject({ safe: false });
+            expect(sent).toEqual(["too large", "resized copy"]);
+            expect(transform).toHaveBeenCalledWith({
+                width: 1536,
+                height: 1536,
+                fit: "pad",
+            });
+        });
+
+        it("is refused when the copy is rejected too", async () => {
+            vi.spyOn(console, "error").mockImplementation(() => undefined);
+            mockImages(resized);
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async () => new Response(null, { status: 413 }),
+            );
+            await expect(
+                analyzeImageSafety(Buffer.from("image")),
+            ).rejects.toMatchObject(unavailable);
+        });
+
+        it("is the caller's error when it cannot be read", async () => {
+            vi.spyOn(console, "error").mockImplementation(() => undefined);
+            mockImages(() =>
+                Promise.reject(
+                    Object.assign(new Error("not an image"), { code: 9412 }),
+                ),
+            );
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async () => new Response(null, { status: 400 }),
+            );
+            const error = await analyzeImageSafety(Buffer.from("text")).catch(
+                (error) => error,
+            );
+            expect(error).toMatchObject({
+                status: 400,
+                errorCode: "unsupported_image_media_type",
+            });
+            expect(isRetryableFallbackError(error)).toBe(false);
+        });
+
+        it.each([undefined, 9522, 9523])(
+            "is refused as unavailable when resizing fails with code %s",
+            async (code) => {
+                vi.spyOn(console, "error").mockImplementation(() => undefined);
+                mockImages(() =>
+                    Promise.reject(Object.assign(new Error("down"), { code })),
+                );
+                vi.spyOn(globalThis, "fetch").mockImplementation(
+                    async () => new Response(null, { status: 400 }),
+                );
+                await expect(
+                    analyzeImageSafety(Buffer.from("image")),
+                ).rejects.toMatchObject(unavailable);
+            },
+        );
+    });
+
+    it("splits only prompts over Azure's limit, with an overlap", async () => {
+        const sent: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+            const { text } = JSON.parse(String(init?.body));
+            sent.push(text);
+            return contentSafetyResponse({
+                Violence: text.includes("unsafe words") ? 6 : 0,
+            });
+        });
+
+        // Azure counts code points, so an emoji is one character.
+        const atLimit = "😀".repeat(10_000);
+        await expect(analyzeTextSafety(atLimit)).resolves.toMatchObject({
+            safe: true,
+        });
+        expect(sent).toEqual([atLimit]);
+
+        // Without the overlap, the wording would be cut at the 10,000 limit.
+        sent.length = 0;
+        const prompt = `${"😀".repeat(9_994)}unsafe words${"😀".repeat(9_000)}`;
+        await expect(analyzeTextSafety(prompt)).resolves.toMatchObject({
+            safe: false,
+        });
+        const characters = Array.from(prompt);
+        expect(sent).toEqual([
+            characters.slice(0, 10_000).join(""),
+            characters.slice(9_000, 19_000).join(""),
+            characters.slice(18_000).join(""),
+        ]);
+    });
 });
 
 describe("callAzureMaiImage", () => {

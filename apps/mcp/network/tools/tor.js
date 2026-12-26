@@ -34,7 +34,7 @@ async function lookup({ search, limit = 5 }) {
         return {
             search: search ?? null,
             limit,
-            total: data.relays_truncated ?? data.relays.length,
+            total: data.relays.length + (data.relays_truncated ?? 0),
             published: data.relays_published ?? null,
             relays: data.relays.map((relay) => ({
                 nickname: relay.n ?? null,

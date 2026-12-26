@@ -11,7 +11,6 @@ import {
     createBedrockResponsesConfig,
     createDeepInfraModelConfig,
     createFireworksModelConfig,
-    createInceptionModelConfig,
     createInferencePortModelConfig,
     createMistralModelConfig,
     createNovitaModelConfig,
@@ -1314,10 +1313,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             "deepseek/deepseek-v4.1-flash-1214",
             "cloudflare",
         ),
-
-    // -- Inception Labs -----------------------------------------------------
-    "inception/mercury-2": () => createInceptionModelConfig("mercury-2"),
-    "inception/mercury-3": () => createInceptionModelConfig("mercury-3"),
 
     // -- Fireworks AI (DeepSeek V4.1 Flash 1017) -----------------------------
     "accounts/fireworks/models/deepseek-v4p1-flash-1017": () =>

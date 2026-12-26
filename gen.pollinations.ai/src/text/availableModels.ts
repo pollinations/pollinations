@@ -46,12 +46,6 @@ const grok46Transform = pipe(
     omitParameters("stop"),
 );
 const kimiK26Effort = remapReasoningEffort({ xhigh: "max" });
-const inceptionEffort = remapReasoningEffort({
-    none: "instant",
-    minimal: "instant",
-    xhigh: "high",
-    max: "high",
-});
 // The OpenRouter-style reasoning object, for providers that read only
 // reasoning_effort.
 const reasoningAsEffort: TransformFn = (messages, options) => {
@@ -70,7 +64,6 @@ const reasoningAsEffort: TransformFn = (messages, options) => {
         },
     };
 };
-const inceptionReasoning = pipe(reasoningAsEffort, inceptionEffort);
 // Reasoning switched on without a level means medium, as on OpenRouter.
 // DeepInfra's Gemma reasons only when given an effort.
 const gemmaReasoning: TransformFn = (messages, options) => {
@@ -680,16 +673,6 @@ const models: ModelDefinition[] = [
         transform: omitOpenAISampling,
         reasoningEffortMap: minimalToLow,
         useResponsesApi: true,
-    },
-    {
-        name: "inception/mercury-2",
-        config: portkeyConfig["inception/mercury-2"],
-        transform: pipe(omitParameters("stop"), inceptionReasoning),
-    },
-    {
-        name: "inception/mercury-3",
-        config: portkeyConfig["inception/mercury-3"],
-        transform: inceptionReasoning,
     },
     {
         name: "cohere/command-a-plus",

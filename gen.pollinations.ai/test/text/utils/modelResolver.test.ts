@@ -1132,22 +1132,6 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it.each([
-        ["inception/mercury-2", "mercury-2"],
-        ["mercury-2", "mercury-2"],
-        ["inception", "mercury-2"],
-        ["inception-mercury", "mercury-2"],
-        ["mercury", "mercury-2"],
-        ["inception/mercury-3", "mercury-3"],
-    ])("routes %s directly to Inception", (model, upstream) => {
-        const result = resolveModelConfig(messages, { model });
-        expect(result.options.model).toBe(upstream);
-        expect(result.options.modelConfig?.directEndpoint).toBe(
-            "https://api.inceptionlabs.ai/v1/chat/completions",
-        );
-        expect(result.options.provider).toBeUndefined();
-    });
-
     it("routes Kimi K3.1 Pro Highspeed to the second Fireworks account's Ultra-fast router, then Vercel", () => {
         vi.stubEnv("FIREWORKS_NEO_API_KEY", "first-account");
         vi.stubEnv("FIREWORKS_API_KEY_2", "second-account");
@@ -1180,12 +1164,19 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("rejects retired Mercury 2.5 Preview", () => {
-        expect(() =>
-            resolveModelConfig(messages, {
-                model: "inception/mercury-2.5-preview",
-            }),
-        ).toThrow("Model configuration not found");
+    it.each([
+        "inception/mercury-2",
+        "inception/mercury-2.5-preview",
+        "inception/mercury-3",
+        "mercury-2",
+        "inception",
+        "inception-mercury",
+        "mercury",
+    ])("rejects retired Mercury model %s", (model) => {
+        expect(() => resolveModelName(model)).toThrow(
+            `Invalid model or alias: "${model}"`,
+        );
+        expect(findModelByName(model)).toBeNull();
     });
 
     it.each([

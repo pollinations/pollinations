@@ -15,6 +15,7 @@ import {
     HOLD_TTL_SECONDS,
     raiseWalletHold,
 } from "@shared/billing/wallet-holds.ts";
+import { noteDisconnect } from "@shared/caller-disconnect.ts";
 import {
     bytesToHex,
     getRealClientIp,
@@ -22,7 +23,7 @@ import {
     stripIPv4MappedPrefix,
     truncateIpToSubnet,
 } from "@shared/client-ip.ts";
-import { withoutD1Retry } from "@shared/d1-calls.ts";
+import { withD1DisconnectDeadline, withoutD1Retry } from "@shared/d1-calls.ts";
 import {
     ensureUpstreamOk,
     UpstreamError,
@@ -1120,8 +1121,14 @@ function scheduleRealtimeSettlement(
     if (tracking.settled || tracking.settlementInFlight) return;
     const log = c.get("log").getChild("realtime");
     tracking.settlementInFlight = true;
+    // Socket callbacks can run outside the upgrade request's async context.
+    // Both attempts must use the original disconnect time.
+    const settle = () =>
+        withD1DisconnectDeadline(c.req.raw, () =>
+            settleRealtimeSession(c, tracking),
+        );
     c.executionCtx.waitUntil(
-        settleRealtimeSession(c, tracking)
+        settle()
             .catch(() => {
                 log.error("Realtime session billing failed");
                 if (
@@ -1131,7 +1138,7 @@ function scheduleRealtimeSettlement(
                 ) {
                     return;
                 }
-                return settleRealtimeSession(c, tracking).catch(() => {
+                return settle().catch(() => {
                     log.error("Realtime session billing retry failed");
                 });
             })
@@ -1222,6 +1229,9 @@ function proxyRealtimeWebSockets(
     const endClient = (code?: number, reason?: string) => {
         if (clientGone) return;
         clientGone = true;
+        // Start the D1 deadline before draining upstream usage. Closing a
+        // WebSocket need not abort the original upgrade request.
+        noteDisconnect(c.req.raw.signal);
         const end = () => {
             closeSocket(upstream, code, reason);
             settle();
@@ -1655,11 +1665,13 @@ function proxyScribeOpenAIRealtime(
     });
     downstream.addEventListener("close", (event) => {
         closed = true;
+        noteDisconnect(c.req.raw.signal);
         if (upstream) closeSocket(upstream, event.code, event.reason);
         scheduleRealtimeSettlement(c, tracking);
     });
     downstream.addEventListener("error", () => {
         closed = true;
+        noteDisconnect(c.req.raw.signal);
         if (upstream) closeSocket(upstream, 1011, "Realtime proxy error");
         scheduleRealtimeSettlement(c, tracking);
     });

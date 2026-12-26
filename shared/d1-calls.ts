@@ -192,6 +192,9 @@ const RETRY_DELAYS_MS = [
     [6500, 8500],
 ] as const;
 
+const retryWait = ([min, max]: readonly [number, number]) =>
+    min + Math.random() * (max - min);
+
 // Cloudflare stops a request's background work 30 s after its caller
 // disconnects. Retries stop waiting 28 s after, so the writes after them
 // and their telemetry still fit.
@@ -204,7 +207,8 @@ const AFTER_DISCONNECT_MS = 28_000;
  * other deadline after one reads from the same record.
  */
 export function withD1DisconnectDeadline<T>(request: Request, run: () => T): T {
-    watchDisconnect(request.signal);
+    if (disconnectedAt(request.signal) === undefined)
+        watchDisconnect(request.signal);
     return deadline.run(
         () =>
             (disconnectedAt(request.signal) ?? Infinity) + AFTER_DISCONNECT_MS,
@@ -235,13 +239,17 @@ async function timeCall<T>(sql: string, call: () => Promise<T>): Promise<T> {
             const delay = RETRY_DELAYS_MS[attempt];
             if (
                 delay === undefined ||
+                noRetry.getStore() ||
                 !(error instanceof Error) ||
                 !QUEUE_REFUSAL.test(error.message)
             )
                 throw error;
-            const [min, max] = delay;
-            const wait = min + Math.random() * (max - min);
-            if (noRetry.getStore() || Date.now() + wait > doneBy()) throw error;
+            const remaining = doneBy() - Date.now();
+            let wait = retryWait(delay);
+            // Late settlement may still have time for a short final retry.
+            if (attempt > 0 && wait > remaining)
+                wait = retryWait(RETRY_DELAYS_MS[0]);
+            if (wait > remaining) throw error;
             await new Promise((resolve) => setTimeout(resolve, wait));
         }
     }

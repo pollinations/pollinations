@@ -58,7 +58,7 @@ A realtime provider can return its own HTTP status and body when it refuses a We
 
 A provider can reject the output token limit itself, for example a limit below its minimum. Gen does the same before sending on routes with a known minimum. Both return `400 output_token_limit_exceeded` without charge. Increase `max_tokens`, `max_completion_tokens`, or `max_output_tokens`, as appropriate, before retrying.
 
-For `openai/gpt-6.2-sol`, `openai/gpt-6.2-astra`, and `openai/gpt-6.3-astra`, set the limit to at least 16 or omit it. This minimum applies even when you ask for a one-word reply.
+If the error specifies a minimum, set the limit to at least that value or omit it. The minimum applies even when you ask for a one-word reply.
 
 An answer the provider completes is returned as the provider sent it, with its `finish_reason` and usage, and billed from the usage it reports. This includes an answer with no text, for example one that reached its output limit (`finish_reason: "length"`) during reasoning. Such an answer is not retried on a fallback model.
 

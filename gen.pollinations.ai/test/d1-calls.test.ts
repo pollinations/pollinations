@@ -428,6 +428,38 @@ describe("D1 overload retries", () => {
         expect(sent.queries.flat().map((q) => q.sql)).toContain(query);
     });
 
+    it.each([
+        { elapsed: 21_000, expectedAttempts: 3 },
+        { elapsed: 26_800, expectedAttempts: 2 },
+    ])(
+        "uses a short final wait only if it fits after a disconnect ($elapsed ms)",
+        async ({ elapsed, expectedAttempts }) => {
+            vi.spyOn(Math, "random").mockReturnValue(0.5);
+            const { db, attempts } = refusingDb([QUEUE_FULL, OVERLOADED]);
+            const caller = new AbortController();
+            const request = new Request("https://gen.pollinations.ai/", {
+                signal: caller.signal,
+            });
+            const result = onDb(
+                db,
+                () =>
+                    withD1DisconnectDeadline(request, () => {
+                        caller.abort();
+                        vi.setSystemTime(clock + elapsed);
+                        return db
+                            .prepare("UPDATE wallet_hold SET amount = ?")
+                            .bind(1)
+                            .run();
+                    }),
+                env,
+            );
+            if (expectedAttempts === 3)
+                await expect(result).resolves.toBeDefined();
+            else await expect(result).rejects.toThrow("overloaded");
+            expect(attempts).toHaveLength(expectedAttempts);
+        },
+    );
+
     it("gives up after two retries, each counted", async () => {
         const sent = captureIngest();
         const { db, attempts } = refusingDb([

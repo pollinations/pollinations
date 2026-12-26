@@ -67,6 +67,7 @@ for (const modern of [false, true])
             "ip_whois",
             "reverse_dns",
             "subnet_ops",
+            "tor_relays",
         ]);
         // Only the network tools reach the open world; the inspectors are local.
         assert.deepEqual(
@@ -82,6 +83,7 @@ for (const modern of [false, true])
                 "http_probe",
                 "ip_whois",
                 "reverse_dns",
+                "tor_relays",
             ],
         );
         const response = await client.callTool({
@@ -1201,4 +1203,125 @@ test("DNS lookup accepts the root name without accepting empty labels", async (t
         assert.equal(invalid.isError, true);
     }
     assert.equal(stub.mock.callCount(), 1);
+});
+
+test("Tor relays project the Onionoo summary and identify relays by fingerprint", async (t) => {
+    // Verbatim live fixture: GET /summary?limit=2, 2026-11-30.
+    const live = {
+        version: "8.0",
+        relays_published: "2026-11-30 10:00:00",
+        relays: [
+            {
+                n: "BaumiMiddleRelays",
+                f: "00045153816F644E78AD61BD2EDEFC7DA28587A4",
+                a: ["91.66.247.27", "[2a02:810c:82:aa00:be24:11ff:fe7f:e9a3]"],
+                r: false,
+            },
+            {
+                n: "Quintex152",
+                f: "0008D9640FE4947F73E355F67E20C2D290BBC72C",
+                a: ["204.8.96.141", "[2620:7:6003::141]"],
+                r: true,
+            },
+        ],
+        relays_truncated: 10620,
+        bridges_published: "2026-11-30 09:56:34",
+        bridges: [],
+        bridges_truncated: 3469,
+    };
+    let requests = 0;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        requests++;
+        const url = new URL(input);
+        assert.equal(url.hostname, "onionoo.torproject.org");
+        assert.equal(url.pathname, "/summary");
+        assert.equal(
+            new Headers(init.headers).get("user-agent"),
+            "Pollinations-Network/0.1 (hello@pollinations.ai)",
+        );
+        assert.equal(new Headers(init.headers).get("authorization"), null);
+        assert.equal(new Headers(init.headers).get("cookie"), null);
+        assert.ok(init.signal instanceof AbortSignal);
+        if (url.searchParams.get("search") === "Baumi")
+            return Response.json({
+                ...live,
+                relays: [live.relays[0]],
+                relays_truncated: undefined,
+            });
+        return Response.json(live);
+    });
+    const c = await clientFor(t);
+    const read = async (args) => {
+        const result = await c.callTool({
+            name: "tor_relays",
+            arguments: args,
+        });
+        assert.notEqual(result.isError, true, JSON.stringify(result));
+        return JSON.parse(result.content[0].text);
+    };
+    const searched = await read({ search: "Baumi", limit: 2 });
+    assert.deepEqual(searched, {
+        search: "Baumi",
+        limit: 2,
+        total: 1,
+        published: "2026-11-30 10:00:00",
+        relays: [
+            {
+                nickname: "BaumiMiddleRelays",
+                fingerprint: "00045153816F644E78AD61BD2EDEFC7DA28587A4",
+                addresses: [
+                    "91.66.247.27",
+                    "[2a02:810c:82:aa00:be24:11ff:fe7f:e9a3]",
+                ],
+                running: false,
+            },
+        ],
+    });
+    assert.equal(requests, 1);
+    const listed = await read({});
+    assert.equal(listed.search, null);
+    assert.equal(listed.limit, 5);
+    assert.equal(listed.total, 10622); // 2 returned + 10620 truncated
+    assert.equal(listed.relays.length, 2);
+    assert.equal(listed.relays[1].nickname, "Quintex152");
+    assert.equal(listed.relays[1].running, true);
+    assert.equal(requests, 2);
+});
+
+test("Tor relays reject bad inputs before I/O and expose upstream errors without retrying", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(null, {
+                status: 429,
+                headers: { "retry-after": "60" },
+            }),
+    );
+    const c = await clientFor(t);
+    for (const args of [
+        { search: "x".repeat(201) },
+        { search: "Baumi", limit: 11 },
+        { search: "Baumi", limit: 0 },
+    ]) {
+        assert.equal(
+            (await c.callTool({ name: "tor_relays", arguments: args })).isError,
+            true,
+        );
+    }
+    assert.equal(stub.mock.callCount(), 0);
+    const result = await c.callTool({
+        name: "tor_relays",
+        arguments: { search: "Baumi" },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /429.*60/);
+    assert.equal(stub.mock.callCount(), 1);
+    stub.mock.mockImplementation(async () => Response.json({ version: "8.0" }));
+    const malformed = await c.callTool({
+        name: "tor_relays",
+        arguments: { search: "Baumi" },
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /unexpected response/);
 });

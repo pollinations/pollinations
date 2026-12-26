@@ -63,29 +63,44 @@ function cweList(problemTypes) {
 }
 
 function affectedList(affected) {
-    if (!Array.isArray(affected)) return [];
-    return affected
-        .filter(
-            (a) =>
-                a &&
-                typeof a === "object" &&
-                !(isNA(a.vendor) && isNA(a.product)),
-        )
-        .slice(0, 10)
-        .map((a) => ({
-            vendor: a.vendor ?? null,
-            product: a.product ?? null,
-            defaultStatus: a.defaultStatus ?? null,
-            versions: (Array.isArray(a.versions) ? a.versions : [])
-                .slice(0, 10)
-                .map((v) => ({
-                    version: v.version ?? null,
-                    status: v.status ?? null,
-                    lessThan: v.lessThan ?? null,
-                    lessThanOrEqual: v.lessThanOrEqual ?? null,
-                    versionType: v.versionType ?? null,
-                })),
-        }));
+    if (!Array.isArray(affected))
+        return { items: [], total: 0, truncated: false };
+    const usable = affected.filter(
+        (a) =>
+            a &&
+            typeof a === "object" &&
+            !(isNA(a.vendor) && isNA(a.product)),
+    );
+    return {
+        total: usable.length,
+        truncated: usable.length > 10,
+        items: usable.slice(0, 10).map((a) => {
+            const versions = Array.isArray(a.versions) ? a.versions : [];
+            return {
+                vendor: a.vendor ?? null,
+                product: a.product ?? null,
+                defaultStatus: a.defaultStatus ?? null,
+                versionsTotal: versions.length,
+                versionsTruncated: versions.length > 10,
+                versions: versions.slice(0, 10).map((v) => {
+                    const changes = Array.isArray(v.changes) ? v.changes : [];
+                    return {
+                        version: v.version ?? null,
+                        status: v.status ?? null,
+                        lessThan: v.lessThan ?? null,
+                        lessThanOrEqual: v.lessThanOrEqual ?? null,
+                        versionType: v.versionType ?? null,
+                        changesTotal: changes.length,
+                        changesTruncated: changes.length > 10,
+                        changes: changes.slice(0, 10).map((c) => ({
+                            at: c.at ?? null,
+                            status: c.status ?? null,
+                        })),
+                    };
+                }),
+            };
+        }),
+    };
 }
 
 export const cveTools = [
@@ -116,6 +131,10 @@ export const cveTools = [
             const description = englishText(cna.descriptions);
             const descriptionTruncated =
                 description !== null && description.length > 2000;
+            const affected = affectedList(cna.affected);
+            const references = (
+                Array.isArray(cna.references) ? cna.references : []
+            ).filter((r) => typeof r?.url === "string" && r.url.trim());
             return {
                 cve: meta.cveId ?? id,
                 state: meta.state ?? null,
@@ -130,13 +149,12 @@ export const cveTools = [
                 dateUpdated: meta.dateUpdated ?? null,
                 cvss: cvssScore(cna.metrics),
                 cwes: cweList(cna.problemTypes),
-                affected: affectedList(cna.affected),
-                references: (Array.isArray(cna.references)
-                    ? cna.references
-                    : []
-                )
-                    .filter((r) => typeof r?.url === "string" && r.url.trim())
-                    .slice(0, 20)
+                affected: affected.items,
+                affectedTotal: affected.total,
+                affectedTruncated: affected.truncated,
+                referencesTotal: references.length,
+                referencesTruncated: references.length > 20,
+                references: references.slice(0, 20)
                     .map((r) => ({
                         url: r.url,
                         name: r.name ?? null,

@@ -1926,6 +1926,20 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["meta/muse-spark-1.2"],
     },
     {
+        name: "moonshotai/kimi-k3.2-flash",
+        config: portkeyConfig["moonshotai/kimi-k3.2-flash"],
+        // Reasoning is mandatory: an off request becomes `low`.
+        transform: reasoningOffAsEffort,
+        reasoningEffortMap: noneAndMinimalToLow,
+    },
+    {
+        name: "moonshotai/kimi-k3.2-flash:openrouter",
+        config: portkeyConfig["moonshotai/kimi-k3.2-flash:openrouter"],
+        // Reasoning is mandatory: an off request becomes `low`.
+        transform: reasoningOffAsEffort,
+        reasoningEffortMap: noneAndMinimalToLow,
+    },
+    {
         name: "moonshotai/kimi-k3.1-pro",
         config: portkeyConfig["moonshotai/kimi-k3.1-pro"],
     },

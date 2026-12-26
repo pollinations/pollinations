@@ -5072,6 +5072,7 @@
       "id": "mistral",
       "aliases": [],
       "modelLabels": {
+        "mistral-5-nano": "mistralai/mistral-5-nano",
         "mistral-ocr": "mistral-ocr",
         "Mistral Small 2603": [
           {

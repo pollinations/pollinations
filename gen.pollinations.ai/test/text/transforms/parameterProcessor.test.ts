@@ -512,3 +512,40 @@ describe.each(["qwen/qwen3.7-plus", "qwen/qwen3.7-flash"])(
         });
     },
 );
+
+describe.each<[string]>(["moonshotai/kimi-k3.1-pro-highspeed"])(
+    "%s reasoning through Responses",
+    (model: string) => {
+        it("turns enabled: false into reasoning_effort none", async () => {
+            // Responses requests reach Chat providers through the adapter, so
+            // the catalog transform has to see `enabled: false` as an off
+            // request; forwarding only `reasoning` leaves thinking on.
+            const reasoning = { enabled: false, effort: "high" };
+            const { messages: chat, ...request } = responsesToChatRequest(
+                CreateResponseRequestSchema.parse({
+                    model,
+                    input: "Hello",
+                    reasoning,
+                }),
+            );
+            const transform = findModelByName(model)?.transform;
+            if (!transform) throw new Error("expected catalog transform");
+            const { options } = await transform(chat, request);
+            expect(options.reasoning_effort).toBe("none");
+        });
+
+        it("leaves an explicit level alone", async () => {
+            const { messages: chat, ...request } = responsesToChatRequest(
+                CreateResponseRequestSchema.parse({
+                    model,
+                    input: "Hello",
+                    reasoning: { effort: "high" },
+                }),
+            );
+            const transform = findModelByName(model)?.transform;
+            if (!transform) throw new Error("expected catalog transform");
+            const { options } = await transform(chat, request);
+            expect(options.reasoning_effort).toBe("high");
+        });
+    },
+);

@@ -257,7 +257,15 @@ export function responsesToChatRequest(
         top_p: request.top_p,
         frequency_penalty: request.frequency_penalty,
         presence_penalty: request.presence_penalty,
-        reasoning_effort: typeof effort === "string" ? effort : undefined,
+        // Turning reasoning off wins over a level sent with it. Chat providers
+        // read only reasoning_effort, so a bare `enabled: false` has to become
+        // `"none"` here; `reasoning` alone would leave thinking on.
+        reasoning_effort:
+            enabled === false
+                ? "none"
+                : typeof effort === "string"
+                  ? effort
+                  : undefined,
         // OpenRouter-style controls, forwarded only when the caller sets them.
         reasoning:
             enabled == null && max_tokens == null

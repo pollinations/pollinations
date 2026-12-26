@@ -42,10 +42,17 @@ callers switch. Check for authentication failures after the switch.
 
 Trace the `secrets.*` reference in the workflow. App metrics and Weaver pass
 their own tokens to scripts as `TINYBIRD_READ_TOKEN`. No workflow on `main`
-or `production` reads the repository secret of that name. Keep the shared
-`tinybird_read` active until its consumers are verified and retirement is approved.
+or `production` reads the repository secret of that name.
 Traffic scripts similarly use `TINYBIRD_SYNC_TOKEN` as a local name for the
 append token. The old GitHub sync secret was retired.
+
+During retirement, reserve `tinybird_read` (READ on `app_directory_public`)
+and `tinybird_ingest` (APPEND on `tier_event`) for rollback only. Verify both
+token values are unchanged before and after each promotion. Watch for denied
+reads and compare ingestion counts with normal traffic for a week. Write logs
+do not identify the token. If a consumer breaks, get approval to restore its
+required grants. Removing the last grants needs separate approval and may
+permanently invalidate both values.
 
 1. Verify the workspace, token ID and grants before rotating. Use an explicit
    workspace credential with the required permissions. For grant changes, follow the
@@ -163,8 +170,6 @@ have caused a real regression here before.
 |---|---|---|---|
 | Alibaba (DashScope) | `DASHSCOPE_API_KEY` | image + text (Wan image, Qwen text) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
 | AssemblyAI | `ASSEMBLYAI_API_KEY` | gen worker (speech-to-text) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
-| ByteDance | `BYTEDANCE_API_KEY` | image (SeedEdit, Seedream) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
-| Pruna | `PRUNA_API_KEY` | image (Pruna-optimised models) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
 | OVHcloud | `OVHCLOUD_API_KEY` | Gen text and audio | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json`, unused copy in `enter.pollinations.ai/secrets/dev.vars.json` |
 
 Create and verify the replacement in the provider dashboard, then follow

@@ -33,6 +33,7 @@ export const MODEL_CATEGORIES = [
     "embedding",
     "realtime",
     "decision",
+    "safety",
 ] as const;
 
 export type Category = (typeof MODEL_CATEGORIES)[number];
@@ -253,6 +254,8 @@ export type ModelDefinition = {
     supportedParameters?: string[];
     reasoning?: boolean;
     search?: boolean;
+    /** False when search is available through a fallback only. */
+    primarySupportsSearch?: boolean;
     codeExecution?: boolean;
     contextLength?: number;
     voices?: string[];
@@ -308,6 +311,8 @@ export type ModelDefinition = {
     supportsJsonMode?: boolean;
     /** False when the fallback cannot return requested log probabilities. */
     supportsLogprobs?: boolean;
+    /** False when the fallback returns one answer whatever `n` asks for. */
+    supportsMultipleChoices?: boolean;
     /** False when the fallback's Chat adapter cannot forward verbosity. */
     supportsChatVerbosity?: boolean;
     /** False when the fallback only supports automatic prompt caching. */

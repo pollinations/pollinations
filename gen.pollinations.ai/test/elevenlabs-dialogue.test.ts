@@ -3,6 +3,7 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { resolveElevenLabsVoiceId } from "@shared/registry/audio.ts";
 import { test as workerTest } from "@shared/test/fixtures/index.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -34,6 +35,27 @@ async function fetchGen(input: RequestInfo | URL, init?: RequestInit) {
 // Vitest 4 reuses an existing spy, so every test restores its fetch spy.
 afterEach(() => {
     vi.restoreAllMocks();
+});
+
+describe("ElevenLabs voice names", () => {
+    // Replacements for the Default voices that expire on 2026-12-31:
+    // https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices
+    it.each([
+        ["fable", "OZ0L6eISlOejga3XjDFt"],
+        ["bella", "OZ0L6eISlOejga3XjDFt"],
+        ["sarah", "OZ0L6eISlOejga3XjDFt"],
+        ["charlie", "jSuBIjxMKhqIfb0wCK1F"],
+        ["george", "6WwXjDDEMyNmFG95zycZ"],
+        ["callum", "5OSluWlAJntR1KG2pWaB"],
+        ["liam", "ktkP7Nsj67dw2zcplQYt"],
+        ["matilda", "QtY3JBOUKEB5xzrRfOKc"],
+        ["brian", "8dEUmyPMdDdK91vboYih"],
+        ["daniel", "fnYMz3F5gMEDGMWcH1ex"],
+        ["lily", "22N9cF8z0o7y23njdyaY"],
+        ["bill", "FrS6cKLB1wg4WYgPa9GW"],
+    ])("maps %s to its replacement voice", (voice, voiceId) => {
+        expect(resolveElevenLabsVoiceId(voice)).toBe(voiceId);
+    });
 });
 
 describe("ElevenLabs Text to Dialogue", () => {
@@ -75,7 +97,7 @@ describe("ElevenLabs Text to Dialogue", () => {
         await expect(request.json()).resolves.toMatchObject({
             inputs: [
                 { text: "Hello.", voice_id: "MF3mGyEYCl7XYWbV9V6O" },
-                { text: "Hi!", voice_id: "JBFqnCBsd6RMkjVDRZzb" },
+                { text: "Hi!", voice_id: "6WwXjDDEMyNmFG95zycZ" },
             ],
             model_id: "eleven_v3",
             seed: 42,
@@ -273,7 +295,7 @@ workerTest(
             await expect(upstreamRequest.json()).resolves.toEqual({
                 inputs: [
                     { text: "Hello.", voice_id: "MF3mGyEYCl7XYWbV9V6O" },
-                    { text: "Hi!", voice_id: "JBFqnCBsd6RMkjVDRZzb" },
+                    { text: "Hi!", voice_id: "6WwXjDDEMyNmFG95zycZ" },
                 ],
                 model_id: "eleven_v3",
                 seed: 42,
@@ -356,7 +378,7 @@ workerTest.for(["elevenlabs/eleven-v3:dialogue", "elevenlabs/eleven-v3"])(
         await expect(providerCalls[1].json()).resolves.toEqual({
             inputs: [
                 { text: greeting, voice_id: "MF3mGyEYCl7XYWbV9V6O" },
-                { text: "Hi!", voice_id: "JBFqnCBsd6RMkjVDRZzb" },
+                { text: "Hi!", voice_id: "6WwXjDDEMyNmFG95zycZ" },
             ],
             model_id: "eleven_v3",
             seed: 42,

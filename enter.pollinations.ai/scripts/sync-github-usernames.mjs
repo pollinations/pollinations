@@ -4,11 +4,11 @@
  * Synchronize mutable GitHub usernames from immutable GitHub account IDs.
  *
  * GitHub's GraphQL API accepts the legacy global ID derived from a numeric
- * account ID. Resolving 100 IDs through `nodes` costs one GraphQL point, so a
- * full scan of Enter's users remains well within the GitHub App rate limit.
+ * account ID. Each batch of 100 IDs costs one GraphQL point against the
+ * repository's shared GitHub Actions quota.
  *
  * Required environment variables:
- * - GITHUB_TOKEN              GitHub App installation token
+ * - GITHUB_TOKEN                  Built-in GitHub Actions token
  * - TINYBIRD_USERNAMES_READ_TOKEN  Read the github_username_sync endpoint
  * - Wrangler credentials for production D1 writes (unless --dry-run)
  *

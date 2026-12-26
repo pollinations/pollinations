@@ -8,6 +8,7 @@ import {
     KeyPermissionsInputs,
     useKeyPermissions,
 } from "../frontend/src/components/keys/key-permissions.tsx";
+import { ModelsBadge } from "../frontend/src/components/keys/models-badge.tsx";
 
 function Editor(props: {
     visiblePermissions?: ReadonlySet<string>;
@@ -100,6 +101,52 @@ describe("key permissions layout", () => {
             await act(async () => renderer.unmount());
             vi.unstubAllGlobals();
         }
+    });
+
+    it("shows safety models as on and locked while Text is on", async () => {
+        vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+        let renderer: ReturnType<typeof create>;
+        await act(async () => {
+            renderer = create(<Editor allowedModels={["text", "image"]} />);
+        });
+        const category = (name: string) =>
+            renderer.root.find(
+                (button) =>
+                    button.type === "button" && button.children.includes(name),
+            );
+        const safety = () => category("Safety models");
+        try {
+            expect(safety().props["aria-pressed"]).toBe(true);
+            expect(safety().props["aria-disabled"]).toBe(true);
+            expect(safety().props["aria-label"]).toBe(
+                "Safety models, included with Text",
+            );
+            expect(safety().props.disabled).toBe(false);
+            expect(safety().props.onClick).toBeUndefined();
+            expect(JSON.stringify(renderer.toJSON())).toContain(
+                "included with Text",
+            );
+            await act(async () => category("Text").props.onClick());
+            expect(safety().props["aria-pressed"]).toBe(false);
+            expect(safety().props["aria-disabled"]).toBeUndefined();
+            expect(JSON.stringify(renderer.toJSON())).not.toContain(
+                "included with Text",
+            );
+            await act(async () => safety().props.onClick());
+            expect(safety().props["aria-pressed"]).toBe(true);
+        } finally {
+            await act(async () => renderer.unmount());
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("lists safety models for a key that allows them through Text", () => {
+        const badge = (models: string[]) =>
+            renderToStaticMarkup(<ModelsBadge permissions={{ models }} />);
+        expect(badge(["text", "image"])).toContain(
+            "Text, Image, Safety models",
+        );
+        expect(badge(["image"])).not.toContain("Safety models");
     });
 
     it("keeps a key's model IDs when categories change and only lets the user remove them", async () => {

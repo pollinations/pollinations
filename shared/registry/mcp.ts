@@ -110,7 +110,8 @@ export type McpBindingName =
     | "NEWS_MCP"
     | "RESEARCH_MCP"
     | "REPO_MCP"
-    | "VISUALS_MCP";
+    | "VISUALS_MCP"
+    | "FILINGS_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -520,6 +521,22 @@ export const MCP_SERVERS = [
                     },
                 },
             ],
+        },
+    },
+    {
+        id: "filings",
+        alpha: true,
+        name: "SEC Filings",
+        description:
+            "US company filings, full-text search and XBRL facts from SEC EDGAR.",
+        catalogDescription:
+            "Search SEC filings in full text, list a company's recent filings, and read reported XBRL financials such as Assets and NetIncomeLoss.",
+        binding: "FILINGS_MCP",
+        priceMultiplier: 1,
+        billing: "downstream",
+        pricing: {
+            description: "SEC EDGAR public data. Free.",
+            rates: [],
         },
     },
 ] as const satisfies readonly McpServerDefinition[];

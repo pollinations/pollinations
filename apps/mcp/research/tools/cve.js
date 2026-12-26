@@ -67,9 +67,7 @@ function affectedList(affected) {
         return { items: [], total: 0, truncated: false };
     const usable = affected.filter(
         (a) =>
-            a &&
-            typeof a === "object" &&
-            !(isNA(a.vendor) && isNA(a.product)),
+            a && typeof a === "object" && !(isNA(a.vendor) && isNA(a.product)),
     );
     return {
         total: usable.length,
@@ -154,12 +152,11 @@ export const cveTools = [
                 affectedTruncated: affected.truncated,
                 referencesTotal: references.length,
                 referencesTruncated: references.length > 20,
-                references: references.slice(0, 20)
-                    .map((r) => ({
-                        url: r.url,
-                        name: r.name ?? null,
-                        tags: cleanList(r.tags),
-                    })),
+                references: references.slice(0, 20).map((r) => ({
+                    url: r.url,
+                    name: r.name ?? null,
+                    tags: cleanList(r.tags),
+                })),
                 url: `https://www.cve.org/CVERecord?id=${meta.cveId ?? id}`,
             };
         },

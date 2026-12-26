@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "One Cable Car",
+    "url": "https://patbing.github.io/one-cable-car",
+    "description": "Write one rule for a mountain village. Eight AI residents plan a day around it, one four-seat cable car joins the two halves, and code counts who lost out. Runs on Pollinations; quest credit works.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "patbing",
+    "githubUserId": "188037210",
+    "repositoryUrl": "https://github.com/patbing/one-cable-car",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24099",
+    "approvedDate": "2026-12-26",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/7d8a47c2-9cd1-45f5-9cb6-3c9a7fa73cb0"
+  },
+  {
     "emoji": "🖼️",
     "name": "Drape",
     "url": "https://dolfijn004.github.io/drape",

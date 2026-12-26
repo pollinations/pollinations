@@ -72,8 +72,18 @@ it("publishes each source, distinguishes pending from failed, and ignores an old
                 },
             ];
         }
-        await reply(4 + i, body);
+        const failed = ["Retention", "Health stats", "Usage stats"].includes(
+            SOURCE_LABELS[i],
+        );
+        if (SOURCE_LABELS[i] === "Usage stats")
+            body.data = [{ week: "2026-09-21", total_tokens: 123 }];
+        await reply(4 + i, body, failed ? 503 : 200);
     }
+    expect(state.missing).toContain("Retention");
+    expect(state.missing).toContain("Health stats");
+    expect(state.missing).toContain("Tinybird (usage)");
+    expect(state.weeklyData[0].tokens).toBeUndefined();
+    expect(state.missing).not.toContain("User segments");
     expect(state.loading).toBe(false);
     expect(state.done).toEqual(SOURCE_LABELS);
     expect(state.github.stars).toBe(456);

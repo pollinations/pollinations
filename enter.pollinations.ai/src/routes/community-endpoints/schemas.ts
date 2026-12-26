@@ -80,7 +80,7 @@ const FallbacksSchema = z
 const VisibilitySchema = z
     .enum(COMMUNITY_ENDPOINT_VISIBILITIES)
     .describe(
-        '"private": owner-only with a $0 generation price. The owner still pays the safety fee for selected safety checks; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account.',
+        '"private": owner-only with a $0 generation price. The owner still pays the safety fee for selected safety checks; saved prices and fallbacks are retained. "unlisted": callable by anyone who knows the model ID but not listed; generation costs $0, callers pay for agent usage and safety checks, and the owner covers upstream charges. IDs are easy to guess, so keep confidential listings private. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account.',
     );
 const PaidOnlySchema = z
     .boolean()

@@ -403,7 +403,7 @@ export function formWithVisiblePrices(
     for (const field of COMMUNITY_ENDPOINT_PRICE_FIELDS) {
         if (
             !allowed.has(field.key) ||
-            (form.visibility !== "private" && !visiblePriceKeys.has(field.key))
+            (form.visibility === "public" && !visiblePriceKeys.has(field.key))
         ) {
             next[field.key] = "";
         }

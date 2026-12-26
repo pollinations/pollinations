@@ -70,7 +70,7 @@ fi
 
 # Install dependencies
 echo "📥 Installing dependencies..."
-npm ci --prefer-offline 2>/dev/null || npm install
+npm ci --prefer-offline
 
 # Deploy to Cloudflare
 echo "☁️ Deploying to Cloudflare Workers..."

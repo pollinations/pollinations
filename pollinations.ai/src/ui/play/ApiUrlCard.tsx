@@ -4,6 +4,14 @@ function shellQuote(value: string): string {
     return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
+// Speech models whose default response is WAV when no response_format is sent.
+const WAV_DEFAULT_SPEECH_MODELS = new Set([
+    "google/gemini-3.8-flash-tts",
+    "google/gemini-3.8-flash-lite-tts",
+    "qwen/qwen3-tts-flash",
+    "qwen/qwen-audio-3.0-tts-flash",
+]);
+
 export function apiExample(
     url: string,
     fields?: Record<string, unknown>,
@@ -41,7 +49,11 @@ export function apiExample(
         !responses &&
         !url.endsWith("/v1/audio/transcriptions")
     ) {
-        command.push("  -o output.mp3");
+        const wav =
+            url.endsWith("/v1/audio/speech") &&
+            typeof fields.model === "string" &&
+            WAV_DEFAULT_SPEECH_MODELS.has(fields.model);
+        command.push(`  -o output.${wav ? "wav" : "mp3"}`);
     }
     return command.join(" \\\n");
 }

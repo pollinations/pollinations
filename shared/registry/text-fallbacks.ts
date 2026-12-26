@@ -1025,6 +1025,21 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "moonshotai/kimi-k3.2-flash": {
+        "moonshotai/kimi-k3.2-flash:openrouter": {
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-25").getTime(),
+            // OpenRouter's Moonshot AI rates (2026-12-25) plus its 5.5% fee.
+            cost: {
+                promptTextTokens: perMillion(0.3) * 1.055,
+                promptCachedTokens: perMillion(0.006) * 1.055,
+                promptCacheWriteTokens: perMillion(0.3) * 1.055,
+                promptImageTokens: perMillion(0.3) * 1.055,
+                completionTextTokens: perMillion(1.2) * 1.055,
+            },
+        },
+    },
     "moonshotai/kimi-k3.1-pro": {
         "moonshotai/kimi-k3.1-pro:vercel": {
             supportedParameters: CHAT_PARAMETERS.vercelKimiK31,

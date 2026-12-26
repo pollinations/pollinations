@@ -18,7 +18,7 @@ import { isPlainObject } from "./utils/objectCleaners.js";
 const DOCS_URL = "https://docs.typesafe.ai/api";
 const HEYGEN_DECISION_MODEL = "heygen/heygen-decision-1";
 const REQUEST_EXAMPLE =
-    '{"state":"My payouts have been failing for 3 days.","questions":{"department":{"type":"choice","instructions":"Which team should handle this?","criteria":{"billing":"Payment issues","technical":"Product failures"}},"is_urgent":{"type":"noul","instructions":"Does this convey urgency?"}}}';
+    '{"state":"My payouts have been failing for 3 days.","questions":{"is_urgent":{"type":"noul","instructions":"Does this convey urgency?"}}}';
 
 type SystemOneResponse = {
     model: string;

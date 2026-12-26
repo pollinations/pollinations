@@ -22,6 +22,38 @@ describe("Gemini 4 Hydrogen Vertex route", () => {
     });
 });
 
+describe("Kimi K3.2 Flash routes", () => {
+    const primary = "moonshotai/kimi-k3.2-flash";
+    const fallback = "moonshotai/kimi-k3.2-flash:openrouter";
+
+    it("serves from Vercel, then OpenRouter pinned to Moonshot AI", () => {
+        expect(TEXT_SERVICES[primary].fallbacks).toEqual([fallback]);
+        expect(
+            resolveModelConfig(messages, { model: primary }).options
+                .modelConfig,
+        ).toMatchObject({
+            provider: "openai",
+            "custom-host": "https://ai-gateway.vercel.sh/v1",
+        });
+        const resolved = resolveModelConfig(messages, { model: fallback });
+        expect(resolved.options.modelConfig).toMatchObject({
+            provider: "openrouter",
+        });
+        expect(resolved.options.provider).toEqual({
+            only: ["moonshotai"],
+            allow_fallbacks: false,
+        });
+    });
+
+    it.each([primary, fallback])("maps effort levels on %s", (name) => {
+        const model = findModelByName(name);
+        expect(model?.reasoningEffortMap).toEqual({
+            none: "low",
+            minimal: "low",
+        });
+    });
+});
+
 describe("Gemini 4 Neon Vertex route", () => {
     it("uses the global Vertex model ID and keeps Gemini tool transforms", async () => {
         const model = findModelByName("google/gemini-4-neon");

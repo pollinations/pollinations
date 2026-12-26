@@ -300,13 +300,14 @@ export const track = (eventType: EventType) =>
             communityModelReward?: CommunityModelRewardResolution | null;
             billedPrice?: number;
         }): Promise<InsertGenerationEvent> => {
-            // Owner-only models stay out of public stats. A private model asked
-            // for drops the row; a private fallback that served a public model
+            // Nonpublic models stay out of public stats. A nonpublic model asked
+            // for drops the row; a nonpublic fallback that served a public model
             // keeps the row in that model's totals, with its route unnamed.
             const isPrivate = (id: string | undefined) =>
                 fallbackCandidates(modelInfo).some(
                     (candidate) =>
-                        candidate.communityEndpoint?.visibility === "private" &&
+                        candidate.communityEndpoint !== undefined &&
+                        candidate.communityEndpoint.visibility !== "public" &&
                         candidate.id === id,
                 );
             const event = createTrackingEvent({

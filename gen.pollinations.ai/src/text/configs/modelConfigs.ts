@@ -1775,6 +1775,18 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/FW-Kimi-K3/chat/completions?api-version=2024-12-01-preview",
             { requiresBase64ImageUrls: true },
         ),
+    "moonshotai/kimi-k3.2-flash": () =>
+        createVercelAIGatewayModelConfig({
+            model: "moonshotai/kimi-k3.2-flash",
+        }),
+    "moonshotai/kimi-k3.2-flash:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "moonshotai/kimi-k3.2-flash",
+            defaultOptions: {
+                // Fixed rates above: other hosts may list this open model.
+                provider: { only: ["moonshotai"], allow_fallbacks: false },
+            },
+        }),
     "moonshotai/kimi-k3.1-pro:vercel": () =>
         createVercelAIGatewayModelConfig({
             model: "moonshotai/kimi-k3.1-pro",

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Little Apprentice",
+    "url": "https://30behesht.github.io/little-apprentice",
+    "description": "Teach Pico a skill, test it in new missions, score each action, and coach it to improve. Uses Pollinations text models with your own quest credit, plus a free scripted demo.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "30behesht",
+    "githubUserId": "105698379",
+    "repositoryUrl": "https://github.com/30behesht/little-apprentice",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24083",
+    "approvedDate": "2026-12-26",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/6495f8c8-5cac-4fc3-af78-4d4a32a52c76"
+  },
+  {
     "emoji": "🎮",
     "name": "One Cable Car",
     "url": "https://patbing.github.io/one-cable-car",

@@ -113,14 +113,22 @@ export const urlTools = [
         },
         ({ scheme, host, port, path, query, fragment }) => {
             const value = host.trim();
+            // A bare IPv6 literal is allowed with or without its surrounding brackets,
+            // but a closing bracket must be the last character so ":port" cannot ride
+            // along inside the host field.
+            const hasBracket = value.includes("[") || value.includes("]");
+            const bracketed = value.startsWith("[") && value.endsWith("]");
             if (
                 value === "" ||
                 value.includes("/") ||
                 value.includes("?") ||
-                value.includes("#")
+                value.includes("#") ||
+                value.includes("@") ||
+                value.includes("\\") ||
+                (hasBracket && !bracketed)
             )
                 throw new Error(
-                    "host must be a bare hostname or IP literal, without a path, query, fragment or credentials.",
+                    "host must be a bare hostname or IP literal, without a port, path, query, fragment or credentials.",
                 );
             const authority =
                 value.includes(":") && !value.startsWith("[")

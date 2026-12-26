@@ -3273,6 +3273,9 @@ test("url_build constructs encoded URLs, repeated query keys and IPv6 hosts", as
 
     for (const args of [
         { scheme: "https", host: "example.com/path" },
+        { scheme: "https", host: "user@example.com" },
+        { scheme: "https", host: "[::1]:8443" },
+        { scheme: "https", host: "[::1]:443" },
         { scheme: "https", host: "example.com", path: "//evil" },
         { scheme: "https", host: "example.com", port: 0 },
     ]) {

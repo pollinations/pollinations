@@ -1411,10 +1411,12 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         }),
 
-    "mistralai/mistral-5-flash": createPinnedOpenRouterConfig(
-        "mistralai/mistral-5-flash",
-        "mistral/zdr",
-    ),
+    "mistralai/mistral-5-flash": () =>
+        createMistralModelConfig({
+            model: "mistral-5-flash",
+            directEndpoint: "https://api.mistral.ai/v1/chat/completions",
+            useMistralChatFormat: true,
+        }),
     "mistralai/mistral-5-nano": createPinnedOpenRouterConfig(
         "mistralai/mistral-5-nano",
         "mistral/zdr",

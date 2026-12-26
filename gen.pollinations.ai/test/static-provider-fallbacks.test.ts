@@ -371,8 +371,25 @@ describe("Inkling 2 Mini OpenRouter route", () => {
     });
 });
 
+it("routes Mistral 5 Flash directly to Mistral at the published preview rates", () => {
+    const model = "mistralai/mistral-5-flash";
+    expect(TEXT_SERVICES[model]).toMatchObject({
+        provider: "mistral",
+        paidOnly: true,
+        cost: {
+            promptTextTokens: 0.21 / 1_000_000,
+            promptCachedTokens: 0.025 / 1_000_000,
+            completionTextTokens: 0.6 / 1_000_000,
+        },
+    });
+    expect(findModelByName(model)?.config()).toMatchObject({
+        model: "mistral-5-flash",
+        directEndpoint: "https://api.mistral.ai/v1/chat/completions",
+        useMistralChatFormat: true,
+    });
+});
+
 const OPENROUTER_ROUTES = [
-    ["mistralai/mistral-5-flash", "mistralai/mistral-5-flash", "mistral/zdr"],
     ["mistralai/mistral-5-nano", "mistralai/mistral-5-nano", "mistral/zdr"],
     ["x-ai/grok-4.20:openrouter:xai-zdr", "x-ai/grok-4.20", "xai/zdr"],
     ["x-ai/grok-4.3:openrouter:xai-zdr", "x-ai/grok-4.3", "xai/zdr"],

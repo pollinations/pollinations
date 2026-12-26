@@ -12,11 +12,14 @@ import {
     type AudioModelName,
     GEMINI_TTS_VOICES,
     MAI_VOICE_21_VOICES,
+    QWEN_AUDIO_31_FLASH_VOICES,
+    QWEN_AUDIO_31_PLUS_VOICES,
     resolveElevenLabsVoiceId,
 } from "@shared/registry/audio.ts";
 import {
     durationError,
     type ModelDefinition,
+    type Usage,
 } from "@shared/registry/registry.ts";
 import {
     buildUsageHeaders,
@@ -42,6 +45,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "@/env.ts";
+import { requireAlibabaUsage } from "@/image/utils/alibabaClient.ts";
 import { auth } from "@/middleware/auth.ts";
 import { balance } from "@/middleware/balance.ts";
 import { prepareGenerationRequest } from "@/middleware/generation-cache.ts";
@@ -84,6 +88,11 @@ import {
     urlOnlyBodyLimit,
 } from "./generation-handlers.ts";
 import {
+    ensureCloneOk,
+    retryRateLimit,
+    withClonedVoice,
+} from "./qwen-voice-clone.ts";
+import {
     assertTranscriptionResponseFormat,
     buildTranscriptionResponse,
     type NormalizedDiarizedSegment,
@@ -115,7 +124,7 @@ export const CreateSpeechRequestSchema = z
             .optional()
             .meta({
                 description:
-                    "The audio format for the output. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; MAI-Voice-2.1 and MAI-Voice-2.1 Flash support mp3 and 24 kHz pcm; Gemini TTS defaults to wav and supports wav or raw 24 kHz pcm; other explicit formats are rejected; CSM and Kokoro support mp3, opus, flac, wav, and pcm; Qwen TTS currently returns WAV regardless of this setting; google/lyria-3.5, google/lyria-3-clip-preview, ElevenLabs sound effects, and sonilo/sonilo-1.1-sfx support mp3 only.",
+                    "The audio format for the output. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; MAI-Voice-2.1 and MAI-Voice-2.1 Flash support mp3 and 24 kHz pcm; Gemini TTS defaults to wav and supports wav or raw 24 kHz pcm; other explicit formats are rejected; CSM and Kokoro support mp3, opus, flac, wav, and pcm; qwen/qwen3-tts-flash and qwen/qwen-audio-3.0-tts-flash return WAV regardless of this setting; Qwen-Audio 3.1 supports mp3, opus, wav, and 24 kHz pcm; google/lyria-3.5, google/lyria-3-clip-preview, ElevenLabs sound effects, and sonilo/sonilo-1.1-sfx support mp3 only.",
                 example: "mp3",
             }),
         duration: z.number().min(0.5).max(380).optional().meta({
@@ -158,7 +167,7 @@ export const CreateSpeechRequestSchema = z
         }),
         reference_audio: z.url().optional().meta({
             description:
-                "Public HTTP(S) audio URL for voice cloning on zyphra/zonos3-mini, music conditioning, or audio-to-audio generation.",
+                "Public HTTP(S) audio URL for voice cloning on zyphra/zonos3-mini, qwen/qwen-audio-3.1-tts-flash, or qwen/qwen-audio-3.1-tts-plus, music conditioning, or audio-to-audio generation.",
             example:
                 "https://media.pollinations.ai/3f9c1e2a-7b4d-4e2f-9a1c-8d6b5e4f3a2b",
         }),
@@ -195,7 +204,7 @@ export const CreateSpeechRequestSchema = z
             }),
         instructions: z.string().optional().meta({
             description:
-                "Emotion/style instruction (Gemini TTS and qwen/qwen-audio-3.0-tts-flash). e.g. 'excited and cheerful'.",
+                "Emotion/style instruction (Gemini TTS and Qwen-Audio 3.0 and 3.1). e.g. 'excited and cheerful'.",
             example: "speak softly and warmly",
         }),
         speed: z.number().min(0.25).max(4).optional().meta({
@@ -2157,6 +2166,25 @@ const DEEPINFRA_TTS_CONFIGS = {
 
 type DeepInfraTtsModelName = keyof typeof DEEPINFRA_TTS_CONFIGS;
 
+type QwenTtsConfig = {
+    modelId: string;
+    endpoint: string;
+    supportsInstructions: boolean;
+    openAiVoices: Record<string, string>;
+    /** Qwen-Audio 3.1 only: preset voices, output formats and voice cloning. */
+    voices?: readonly string[];
+    billsTokens?: boolean;
+};
+
+const QWEN_AUDIO_31_BUFFER_BYTES = 32 * 1024 * 1024;
+
+const QWEN_AUDIO_31_CONTENT_TYPES: Record<string, string> = {
+    mp3: "audio/mpeg",
+    opus: "audio/ogg",
+    wav: "audio/wav",
+    pcm: "audio/pcm",
+};
+
 // Both DashScope routes return { output.audio.url, usage.characters }.
 const QWEN_TTS_CONFIGS = {
     "qwen/qwen3-tts-flash": {
@@ -2197,17 +2225,48 @@ const QWEN_TTS_CONFIGS = {
             sage: "longanfengyue",
         },
     },
-} as const satisfies Partial<
-    Record<
-        AudioModelName,
-        {
-            modelId: string;
-            endpoint: string;
-            supportsInstructions: boolean;
-            openAiVoices: Record<string, string>;
-        }
-    >
->;
+    "qwen/qwen-audio-3.1-tts-flash": {
+        modelId: "qwen-audio-3.1-tts-flash",
+        endpoint:
+            "https://dashscope-intl.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer",
+        supportsInstructions: true,
+        voices: QWEN_AUDIO_31_FLASH_VOICES,
+        billsTokens: true,
+        openAiVoices: {
+            alloy: "Ava_v3.1",
+            echo: "Andy_v3.1",
+            fable: "Emily_v3.1",
+            onyx: "Brian_v3.1",
+            nova: "Luna_v3.1",
+            shimmer: "Abby_v3.1",
+            coral: "Beth_v3.1",
+            verse: "David_v3.1",
+            ballad: "Eric_v3.1",
+            ash: "Luca_v3.1",
+            sage: "Donna_v3.1",
+        },
+    },
+    "qwen/qwen-audio-3.1-tts-plus": {
+        modelId: "qwen-audio-3.1-tts-plus",
+        endpoint:
+            "https://dashscope-intl.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer",
+        supportsInstructions: true,
+        voices: QWEN_AUDIO_31_PLUS_VOICES,
+        openAiVoices: {
+            alloy: "longanhuan_v3.1",
+            echo: "xunanchuan_v3.1",
+            fable: "longanlingxin_v3.1",
+            onyx: "xunanchuan_v3.1",
+            nova: "longanhuan_v3.1",
+            shimmer: "longanlingxin_v3.1",
+            coral: "longanfengyue_v3.1",
+            verse: "xunanchuan_v3.1",
+            ballad: "xunanchuan_v3.1",
+            ash: "xunanchuan_v3.1",
+            sage: "longanfengyue_v3.1",
+        },
+    },
+} as const satisfies Partial<Record<AudioModelName, QwenTtsConfig>>;
 
 type QwenTtsModelName = keyof typeof QWEN_TTS_CONFIGS;
 
@@ -2307,11 +2366,13 @@ function requireElevenMusicOptions(
         opts.conditioningRef !== undefined ||
         opts.storeForInpainting === true;
 
-    // Stable Audio and ZONOS accept a reference clip on its own.
+    // Stable Audio, ZONOS and Qwen-Audio 3.1 accept a reference clip on its own.
     if (
         model === "stability-ai/stable-audio-3-medium" ||
         model === "stability-ai/stable-audio-3" ||
-        model === "zyphra/zonos3-mini"
+        model === "zyphra/zonos3-mini" ||
+        model === "qwen/qwen-audio-3.1-tts-flash" ||
+        model === "qwen/qwen-audio-3.1-tts-plus"
     ) {
         if (usesElevenOnlyOptions) {
             throw new UpstreamError(400 as ContentfulStatusCode, {
@@ -2327,7 +2388,7 @@ function requireElevenMusicOptions(
 
     throw new UpstreamError(400 as ContentfulStatusCode, {
         message:
-            "reference_audio, conditioning_ref, composition_plan, and store_for_inpainting are only supported with model=elevenlabs/music-v2 or elevenlabs/music-v2.5 (stability-ai/stable-audio-3-medium, stability-ai/stable-audio-3, and zyphra/zonos3-mini also accept reference_audio).",
+            "reference_audio, conditioning_ref, composition_plan, and store_for_inpainting are only supported with model=elevenlabs/music-v2 or elevenlabs/music-v2.5 (stability-ai/stable-audio-3-medium, stability-ai/stable-audio-3, zyphra/zonos3-mini, qwen/qwen-audio-3.1-tts-flash, and qwen/qwen-audio-3.1-tts-plus also accept reference_audio).",
     });
 }
 
@@ -2501,11 +2562,22 @@ export async function generateQwenTts(opts: {
     text: string;
     voice: string;
     instructions?: string;
+    responseFormat: string;
+    referenceAudio?: File;
     apiKey: string;
     log: Logger;
 }): Promise<Response> {
-    const { modelName, text, voice, instructions, apiKey, log } = opts;
-    const config = QWEN_TTS_CONFIGS[modelName];
+    const {
+        modelName,
+        text,
+        voice,
+        instructions,
+        responseFormat,
+        referenceAudio,
+        apiKey,
+        log,
+    } = opts;
+    const config: QwenTtsConfig = QWEN_TTS_CONFIGS[modelName];
 
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
@@ -2519,8 +2591,21 @@ export async function generateQwenTts(opts: {
         });
     }
 
-    const openAiVoices: Record<string, string> = config.openAiVoices;
-    const qwenVoice = openAiVoices[voice] ?? voice;
+    const qwenVoice = referenceAudio
+        ? "reference_audio"
+        : (config.openAiVoices[voice] ?? voice);
+    if (config.voices) {
+        if (!(responseFormat in QWEN_AUDIO_31_CONTENT_TYPES)) {
+            throw new UpstreamError(400 as ContentfulStatusCode, {
+                message: `${modelName} supports mp3, opus, wav, and pcm output.`,
+            });
+        }
+        if (!referenceAudio && !config.voices.includes(qwenVoice)) {
+            throw new UpstreamError(400 as ContentfulStatusCode, {
+                message: `Unknown voice for ${modelName}. Use one of: ${config.voices.join(", ")}.`,
+            });
+        }
+    }
 
     log.info("Qwen TTS request: model={model}, voice={voice}, chars={chars}", {
         model: config.modelId,
@@ -2528,51 +2613,122 @@ export async function generateQwenTts(opts: {
         chars: text.length,
     });
 
-    const body: Record<string, unknown> = {
-        model: config.modelId,
-        input: { text, voice: qwenVoice },
-        // Qwen-Audio names the field `instruction`.
-        parameters: instructions ? { instruction: instructions } : {},
-    };
+    const speak = async (voiceId: string): Promise<Response> => {
+        const rawResponse = await retryRateLimit(() =>
+            fetch(config.endpoint, {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    model: config.modelId,
+                    // Qwen-Audio names the field `instruction`.
+                    ...(config.voices
+                        ? {
+                              input: {
+                                  text,
+                                  voice: voiceId,
+                                  instruction: instructions,
+                                  format: responseFormat,
+                                  sample_rate: 24000,
+                              },
+                          }
+                        : {
+                              input: { text, voice: voiceId },
+                              parameters: instructions
+                                  ? { instruction: instructions }
+                                  : {},
+                          }),
+                }),
+            }),
+        );
+        const response = referenceAudio
+            ? await ensureCloneOk(rawResponse, config.endpoint, voiceId)
+            : await ensureUpstreamOk(rawResponse, config.endpoint);
 
-    const rawResponse = await fetch(config.endpoint, {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-    });
-    const response = await ensureUpstreamOk(rawResponse, config.endpoint);
+        const data = (await response.json()) as {
+            output?: { audio?: { url?: string } };
+            usage?: {
+                characters?: number;
+                input_tokens?: number;
+                output_tokens?: number;
+            };
+        };
+        const usage: Usage = config.billsTokens
+            ? {
+                  promptTextTokens: requireAlibabaUsage(
+                      data.usage?.input_tokens,
+                      "input token",
+                  ),
+                  completionAudioTokens: requireAlibabaUsage(
+                      data.usage?.output_tokens,
+                      "output token",
+                  ),
+              }
+            : createAudioTokenUsage(
+                  config.voices
+                      ? requireAlibabaUsage(data.usage?.characters, "character")
+                      : (data.usage?.characters ?? text.length),
+              );
 
-    const data = (await response.json()) as {
-        output?: { audio?: { url?: string } };
-        usage?: { characters?: number };
-    };
-    const audioUrl = data.output?.audio?.url;
-    if (!audioUrl) {
-        throw new UpstreamError(502 as ContentfulStatusCode, {
-            message: "Qwen TTS response missing audio URL",
+        const billedUsage = config.voices ? usage : undefined;
+        const audioUrl = data.output?.audio?.url;
+        if (!audioUrl) {
+            throw new UpstreamError(502 as ContentfulStatusCode, {
+                message: "Qwen TTS response missing audio URL",
+                billedUsage,
+            });
+        }
+
+        let audio: BodyInit | null;
+        try {
+            const audioResponse = await ensureUpstreamOk(
+                await fetch(audioUrl),
+                audioUrl,
+                billedUsage,
+            );
+            // Read 3.1 audio here, so a broken download still bills its usage.
+            // Long uncompressed speech can pass 100 MB, more than a Worker can hold.
+            const buffers =
+                config.voices &&
+                Number(audioResponse.headers.get("content-length")) <=
+                    QWEN_AUDIO_31_BUFFER_BYTES;
+            audio = buffers
+                ? await audioResponse.arrayBuffer()
+                : audioResponse.body;
+        } catch (cause) {
+            if (!config.voices || cause instanceof UpstreamError) throw cause;
+            throw new UpstreamError(502 as ContentfulStatusCode, {
+                message: "Qwen TTS audio download failed",
+                cause,
+                billedUsage,
+            });
+        }
+
+        return new Response(audio, {
+            status: 200,
+            headers: {
+                "Content-Type": config.voices
+                    ? QWEN_AUDIO_31_CONTENT_TYPES[responseFormat]
+                    : "audio/wav",
+                ...buildUsageHeaders(modelName, usage),
+                "x-tts-voice": qwenVoice,
+            },
         });
-    }
-
-    const audioResponse = await ensureUpstreamOk(
-        await fetch(audioUrl),
-        audioUrl,
-    );
-
-    const usageHeaders = {
-        ...buildUsageHeaders(
-            modelName,
-            createAudioTokenUsage(data.usage?.characters ?? text.length),
-        ),
-        "x-tts-voice": qwenVoice,
     };
 
-    return new Response(audioResponse.body, {
-        status: 200,
-        headers: { "Content-Type": "audio/wav", ...usageHeaders },
-    });
+    return referenceAudio
+        ? withClonedVoice(
+              {
+                  targetModel: config.modelId,
+                  clip: referenceAudio,
+                  apiKey,
+                  log,
+              },
+              speak,
+          )
+        : speak(qwenVoice);
 }
 
 const OPENROUTER_SPEECH_ENDPOINT = "https://openrouter.ai/api/v1/audio/speech";
@@ -3863,6 +4019,8 @@ async function dispatchAudioGeneration(
             );
         case "qwen/qwen3-tts-flash":
         case "qwen/qwen-audio-3.0-tts-flash":
+        case "qwen/qwen-audio-3.1-tts-flash":
+        case "qwen/qwen-audio-3.1-tts-plus":
             return withSafetyHeaders(
                 c,
                 await generateQwenTts({
@@ -3870,6 +4028,8 @@ async function dispatchAudioGeneration(
                     text,
                     voice,
                     instructions,
+                    responseFormat,
+                    referenceAudio,
                     apiKey: dashScopeApiKey,
                     log,
                 }),
@@ -4189,7 +4349,12 @@ async function generateAudioFromSpeechRequest(
 
 export const speechAudioCache = every(
     createMiddleware<Env>(async (c, next) => {
-        if (c.var.model.resolved === "zyphra/zonos3-mini") {
+        // Cached speech in a cloned voice needs the same access as a new request.
+        if (
+            c.var.model.resolved === "zyphra/zonos3-mini" ||
+            c.var.model.resolved === "qwen/qwen-audio-3.1-tts-flash" ||
+            c.var.model.resolved === "qwen/qwen-audio-3.1-tts-plus"
+        ) {
             await requireGenerationAccess(c.var, c.env, true);
         }
         if (c.var.model.resolved === "elevenlabs/eleven-v3:dialogue") {
@@ -4801,6 +4966,10 @@ export const audioRoutes = new Hono<Env>()
                 "",
                 `**\`zyphra/zonos3-mini\`** — ${AUDIO_SERVICES["zyphra/zonos3-mini"].description} Pass a public HTTP(S) audio URL in \`reference_audio\`. Accepted formats are WAV, MP3, FLAC, Ogg, AAC, M4A/MP4 audio, and WebM audio. References can be up to 20 MiB. Only the first 60 seconds are used. Start with 5–10 seconds of clear speech from one speaker. Output is mono 24 kHz MP3 or raw signed 16-bit little-endian PCM. Output length follows the text. Reuse the same reference URL with new text for another generation.`,
                 "",
+                "**`qwen/qwen-audio-3.1-tts-flash`** and **`qwen/qwen-audio-3.1-tts-plus`** — Use a preset voice, or pass a public HTTP(S) audio URL in `reference_audio` to clone a voice; `voice` is then ignored. Send 10–20 seconds of clear speech from one speaker as WAV, MP3, M4A, Ogg, or FLAC, up to 10 MB. The cloned voice is deleted after the request. A cloning request usually takes 20–30 seconds.",
+                "",
+                "You need the speaker's permission to clone their voice.",
+                "",
                 "For multi-speaker audio, set `model` to `elevenlabs/eleven-v3:dialogue` and put one turn per line in `input` as `<voice>: <text>`. Voice labels may be preset names or ElevenLabs voice IDs; the top-level `voice` field is ignored for this model. Dialogue supports up to 10 unique voices and 2,000 total text characters.",
                 "",
                 `**Available voices:** ${AUDIO_VOICES.join(", ")}`,
@@ -4867,7 +5036,7 @@ export const audioRoutes = new Hono<Env>()
                                     type: "string",
                                     format: "uri",
                                     description:
-                                        "Public HTTP(S) audio URL for voice cloning on zyphra/zonos3-mini, music conditioning, or audio-to-audio generation.",
+                                        "Public HTTP(S) audio URL for voice cloning on zyphra/zonos3-mini, qwen/qwen-audio-3.1-tts-flash, or qwen/qwen-audio-3.1-tts-plus, music conditioning, or audio-to-audio generation.",
                                 },
                                 strength: {
                                     type: "number",
@@ -4930,6 +5099,9 @@ export const audioRoutes = new Hono<Env>()
                             schema: { type: "string", format: "binary" },
                         },
                         "audio/opus": {
+                            schema: { type: "string", format: "binary" },
+                        },
+                        "audio/ogg": {
                             schema: { type: "string", format: "binary" },
                         },
                         "audio/aac": {

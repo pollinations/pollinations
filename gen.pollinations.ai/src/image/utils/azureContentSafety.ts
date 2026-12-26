@@ -61,52 +61,71 @@ function buildResultFromCategories(
     };
 }
 
+/**
+ * Retries once, then refuses: a caller can try again later, but an image made
+ * without its check can't be taken back.
+ */
 async function analyzeContent(
     path: string,
     body: object,
 ): Promise<ContentSafetyResults> {
     const apiKey = getImageEnv("AZURE_MYCELI_PROD_API_KEY");
-    if (!apiKey) return SAFE_RESULT;
-
-    try {
-        const response = await fetch(
-            `${CONTENT_SAFETY_ENDPOINT}${path}?api-version=2023-10-01`,
-            {
-                method: "POST",
-                headers: {
-                    "Ocp-Apim-Subscription-Key": apiKey,
-                    "Content-Type": "application/json",
+    for (let attempt = 0; apiKey && attempt < 2; attempt++) {
+        try {
+            const response = await fetch(
+                `${CONTENT_SAFETY_ENDPOINT}${path}?api-version=2023-10-01`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Ocp-Apim-Subscription-Key": apiKey,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify(body),
                 },
-                body: JSON.stringify(body),
-            },
-        );
+            );
 
-        if (!response.ok) {
+            if (response.ok) {
+                const data = (await response.json()) as {
+                    categoriesAnalysis?: Array<{
+                        category: string;
+                        severity?: number;
+                    }>;
+                };
+                return buildResultFromCategories(data.categoriesAnalysis || []);
+            }
+
             await response.body?.cancel();
             console.error(
                 "Azure Content Safety analysis error:",
                 response.status,
             );
-            return SAFE_RESULT;
+            // Azure is up but can't check this input, such as an image over
+            // its 4 MB limit. Refusing would reject ordinary large images.
+            if (response.status === 400 || response.status === 413)
+                return SAFE_RESULT;
+        } catch {
+            console.error("Azure Content Safety analysis failed");
         }
-
-        const data = (await response.json()) as {
-            categoriesAnalysis?: Array<{
-                category: string;
-                severity?: number;
-            }>;
-        };
-        return buildResultFromCategories(data.categoriesAnalysis || []);
-    } catch {
-        console.error("Azure Content Safety analysis failed");
-        return SAFE_RESULT;
     }
+    throw new UpstreamError(503, {
+        message:
+            "The safety check is unavailable, so nothing was generated. Try again shortly.",
+        errorCode: "safety_check_unavailable",
+    });
 }
 
 export async function analyzeTextSafety(
     text: string,
 ): Promise<ContentSafetyResults> {
-    return analyzeContent("/contentsafety/text:analyze", { text });
+    // Azure checks at most 10,000 characters per call. 5,000 code points stay
+    // under that even when each one is an emoji counted as two.
+    const parts = text.match(/[\s\S]{1,5000}/gu) ?? [];
+    const results = await Promise.all(
+        parts.map((part) =>
+            analyzeContent("/contentsafety/text:analyze", { text: part }),
+        ),
+    );
+    return results.find(({ safe }) => !safe) ?? SAFE_RESULT;
 }
 
 export async function analyzeImageSafety(

@@ -97,6 +97,7 @@ type UpstreamFailure = {
     details?: unknown;
     message?: string;
     responseBody?: unknown;
+    errorCode?: unknown;
 };
 
 /**
@@ -210,6 +211,8 @@ export function isRetryableFallbackError(error: unknown): boolean {
     if (isNetworkFailure(error)) return true;
     if (!(error instanceof Error)) return false;
     const failure = error as UpstreamFailure;
+    // Some backup routes don't run the check that just failed.
+    if (failure.errorCode === "safety_check_unavailable") return false;
     const status = upstreamStatus(failure);
     if (!status) return false;
     // Clients may recognize an input/policy rejection inside a provider 5xx/403.

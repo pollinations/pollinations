@@ -446,7 +446,7 @@ function createGenerationMocks() {
                     gptImageState.imageHostRequests++;
                     return new Response("not found", { status: 404 });
                 },
-                "content-safety.test": async () =>
+                "myceli-prod-eastus.cognitiveservices.azure.com": async () =>
                     Response.json({ categoriesAnalysis: [] }),
                 "gptimagemain1-resource.cognitiveservices.azure.com":
                     async () => Response.json({ categoriesAnalysis: [] }),

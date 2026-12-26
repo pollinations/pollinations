@@ -42,7 +42,7 @@ test("old MAI ID with an image-restricted key uses 2.6 routing and billing", asy
         contentSafety: {
             state: {},
             handlerMap: {
-                "content-safety.test": async () =>
+                "myceli-prod-eastus.cognitiveservices.azure.com": async () =>
                     Response.json({ categoriesAnalysis: [] }),
             },
             reset: () => {},

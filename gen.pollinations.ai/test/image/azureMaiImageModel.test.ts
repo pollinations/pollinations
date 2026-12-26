@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isRetryableFallbackError } from "../../src/fallback.ts";
 import type { AuthResult } from "../../src/image/createAndReturnImages.ts";
 import { syncImageEnv } from "../../src/image/env.ts";
 import { callAzureMaiImage } from "../../src/image/models/azureMaiImageModel.ts";
@@ -59,22 +60,86 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-it("keeps Azure safety failure bodies and exceptions out of logs", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    vi.spyOn(globalThis, "fetch")
-        .mockResolvedValueOnce(new Response("private-marker", { status: 503 }))
-        .mockRejectedValueOnce(new Error("private-marker"));
+describe("Azure Content Safety", () => {
+    const unavailable = {
+        status: 503,
+        errorCode: "safety_check_unavailable",
+    };
 
-    await expect(analyzeTextSafety("private-marker")).resolves.toMatchObject({
-        safe: true,
+    it("refuses after one retry and keeps failure details out of logs", async () => {
+        const log = vi
+            .spyOn(console, "error")
+            .mockImplementation(() => undefined);
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementationOnce(
+                async () => new Response("private-marker", { status: 503 }),
+            )
+            .mockRejectedValue(new Error("private-marker"));
+
+        const error = await analyzeTextSafety("private-marker").catch(
+            (error) => error,
+        );
+        expect(error).toMatchObject(unavailable);
+        // Backup routes may not run this check, so none is tried.
+        expect(isRetryableFallbackError(error)).toBe(false);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+
+        await expect(
+            analyzeImageSafety("private-marker"),
+        ).rejects.toMatchObject(unavailable);
+        expect(fetchMock).toHaveBeenCalledTimes(4);
+        expect(log.mock.calls.flat().map(String).join(" ")).not.toContain(
+            "private-marker",
+        );
     });
-    await expect(analyzeImageSafety("private-marker")).resolves.toMatchObject({
-        safe: true,
+
+    it("uses the retry's answer", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(new Response(null, { status: 429 }))
+            .mockResolvedValueOnce(
+                Response.json({
+                    categoriesAnalysis: [{ category: "Hate", severity: 6 }],
+                }),
+            );
+        await expect(analyzeTextSafety("test")).resolves.toMatchObject({
+            safe: false,
+        });
     });
-    expect(log).toHaveBeenCalledTimes(2);
-    expect(log.mock.calls.flat().map(String).join(" ")).not.toContain(
-        "private-marker",
-    );
+
+    it("still allows an input Azure cannot check", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(new Response(null, { status: 400 }));
+        await expect(analyzeImageSafety("large")).resolves.toMatchObject({
+            safe: true,
+        });
+        expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it("checks all of a prompt longer than Azure's limit", async () => {
+        const sent: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+            const { text } = JSON.parse(String(init?.body));
+            sent.push(text);
+            return Response.json({
+                categoriesAnalysis: [
+                    {
+                        category: "Violence",
+                        severity: text.includes("unsafe") ? 6 : 0,
+                    },
+                ],
+            });
+        });
+        const prompt = `${"😀".repeat(12_000)}unsafe`;
+        await expect(analyzeTextSafety(prompt)).resolves.toMatchObject({
+            safe: false,
+        });
+        expect(sent.join("")).toBe(prompt);
+        expect(sent.every((text) => text.length <= 10_000)).toBe(true);
+    });
 });
 
 describe("callAzureMaiImage", () => {

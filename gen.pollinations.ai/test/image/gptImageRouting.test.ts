@@ -199,8 +199,9 @@ describe("GPT Image 2.6 format cache", () => {
                                 requests.push(await request.json());
                                 return successResponse(flareImages[format]);
                             },
-                            "content-safety.test": async () =>
-                                Response.json({ categoriesAnalysis: [] }),
+                            "myceli-prod-eastus.cognitiveservices.azure.com":
+                                async () =>
+                                    Response.json({ categoriesAnalysis: [] }),
                         },
                         reset: () => {
                             requests.length = 0;
@@ -294,8 +295,9 @@ describe("transparent background entrypoint", () => {
                                 requests.push(await request.json());
                                 return successResponse(alphaPng);
                             },
-                        "content-safety.test": async () =>
-                            Response.json({ categoriesAnalysis: [] }),
+                        "myceli-prod-eastus.cognitiveservices.azure.com":
+                            async () =>
+                                Response.json({ categoriesAnalysis: [] }),
                     },
                     reset: () => {
                         requests.length = 0;
@@ -923,8 +925,9 @@ describe("Sunburst fal still format", () => {
                                 { headers: { "x-fal-billable-units": "0.01" } },
                             );
                         },
-                        "content-safety.test": async () =>
-                            Response.json({ categoriesAnalysis: [] }),
+                        "myceli-prod-eastus.cognitiveservices.azure.com":
+                            async () =>
+                                Response.json({ categoriesAnalysis: [] }),
                     },
                     reset: () => {
                         requests.length = 0;

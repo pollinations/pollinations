@@ -328,6 +328,28 @@ describe("D1 overload retries", () => {
         },
     );
 
+    it.each([0, 0.999])(
+        "keeps the last attempt for after a 7 s queue stall (jitter %s)",
+        async (jitter) => {
+            vi.spyOn(Math, "random").mockReturnValue(jitter);
+            const { db, attempts } = refusingDb([QUEUE_FULL, OVERLOADED]);
+            const result = withD1Calls(
+                "gen",
+                { ...env, DB: db },
+                createExecutionContext(),
+                () => ({ route_path: "/v1/chat/completions", method: "POST" }),
+                () => db.prepare("SELECT 1").all(),
+            );
+            await vi.advanceTimersByTimeAsync(1_500);
+            expect(attempts).toHaveLength(2);
+            await vi.advanceTimersByTimeAsync(5_499);
+            expect(attempts).toHaveLength(2);
+            await vi.advanceTimersByTimeAsync(3_001);
+            expect(attempts).toHaveLength(3);
+            await result;
+        },
+    );
+
     it("retries writes and batches: D1 refuses before running them", async () => {
         captureIngest();
         // "" passes.

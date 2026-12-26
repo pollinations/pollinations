@@ -2091,6 +2091,64 @@ test("Chat uses a native Responses target and preserves billing usage", async ({
 });
 
 test.for([
+    { model: "openai/gpt-6.2-sol", field: "max_tokens" },
+    { model: "openai/gpt-6.2-astra", field: "max_completion_tokens" },
+    { model: "openai/gpt-6.3-astra", field: "max_output_tokens" },
+])(
+    "checks the Azure output minimum before dispatch for $model ($field)",
+    async ({ model, field }, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const responses = field === "max_output_tokens";
+        const path = responses ? "/v1/responses" : "/v1/chat/completions";
+        const post = async (limit: number, stream: boolean) => {
+            const prompt = crypto.randomUUID();
+            const { response, wait } = await fetchWorker(path, {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${key}`,
+                },
+                body: JSON.stringify({
+                    model,
+                    stream,
+                    [field]: limit,
+                    ...(responses
+                        ? { input: prompt }
+                        : { messages: [{ role: "user", content: prompt }] }),
+                }),
+            });
+            const text = await response.text();
+            await wait();
+            return { status: response.status, text };
+        };
+        const { requests } = mocks.responsesDirect.state;
+        for (const stream of [false, true]) {
+            const { status, text } = await post(15, stream);
+            expect(status, text.slice(0, 200)).toBe(400);
+            expect(JSON.parse(text).error).toMatchObject({
+                code: "output_token_limit_exceeded",
+                message: expect.stringContaining("at least 16"),
+            });
+        }
+        expect(requests).toHaveLength(0);
+        expect(
+            mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+        ).toBe(false);
+        expect(
+            (await getUserBalance(drizzle(env.DB), userId)).packBalance,
+        ).toBe(100);
+
+        expect((await post(16, false)).status).toBe(200);
+        expect(
+            requests.map((request) => request.body.max_output_tokens),
+        ).toEqual([16]);
+    },
+);
+
+test.for([
     { model: "openai/gpt-6-astra", questAccess: true },
     { model: "openai/gpt-6.2-astra", questAccess: true },
     { model: "openai/gpt-6.3-astra", questAccess: true },

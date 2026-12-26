@@ -42,6 +42,14 @@ export function createVideoCommand() {
         .option("--reference-images <url...>", "Image URLs for visual guidance")
         .option("--reference-videos <url...>", "Video URLs for motion guidance")
         .option("--reference-audios <url...>", "Audio URLs for audio guidance")
+        .option(
+            "--task-type <type>",
+            "How to use the references: auto, reference, edit or extend",
+        )
+        .option(
+            "--quality <level>",
+            "Output quality; prunaai/p-video-edit renders a cheaper draft unless high or hd",
+        )
         .option("--output <path>", "Save to file", "video.mp4")
         .option(
             "--estimate",
@@ -69,6 +77,8 @@ export function createVideoCommand() {
                 params.set("audio", String(opts.audio));
             if (opts.seed) params.set("seed", opts.seed);
             if (opts.safe) params.set("safe", "true");
+            if (opts.taskType) params.set("task_type", opts.taskType);
+            if (opts.quality) params.set("quality", opts.quality);
             if (
                 opts.estimate &&
                 (opts.referenceImages ||

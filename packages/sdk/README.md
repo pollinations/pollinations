@@ -596,6 +596,8 @@ await video.saveToFile('clouds.mp4');
 | `referenceImages` | string or string[] | - | Image URL(s) for visual guidance, separate from frame controls |
 | `referenceVideos` | string or string[] | - | Video URL(s) for motion or style guidance |
 | `referenceAudios` | string or string[] | - | Audio URL(s) for audio-driven generation |
+| `taskType` | string | `'auto'` | How to use the reference media: `'auto'`, `'reference'`, `'edit'` or `'extend'` |
+| `quality` | string | - | `'high'` or `'hd'` for full quality on `'prunaai/p-video-edit'`, which otherwise renders a cheaper draft |
 | `safe` | boolean | `false` | Safety filter |
 
 Reference media must use public HTTP(S) URLs. See `video_capabilities` in

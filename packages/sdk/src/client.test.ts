@@ -947,6 +947,20 @@ describe("Pollinations video reference media", () => {
         });
     });
 
+    it("sends taskType and quality with a video edit", async () => {
+        fetchMock.mockResolvedValue(
+            makeResponse(null, { kind: "binary", contentType: "video/mp4" }),
+        );
+        await newClient().video("make it night", {
+            referenceVideos: "https://media.example/clip.mp4",
+            taskType: "edit",
+            quality: "high",
+        });
+        const { searchParams } = new URL(fetchMock.mock.calls[0][0] as string);
+        expect(searchParams.get("task_type")).toBe("edit");
+        expect(searchParams.get("quality")).toBe("high");
+    });
+
     it.each([false, true])(
         "sends guidance URLs (arrays: %s)",
         async (arrays) => {

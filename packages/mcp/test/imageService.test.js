@@ -119,7 +119,7 @@ test("generateVideo forwards separate reference media lists", async (t) => {
     }
 });
 
-test("generateVideo forwards task_type", async (t) => {
+test("generateVideo forwards task_type and quality", async (t) => {
     const originalFetch = globalThis.fetch;
     t.after(() => {
         globalThis.fetch = originalFetch;
@@ -139,10 +139,12 @@ test("generateVideo forwards task_type", async (t) => {
             async: true,
             reference_videos: ["https://example.com/clip.mp4"],
             task_type: "extend",
+            quality: "high",
         }),
         { http: { authInfo: { token: "sk_test" } } },
     );
     assert.equal(requestUrl.searchParams.get("task_type"), "extend");
+    assert.equal(requestUrl.searchParams.get("quality"), "high");
     assert.equal(
         videoSchema.safeParse({ prompt: "x", task_type: "remix" }).success,
         false,

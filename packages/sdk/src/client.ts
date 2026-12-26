@@ -831,6 +831,8 @@ export class Pollinations {
             reference_images: options.referenceImages,
             reference_videos: options.referenceVideos,
             reference_audios: options.referenceAudios,
+            task_type: options.taskType,
+            quality: options.quality,
             safe: options.safe,
         });
     }

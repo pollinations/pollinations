@@ -135,6 +135,10 @@ export interface VideoGenerateOptions extends RequestOptions {
     referenceVideos?: string | string[];
     /** Public audio URL(s) for audio-driven generation. See video_capabilities on https://gen.pollinations.ai/models for model support. */
     referenceAudios?: string | string[];
+    /** How to use the reference media (server default: 'auto'). See video_tasks on https://gen.pollinations.ai/video/models for the values each model accepts. */
+    taskType?: "auto" | "reference" | "edit" | "extend";
+    /** Output quality, where the model offers a choice. `prunaai/p-video-edit` renders a cheaper draft unless this is "high" or "hd". */
+    quality?: ImageQuality;
     /** Enable safety content filters (default: false) */
     safe?: boolean;
 }

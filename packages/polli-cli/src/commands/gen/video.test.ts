@@ -39,6 +39,10 @@ describe("gen video request", () => {
                     `${base}/motion.mp4`,
                     "--reference-audios",
                     `${base}/sound.mp3`,
+                    "--task-type",
+                    "edit",
+                    "--quality",
+                    "high",
                 ],
                 { from: "user" },
             );
@@ -52,6 +56,8 @@ describe("gen video request", () => {
             );
             expect(params.get("reference_videos")).toBe(`${base}/motion.mp4`);
             expect(params.get("reference_audios")).toBe(`${base}/sound.mp3`);
+            expect(params.get("task_type")).toBe("edit");
+            expect(params.get("quality")).toBe("high");
         } finally {
             rmSync(folder, { recursive: true });
         }

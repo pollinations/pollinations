@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Gull Rock",
+    "url": "https://rekty.github.io/gull-rock",
+    "description": "Post a rule for Gull Rock, a tiny island of five residents. Watch moods, four town meters and unexpected side effects change each week. Keep, change or repeal the rule. Quest credit works.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/gull-rock",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24080",
+    "approvedDate": "2026-12-26",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/5a4902e5-5dd6-4214-a0a0-fdbdc4108a85"
+  },
+  {
+    "emoji": "🎮",
     "name": "BridgeWords",
     "url": "https://suraj7450.github.io/bridgewords",
     "description": "Find a word connecting two distant ideas. Pollinations embeddings score both affinities; play five rounds with authored practice scores or live Quest-eligible generation.",

@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Gull Rock](https://rekty.github.io/gull-rock) | Post a rule for Gull Rock, a tiny island of five residents. Watch moods, four town meters and unexpected side effects change each week. Keep, change or repeal the rule. Quest credit works. | [@rekty](https://github.com/rekty) |
 | [🎮 BridgeWords](https://suraj7450.github.io/bridgewords) | Find a word connecting two distant ideas. Pollinations embeddings score both affinities; play five rounds with authored practice scores or live Quest-eligible generation. | [@Suraj7450](https://github.com/Suraj7450) |
 | [📚 Inside Things](https://30behesht.github.io/inside-things) | Disassemble everyday objects, trace how they work and solve virtual faults. A Pollinations AI guide answers using your own quest credit. | [@30behesht](https://github.com/30behesht) |
 | [📚 Teach Pip](https://teach-pip-mmbm.surge.sh) | Teach a curious AI pupil something you know, then watch Pip try and score itself. Sign in with Pollinations; runs on quest credit with a free model, paid from your own balance. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
@@ -31,7 +32,6 @@
 | [🎮 Vector Vials](https://vector-vials.pollinations.app) | Vector Vials is a daily word-alchemy game: Pollinations embeddings turn A − B + C into a target vector, and you brew words to match its cosine score. Sign in and pay from your own balance. | [@giel-arch](https://github.com/giel-arch) |
 | [📚 Factline](https://dolfijn004.github.io/factline) | Factline checks claims in videos, podcasts and transcripts. Pollinations transcribes, searches the web and returns every verdict with real sources. Users sign in and pay from their own balance. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [🎮 Stroke Race](https://patbing.github.io/stroke-race) | Two models draw the same secret word stroke by stroke. A third sees only the canvas and guesses; the first to be recognised wins. Runs on Pollinations text models; quest credit works. | [@patbing](https://github.com/patbing) |
-| [📚 Without This](https://patbing.github.io/without-this) | Take a wind-up music box apart. Guess what happens without a part, pull it out and hear the box play that way. A Pollinations model checks guesses against hand-written facts. Quest credit works. | [@patbing](https://github.com/patbing) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

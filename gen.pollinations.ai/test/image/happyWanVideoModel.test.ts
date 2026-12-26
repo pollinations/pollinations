@@ -129,7 +129,7 @@ describe("happyWanVideoModel", () => {
             usage: { completionVideoSeconds: 5 },
             pricingInput: { resolution: "480p" },
         });
-        // The Replicate fallback costs list price; customers keep fal's quote.
+        // The Replicate fallback costs the same as fal.
         const billed = calculateUsageBilling({
             model: "alibaba/happywan",
             usage: result.trackingData.usage,
@@ -138,7 +138,7 @@ describe("happyWanVideoModel", () => {
             input: result.trackingData.pricingInput,
         });
         expect(billed.cost.totalCost).toBeCloseTo(0.25, 9);
-        expect(billed.price.totalPrice).toBeCloseTo(0.125, 9);
+        expect(billed.price.totalPrice).toBeCloseTo(0.25, 9);
     });
 
     it("routes the prime variant to the prime model at the requested resolution", async () => {
@@ -252,7 +252,7 @@ describe("happyWanVideoModel", () => {
                             prices: [
                                 {
                                     endpoint_id: endpoint,
-                                    unit_price: 0.025,
+                                    unit_price: 0.05,
                                     currency: "USD",
                                 },
                             ],
@@ -313,7 +313,7 @@ describe("happyWanVideoModel", () => {
             // 6.8 units are weighted by Prime 480p's 1.36x of Standard's rate.
             const { usage, providerBilling } = result.trackingData;
             expect(usage.completionVideoSeconds).toBeCloseTo(5, 9);
-            expect(providerBilling).toEqual({ units: 6.8, unitCost: 0.025 });
+            expect(providerBilling).toEqual({ units: 6.8, unitCost: 0.05 });
             const model = "alibaba/happywan-prime";
             const billed = calculateUsageBilling({
                 model,
@@ -321,8 +321,8 @@ describe("happyWanVideoModel", () => {
                 servedBy: IMAGE_SERVICES[model],
                 input: { resolution: "480p", providerBilling },
             });
-            expect(billed.cost.totalCost).toBeCloseTo(0.17, 9);
-            expect(billed.price.totalPrice).toBeCloseTo(0.17, 9);
+            expect(billed.cost.totalCost).toBeCloseTo(0.34, 9);
+            expect(billed.price.totalPrice).toBeCloseTo(0.34, 9);
         },
     );
 

@@ -1972,18 +1972,18 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal at 50% off until 2027-01-14 00:00 UTC. Charges follow fal's
-        // reported units and live unit price, including reference video.
+        // Charges follow fal's reported units and live unit price, including
+        // reference video.
         cost: {
-            completionVideoSeconds: 0.025, // per sec at 480p
+            completionVideoSeconds: 0.05, // per sec at 480p
         },
         ...defineCostVariants(
             {
                 "720p": {
-                    completionVideoSeconds: 0.05,
+                    completionVideoSeconds: 0.1,
                 },
                 "1080p": {
-                    completionVideoSeconds: 0.1,
+                    completionVideoSeconds: 0.2,
                 },
             },
             matchResolution("720p", "1080p"),
@@ -2043,18 +2043,18 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal at 50% off until 2027-01-14 00:00 UTC. Charges follow fal's
-        // reported units and live unit price, including reference video.
+        // Charges follow fal's reported units and live unit price, including
+        // reference video.
         cost: {
-            completionVideoSeconds: 0.034, // per sec at 480p
+            completionVideoSeconds: 0.068, // per sec at 480p
         },
         ...defineCostVariants(
             {
                 "720p": {
-                    completionVideoSeconds: 0.07,
+                    completionVideoSeconds: 0.14,
                 },
                 "1080p": {
-                    completionVideoSeconds: 0.14,
+                    completionVideoSeconds: 0.28,
                 },
             },
             matchResolution("720p", "1080p"),

@@ -12,34 +12,34 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "alibaba/happywan": {
     "cost": {
-      "completionVideoSeconds": 0.025,
+      "completionVideoSeconds": 0.05,
     },
     "costVariants": {
       "1080p": {
-        "completionVideoSeconds": 0.1,
+        "completionVideoSeconds": 0.2,
       },
       "720p": {
-        "completionVideoSeconds": 0.05,
+        "completionVideoSeconds": 0.1,
       },
     },
     "price": {
-      "completionVideoSeconds": 0.025,
+      "completionVideoSeconds": 0.05,
     },
   },
   "alibaba/happywan-prime": {
     "cost": {
-      "completionVideoSeconds": 0.034,
+      "completionVideoSeconds": 0.068,
     },
     "costVariants": {
       "1080p": {
-        "completionVideoSeconds": 0.14,
+        "completionVideoSeconds": 0.28,
       },
       "720p": {
-        "completionVideoSeconds": 0.07,
+        "completionVideoSeconds": 0.14,
       },
     },
     "price": {
-      "completionVideoSeconds": 0.034,
+      "completionVideoSeconds": 0.068,
     },
   },
   "alibaba/happywan-prime:replicate": {

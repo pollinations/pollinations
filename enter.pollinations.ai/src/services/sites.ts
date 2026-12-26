@@ -1,6 +1,8 @@
 import { Buffer } from "node:buffer";
+import { user } from "@shared/db/better-auth.ts";
 import { site } from "@shared/db/sites.ts";
-import { and, eq, isNull } from "drizzle-orm";
+import { APIError } from "better-auth/api";
+import { and, eq, gt, isNull, lte, notExists, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { HTTPException } from "hono/http-exception";
 import {
@@ -24,6 +26,15 @@ type SitesEnv = {
 };
 
 export type SiteManifest = Record<string, { hash: string; size: number }>;
+
+// The lock outlives the request to Cloudflare, also when that times out.
+const SCRIPT_TIMEOUT_MS = 60_000;
+export const SITE_LOCK_MS = 180_000;
+export const SITE_BUSY_MESSAGE =
+    "A site is being published or deleted. Try again in three minutes.";
+
+export const siteUnlocked = () =>
+    or(isNull(site.lockedUntil), lte(site.lockedUntil, new Date()));
 
 type UploadSession = { uploadUrl: string; jwt: string; buckets: string[][] };
 
@@ -76,7 +87,7 @@ const CONTENT_TYPES: Record<string, string> = {
     otf: "font/otf",
 };
 
-function sitesConfig(env: SitesEnv) {
+export function sitesConfig(env: SitesEnv) {
     const token = env.CODE_AGENT_DEPLOY_API_TOKEN;
     const namespace = env.SITES_DISPATCH_NAMESPACE;
     if (!token || !namespace) {
@@ -213,6 +224,7 @@ export async function publishSite(
         method: "PUT",
         headers: { Authorization: `Bearer ${token}` },
         body: form,
+        signal: AbortSignal.timeout(SCRIPT_TIMEOUT_MS),
     });
     await requireCloudflareSuccess(env, response, "Site publish");
 }
@@ -222,6 +234,7 @@ export async function deleteSite(env: SitesEnv, name: string) {
     const response = await fetch(dispatchScriptUrl(env, namespace, name), {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(SCRIPT_TIMEOUT_MS),
     });
     if (response.status !== 404) {
         await requireCloudflareSuccess(env, response, "Site delete");
@@ -229,16 +242,45 @@ export async function deleteSite(env: SitesEnv, name: string) {
 }
 
 /** Takes the user's sites offline and frees their names. Blocked rows stay,
- * and lose their owner when the user is deleted, so the names stay reserved. */
+ * and lose their owner when the user is deleted, so the names stay reserved.
+ * Stops new claims first, then locks every site, or none if one is being
+ * published or deleted. */
 export async function removeUserSites(env: SitesEnv, userId: string) {
     const db = drizzle(env.DB);
-    const live = and(eq(site.userId, userId), isNull(site.blockedAt));
-    const [owned] = await db
-        .select({ name: site.name })
-        .from(site)
-        .where(live)
-        .limit(1);
-    if (!owned) return;
+    const lockedUntil = new Date(Date.now() + SITE_LOCK_MS);
+    await db
+        .update(user)
+        .set({
+            // Never shortens the lock of a deletion already under way.
+            sitesLockedUntil: sql`max(coalesce(${user.sitesLockedUntil}, 0), ${Math.floor(lockedUntil.getTime() / 1000)})`,
+        })
+        .where(eq(user.id, userId));
+    const owned = eq(site.userId, userId);
+    const locked = await db
+        .update(site)
+        .set({ lockedUntil })
+        .where(
+            and(
+                owned,
+                notExists(
+                    db
+                        .select({ name: site.name })
+                        .from(site)
+                        .where(and(owned, gt(site.lockedUntil, new Date()))),
+                ),
+            ),
+        )
+        .returning({ name: site.name });
+    if (!locked.length) {
+        const [busy] = await db
+            .select({ name: site.name })
+            .from(site)
+            .where(owned)
+            .limit(1);
+        if (!busy) return;
+        // Better Auth runs this, and answers 500 to any other error.
+        throw new APIError("CONFLICT", { message: SITE_BUSY_MESSAGE });
+    }
     const { token, namespace } = sitesConfig(env);
     const tags = encodeURIComponent(`${ownerTag(userId)}:yes`);
     const response = await fetch(
@@ -246,8 +288,12 @@ export async function removeUserSites(env: SitesEnv, userId: string) {
             env,
             `/workers/dispatch/namespaces/${encodeURIComponent(namespace)}/scripts?tags=${tags}`,
         ),
-        { method: "DELETE", headers: { Authorization: `Bearer ${token}` } },
+        {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(SCRIPT_TIMEOUT_MS),
+        },
     );
     await requireCloudflareSuccess(env, response, "Site delete");
-    await db.delete(site).where(live);
+    await db.delete(site).where(and(owned, isNull(site.blockedAt)));
 }

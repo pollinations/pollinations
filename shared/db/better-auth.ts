@@ -58,6 +58,8 @@ export const user = sqliteTable("user", {
   lowBalanceNotifiedAt: integer("low_balance_notified_at"),
   emailUnsubscribedAt: integer("email_unsubscribed_at"),
   lastPackPollen: real("last_pack_pollen"),
+  // Set while the account's sites are removed: it can't claim new ones.
+  sitesLockedUntil: integer("sites_locked_until", { mode: "timestamp" }),
   // The invite link owner or BYOP app owner this user signed up through.
   referredBy: text("referred_by").references((): AnySQLiteColumn => user.id, {
     onDelete: "set null",

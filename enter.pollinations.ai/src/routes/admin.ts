@@ -118,13 +118,21 @@ export const adminRoutes = new Hono<Env>()
     // redeploy the name nor free it.
     .post("/sites/:name/block", async (c) => {
         const name = c.req.param("name");
+        const blockedAt = new Date();
         const [row] = await drizzle(c.env.DB)
             .update(site)
-            .set({ blockedAt: new Date() })
+            .set({ blockedAt })
             .where(eq(site.name, name))
             .returning();
         if (!row) throw new HTTPException(404, { message: "Site not found" });
         await deleteSite(c.env, name);
+        // A publish that was under way can still land after the delete.
+        if (row.lockedUntil && row.lockedUntil > blockedAt) {
+            throw new HTTPException(409, {
+                message:
+                    "The site is blocked, but was being published. Run this again in three minutes to make sure it's offline.",
+            });
+        }
         return c.json({ name, userId: row.userId });
     })
     .route("/status-notice", statusNoticeAdminRoutes)

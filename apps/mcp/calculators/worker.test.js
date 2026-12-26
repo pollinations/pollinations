@@ -93,6 +93,7 @@ for (const modern of [false, true])
                 "geohash_decode",
                 "checksum_crc32",
                 "id_inspect",
+                "jwt_inspect",
                 "url_parse",
                 "levenshtein",
                 "transform_encoding",
@@ -3550,4 +3551,107 @@ test("text stats counts Unicode line separators and NEL whitespace", async (t) =
         lines: 2,
         sentences: 0,
     });
+});
+
+const b64urlJson = (value) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+const jwtNote =
+    "Decoded values only: no signature is checked, so the header and claims are unauthenticated. exp and nbf are compared against the local clock or at.";
+
+test("jwt_inspect checks exp and nbf of decoded header and claims at an instant", async (t) => {
+    const client = await clientFor(t);
+    const header = { alg: "HS256", typ: "JWT" };
+    const claims = { sub: "user-123", exp: 1000, nbf: 500, iat: 250 };
+
+    assert.deepEqual(
+        await call(client, "jwt_inspect", {
+            header,
+            claims,
+            at: "1970-01-01T00:10:00Z",
+        }),
+        {
+            algorithm: "HS256",
+            timing: {
+                asOf: "1970-01-01T00:10:00Z",
+                expiresAt: "1970-01-01T00:16:40.000Z",
+                expired: false,
+                notBefore: "1970-01-01T00:08:20.000Z",
+                notYetValid: false,
+                issuedAt: "1970-01-01T00:04:10.000Z",
+            },
+            verified: false,
+            note: jwtNote,
+        },
+    );
+
+    const early = await call(client, "jwt_inspect", {
+        header,
+        claims,
+        at: "1970-01-01T00:05:00Z",
+    });
+    assert.equal(early.timing.notYetValid, true);
+    assert.equal(early.timing.expired, false);
+
+    // RFC 7519 requires the current time to be strictly before exp.
+    const atExpiry = await call(client, "jwt_inspect", {
+        header,
+        claims,
+        at: "1970-01-01T00:16:40Z",
+    });
+    assert.equal(atExpiry.timing.notYetValid, false);
+    assert.equal(atExpiry.timing.expired, true);
+});
+
+test("jwt_inspect handles unsecured headers and ignores non-numeric timing claims", async (t) => {
+    const client = await clientFor(t);
+    const header = { alg: "none", typ: "JWT" };
+    const unsecured = await call(client, "jwt_inspect", {
+        header,
+        claims: { sub: "u" },
+        at: "2026-01-01T00:00:00Z",
+    });
+    assert.equal(unsecured.algorithm, "none");
+    assert.deepEqual(unsecured.timing, { asOf: "2026-01-01T00:00:00Z" });
+    assert.equal(unsecured.verified, false);
+
+    const oddClaims = await call(client, "jwt_inspect", {
+        header,
+        claims: { exp: "4102444800", nbf: null, iat: 1e300 },
+        at: "2026-01-01T00:00:00Z",
+    });
+    assert.deepEqual(oddClaims.timing, {
+        asOf: "2026-01-01T00:00:00Z",
+        issuedAt: null,
+    });
+
+    const defaultClock = await call(client, "jwt_inspect", {
+        header,
+        claims: { sub: "u" },
+    });
+    assert.match(defaultClock.timing.asOf, /^\d{4}-\d{2}-\d{2}T/);
+});
+
+test("jwt_inspect rejects raw tokens and malformed decoded input", async (t) => {
+    const client = await clientFor(t);
+    const header = { alg: "none" };
+    const claims = { sub: "x" };
+    const rawToken = `${b64urlJson(header)}.${b64urlJson(claims)}.`;
+    for (const args of [
+        { token: rawToken },
+        { header: rawToken, claims },
+        { header: b64urlJson(header), claims },
+        { header, claims: rawToken },
+        { header, claims: b64urlJson(claims) },
+        { header },
+        { header, claims: [] },
+        { header: {}, claims },
+        { header: { alg: 123 }, claims },
+        { header, claims, at: "yesterday" },
+    ]) {
+        const result = await client.callTool({
+            name: "jwt_inspect",
+            arguments: args,
+        });
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
 });

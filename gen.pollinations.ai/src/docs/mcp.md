@@ -29,6 +29,7 @@ then choose a server:
 | Research | `https://gen.pollinations.ai/mcp/research` | Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref, DataCite, World Bank indicators, Open Library books, PubChem compounds, GBIF species, UniProt proteins and ClinicalTrials.gov studies. Thank you to arXiv for use of its open access interoperability. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/research) |
 | Pollinations Repo | `https://gen.pollinations.ai/mcp/repo` | Keyword and semantic search plus file reading over this repository on `main`: code, docs and configs. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/repo) |
 | Visuals | `https://gen.pollinations.ai/mcp/visuals` | Render charts, diagrams and tables as PNG images | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/visuals) |
+| SEC Filings | `https://gen.pollinations.ai/mcp/filings` | Search SEC filings in full text, list a company's recent filings, and read reported XBRL financial facts | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/filings) |
 
 Calculators is free but still requires a key. Time conversion rejects ambiguous or
 skipped local times: include an explicit
@@ -312,6 +313,15 @@ and `renderTable` to PNG files hosted on
 the renderer has no network access. Browser time is billed per second; see the
 catalog for the current rate. Endpoint
 `https://gen.pollinations.ai/mcp/visuals`.
+
+### SEC Filings MCP
+
+The Filings server reads SEC EDGAR (`company_search`, `company_filings`,
+`filing_search`, `company_concept`). Give a company by CIK or ticker; every
+filing links to its document on www.sec.gov. Lookups are free and require a
+key. SEC fair-access limits apply upstream, so a rate-limited answer asks
+the caller to retry shortly. Endpoint
+`https://gen.pollinations.ai/mcp/filings`.
 
 ### Billing and permissions
 

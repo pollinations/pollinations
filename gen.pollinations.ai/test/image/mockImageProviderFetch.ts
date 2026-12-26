@@ -1,5 +1,16 @@
 import { vi } from "vitest";
 
+/** An Azure Content Safety answer; categories not named are rated 0. */
+export function contentSafetyResponse(
+    severities: Record<string, number> = {},
+): Response {
+    return Response.json({
+        categoriesAnalysis: ["Hate", "SelfHarm", "Sexual", "Violence"].map(
+            (category) => ({ category, severity: severities[category] ?? 0 }),
+        ),
+    });
+}
+
 export function mockImageProviderFetch() {
     const providerFetch = vi.fn<typeof fetch>();
     vi.stubGlobal(
@@ -11,9 +22,7 @@ export function mockImageProviderFetch() {
                     "myceli-prod-eastus.cognitiveservices.azure.com" &&
                 url.pathname.startsWith("/contentsafety/")
             ) {
-                return Promise.resolve(
-                    Response.json({ categoriesAnalysis: [] }),
-                );
+                return Promise.resolve(contentSafetyResponse());
             }
             return providerFetch(input, init);
         },

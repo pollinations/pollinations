@@ -22,6 +22,7 @@ import {
     mapOpenRouterGeminiImageUsage,
 } from "../../src/image/models/openRouterImageModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
+import { contentSafetyResponse } from "./mockImageProviderFetch.ts";
 
 const OPENROUTER_IMAGE_URL = "https://openrouter.ai/api/v1/images";
 const REFERENCE_IMAGE_URL = "https://example.com/reference.png";
@@ -240,7 +241,7 @@ describe("OpenRouter MAI Image", () => {
         vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
             // Azure Content Safety checks the prompt and references first.
             if (String(url) !== OPENROUTER_IMAGE_URL) {
-                return Response.json({ categoriesAnalysis: [] });
+                return contentSafetyResponse();
             }
             requests.push(JSON.parse(init?.body as string));
             return Response.json({ data: [{ b64_json: "AQID" }], usage });

@@ -34,6 +34,7 @@ import { throwImageError } from "../../src/image/handler.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 import worker from "../../src/index.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
+import { contentSafetyResponse } from "./mockImageProviderFetch.ts";
 
 // Valid 2x2 images. The GIF contains two distinct frames, each lasting 150 ms.
 const flareImages = {
@@ -200,8 +201,7 @@ describe("GPT Image 2.6 format cache", () => {
                                 return successResponse(flareImages[format]);
                             },
                             "myceli-prod-eastus.cognitiveservices.azure.com":
-                                async () =>
-                                    Response.json({ categoriesAnalysis: [] }),
+                                async () => contentSafetyResponse(),
                         },
                         reset: () => {
                             requests.length = 0;
@@ -296,8 +296,7 @@ describe("transparent background entrypoint", () => {
                                 return successResponse(alphaPng);
                             },
                         "myceli-prod-eastus.cognitiveservices.azure.com":
-                            async () =>
-                                Response.json({ categoriesAnalysis: [] }),
+                            async () => contentSafetyResponse(),
                     },
                     reset: () => {
                         requests.length = 0;
@@ -484,9 +483,7 @@ describe("openai/gpt-image-2 Azure routing", () => {
         const fetchMock = vi
             .spyOn(globalThis, "fetch")
             .mockImplementation(async () =>
-                Response.json({
-                    categoriesAnalysis: [{ category: "Sexual", severity: 6 }],
-                }),
+                contentSafetyResponse({ Sexual: 6 }),
             );
 
         const error = await callGPTImage(
@@ -926,8 +923,7 @@ describe("Sunburst fal still format", () => {
                             );
                         },
                         "myceli-prod-eastus.cognitiveservices.azure.com":
-                            async () =>
-                                Response.json({ categoriesAnalysis: [] }),
+                            async () => contentSafetyResponse(),
                     },
                     reset: () => {
                         requests.length = 0;

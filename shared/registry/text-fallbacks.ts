@@ -607,7 +607,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-6.2-astra": {
-        "openai/gpt-6.2-astra:aws": { provider: "aws", paidOnly: true },
+        "openai/gpt-6.2-astra:aws": {
+            provider: "aws",
+            paidOnly: true,
+            priceMultiplier: 1,
+        },
         "openai/gpt-6.2-astra:openai": {
             provider: "openai",
             paidOnly: true,
@@ -615,7 +619,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-6.2-sol": {
-        "openai/gpt-6.2-sol:aws": { provider: "aws", paidOnly: true },
+        "openai/gpt-6.2-sol:aws": {
+            provider: "aws",
+            paidOnly: true,
+            priceMultiplier: 1,
+        },
         "openai/gpt-6.2-sol:openai": {
             provider: "openai",
             paidOnly: true,

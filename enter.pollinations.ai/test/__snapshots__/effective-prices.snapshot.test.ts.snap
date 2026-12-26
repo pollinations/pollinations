@@ -5314,10 +5314,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
       },
     },
     "price": {
-      "completionTextTokens": 0.00003,
-      "promptCacheWriteTokens": 0.0000075,
-      "promptCachedTokens": 0.0000003,
-      "promptTextTokens": 0.000006,
+      "completionTextTokens": 0.00004,
+      "promptCacheWriteTokens": 0.00001,
+      "promptCachedTokens": 0.0000004,
+      "promptTextTokens": 0.000008,
     },
   },
   "openai/gpt-6.2-astra:openai": {
@@ -5385,11 +5385,11 @@ exports[`effective cost and price per model — snapshot 1`] = `
       },
     },
     "price": {
-      "completionTextTokens": 0.0000075,
-      "promptCacheWriteTokens": 0.000001875,
-      "promptCachedTokens": 0.000000075,
-      "promptImageTokens": 0.0000015,
-      "promptTextTokens": 0.0000015,
+      "completionTextTokens": 0.00001,
+      "promptCacheWriteTokens": 0.0000025,
+      "promptCachedTokens": 0.0000001,
+      "promptImageTokens": 0.000002,
+      "promptTextTokens": 0.000002,
     },
   },
   "openai/gpt-6.2-sol:openai": {
@@ -5420,6 +5420,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "openai/gpt-6.3-astra": {
     "cost": {
       "completionTextTokens": 0.00004,
+      "promptAudioTokens": 0.000008,
       "promptCacheWriteTokens": 0.00001,
       "promptCachedTokens": 0.0000004,
       "promptTextTokens": 0.000008,
@@ -5427,6 +5428,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "costVariants": {
       "long_context": {
         "completionTextTokens": 0.00006,
+        "promptAudioTokens": 0.000016,
         "promptCacheWriteTokens": 0.00002,
         "promptCachedTokens": 0.0000008,
         "promptTextTokens": 0.000016,
@@ -5434,6 +5436,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionTextTokens": 0.00003,
+      "promptAudioTokens": 0.000006,
       "promptCacheWriteTokens": 0.0000075,
       "promptCachedTokens": 0.0000003,
       "promptTextTokens": 0.000006,
@@ -5442,6 +5445,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "openai/gpt-6.3-astra:aws": {
     "cost": {
       "completionTextTokens": 0.00004,
+      "promptAudioTokens": 0.000008,
       "promptCacheWriteTokens": 0.00001,
       "promptCachedTokens": 0.0000004,
       "promptTextTokens": 0.000008,
@@ -5449,6 +5453,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "costVariants": {
       "long_context": {
         "completionTextTokens": 0.00006,
+        "promptAudioTokens": 0.000016,
         "promptCacheWriteTokens": 0.00002,
         "promptCachedTokens": 0.0000008,
         "promptTextTokens": 0.000016,
@@ -5456,6 +5461,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionTextTokens": 0.00004,
+      "promptAudioTokens": 0.000008,
       "promptCacheWriteTokens": 0.00001,
       "promptCachedTokens": 0.0000004,
       "promptTextTokens": 0.000008,

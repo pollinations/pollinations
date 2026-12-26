@@ -14,6 +14,7 @@ import {
     type ModelName,
     totalPromptTokens,
 } from "../../shared/registry/registry.ts";
+import { responsesUsageToUsage } from "../../shared/registry/usage-headers.ts";
 
 type BillingArgs = Parameters<typeof calculateUsageBilling>[0];
 
@@ -375,6 +376,39 @@ describe("long-context cost variants", () => {
                     1_000 * (output / 1e6),
                 12,
             );
+        },
+    );
+
+    it.each([
+        [272_000, 8],
+        [272_001, 16],
+    ])(
+        "bills reported Astra 6.3 audio once at %i input tokens",
+        (input, rate) => {
+            const usage = responsesUsageToUsage({
+                input_tokens: input,
+                input_tokens_details: { audio_tokens: 1_200 },
+                output_tokens: 0,
+                total_tokens: input,
+            });
+            const model = "openai/gpt-6.3-astra";
+            for (const billing of [
+                bill(model, usage),
+                fallbackBill(model, "openai/gpt-6.3-astra:aws", usage),
+            ]) {
+                expect(billing.cost.promptAudioTokens).toBeCloseTo(
+                    (1_200 * rate) / 1e6,
+                    12,
+                );
+                expect(billing.cost.totalCost).toBeCloseTo(
+                    (input * rate) / 1e6,
+                    12,
+                );
+                expect(billing.price.totalPrice).toBeCloseTo(
+                    (input * rate * 0.75) / 1e6,
+                    12,
+                );
+            }
         },
     );
 

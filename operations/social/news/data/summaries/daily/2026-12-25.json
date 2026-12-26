@@ -1,0 +1,100 @@
+{
+  "date": "2026-12-25",
+  "period_start": "2026-12-25",
+  "period_end": "2026-12-25",
+  "title": "Five community apps join the catalog",
+  "summary": "Five community apps joined the catalog, unlisted models gained a share-by-ID option, and longer image threads got more room.\n\nThe catalog added Geppetto AI for character cards and four games: Rarebird, Cover Story, Token Employee, and Amended. The games use Pollinations to judge answers, review work, or test loopholes. Each game supports Quest credit.\n\nOwners can now share a community model or agent by its `community/owner/name` ID without putting it in public lists or waiting for publisher approval. Anyone with the ID can call it, so unlisted is not a place for confidential prompts or metered upstreams.\n\nGPT-6.3 Astra's image limit rose from 10 to 50. When a resent conversation exceeds a model's limit, `/v1/responses` now omits older images, including those in tool results, instead of failing on later requests. A new turn that exceeds the limit by itself still returns HTTP 400. Media uploads also reject data URLs with extra commas rather than storing a truncated payload.",
+  "pr_count": 17,
+  "prs": [
+    {
+      "number": 23108,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 23284,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24000,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24053,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24054,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24057,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24114,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24197,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24203,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24211,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24215,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24245,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24249,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24257,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24258,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24260,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24261,
+      "date": "2026-12-25"
+    }
+  ],
+  "generated_at": "2026-12-26T06:07:13.734805+00:00",
+  "daily": [
+    {
+      "emoji": "🔗",
+      "title": "Share unlisted community models",
+      "text": "Create an unlisted community model or agent and share its `community/owner/name` ID. It stays out of public lists and needs no publisher approval, but anyone with the ID can call it. IDs are easy to guess, so keep confidential prompts and metered upstreams private.",
+      "prs": [
+        23284
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎨",
+      "title": "More images for Astra",
+      "text": "GPT-6.3 Astra's image limit rose from 10 to 50. In long `/v1/responses` conversations, older images can be omitted when the model's limit is reached; a new turn over the limit still returns HTTP 400. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        24203
+      ],
+      "kind": "api"
+    }
+  ],
+  "changelog": []
+}

@@ -16,7 +16,7 @@ async function generateImage(params, context) {
         const validation = await validateImageModel(params.model, context);
         if (!validation.valid) {
             throw new Error(
-                `${validation.error} Did you mean: ${validation.suggestions.join(", ")}? ` +
+                `${validation.error} ` +
                     "Use listModels with type=image to see all available models.",
             );
         }
@@ -85,7 +85,7 @@ async function prepareVideoRequest(params, context) {
     const validation = await validateVideoModel(model, context);
     if (!validation.valid) {
         throw new Error(
-            `${validation.error} Did you mean: ${validation.suggestions.join(", ")}? ` +
+            `${validation.error} ` +
                 "Use listModels with type=video to see all available models.",
         );
     }

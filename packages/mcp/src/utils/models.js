@@ -68,20 +68,31 @@ async function validateAgainstRegistry(modelName, fetcher, kind, context) {
             model: find(models, names[0]) ?? find(publicModels, names[0]),
         };
 
-    const allNames = models.flatMap((m) => [m.name, ...(m.aliases || [])]);
+    // A key that can pay for none of this kind (e.g. quest credit and
+    // paid-only video models) sees an empty list; suggest from the public
+    // list instead so the message can still name the closest model.
+    const suggestionSource = models.length > 0 ? models : publicModels;
+    const allNames = suggestionSource.flatMap((m) => [
+        m.name,
+        ...(m.aliases || []),
+    ]);
     const lower = unknown[0].toLowerCase();
-    const suggestions = allNames
+    const matched = allNames
         .filter(
             (name) =>
                 name.toLowerCase().includes(lower) ||
                 lower.includes(name.toLowerCase()),
         )
         .slice(0, 3);
+    const suggestions = matched.length > 0 ? matched : allNames.slice(0, 5);
     return {
         valid: false,
-        error: `Unknown ${kind} model "${unknown[0]}".`,
-        suggestions:
-            suggestions.length > 0 ? suggestions : allNames.slice(0, 5),
+        error:
+            `Unknown ${kind} model "${unknown[0]}".` +
+            (suggestions.length > 0
+                ? ` Did you mean: ${suggestions.join(", ")}?`
+                : ""),
+        suggestions,
         availableCount: models.length,
     };
 }

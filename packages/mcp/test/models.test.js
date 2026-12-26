@@ -38,7 +38,26 @@ test("a model missing from both lists is still unknown", async (t) => {
     const result = await validateVideoModel("no-such-video-model", CONTEXT);
 
     assert.equal(result.valid, false);
-    assert.equal(result.error, 'Unknown video model "no-such-video-model".');
+    // The key sees no video models, so suggestions come from the public list.
+    assert.deepEqual(result.suggestions, ["prunaai/p-video", "p-video"]);
+    assert.equal(
+        result.error,
+        'Unknown video model "no-such-video-model". Did you mean: prunaai/p-video, p-video?',
+    );
+});
+
+test("no suggestion prompt when neither list has a model", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async () => Response.json([]);
+
+    const result = await validateVideoModel("wan-2.2-fast", CONTEXT);
+
+    assert.equal(result.valid, false);
+    assert.deepEqual(result.suggestions, []);
+    assert.equal(result.error, 'Unknown video model "wan-2.2-fast".');
 });
 
 test("a comma-separated model list is checked name by name", async (t) => {
@@ -64,7 +83,10 @@ test("a comma-separated model list is checked name by name", async (t) => {
 
     const typo = await validateTextModel("openai,deepsek", CONTEXT);
     assert.equal(typo.valid, false);
-    assert.equal(typo.error, 'Unknown text model "deepsek".');
+    assert.equal(
+        typo.error,
+        'Unknown text model "deepsek". Did you mean: openai/gpt-5.4-nano, openai, deepseek/deepseek-v4.1-flash?',
+    );
 });
 
 test("explicit model validation includes models hidden by reliability", async (t) => {

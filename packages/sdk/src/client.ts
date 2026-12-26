@@ -1344,6 +1344,7 @@ export class Pollinations {
             max_output_tokens: options.maxOutputTokens,
             temperature: options.temperature,
             top_p: options.topP,
+            safe: options.safe,
             stream,
         });
     }

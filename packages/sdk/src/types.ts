@@ -893,6 +893,8 @@ export interface ResponsesOptions extends RequestOptions {
     maxOutputTokens?: number;
     temperature?: number;
     topP?: number;
+    /** Enable safety content filters (default: false) */
+    safe?: boolean;
 }
 
 export interface ResponsesUsage {

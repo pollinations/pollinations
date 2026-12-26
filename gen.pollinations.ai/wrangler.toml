@@ -34,6 +34,7 @@ services = [
     { binding = "COMPUTER_MCP", service = "pollinations-computer-mcp" },
     { binding = "MACHINES_MCP", service = "pollinations-machines-mcp" },
     { binding = "CALCULATORS_MCP", service = "pollinations-calculators-mcp" },
+    { binding = "REGEX_MCP", service = "pollinations-regex-mcp" },
     { binding = "MEDIA", service = "pollinations-media", entrypoint = "MediaUpload" }
 ]
 
@@ -234,6 +235,10 @@ service = "pollinations-machines-mcp"
 [[env.production.services]]
 binding = "CALCULATORS_MCP"
 service = "pollinations-calculators-mcp"
+
+[[env.production.services]]
+binding = "REGEX_MCP"
+service = "pollinations-regex-mcp"
 
 [[env.production.dispatch_namespaces]]
 binding = "CODE_AGENTS"
@@ -547,6 +552,10 @@ service = "pollinations-machines-mcp"
 [[env.test.services]]
 binding = "CALCULATORS_MCP"
 service = "pollinations-calculators-mcp"
+
+[[env.test.services]]
+binding = "REGEX_MCP"
+service = "pollinations-regex-mcp"
 
 [[env.test.d1_databases]]
 binding = "DB"

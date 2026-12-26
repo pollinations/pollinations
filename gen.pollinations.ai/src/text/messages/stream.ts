@@ -64,7 +64,8 @@ export function chatToMessagesStream(
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
     const reader = body.getReader();
-    const toolCalls = new Map<number, ToolCall>();
+    const toolCalls: ToolCall[] = [];
+    const callAt = new Map<number, ToolCall>();
     let blockIndex = -1;
     let openBlock: "text" | "thinking" | null = null;
     let finishReason: string | null | undefined;
@@ -123,7 +124,7 @@ export function chatToMessagesStream(
                     return;
                 }
                 closeBlock();
-                const thoughtSignature = [...toolCalls.values()].find(
+                const thoughtSignature = toolCalls.find(
                     (call) => call.thoughtSignature,
                 )?.thoughtSignature;
                 if (thoughtSignature) {
@@ -133,8 +134,12 @@ export function chatToMessagesStream(
                     });
                     closeBlock();
                 }
+                // A provider ID can arrive after the first argument fragment.
+                for (const [index, call] of callAt) {
+                    call.id ||= `toolu_${index}`;
+                }
                 const toolUses = toolUseBlocks(
-                    [...toolCalls.values()],
+                    toolCalls,
                     finishReason === "length",
                 );
                 for (const call of toolUses) {
@@ -214,17 +219,26 @@ export function chatToMessagesStream(
                     });
                 }
                 for (const call of delta.tool_calls ?? []) {
-                    const index = call.index ?? toolCalls.size;
-                    const existing = toolCalls.get(index) ?? {
-                        id: call.id ?? `toolu_${index}`,
-                        name: "",
-                        arguments: "",
-                    };
-                    existing.name += call.function?.name ?? "";
-                    existing.arguments += call.function?.arguments ?? "";
-                    existing.thoughtSignature ??=
+                    const index = call.index ?? callAt.size;
+                    let current = callAt.get(index);
+                    // Gemini can send separate calls at index 0, each with its own ID.
+                    if (
+                        !current ||
+                        (call.id && current.id && call.id !== current.id)
+                    ) {
+                        current = {
+                            id: "",
+                            name: "",
+                            arguments: "",
+                        };
+                        callAt.set(index, current);
+                        toolCalls.push(current);
+                    }
+                    current.id ||= call.id ?? "";
+                    current.name += call.function?.name ?? "";
+                    current.arguments += call.function?.arguments ?? "";
+                    current.thoughtSignature ??=
                         call.function?.thought_signature;
-                    toolCalls.set(index, existing);
                 }
             };
             const parser = createParser({

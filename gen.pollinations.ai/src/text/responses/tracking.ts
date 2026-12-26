@@ -44,7 +44,9 @@ export function getResponsesEventUsage(event: unknown): {
     if (isPlainObject(event) && event.type === "error") {
         event = {
             type: "response.failed",
-            response: responsesErrorEnvelope(event),
+            response: event.unbilledUsage
+                ? { usage: event.unbilledUsage }
+                : responsesErrorEnvelope(event),
         };
     }
     const parsed = ResponseTerminalEventSchema.safeParse(event);

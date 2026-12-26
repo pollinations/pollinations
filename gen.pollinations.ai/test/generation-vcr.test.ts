@@ -146,6 +146,7 @@ function createGenerationMocks() {
             | false
             | "server_error"
             | "content_filter"
+            | "early_tool"
             | "malformed_tool"
             | "nested_error"
             | "unavailable";
@@ -232,6 +233,30 @@ function createGenerationMocks() {
             responsesState.failResponse &&
             responsesState.requests.length === 1
         ) {
+            if (responsesState.failResponse === "early_tool") {
+                const events = [
+                    {
+                        type: "response.output_item.done",
+                        item: {
+                            type: "function_call",
+                            call_id: "broken",
+                            name: "",
+                            arguments: "{}",
+                        },
+                    },
+                    {
+                        type: "response.output_text.delta",
+                        delta: "must stay hidden",
+                    },
+                    { type: "response.completed", response },
+                ];
+                return new Response(
+                    events
+                        .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+                        .join(""),
+                    { headers: { "content-type": "text/event-stream" } },
+                );
+            }
             if (responsesState.failResponse === "unavailable") {
                 return Response.json(
                     { error: { message: "provider unavailable" } },
@@ -455,6 +480,7 @@ function createGenerationMocks() {
             state: responsesState,
             handlerMap: {
                 "openrouter.ai": chatOrResponsesHandler,
+                "api.openai.com": chatOrResponsesHandler,
                 "myceli-prod-eastus.openai.azure.com": responsesHandler,
                 "myceli-prod-eastus-b.openai.azure.com": responsesHandler,
                 "api.perplexity.ai": responsesHandler,
@@ -2209,6 +2235,133 @@ test("large Responses at exactly 100 MiB reuse the same Media URL as Chat", asyn
     ).toHaveLength(2);
 });
 
+test("large Responses skip a backup that cannot inline 27 MiB of repeated images", async ({
+    mocks,
+    paidApiKey,
+}) => {
+    await mocks.enable("tinybird", "responsesDirect");
+    const state = mocks.responsesDirect.state;
+    state.failResponse = "unavailable";
+    const image = JSON.stringify({
+        type: "input_image",
+        image_url: `data:image/png;base64,${"A".repeat(12 * 1024 * 1024)}`,
+    });
+    const body = new Blob([
+        '{"model":"openai/gpt-6.2-astra","input":[{"role":"user","content":[',
+        image,
+        ",",
+        image,
+        ",",
+        image,
+        "]}]}",
+    ]);
+    const { response, wait } = await fetchWorker("/v1/responses", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            "content-length": String(body.size),
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body: body.stream(),
+    });
+    const text = await response.text();
+    await wait();
+    expect(response.status, text.slice(0, 200)).toBe(200);
+    expect(state.requests.map((r) => new URL(r.url).hostname)).toEqual([
+        "myceli-prod-eastus-b.openai.azure.com",
+        "api.openai.com",
+    ]);
+    expect(state.requests[1].body.input).toEqual(state.requests[0].body.input);
+    expect(
+        mocks.tinybird.state.events.filter((e) => e.isBilledUsage),
+    ).toHaveLength(1);
+});
+
+test.for(["openai/gpt-6.3-astra", "anthropic/claude-haiku-4.5"])(
+    "large Responses use known PDF size and route-specific format on %s",
+    async (model, { mocks }) => {
+        await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
+        const state = mocks.responsesDirect.state;
+        state.failResponse = "unavailable";
+        const { key } = await createTestApiKey({
+            user: { packBalance: 2, tierBalance: 0 },
+        });
+        const file = {
+            type: "input_file",
+            filename: "tiny.pdf",
+            file_data: "data:application/pdf;base64,JVBERi0=",
+        };
+        const json = JSON.stringify({
+            model,
+            input: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "input_text", text: "Read this PDF" },
+                        file,
+                    ],
+                },
+            ],
+        });
+        const body = new Blob([
+            json,
+            " ".repeat(32 * 1024 * 1024 + 1 - json.length),
+        ]);
+        const { response, wait } = await fetchWorker("/v1/responses", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                "content-length": String(body.size),
+                authorization: `Bearer ${key}`,
+            },
+            body: body.stream(),
+        });
+        const text = await response.text();
+        await wait();
+        expect(response.status, text.slice(0, 200)).toBe(200);
+        if (model.startsWith("openai/")) {
+            expect(state.requests[0].body.input).toEqual([
+                {
+                    role: "user",
+                    content: [
+                        expect.anything(),
+                        {
+                            type: "input_file",
+                            file_url: expect.stringMatching(
+                                /^https:\/\/media\.pollinations\.ai\/i_/,
+                            ),
+                        },
+                    ],
+                },
+            ]);
+            expect(state.requests[1].body).toMatchObject({
+                model: "global.openai.gpt-6.3-astra",
+                input: [{ content: [expect.anything(), file] }],
+            });
+        } else {
+            expect(mocks.portkeyDirect.state.requests[0]).toMatchObject({
+                messages: [
+                    {
+                        content: [
+                            expect.anything(),
+                            {
+                                type: "file",
+                                file: {
+                                    file_data: "JVBERi0=",
+                                    mime_type: "application/pdf",
+                                },
+                            },
+                        ],
+                    },
+                ],
+            });
+        }
+        expect(
+            mocks.tinybird.state.events.filter((e) => e.isBilledUsage),
+        ).toHaveLength(1);
+    },
+);
+
 test("large Responses stream retries from stored input when the backup needs base64", async ({
     mocks,
     paidApiKey,
@@ -2221,6 +2374,17 @@ test("large Responses stream retries from stored input when the backup needs bas
         model: "openai/gpt-6.3-astra",
         stream: true,
         input: [
+            {
+                type: "function_call",
+                name: "capture",
+                call_id: "shot",
+                arguments: "{}",
+            },
+            {
+                type: "function_call_output",
+                call_id: "shot",
+                output: [{ type: "input_image", image_url: image }],
+            },
             {
                 role: "user",
                 content: [{ type: "input_image", image_url: image }],
@@ -2249,6 +2413,16 @@ test("large Responses stream retries from stored input when the backup needs bas
         {
             model: "gpt-6.3-astra",
             input: [
+                expect.anything(),
+                {
+                    output: [
+                        {
+                            image_url: expect.stringMatching(
+                                /^https:\/\/media\.pollinations\.ai\/i_/,
+                            ),
+                        },
+                    ],
+                },
                 {
                     content: [
                         {
@@ -2262,7 +2436,11 @@ test("large Responses stream retries from stored input when the backup needs bas
         },
         {
             model: "global.openai.gpt-6.3-astra",
-            input: [{ content: [{ image_url: image }] }],
+            input: [
+                expect.anything(),
+                { output: [{ image_url: image }] },
+                { content: [{ image_url: image }] },
+            ],
         },
     ]);
     expect(
@@ -2305,6 +2483,55 @@ test.for([false, true])(
         expect(response.status, body).toBe(400);
         expect(body).toContain("30m");
         expect(mocks.responsesDirect.state.requests).toHaveLength(0);
+    },
+);
+
+test.for([true, false])(
+    "malformed streamed tool before usage records only our cost (chat=%s)",
+    async (chat, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.reportMedia = true;
+        mocks.responsesDirect.state.failResponse = "early_tool";
+        const caller = await createTestApiKey({
+            user: { packBalance: 100, tierBalance: 0 },
+        });
+        const content = crypto.randomUUID();
+        const { response, wait } = await fetchWorker(
+            chat ? "/v1/chat/completions" : "/v1/responses",
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${caller.key}`,
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-6.3-astra",
+                    stream: true,
+                    ...(chat
+                        ? { messages: [{ role: "user", content }] }
+                        : { input: content }),
+                }),
+            },
+        );
+        const text = await response.text();
+        await wait();
+        expect(response.status).toBe(200);
+        expect(text).toContain("error");
+        expect(text).not.toMatch(
+            /broken|must stay hidden|unbilledUsage|video_tokens|response.completed|\[DONE\]/,
+        );
+        expect(mocks.tinybird.state.events).toHaveLength(1);
+        const [event] = mocks.tinybird.state.events;
+        expect(event).toMatchObject({
+            isBilledUsage: false,
+            tokenCountPromptVideo: 3,
+            tokenCountPromptAudio: 2,
+            totalPrice: 0,
+        });
+        expect(event.totalCost).toBeCloseTo(0.0003628, 12);
+        expect(
+            (await getUserBalance(drizzle(env.DB), caller.userId)).packBalance,
+        ).toBe(100);
     },
 );
 

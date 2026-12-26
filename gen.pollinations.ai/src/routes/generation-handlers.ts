@@ -55,6 +55,7 @@ export const textRequestCost = createMiddleware<Env>(async (c, next) => {
             : textAttemptCost(
                   definition,
                   limitInputImages(body, definition?.maxReferenceImages),
+                  c.var.storedInputs,
               ),
     );
     await next();

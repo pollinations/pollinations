@@ -10,6 +10,7 @@ import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "../env.ts";
 import { isPlainObject } from "../text/utils/objectCleaners.js";
+import type { StoredInput } from "./multipart-inputs.ts";
 
 type Protocol = "chat" | "responses";
 export const TEXT_BODY_BYTES = 32 * 1024 * 1024;
@@ -259,6 +260,7 @@ export function largeTextBody(protocol: Protocol) {
         if (!stream) return next();
 
         if (protocol === "responses") c.var.auth.requireUser();
+        const storedInputs = new Map<string, StoredInput>();
         const body = await readLargeChatBody(
             stream,
             async (dataUrl, type) => {
@@ -282,6 +284,7 @@ export function largeTextBody(protocol: Protocol) {
                     throw new HTTPException(400, {
                         message: "Invalid inline media data URL",
                     });
+                const sha256 = createHash("sha256").update(bytes).digest("hex");
                 const id = storedInputId(
                     inputIdKey(
                         c.env.BETTER_AUTH_SECRET,
@@ -289,17 +292,25 @@ export function largeTextBody(protocol: Protocol) {
                         signInApp(c.var.auth.apiKey) ?? null,
                     ),
                     match[1],
-                    createHash("sha256").update(bytes).digest("hex"),
+                    sha256,
                 );
-                return c.env.MEDIA.storeInput(
+                const url = await c.env.MEDIA.storeInput(
                     id,
                     new Blob([bytes]).stream(),
                     bytes.byteLength,
                     match[1],
                 );
+                if (protocol === "responses")
+                    storedInputs.set(url, {
+                        sha256,
+                        contentType: match[1],
+                        byteLength: bytes.byteLength,
+                    });
+                return url;
             },
             protocol,
         );
+        if (storedInputs.size) c.set("storedInputs", storedInputs);
 
         const headers = new Headers(c.req.raw.headers);
         headers.set(

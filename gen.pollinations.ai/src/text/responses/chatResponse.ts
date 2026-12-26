@@ -20,7 +20,10 @@ import {
 import { textProviderRejection } from "../errors.js";
 import type { ChatCompletion, ChatMessage, ServiceError } from "../types.js";
 import { createResponsesStreamUsageValidator } from "./stream.js";
-import { responsesErrorEnvelope } from "./tracking.js";
+import {
+    RESPONSE_TERMINAL_EVENT_TYPES,
+    responsesErrorEnvelope,
+} from "./tracking.js";
 
 type JsonObject = Record<string, unknown>;
 type TextDeltaKind = "content" | "refusal" | "reasoning_content";
@@ -349,6 +352,8 @@ export function responsesToChatStream(
     let model = requestedModel;
     let roleSent = false;
     let terminal = false;
+    let processingItem = false;
+    let rejectedItem: string | undefined;
     // A terminal answer may still fail validation while converting its tools.
     let terminalUsage: ResponseUsage | null | undefined;
     const functionCalls = new Map<string, ResponseFunctionCall>();
@@ -385,6 +390,11 @@ export function responsesToChatStream(
         reportedUsage: unknown = terminalUsage,
     ) => {
         if (terminal) return;
+        // An output item can fail before the provider reports its usage.
+        if (processingItem) {
+            rejectedItem = message;
+            return;
+        }
         const usage = ResponseUsageSchema.safeParse(reportedUsage);
         controller.enqueue(
             dataEvent({
@@ -515,6 +525,21 @@ export function responsesToChatStream(
                             ? payload.type
                             : event.event;
 
+                    if (rejectedItem) {
+                        if (
+                            type === "error" ||
+                            (type && RESPONSE_TERMINAL_EVENT_TYPES.has(type))
+                        ) {
+                            fail(
+                                controller,
+                                rejectedItem,
+                                "upstream_error",
+                                undefined,
+                                responsesErrorEnvelope(payload).usage,
+                            );
+                        }
+                        return;
+                    }
                     if (type === "response.created") {
                         const response = (payload.response ??
                             {}) as ResponsesData;
@@ -593,6 +618,7 @@ export function responsesToChatStream(
                         return;
                     }
                     if (type === "response.output_item.done") {
+                        processingItem = true;
                         const item = (payload.item ?? {}) as ResponseItem;
                         if (item.type === "mcp_call") {
                             emitMcpCall(controller, item);
@@ -621,6 +647,7 @@ export function responsesToChatStream(
                                 }
                             }
                         }
+                        processingItem = false;
                         return;
                     }
                     if (type === "response.failed" || type === "error") {
@@ -801,7 +828,8 @@ export function responsesToChatStream(
                     if (!terminal) {
                         fail(
                             controller,
-                            "Responses provider ended unexpectedly before completion",
+                            rejectedItem ??
+                                "Responses provider ended unexpectedly before completion",
                         );
                     }
                 },

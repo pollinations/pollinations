@@ -142,16 +142,17 @@ export const imageUrlToBase64Transform: TransformFn = async (
     };
     const processedMessages = [];
     for (const message of messages) {
-        if (!Array.isArray(message.content)) {
+        // Responses function results carry screenshots in output, sharing
+        // the same count and byte limits as ordinary message content.
+        const field =
+            message.type === "function_call_output" ? "output" : "content";
+        const parts = message[field];
+        if (!Array.isArray(parts)) {
             processedMessages.push(message);
             continue;
         }
-
-        const processedContent = await processMessageContent(
-            message.content as ContentPart[],
-            context,
-        );
-        processedMessages.push({ ...message, content: processedContent });
+        const processedContent = await processMessageContent(parts, context);
+        processedMessages.push({ ...message, [field]: processedContent });
     }
 
     log("Image URL conversion complete");

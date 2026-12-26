@@ -1,3 +1,4 @@
+import { ResponseUsageSchema } from "@shared/schemas/openai.ts";
 import { completedFunctionCalls } from "@shared/schemas/response-function-items.ts";
 import { createParser } from "eventsource-parser";
 import { validatedSSEStream } from "../validatedSSEStream.js";
@@ -5,6 +6,7 @@ import {
     getResponsesEventUsage,
     normalizeResponsesTerminalEvent,
     RESPONSE_TERMINAL_EVENT_TYPES,
+    responsesErrorEnvelope,
 } from "./tracking.js";
 
 export class ResponsesStreamError extends Error {
@@ -28,6 +30,8 @@ export function createResponsesStreamUsageValidator() {
     let terminalSeen = false;
     let sequenceNumber = -1;
     let validationError: ResponsesStreamError | undefined;
+    let rejectedItem: ResponsesStreamError | undefined;
+    let unbilledUsage: unknown;
     const functionItems: Record<string, unknown>[] = [];
 
     const parser = createParser({
@@ -58,6 +62,26 @@ export function createResponsesStreamUsageValidator() {
                 }
             }
             const type = eventType(event) ?? message.event;
+            // Withhold the rejected item and every later event. Only the
+            // provider's terminal receipt can tell us what this failure cost.
+            if (rejectedItem) {
+                if (
+                    type &&
+                    (type === "error" ||
+                        RESPONSE_TERMINAL_EVENT_TYPES.has(type))
+                ) {
+                    terminalSeen = true;
+                    if (event && typeof event === "object") {
+                        unbilledUsage = ResponseUsageSchema.safeParse(
+                            responsesErrorEnvelope(
+                                event as Record<string, unknown>,
+                            ).usage,
+                        ).data;
+                    }
+                    validationError = rejectedItem;
+                }
+                return;
+            }
             if (type === "response.output_item.done") {
                 // Clients send these items back as history, so one gen
                 // would reject there must not reach them at all. Only
@@ -74,7 +98,7 @@ export function createResponsesStreamUsageValidator() {
                         completedFunctionCalls(functionItems);
                     }
                 } catch {
-                    validationError = new ResponsesStreamError(
+                    rejectedItem = new ResponsesStreamError(
                         "Responses provider returned an invalid output item",
                         "invalid_output_item",
                     );
@@ -101,6 +125,9 @@ export function createResponsesStreamUsageValidator() {
     });
 
     return {
+        get unbilledUsage() {
+            return unbilledUsage;
+        },
         get nextSequenceNumber() {
             return sequenceNumber + 1;
         },
@@ -112,12 +139,16 @@ export function createResponsesStreamUsageValidator() {
             parser.feed(decoder.decode(chunk, { stream: true }));
             if (validationError) throw validationError;
         },
+        get suppressOutput() {
+            return !!rejectedItem;
+        },
         finish() {
             // Accept a final event closed by EOF instead of an empty SSE
             // separator without adding bytes to the client stream.
             parser.feed(`${decoder.decode()}\n\n`);
             parser.reset({ consume: true });
             if (validationError) throw validationError;
+            if (rejectedItem) throw rejectedItem;
             if (!terminalSeen) {
                 throw new ResponsesStreamError(
                     "Responses provider ended without a terminal usage event",
@@ -134,6 +165,7 @@ export function createResponsesStreamUsageValidator() {
 function responsesStreamErrorEvent(
     error: ResponsesStreamError,
     sequenceNumber: number,
+    unbilledUsage: unknown,
 ): Uint8Array<ArrayBuffer> {
     return new TextEncoder().encode(
         `event: error\ndata: ${JSON.stringify({
@@ -142,6 +174,7 @@ function responsesStreamErrorEvent(
             message: error.message,
             param: null,
             sequence_number: sequenceNumber,
+            unbilledUsage,
         })}\n\n`,
     );
 }
@@ -153,6 +186,10 @@ export function requireResponsesStreamUsage(
 
     return validatedSSEStream(body, validator, (error) => {
         if (!(error instanceof ResponsesStreamError)) throw error;
-        return responsesStreamErrorEvent(error, validator.nextSequenceNumber);
+        return responsesStreamErrorEvent(
+            error,
+            validator.nextSequenceNumber,
+            validator.unbilledUsage,
+        );
     });
 }

@@ -18,9 +18,11 @@ export function publicResponse(response: unknown): unknown {
 export function publicResponsesStream(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
-    return publicSSEStream(body, (event) =>
-        isPlainObject(event) && "response" in event
+    return publicSSEStream(body, (event) => {
+        if (!isPlainObject(event)) return event;
+        delete event.unbilledUsage;
+        return "response" in event
             ? { ...event, response: publicResponse(event.response) }
-            : event,
-    );
+            : event;
+    });
 }

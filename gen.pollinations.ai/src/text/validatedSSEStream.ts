@@ -1,5 +1,7 @@
 type StreamValidator = {
     feed(chunk: Uint8Array): void;
+    /** Suppress rejected events while draining the provider stream to usage. */
+    readonly suppressOutput?: boolean;
     finish(): void;
     /** The provider reached its protocol's end: a terminal or a failure. */
     readonly ended: boolean;
@@ -62,7 +64,8 @@ export function validatedSSEStream(
             validator.feed(
                 encoder.encode(event.endsWith("\r") ? `${event}\n` : event),
             );
-            controller.enqueue(encoder.encode(event));
+            if (!validator.suppressOutput)
+                controller.enqueue(encoder.encode(event));
         }
     }
 

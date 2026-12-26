@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Without This](https://patbing.github.io/without-this) | Take a wind-up music box apart. Guess what happens without a part, pull it out and hear the box play that way. A Pollinations model checks guesses against hand-written facts. Quest credit works. | [@patbing](https://github.com/patbing) |
 | [📚 Little Apprentice](https://30behesht.github.io/little-apprentice) | Teach Pico a skill, test it in new missions, score each action, and coach it to improve. Uses Pollinations text models with your own quest credit, plus a free scripted demo. | [@30behesht](https://github.com/30behesht) |
 | [🎮 One Cable Car](https://patbing.github.io/one-cable-car) | Write one rule for a mountain village. Eight AI residents plan a day around it, one four-seat cable car joins the two halves, and code counts who lost out. Runs on Pollinations; quest credit works. | [@patbing](https://github.com/patbing) |
 | [🖼️ Drape](https://dolfijn004.github.io/drape) | A Chromium extension and web demo that show a product photo on your own photo with Pollinations image editing. Sign in with Pollinations Pay; $0.005 per try-on on quest credit. | [@Dolfijn004](https://github.com/Dolfijn004) |
@@ -31,7 +32,6 @@
 | [🎮 Cover Story](https://patbing.github.io/cover-story) | Daily writing game: hide a suspicious word in a sentence that still reads as the cover topic. Pollinations embeddings run the checkpoint and show which words gave you away. Quest credit works. | [@patbing](https://github.com/patbing) |
 | [🎮 Rarebird — the odd answer wins](https://dolfijn004.github.io/rarebird) | Daily trivia: four open questions, free-text answers, and an AI-simulated crowd. Pollinations judges validity, and the rarest right answer scores most. Paid from your own quest credit. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [✍️ Geppetto AI](https://geppetto.pollinations.app) | Geppetto AI turns one character idea into a polished RP companion card with intro scene, creator notes and image prompt. Visitors sign in with Pollinations and spend their own credits. | [@LinaLeena](https://github.com/LinaLeena) |
-| [🎮 Gamelon Quest – Star Monsters](https://gamelon-quest.gamelon.workers.dev) | A 2D platformer in Telegram: run, jump, free and tame star monsters, then build your own levels. Players sign in with Pollinations to draw monster art in the workshop. | [@patrick23725](https://github.com/patrick23725) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

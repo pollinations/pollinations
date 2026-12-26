@@ -588,6 +588,30 @@ const rejectionWeek = {
     byopUserPctAll: 15.0,
 };
 
+it("keeps exact user counts identical in the usage and fallback pipes", () => {
+    function counts(pipe) {
+        const path = new URL(
+            `../../../../enter.pollinations.ai/observability/endpoints/${pipe}.pipe`,
+            import.meta.url,
+        );
+        const sql = readFileSync(path, "utf8").replace(/\s+/g, " ");
+        return Object.fromEntries(
+            Array.from(
+                sql.matchAll(/(uniqExactIf\([^)]*\)) AS (\w+)/g),
+                ([, expression, name]) => [name, expression],
+            ),
+        );
+    }
+
+    const usage = counts("weekly_usage_stats");
+    const fallback = counts("weekly_active_users");
+    expect(usage).toMatchObject({
+        wau: fallback.served_users,
+        wau_all: fallback.active_users,
+        paying_users: fallback.paying_users,
+    });
+});
+
 describe("402 rejections", () => {
     it("defaults WAU to served users, not everyone who knocked", () => {
         expect(kpiValue(kpiView(wau, 0), rejectionWeek)).toBe(3352);

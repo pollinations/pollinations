@@ -71,7 +71,7 @@ export const KPIS = [
             {
                 name: "WAU",
                 tooltip:
-                    "Unique users we served this week — at least one request that was not rejected for insufficient balance. A 402 never reaches a provider and is never billed, so it does not make someone an active user. Source: Tinybird (weekly_active_users).",
+                    "Unique users we served this week — at least one request that was not rejected for insufficient balance. A 402 never reaches a provider and is never billed, so it does not make someone an active user. Source: Tinybird (weekly_usage_stats, weekly_active_users).",
             },
             {
                 key: "wauAll",

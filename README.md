@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [💬 Later You](https://patbing.github.io/later-you) | Ask a real question. You tomorrow, in a year, in ten years and at eighty answer in turn, out loud, and pick up what the last one said. Runs on Pollinations text and speech; quest credit works. | [@patbing](https://github.com/patbing) |
 | [🎮 Amended](https://patbing.github.io/amended) | Keep the letter of a rule while dodging its point. An AI judge rules and says why, and every loophole you find is closed with a new clause. Runs on Pollinations text models; quest credit works. | [@patbing](https://github.com/patbing) |
 | [🎮 Token Employee](https://token-employee-xr86m0.freebuff.site) | A browser game where the AI is the boss: do absurd tasks, get reviewed, get paid in compute credits. Uses Pollinations text models; your own balance or quest credit pays per request. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [🎮 Cover Story](https://patbing.github.io/cover-story) | Daily writing game: hide a suspicious word in a sentence that still reads as the cover topic. Pollinations embeddings run the checkpoint and show which words gave you away. Quest credit works. | [@patbing](https://github.com/patbing) |
@@ -31,7 +32,6 @@
 | [🖼️ Pollinations Image Studio for Blender](https://github.com/SvirepyiBambr/polli-blender) | Generates textures, reference images and HDRIs inside Blender 4.2+ and wires them into the scene. Users sign in and spend their own Pollen balance: quest credit first, then paid credit. | [@SvirepyiBambr](https://github.com/SvirepyiBambr) |
 | [📚 Study Time](https://studytimeapp.github.io/study-time) | Turkish exam practice on an optical answer sheet. Pollinations text models write the questions; wrong answers become a new test. Users sign in and pay from their own credit. | [@studytimeapp](https://github.com/studytimeapp) |
 | [🎬 Pollinations Video Director](https://github.com/adhhart/pollinations-video-director) | Agent that turns one prompt into a finished narrated video: plans shots, generates visuals and voice with Pollinations, composes with code, checks the result and fixes problems itself. | [@adhhart](https://github.com/adhhart) |
-| [🎮 Tower of Agents](https://tower-of-agents.app.workbuddy.host/?sharecode=QP2CXZXRQ7) | A 3D tower of companies, each run by its own published Pollinations agent. Agents do real shift work and hand the owner one decision; your choice shapes their next shift. Visitors pay via Connect. | [@baimoyan2005](https://github.com/baimoyan2005) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

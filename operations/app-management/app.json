@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Patent Pending",
+    "url": "https://dolfijn004.github.io/patent-pending",
+    "description": "A pass-and-play party game: players draw or pitch daft inventions, then a Pollinations AI jury scores each entry and explains why. Paid in US$ from your own balance; quest credit works.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "Dolfijn004",
+    "githubUserId": "41448624",
+    "repositoryUrl": "https://github.com/Dolfijn004/patent-pending",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-22",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23996",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/29264ea0-effa-4fc7-88f7-ce4d5905d508"
+  },
+  {
     "emoji": "📚",
     "name": "Fact Rewind",
     "url": "https://rekty.github.io/fact-rewind",

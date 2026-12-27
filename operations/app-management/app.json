@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "SketchCourt",
+    "url": "https://armin-git.github.io/sketch-court",
+    "description": "Speed-doodle party game where an AI jury critiques your sketch, scores it 0–100, and explains why. Uses Pollinations Pay and vision models; runs on quest credit (~$0.0002 per verdict).",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "armin-git",
+    "githubUserId": "8854504",
+    "repositoryUrl": "https://github.com/armin-git/sketch-court",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-22",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24012",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/b5ed1e01-410f-420b-b801-116b37432e87"
+  },
+  {
+    "emoji": "🎮",
     "name": "VectorDrift",
     "url": "https://armin-git.github.io/vector-drift",
     "description": "Browser word game with vector math puzzles, hot/cold drift hunt, and a sandbox lab powered by Pollinations embeddings. Sign in with Pollinations Pay; runs on quest credit ( $0.0002 per puzzle).",

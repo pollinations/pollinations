@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 SketchCourt](https://armin-git.github.io/sketch-court) | Speed-doodle party game where an AI jury critiques your sketch, scores it 0–100, and explains why. Uses Pollinations Pay and vision models; runs on quest credit (~$0.0002 per verdict). | [@armin-git](https://github.com/armin-git) |
 | [🎮 VectorDrift](https://armin-git.github.io/vector-drift) | Browser word game with vector math puzzles, hot/cold drift hunt, and a sandbox lab powered by Pollinations embeddings. Sign in with Pollinations Pay; runs on quest credit ( $0.0002 per puzzle). | [@armin-git](https://github.com/armin-git) |
 | [🎮 Break the Ice](https://cryogenainteractive-dotcom.github.io/break-the-ice) | A word game: six characters are frozen solid. You get five lines to melt each one while a Pollinations model judges every line and says why. Players sign in and use their own credit. | [@cryogenainteractive-dotcom](https://github.com/cryogenainteractive-dotcom) |
 | [🎮 Press 0](https://armin-git.github.io/press-zero) | Role-reversal browser game where an AI calls 0 for sarcasm, live Polaroids, and tricky overrides. Runs on quest credit with Pollinations text and image models (~$0.005 per shift). | [@armin-git](https://github.com/armin-git) |
@@ -31,7 +32,6 @@
 | [🖼️ Ayna — Private Fitting Room](https://github.com/30behesht/ayna-fitting-room) | Preview clothing with Pollinations image editing and compare before and after. Sign in with your own account; eligible models use quest credit. | [@30behesht](https://github.com/30behesht) |
 | [🎬 Clip Ledger](https://proplat28.github.io/clip-ledger) | Transcribe a short recording with Pollinations, select a claim and compare it with live Exa search evidence and linked sources. | [@ProPlat28](https://github.com/ProPlat28) |
 | [🎮 My AI Boss](https://craftspeclabs.github.io/my-ai-boss) | An AI boss hires you as its human intern. Pick a boss, finish quirky micro-tasks and get witty KPI reviews generated live by Pollinations. Sign in with Pollinations and use your own balance. | [@craftspeclabs](https://github.com/craftspeclabs) |
-| [🎮 Word Algebra](https://housir2001.github.io/word-algebra) | Add and subtract word meanings (King − Man + Woman) and score by embedding similarity. Uses Pollinations embeddings; players pay from their own balance, quest credit works. | [@housir2001](https://github.com/housir2001) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

@@ -50,6 +50,9 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Speech + character timings | `polli gen audio "<text>" --timestamps` (also writes `speech.mp3.json`) |
 | Transcribe audio | `polli gen transcribe path/to.mp3` |
 | Upload a local file | `polli upload path/to.png` (prints public URL) |
+| List your media library | `polli media list` (filters: `--all`, `--source uploaded\|generated`, `--type image\|video\|audio\|other`, `--q <text>`) |
+| Extend a file's expiry | `polli media keep <id>` (renews a file with 15 days or less left) |
+| Delete a file | `polli media delete <id>` (uploaded files are deleted; generated files leave your library) |
 | List all models | `polli models` |
 | Search models | `polli models <query>` (`--source official\|community`, `--reliability all`) |
 | Discover voices | `polli models --type audio --voices` (one line per model) |
@@ -91,6 +94,15 @@ URL=$(polli upload cat.png)
 polli gen image "make the cat purple" --image "$URL" --output purple.png
 ```
 `polli upload <file>` streams one raw-file request to `media.pollinations.ai` (400 MiB max; 30-day lifecycle, refreshed by GETs once the object is at least 15 days old). Each upload receives a unique id. Human mode: URL on stdout and id/size/contentType on stderr. `--json`: full upload response on stdout. The returned URL is public (no auth to fetch) and works anywhere `--image` is accepted — `gen image`, `gen video`, etc.
+
+### Manage your media library
+```bash
+polli media list                       # files with their expiry date
+polli media list --all --json          # every page, raw API response
+polli media keep <id>                  # extend the expiry of a file
+polli media delete <id>                # delete an upload, or unlist a generated file
+```
+`polli media list` shows your uploads and generated files (newest first) with their expiry; filters: `--source uploaded|generated`, `--type image|video|audio|other`, `--q <text>` (file name, tag or model), `--limit <n>` (1–25), `--cursor <cursor>` (pass `nextCursor` back verbatim), `--all` (follow the cursor). `--json` prints the raw page for scripts. Files live 30 days; a GET refreshes the retention once a file is at least 15 days old. `polli media keep <id>` renews a file that has 15 days or less left — it looks the file up in the library for the `storedAt` value the API requires (pass `--stored-at <timestamp>` to skip the lookup). `polli media delete <id>` deletes an uploaded file for real (file, catalog entry and tags); a generated file is shared with everyone who made the same request, so it is only taken out of your library — `--from-library` forces that.
 
 ### Generate text
 ```bash

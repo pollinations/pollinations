@@ -90,8 +90,9 @@
     }
   },
   "2026-12-27.json": {
-    "state": "attempt",
+    "state": "failed",
     "run": "52066433946-1-deliver",
-    "at": "2026-12-27T06:11:20.169270+00:00"
+    "at": "2026-12-27T06:11:21.611426+00:00",
+    "error": "Invalid post: This channel is disconnected. Reconnect it in Buffer to schedule or publish posts."
   }
 }

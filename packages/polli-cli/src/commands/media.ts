@@ -160,9 +160,13 @@ const list = new Command("list")
             }
             printItems(result.items);
             if (result.hasMore && result.nextCursor) {
-                printInfo(
-                    `More items: polli media list --cursor ${result.nextCursor}`,
-                );
+                const args = ["polli media list"];
+                if (opts.source) args.push(`--source ${opts.source}`);
+                if (opts.type) args.push(`--type ${opts.type}`);
+                if (opts.search) args.push(`--search "${opts.search}"`);
+                if (limit !== undefined) args.push(`--limit ${limit}`);
+                args.push(`--cursor ${result.nextCursor}`);
+                printInfo(`More items: ${args.join(" ")}`);
             }
         } catch (err) {
             fail("Failed to list your media", err);
@@ -198,7 +202,7 @@ const extend = new Command("extend")
             if (getOutputMode() === "json") {
                 printResult({ id, expiresAt: result.expiresAt });
             } else {
-                printSuccess(`Extended ${id}: expires ${result.expiresAt}`);
+                printSuccess(`Expires ${result.expiresAt}: ${id}`);
             }
         } catch (err) {
             fail("Failed to extend media", err);

@@ -278,7 +278,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
             description: [
                 "Page loads of one of your sites per UTC day. API keys need `account:machines`.",
                 "",
-                "A page load is one successful GET request for an HTML page. It is not a visitor count: repeat loads, bots, link previews and scripts are included, and page changes inside a single-page app are not. Counting starts one minute after you claim the name. Days without page loads are left out of `daily`. Counts come from Cloudflare and can be estimates, so a few loads on a quiet day can be missed.",
+                "A page load is one successful GET request for an HTML page. It is not a visitor count: repeat loads, bots, link previews and scripts are included, and page changes inside a single-page app are not. Paths with a dot, such as `/favicon.ico`, `/robots.txt` or `/docs/v1.2`, are left out, because browsers and scanners request such files on their own. An uploaded `about.html` counts, because it is served at `/about`. Counting starts one minute after you claim the name. Days without page loads are left out of `daily`. Counts come from Cloudflare and can be estimates, so a few loads on a quiet day can be missed.",
             ].join("\n"),
             responses: {
                 200: {

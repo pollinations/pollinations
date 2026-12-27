@@ -82,6 +82,12 @@ export async function getSiteStats(
                         datetime_lt: to,
                         clientRequestHTTPHost: host,
                         clientRequestHTTPMethodName: "GET",
+                        // Sites answer a missing file with index.html and
+                        // status 200, so /favicon.ico, /robots.txt or a
+                        // scanned /x.php would look like a page. An uploaded
+                        // about.html redirects to /about and still counts.
+                        // ponytail: also skips routes such as /docs/v1.2.
+                        clientRequestPath_notlike: "%.%",
                         requestSource: "eyeball",
                         edgeResponseContentTypeName: "html",
                         edgeResponseStatus: 200,

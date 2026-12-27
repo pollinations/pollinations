@@ -430,6 +430,7 @@ describe("/api/account/sites", () => {
                 datetime_lt: stats.to,
                 clientRequestHTTPHost: "example.pollinations.app",
                 clientRequestHTTPMethodName: "GET",
+                clientRequestPath_notlike: "%.%",
                 requestSource: "eyeball",
                 edgeResponseContentTypeName: "html",
                 edgeResponseStatus: 200,

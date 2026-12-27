@@ -37,7 +37,7 @@ curl "https://gen.pollinations.ai/account/sites/my-app/stats?days=7" \
   -H "Authorization: Bearer $POLLINATIONS_API_KEY"
 ```
 
-Returns page loads per UTC day for up to 30 days. They include repeat loads, bots and link previews, so they are not a number of visitors. Counts can be estimates.
+Returns page loads per UTC day for up to 30 days. They include repeat loads, bots and link previews, so they are not a number of visitors. Paths with a dot, such as `/favicon.ico` or `/robots.txt`, are left out. Counts can be estimates.
 
 ### Rules and limits
 

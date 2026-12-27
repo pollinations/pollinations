@@ -72,4 +72,28 @@ export const unicodeTools = [
             };
         },
     ],
+    [
+        "unicode_normalize",
+        "Normalize text to Unicode NFC, NFD, NFKC or NFKD. Reports whether the string changed and its code-point count; use NFKC for compatibility forms such as full-width characters and circled digits. It does not remove characters or change case.",
+        {
+            text: z
+                .string()
+                .max(8000)
+                .refine(
+                    (value) => [...value].length <= 4000,
+                    "Maximum 4000 code points",
+                ),
+            form: z.enum(["NFC", "NFD", "NFKC", "NFKD"]).default("NFC"),
+        },
+        ({ text, form }) => {
+            const normalized = text.normalize(form);
+            return {
+                form,
+                input: text,
+                normalized,
+                changed: normalized !== text,
+                codePointCount: [...normalized].length,
+            };
+        },
+    ],
 ];

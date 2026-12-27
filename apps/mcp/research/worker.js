@@ -4,6 +4,7 @@ import { fetchJson } from "./fetch.js";
 import { arxivTools } from "./tools/arxiv.js";
 import { clinicalTrialsTools } from "./tools/clinicaltrials.js";
 import { crossRefTools } from "./tools/crossref.js";
+import { cveTools } from "./tools/cve.js";
 import { dataciteTools } from "./tools/datacite.js";
 import { europePmcTools } from "./tools/europe-pmc.js";
 import { gbifTools } from "./tools/gbif.js";
@@ -38,6 +39,7 @@ const handler = () =>
                 ...uniProtTools,
                 ...clinicalTrialsTools,
                 ...dataciteTools,
+                ...cveTools,
             ]) {
                 server.registerTool(
                     name,

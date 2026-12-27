@@ -1,7 +1,6 @@
 DESCRIPTION >
     Authenticated deliveries of stored generated media, including cache hits.
 
-TOKEN tinybird_ingest APPEND
 TOKEN tinybird_gen_append APPEND
 
 SCHEMA >

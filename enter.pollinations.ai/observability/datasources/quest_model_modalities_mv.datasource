@@ -8,7 +8,6 @@ DESCRIPTION >
     window" — a max() of a 0/1 indicator, so re-processing the same event (e.g.
     duplicate rows during the deploy backfill) is idempotent.
 
-TOKEN "tinybird_read" READ
 
 SCHEMA >
     `user_id` String,

@@ -2130,3 +2130,21 @@ class DeployPostFailureIsolationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ZonosImageDeployTargetTest(unittest.TestCase):
+    def test_zonos_image_changes_require_the_job_that_publishes_them(self):
+        root = Path(deploy_posts.get_repo_root())
+        workflow = "deploy-cloudflare-production.yml"
+        targets = [t for t in deploy_posts.required_targets(
+            ["operations/infrastructure/gpu/zonos/Dockerfile"], root)
+            if t.startswith(workflow + ":") and "zonos" in t]
+        self.assertEqual(targets, [f"{workflow}:deploy-zonos"])
+        job = {"name": "deploy-zonos", "conclusion": "success", "started_at": "2026-12-23T00:00:00Z",
+               "steps": [{"name": "Publish private ZONOS", "conclusion": "success"}]}
+        self.assertIn(f"{workflow}:deploy-zonos", deploy_posts.deployed(workflow, [job]))
+
+    def test_other_zonos_changes_still_require_deploy_zonos(self):
+        root = Path(deploy_posts.get_repo_root())
+        targets = deploy_posts.required_targets(["operations/infrastructure/gpu/zonos/check.mjs"], root)
+        self.assertIn("deploy-cloudflare-production.yml:deploy-zonos", targets)

@@ -32,16 +32,22 @@ export const PROVIDER_BILLING_HEADERS = {
     unitCost: "x-usage-provider-unit-cost",
 } as const;
 
-/** Alibaba reports `ephemeral` only when an explicit prompt-cache read served. */
+/**
+ * Alibaba reports `ephemeral` only when the request used the explicit prompt
+ * cache. Its Responses API puts that in `x_details`, in Chat's shape.
+ */
 export function hasExplicitPromptCacheHit(usage: unknown): boolean {
     if (!usage || typeof usage !== "object") return false;
     const value = usage as {
         prompt_tokens_details?: { cache_type?: unknown } | null;
         input_tokens_details?: { cache_type?: unknown } | null;
+        x_details?: unknown;
     };
     return (
         value.prompt_tokens_details?.cache_type === "ephemeral" ||
-        value.input_tokens_details?.cache_type === "ephemeral"
+        value.input_tokens_details?.cache_type === "ephemeral" ||
+        (Array.isArray(value.x_details) &&
+            value.x_details.some(hasExplicitPromptCacheHit))
     );
 }
 

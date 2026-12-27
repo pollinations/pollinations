@@ -1,6 +1,4 @@
-TOKEN tinybird_ingest APPEND
 TOKEN tinybird_gen_append APPEND
-TOKEN tinybird_read READ
 TOKEN tinybird_grafana_read READ
 TOKEN tinybird_developer_read READ
 

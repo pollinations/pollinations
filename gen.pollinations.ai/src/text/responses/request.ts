@@ -1,4 +1,5 @@
 import type { CreateResponseRequest } from "@shared/schemas/openai.ts";
+import { omitOldestImages } from "../omitOldestImages.ts";
 import {
     cleanNullAndUndefined,
     isPlainObject,
@@ -28,9 +29,29 @@ export class ResponsesInvalidRequestError extends Error {
     }
 }
 
+function validateBreakpoint(
+    item: Record<string, unknown>,
+    param: string,
+): void {
+    const breakpoint = item.prompt_cache_breakpoint;
+    if (
+        isPlainObject(breakpoint) &&
+        breakpoint.ttl !== undefined &&
+        breakpoint.ttl !== "30m"
+    ) {
+        throw new ResponsesInvalidRequestError(
+            "Only a 30m prompt cache breakpoint TTL is supported",
+            param,
+        );
+    }
+}
+
 export function validateDirectResponsesRequest(
     request: CreateResponseRequest,
 ): void {
+    for (const tool of request.tools ?? []) {
+        validateBreakpoint(tool, "tools");
+    }
     const pending: unknown[] = [request.input];
     while (pending.length > 0) {
         const value = pending.pop();
@@ -40,6 +61,7 @@ export function validateDirectResponsesRequest(
         }
         if (!value || typeof value !== "object") continue;
         const item = value as Record<string, unknown>;
+        validateBreakpoint(item, "input");
         if (item.type === "item_reference") {
             throw new ResponsesInvalidRequestError(
                 "Stored response items are not supported by the stateless Responses endpoint",
@@ -48,6 +70,38 @@ export function validateDirectResponsesRequest(
         }
         pending.push(...Object.values(item));
     }
+}
+
+/** Assistant messages, reasoning, compaction and tool calls; not tool outputs. */
+function isModelOutput(item: unknown): boolean {
+    if (!isPlainObject(item)) return false;
+    return (
+        item.role === "assistant" ||
+        item.type === "reasoning" ||
+        item.type === "compaction" ||
+        (typeof item.type === "string" && item.type.endsWith("_call"))
+    );
+}
+
+/**
+ * Keeps a resent conversation within the model's image limit. Everything after
+ * the last model output is new input, which is never dropped: if it exceeds
+ * the limit by itself, the request is still over it and gets rejected.
+ */
+export function limitInputImages<T extends { input?: unknown }>(
+    request: T,
+    maxImages: number | undefined,
+): T {
+    if (maxImages === undefined || !Array.isArray(request.input))
+        return request;
+    return {
+        ...request,
+        input: omitOldestImages(request.input, maxImages, {
+            image: "input_image",
+            text: "input_text",
+            newestFrom: request.input.findLastIndex(isModelOutput) + 1,
+        }),
+    };
 }
 
 export function buildDirectResponsesRequestBody(

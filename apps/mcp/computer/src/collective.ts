@@ -43,6 +43,7 @@ export function collectiveCredentials(env: {
             const token = await getInstallationToken(
                 githubAppCredentialsFromEnv(env),
                 "pollinations",
+                "collective-memory",
             );
             return {
                 type: "basic",

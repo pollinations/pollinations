@@ -1,4 +1,3 @@
-TOKEN tinybird_read READ
 
 DESCRIPTION >
 Model health statistics, grouped by model and event type.

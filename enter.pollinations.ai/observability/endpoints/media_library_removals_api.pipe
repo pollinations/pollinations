@@ -2,7 +2,6 @@ DESCRIPTION >
     When one account last removed each of the given generated files from its
     library, optionally within one connected app.
 
-TOKEN tinybird_read READ
 TOKEN tinybird_enter_read READ
 
 NODE media_library_removals_node

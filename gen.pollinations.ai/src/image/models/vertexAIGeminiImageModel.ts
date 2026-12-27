@@ -309,7 +309,12 @@ export function geminiImageConfig(
             message: "Nano Banana 2.1 supports output up to 2K on this route",
         });
     }
-    return { aspectRatio, imageSize };
+    return {
+        aspectRatio,
+        imageSize,
+        // Google then returns an RGBA PNG. Only Nano Banana 3 accepts this.
+        ...(params.transparent && { background: "TRANSPARENT" }),
+    };
 }
 
 // Gemini and the OpenAI-compatible gateway expose different finish reasons.

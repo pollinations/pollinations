@@ -212,6 +212,8 @@ export type ModelDefinition = {
     publisher: string;
     category: Category;
     cost: CostDefinition;
+    /** Rate reported audio/video input tokens without advertising those modalities. */
+    billMediaInputAsText?: boolean;
     // Named alternate rate sheets, merged over `cost` when selectCostVariant
     // picks one (keys not listed in a variant inherit the base rate). Rates
     // are always data — selectors return a NAME, never a number. Provider
@@ -311,6 +313,8 @@ export type ModelDefinition = {
     supportsJsonMode?: boolean;
     /** False when the fallback cannot return requested log probabilities. */
     supportsLogprobs?: boolean;
+    /** False when the fallback returns one answer whatever `n` asks for. */
+    supportsMultipleChoices?: boolean;
     /** False when the fallback's Chat adapter cannot forward verbosity. */
     supportsChatVerbosity?: boolean;
     /** False when the fallback only supports automatic prompt caching. */
@@ -550,9 +554,21 @@ function rateAgainst(
         0,
     );
 
-    const effectiveCost = costVariant
+    const rates = costVariant
         ? { ...svc.cost, ...svc.costVariants?.[costVariant] }
         : svc.cost;
+    const effectiveCost =
+        svc.billMediaInputAsText && rates.promptTextTokens !== undefined
+            ? {
+                  ...(usage.promptAudioTokens && {
+                      promptAudioTokens: rates.promptTextTokens,
+                  }),
+                  ...(usage.promptVideoTokens && {
+                      promptVideoTokens: rates.promptTextTokens,
+                  }),
+                  ...rates,
+              }
+            : rates;
     const usageCost = calculateLinearCost(model, usage, effectiveCost);
     const cost =
         adjustmentCost === 0
@@ -597,7 +613,10 @@ function rateAgainst(
                       ),
                   },
         adjustments,
-        priceDefinition: getPriceDefinitionForModel(svc, costVariant),
+        priceDefinition:
+            typeof fixedPrices === "object"
+                ? fixedPrices
+                : derivePrice(effectiveCost, priceMultiplier),
         costVariant,
         costVariantStatus: selection.status,
     };

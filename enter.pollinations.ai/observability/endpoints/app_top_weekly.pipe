@@ -9,7 +9,6 @@ DESCRIPTION >
     only. No user IDs, App Keys, wallet, revenue, or cost data is exposed.
 
 TOKEN tinybird_gen_stats_read READ
-TOKEN "tinybird_read" READ
 
 NODE endpoint
 SQL >

@@ -63,6 +63,94 @@ describe("large chat bodies", () => {
         expect(parts.slice(3)).toEqual(input.messages[0].content.slice(3));
     });
 
+    it("rewrites only Responses media in input and tool results", async () => {
+        const image = "data:image/png;base64,AQID";
+        const video = "data:video/mp4;base64,BAUG";
+        const pdf = "data:application/pdf;base64,JVBERi0=";
+        const remote = {
+            type: "input_image",
+            image_url: "https://example.test/a.png",
+        };
+        const untouched = { type: "input_text", text: image };
+        const input = {
+            model: "openai/gpt-6.3-astra",
+            input: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "input_image",
+                            image_url: image,
+                            detail: "high",
+                        },
+                        { type: "input_video", video_url: video },
+                        {
+                            type: "input_file",
+                            file_data: pdf,
+                            filename: "a.pdf",
+                        },
+                        {
+                            type: "input_file",
+                            file_data: "JVBERi0=",
+                            filename: "b.PDF",
+                        },
+                        { type: "input_file", file_url: pdf },
+                        remote,
+                        untouched,
+                    ],
+                },
+                {
+                    type: "function_call_output",
+                    call_id: "call_1",
+                    output: [{ type: "input_image", image_url: image }],
+                },
+            ],
+            tools: [
+                {
+                    type: "function",
+                    name: "read",
+                    parameters: {
+                        example: { type: "input_image", image_url: image },
+                    },
+                },
+            ],
+        };
+        const uploads: string[] = [];
+        const compact = await readLargeChatBody(
+            new Blob([JSON.stringify(input)]).stream(),
+            async (url) => {
+                uploads.push(url);
+                return `https://media.test/${uploads.length}`;
+            },
+            "responses",
+        );
+        expect(uploads).toEqual([image, video, pdf, pdf, pdf, image]);
+        const body = JSON.parse(compact);
+        expect(body.input[0].content).toEqual([
+            {
+                type: "input_image",
+                image_url: "https://media.test/1",
+                detail: "high",
+            },
+            { type: "input_video", video_url: "https://media.test/2" },
+            {
+                type: "input_file",
+                file_url: "https://media.test/3",
+                filename: "a.pdf",
+            },
+            {
+                type: "input_file",
+                file_url: "https://media.test/4",
+                filename: "b.PDF",
+            },
+            { type: "input_file", file_url: "https://media.test/5" },
+            remote,
+            untouched,
+        ]);
+        expect(body.input[1].output[0].image_url).toBe("https://media.test/6");
+        expect(body.tools).toEqual(input.tools);
+    });
+
     it("names the limit for text beyond the offloadable media", async () => {
         const body = JSON.stringify({
             messages: [{ role: "user", content: "x".repeat(37 * 1024 * 1024) }],
@@ -166,7 +254,7 @@ describe("large chat route", () => {
         bytes.write("%PDF-1.4\n");
         const base64 = bytes.toString("base64");
         const body = JSON.stringify({
-            model: "thinkingmachines/inkling-small",
+            model: "thinkingmachines/inkling-2-mini",
             messages: [
                 {
                     role: "user",

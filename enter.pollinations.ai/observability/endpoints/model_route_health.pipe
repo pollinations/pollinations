@@ -1,6 +1,5 @@
 TOKEN tinybird_gen_stats_read READ
 TOKEN tinybird_model_monitor_read READ
-TOKEN tinybird_read READ
 TOKEN tinybird_enter_read READ
 
 DESCRIPTION >

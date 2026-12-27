@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -212,6 +218,50 @@ describe("gen audio output", () => {
             rmSync(folder, { recursive: true });
         }
     });
+
+    it.each([
+        ["missing", undefined],
+        ["empty", ""],
+        ["whitespace-only", " \n\t"],
+        ["undecodable", "===="],
+    ])(
+        "fails without writing files when timestamped audio is %s",
+        async (_case, audio_base64) => {
+            const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+            try {
+                process.chdir(folder);
+                setKeyOverride("sk_test");
+                setOutputMode("json");
+                vi.spyOn(process.stdout, "write").mockImplementation(
+                    () => true,
+                );
+                const stderr: string[] = [];
+                vi.spyOn(process.stderr, "write").mockImplementation((str) => {
+                    stderr.push(String(str));
+                    return true;
+                });
+                vi.stubGlobal("fetch", async () =>
+                    Response.json({
+                        audio_base64,
+                        alignment: { characters: ["h", "i"] },
+                        normalized_alignment: null,
+                    }),
+                );
+
+                await expect(
+                    createAudioCommand().parseAsync(["hi", "--timestamps"], {
+                        from: "user",
+                    }),
+                ).rejects.toThrow(ExitSignal);
+
+                expect(stderr.join("")).toContain("no audio");
+                expect(readdirSync(folder)).toEqual([]);
+            } finally {
+                process.chdir(originalCwd);
+                rmSync(folder, { recursive: true });
+            }
+        },
+    );
 
     it.each(["speech", "speech.json"])(
         "keeps alignment separate from --output %s",

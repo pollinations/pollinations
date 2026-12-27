@@ -7,7 +7,6 @@ DESCRIPTION >
     first success. Join by server user/key identity, never by device.
     Requires polli_harness_on and polli_client_version instrumentation.
 
-TOKEN tinybird_read READ
 
 NODE task_starts
 SQL >

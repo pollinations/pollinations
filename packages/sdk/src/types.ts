@@ -1170,6 +1170,8 @@ export interface UsageRecord {
     input_audio_tokens: number;
     input_audio_seconds: number;
     input_image_tokens: number;
+    /** Provider-reported video input tokens. Older servers may omit this field. */
+    input_video_tokens?: number;
     output_text_tokens: number;
     output_reasoning_tokens: number;
     output_audio_tokens: number;

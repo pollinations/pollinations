@@ -3,6 +3,7 @@ import test from "node:test";
 import {
     chatMessages,
     hourlyLimit,
+    isReply,
     splitImages,
     splitReply,
     threadName,
@@ -227,4 +228,166 @@ test("each person gets at most the hourly limit, and the hour rolls", () => {
     );
     now = 3_600_001;
     assert.equal(allowed("ana"), true);
+});
+
+test("a reply carries the message it answers, and images reach the model as pictures", () => {
+    const ana = { id: "1", username: "ana", displayName: "Ana" };
+    const bo = { id: "2", username: "bo", displayName: "Bo" };
+    const shot = {
+        url: "https://cdn/x.png",
+        name: "x.png",
+        contentType: "image/png",
+    };
+    const log = {
+        url: "https://cdn/a.log",
+        name: "a.log",
+        contentType: "text/plain",
+    };
+    const original = {
+        id: "10",
+        author: bo,
+        content: "it crashes on start",
+        attachments: new Map([["a", shot]]),
+    };
+    const reply = {
+        id: "11",
+        author: ana,
+        content: "<@999> same here",
+        reference: { type: 0, messageId: "10" },
+        attachments: new Map([["b", log]]),
+    };
+    const [, message] = chatMessages({
+        threadName: "t",
+        history: [reply],
+        botId: "999",
+        repliedTo: () => original,
+    });
+    assert.deepEqual(message.content, [
+        {
+            type: "text",
+            text: "[In reply to Bo (@bo): it crashes on start]\nAna (@ana): same here\n[attached file: a.log https://cdn/a.log]",
+        },
+        { type: "image_url", image_url: { url: "https://cdn/x.png" } },
+    ]);
+    const [, plain] = chatMessages({
+        threadName: "t",
+        history: [{ id: "12", author: ana, content: "hi" }],
+        botId: "999",
+    });
+    assert.equal(plain.content, "Ana (@ana): hi");
+});
+
+test("a request sends at most ten images, newest first, each once, with the replied-to message's files", () => {
+    const ana = { id: "1", username: "ana" };
+    const image = (n) => [
+        `i${n}`,
+        {
+            url: `https://cdn/${n}.png`,
+            name: `${n}.png`,
+            contentType: "image/png",
+        },
+    ];
+    const original = {
+        id: "1",
+        author: ana,
+        content: "old",
+        attachments: new Map([
+            ...Array.from({ length: 6 }, (_, n) => image(n)),
+            [
+                "f",
+                {
+                    url: "https://cdn/a.log",
+                    name: "a.log",
+                    contentType: "text/plain",
+                },
+            ],
+        ]),
+    };
+    const reply = {
+        id: "2",
+        author: ana,
+        content: "see above",
+        reference: { type: 0, messageId: "1" },
+        attachments: new Map([6, 7, 8, 9, 10].map(image)),
+    };
+    const messages = chatMessages({
+        threadName: "t",
+        history: [original, reply],
+        botId: "999",
+        repliedTo: () => original,
+    });
+    const urls = (message) =>
+        Array.isArray(message.content)
+            ? message.content.slice(1).map((part) => part.image_url.url)
+            : [];
+    // The reply sends its own five images and the first five it quotes; the
+    // original sends nothing again and the sixth quoted image is over the cap.
+    assert.deepEqual(urls(messages[2]), [
+        ...[6, 7, 8, 9, 10, 0, 1, 2, 3, 4].map((n) => `https://cdn/${n}.png`),
+    ]);
+    assert.equal(
+        messages[1].content,
+        "ana (@ana): old\n[attached file: a.log https://cdn/a.log]",
+    );
+    assert.match(
+        messages[2].content[0].text,
+        /^\[In reply to ana \(@ana\): old\]\n\[file in that message: a\.log https:\/\/cdn\/a\.log\]\n/,
+    );
+});
+
+test("forwards are not replies, only model-readable images are pictures, and an attachment is sent once", () => {
+    const ana = { id: "1", username: "ana" };
+    const png = (url) => ({ url, name: "x.png", contentType: "image/png" });
+    const original = {
+        id: "1",
+        author: ana,
+        content: "old",
+        attachments: new Map([["a1", png("https://cdn/x.png?sig=1")]]),
+    };
+    const reply = {
+        id: "2",
+        author: ana,
+        content: "same",
+        reference: { type: 0, messageId: "1" },
+        attachments: new Map([
+            [
+                "s1",
+                {
+                    url: "https://cdn/d.svg",
+                    name: "d.svg",
+                    contentType: "image/svg+xml",
+                },
+            ],
+        ]),
+    };
+    // The reply resolves its target freshly, with a newly signed URL.
+    const [, first, second] = chatMessages({
+        threadName: "t",
+        history: [original, reply],
+        botId: "999",
+        repliedTo: () => ({
+            ...original,
+            attachments: new Map([["a1", png("https://cdn/x.png?sig=2")]]),
+        }),
+    });
+    assert.equal(first.content, "ana (@ana): old");
+    assert.deepEqual(second.content, [
+        {
+            type: "text",
+            text: "[In reply to ana (@ana): old]\nana (@ana): same\n[attached file: d.svg https://cdn/d.svg]",
+        },
+        { type: "image_url", image_url: { url: "https://cdn/x.png?sig=2" } },
+    ]);
+    const forward = { ...reply, reference: { type: 1, messageId: "1" } };
+    assert.equal(isReply(forward), false);
+    const [, , forwarded] = chatMessages({
+        threadName: "t",
+        history: [original, forward],
+        botId: "999",
+        repliedTo: () => original,
+    });
+    assert.equal(
+        forwarded.content,
+        "ana (@ana): same\n[attached file: d.svg https://cdn/d.svg]",
+    );
 });

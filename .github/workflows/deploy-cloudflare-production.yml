@@ -208,11 +208,14 @@ jobs:
       - name: Test
         run: npm test
 
-      # Preserve the existing deployed secrets; this job changes code only.
+      - name: Setup SOPS
+        uses: nhedger/setup-sops@v3
+
       - name: Deploy infra-watch
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
-        run: npx wrangler deploy
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_APPS }}
+        run: npm run deploy
 
       - name: Verify production GPU registry binding
         env:

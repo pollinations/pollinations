@@ -1,8 +1,6 @@
-TOKEN tinybird_ingest APPEND
 TOKEN tinybird_enter_append APPEND
 TOKEN tinybird_gen_append APPEND
 TOKEN tinybird_media_append APPEND
-TOKEN tinybird_read READ
 
 DESCRIPTION >
 Production D1 calls from Gen and Enter, summed per second, route and query,

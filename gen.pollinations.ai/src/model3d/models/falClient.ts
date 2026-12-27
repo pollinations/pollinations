@@ -34,6 +34,7 @@ export class FalError extends Error {
 interface FalQueueJob {
     status_url: string;
     response_url: string;
+    unit_price?: number;
 }
 
 interface FalQueueStatusResponse {
@@ -98,7 +99,7 @@ export async function runFalJobResponse(
         if (!status_url || !response_url) {
             throw new FalError("fal.ai returned no job URLs", 502);
         }
-        queued = { status_url, response_url };
+        queued = { status_url, response_url, unit_price: job?.unitPrice };
         await job?.onSubmitted(JSON.stringify(queued));
     }
 

@@ -1,5 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { __internal } from "../../../../shared/github/app-auth.ts";
 import { isCollectiveMemoryUrl } from "./collective.ts";
+
+it("restricts push tokens to one repository and leaves Enter requests unchanged", () => {
+    expect(__internal.installationTokenBody()).toBeUndefined();
+    const body = __internal.installationTokenBody("collective-memory");
+    assert.isDefined(body);
+    expect(JSON.parse(body)).toEqual({
+        repositories: ["collective-memory"],
+        permissions: { contents: "write" },
+    });
+});
 
 describe("isCollectiveMemoryUrl", () => {
     it("accepts the spellings GitHub accepts", () => {

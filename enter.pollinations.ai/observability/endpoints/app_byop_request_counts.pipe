@@ -6,7 +6,6 @@ DESCRIPTION >
     ID.
     Counts ALL requests through a BYOP app's API key, regardless of end user.
 
-TOKEN tinybird_read READ
 TOKEN tinybird_app_metrics_read READ
 
 NODE app_byop_request_counts_node

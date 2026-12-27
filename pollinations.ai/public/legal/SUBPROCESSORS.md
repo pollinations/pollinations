@@ -1,6 +1,6 @@
 # Service Providers
 
-**Last updated: 2026-12-22**
+**Last updated: 2026-12-26**
 
 These providers process personal data for us. Some process it outside the EEA, including in the United States; see the [Privacy Policy](/privacy) for transfer safeguards.
 
@@ -25,19 +25,23 @@ Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, Cloudflare, DeepInfra, Ele
 
 Meshy hosts Meshy 7.5 requests routed by fal.ai.
 
-Meta hosts Muse Wonder 1.0 requests routed by OpenRouter. Vercel AI Gateway may also route Muse Ember, Muse Spark 1.2 and 1.3, and Muse Wonder 1.0 requests to Meta, along with fallback requests for Muse Image 2 and Muse Video 2.
+Meta hosts Muse Wonder 1.0 requests routed by Vercel AI Gateway, with fallback requests routed by OpenRouter. Vercel AI Gateway may also route Muse Ember and Muse Spark 1.2 and 1.3 requests to Meta, along with fallback requests for Muse Image 2 and Muse Video 2.
 
 Together AI hosts fallback requests for Muse Glimmer 30B and Nemotron 3.5 Super VL routed by OpenRouter.
 
 Nace.AI hosts Drex Max v2 requests routed by Vercel AI Gateway. DeepInfra hosts the OpenRouter fallback.
 
-Chutes hosts Gemma 4 26B requests routed by OpenRouter. Google Vertex AI hosts Gemini Decision 2 fallback requests routed by OpenRouter.
+Chutes hosts Gemma 4 26B requests routed by OpenRouter. Prime Intellect hosts Gemma 4 31B fallback requests routed by OpenRouter. Google Vertex AI hosts Gemini Decision 2 fallback requests routed by OpenRouter.
 
 Subquadratic hosts SubQ Savant requests routed by Vercel AI Gateway.
+
+Thinking Machines hosts Inkling Small requests routed by Vercel AI Gateway.
 
 Sourceful hosts Riverflow 2.7 Pro requests routed by OpenRouter.
 
 Inference.net hosts MiniMax M3.1 Flash fallback requests routed by Vercel AI Gateway.
+
+Moonshot AI hosts Kimi K3.2 Flash requests routed by Vercel AI Gateway and OpenRouter. Vercel AI Gateway may also route Kimi K3.1 Pro and Kimi K3.1 Pro Highspeed fallback requests to Moonshot AI.
 
 Baseten hosts GLM-5.3, GLM-5.3-Flash, and Kimi K3 requests routed by Microsoft Azure, under Baseten's own data processing terms. Baseten also hosts Muse Spark Open fallback requests routed by Vercel AI Gateway.
 

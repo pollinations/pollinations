@@ -1,7 +1,6 @@
 DESCRIPTION >
     Billed request events for Activity dashboard usage charts, transactions, and CSV export.
 
-TOKEN "tinybird_read" READ
 
 SCHEMA >
     `user_id` String,
@@ -28,7 +27,8 @@ SCHEMA >
     `output_image_units` Float64 DEFAULT toFloat64(output_image_tokens),
     `output_video_seconds` Float64,
     `price_usd` Float64,
-    `response_time_ms` Float32
+    `response_time_ms` Float32,
+    `input_video_tokens` UInt32 DEFAULT 0
 
 ENGINE MergeTree
 ENGINE_PARTITION_KEY toYYYYMM(timestamp)

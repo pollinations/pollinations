@@ -4,6 +4,7 @@ import type {
     CreateChatCompletionRequest,
     CreateChatCompletionResponse,
 } from "@shared/schemas/openai.ts";
+import { omitOldestImages } from "../omitOldestImages.ts";
 import type {
     CreateMessageRequest,
     CreateMessageResponse,
@@ -282,43 +283,6 @@ function tools(request: CreateMessageRequest) {
 }
 
 /**
- * Replaces the oldest images, including screenshots inside tool results, with
- * a short note once the conversation holds more than the model accepts.
- * Claude Code keeps every image it reads and assumes Anthropic's limit, so
- * otherwise every later request fails, its own /compact included.
- */
-function omitOldestImages(
-    messages: CreateMessageRequest["messages"],
-    maxImages: number,
-): CreateMessageRequest["messages"] {
-    const images = messages
-        .flatMap((message) =>
-            typeof message.content === "string" ? [] : message.content,
-        )
-        .flatMap((block) =>
-            block.type === "tool_result" && Array.isArray(block.content)
-                ? block.content
-                : [block],
-        )
-        .filter((block) => block.type === "image");
-    const omitted = new Set<MessagesContentBlock>(
-        images.slice(0, images.length - maxImages),
-    );
-    const note = `[image omitted: over the ${maxImages}-image limit]`;
-    const replace = <T extends MessagesContentBlock>(block: T): T =>
-        (block.type === "image" && omitted.has(block)
-            ? { type: "text", text: note, ...cacheControl(block) }
-            : block.type === "tool_result" && Array.isArray(block.content)
-              ? { ...block, content: block.content.map(replace) }
-              : block) as T;
-    return messages.map((message) =>
-        typeof message.content === "string"
-            ? message
-            : { ...message, content: message.content.map(replace) },
-    );
-}
-
-/**
  * Translate a Messages request into the Chat Completions request it runs as.
  * `maxImages` is the model's declared image limit.
  */
@@ -343,9 +307,15 @@ export function messagesToChatRequest(
         model: request.model,
         messages: [
             ...system,
-            ...omitOldestImages(request.messages, maxImages).flatMap(
-                chatMessages,
-            ),
+            ...omitOldestImages(request.messages, maxImages, {
+                image: "image",
+                text: "text",
+                newestFrom:
+                    request.messages.findLastIndex(
+                        ({ role }) => role === "assistant",
+                    ) + 1,
+                trimNewest: true,
+            }).flatMap(chatMessages),
         ],
         // Claude Code checks a model with max_tokens 1 (start-up, /model, key
         // and quota checks), but OpenAI Responses models reject fewer than 16.

@@ -2658,6 +2658,28 @@ test("next_rrule_runs handles COUNT, UNTIL, after, exdates, DST and bounded impo
     );
     assert.equal(withUntilAndAfter.truncated, false);
 
+    // UNTIL ends a sparse rule before the safety horizon, so it is not truncated.
+    const untilEndsSparse = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=YEARLY;INTERVAL=500;UNTIL=20271231",
+        dtstart: "2026-01-01T00:00:00Z",
+    });
+    assert.deepEqual(
+        untilEndsSparse.runs.map((r) => r.utc),
+        ["2026-01-01T00:00:00Z"],
+    );
+    assert.equal(untilEndsSparse.truncated, false);
+
+    // UNTIL past the safety horizon still reports the horizon as truncated.
+    const horizonSparse = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=YEARLY;INTERVAL=500;UNTIL=30001231",
+        dtstart: "2026-01-01T00:00:00Z",
+    });
+    assert.deepEqual(
+        horizonSparse.runs.map((r) => r.utc),
+        ["2026-01-01T00:00:00Z"],
+    );
+    assert.equal(horizonSparse.truncated, true);
+
     // DST spring-forward in Europe/Berlin (2026-03-29): local wall-clock stays 09:00, UTC shifts +01:00 -> +02:00.
     const dst = await call(client, "next_rrule_runs", {
         rrule: "FREQ=DAILY",

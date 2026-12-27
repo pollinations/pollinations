@@ -12,7 +12,6 @@ DESCRIPTION >
     (userId/usedText/usedImage/usedAudio/usedVideo) is read directly by
     user-triggered quest checks.
 
-TOKEN tinybird_read READ
 TOKEN tinybird_enter_read READ
 
 NODE quest_model_modalities_node

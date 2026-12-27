@@ -135,7 +135,7 @@ polli usage --daily --key polli-harness-claude --days 1   # what one harness key
 polli earnings               # developer earnings (default 30 days, --days <n>)
 polli quests --claimable     # only rewards ready to claim
 polli agents list            # managed prompt agents
-polli my-models list         # your community models: private by default, public needs publisher access
+polli my-models list         # your community models: private by default, unlisted by id, public needs publisher access
 polli my-models health <id>  # success rate, listed/hidden, 7 days, failures
 ```
 

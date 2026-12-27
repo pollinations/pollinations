@@ -14,6 +14,7 @@ import {
     type ModelName,
     totalPromptTokens,
 } from "../../shared/registry/registry.ts";
+import { responsesUsageToUsage } from "../../shared/registry/usage-headers.ts";
 
 type BillingArgs = Parameters<typeof calculateUsageBilling>[0];
 
@@ -146,14 +147,14 @@ describe("long-context cost variants", () => {
         ).toBe("long_context");
     });
 
-    it("Qwen uses OpenRouter's inclusive 256K boundary", () => {
+    it("Qwen3.7 Plus uses Alibaba's exclusive 256K boundary and its fallback OpenRouter's inclusive one", () => {
         expect(
             bill("qwen/qwen3.7-plus", {
-                promptTextTokens: 255_999,
+                promptTextTokens: 256_000,
             }).costVariant,
         ).toBeUndefined();
         expect(
-            bill("qwen/qwen3.7-plus", {
+            bill("qwen/qwen3.7-plus:openrouter:alibaba", {
                 promptTextTokens: 256_000,
             }).costVariant,
         ).toBe("long_context");
@@ -272,6 +273,28 @@ describe("long-context cost variants", () => {
         },
     );
 
+    it.each([
+        [256_000, false, undefined, 0.064],
+        [256_000, true, "explicit_cache", 0.032],
+        [256_001, false, "long_context", 0.192],
+        [256_001, true, "long_context_explicit_cache", 0.096],
+    ] as const)(
+        "Qwen3.7 Plus bills %s cached tokens (explicit: %s) from the %s sheet",
+        (promptCachedTokens, hasExplicitCacheHit, variant, rate) => {
+            const billing = fallbackBill(
+                "qwen/qwen3.7-plus",
+                "qwen/qwen3.7-plus",
+                { promptCachedTokens },
+                { hasExplicitCacheHit },
+            );
+            expect(billing.costVariant).toBe(variant);
+            expect(billing.price.totalPrice).toBeCloseTo(
+                (promptCachedTokens * rate) / 1e6,
+                7,
+            );
+        },
+    );
+
     it("records OpenRouter fallback cost while retaining the direct explicit-cache quote", () => {
         const billing = fallbackBill(
             "qwen/qwen3.7-flash",
@@ -355,6 +378,89 @@ describe("long-context cost variants", () => {
             );
         },
     );
+
+    it.each([
+        ["openai/gpt-6-astra", 10],
+        ["openai/gpt-6.2-astra", 8],
+        ["openai/gpt-6.3-astra", 8],
+        ["openai/gpt-6.2-sol", 2],
+    ] as const)(
+        "rates reported audio and video once without advertising them on %s",
+        (model, base) => {
+            const definition = getRegistryModelDefinition(model);
+            const info = modelInfoFromDefinition(model, definition);
+            expect(info.input_modalities).toEqual(["text", "image"]);
+            for (const sheet of [
+                info.pricing,
+                ...(info.pricing_variants ?? []).map((v) => v.pricing),
+            ]) {
+                expect(sheet).not.toHaveProperty("promptAudioTokens");
+                expect(sheet).not.toHaveProperty("promptVideoTokens");
+            }
+            for (const input of [272_000, 272_001]) {
+                const rate = (input > 272_000 ? 2 * base : base) / 1e6;
+                const usage = responsesUsageToUsage({
+                    input_tokens: input,
+                    input_tokens_details: {
+                        audio_tokens: 1_200,
+                        video_tokens: 800,
+                        image_tokens: 100,
+                    },
+                    output_tokens: 0,
+                    total_tokens: input,
+                });
+                expect(totalPromptTokens(usage)).toBe(input);
+                for (const billing of [
+                    bill(model, usage),
+                    ...(definition.fallbacks ?? []).map((id) =>
+                        fallbackBill(model, id as ModelName, usage),
+                    ),
+                ]) {
+                    expect(billing.cost.promptAudioTokens).toBeCloseTo(
+                        1_200 * rate,
+                        12,
+                    );
+                    expect(billing.cost.promptVideoTokens).toBeCloseTo(
+                        800 * rate,
+                        12,
+                    );
+                    expect(billing.cost.totalCost).toBeCloseTo(
+                        input * rate,
+                        12,
+                    );
+                    expect(billing.price.totalPrice).toBeCloseTo(
+                        input * rate * 0.75,
+                        12,
+                    );
+                    expect(
+                        billing.priceDefinition.promptAudioTokens,
+                    ).toBeCloseTo(rate * 0.75, 12);
+                    expect(
+                        billing.priceDefinition.promptVideoTokens,
+                    ).toBeCloseTo(rate * 0.75, 12);
+                }
+            }
+        },
+    );
+
+    it("keeps Astra eligible as a community text fallback without media rates", () => {
+        expect(
+            staticFallbackRejection(
+                {
+                    modality: "text",
+                    imagePricing: "request",
+                    paidOnly: false,
+                    prices: communityEndpointPrices({
+                        promptTextPrice: 20e-6,
+                        promptCachedPrice: 5e-6,
+                        promptCacheWritePrice: 30e-6,
+                        completionTextPrice: 100e-6,
+                    }),
+                },
+                getRegistryModelDefinition("openai/gpt-6.3-astra"),
+            ),
+        ).toBeNull();
+    });
 
     it("counts every prompt token modality, but not audio seconds", () => {
         expect(
@@ -459,13 +565,13 @@ describe("long-context cost variants", () => {
     it("Qwen applies its advertised long-context sheet", () => {
         expect(
             bill("qwen/qwen3.7-plus", {
-                promptTextTokens: 256_000,
+                promptTextTokens: 256_001,
             }).priceDefinition,
         ).toMatchObject({
-            promptTextTokens: (0.6608 / 1e6) * 1.055,
-            promptCachedTokens: (0.1328 / 1e6) * 1.055,
-            promptCacheWriteTokens: (0.8256 / 1e6) * 1.055,
-            completionTextTokens: (2.6408 / 1e6) * 1.055,
+            promptTextTokens: 0.96 / 1e6,
+            promptCachedTokens: 0.192 / 1e6,
+            promptCacheWriteTokens: 1.2 / 1e6,
+            completionTextTokens: 3.84 / 1e6,
         });
     });
 
@@ -557,21 +663,21 @@ describe("request-mode cost variants", () => {
 });
 
 describe("resolution cost variants", () => {
-    it("FLUX.3 quotes both launch and list prices at the cutoff in the same warm registry", () => {
-        const model = "black-forest-labs/flux-3-image";
+    it("FLUX 3.1 quotes both launch and list prices at the cutoff in the same warm registry", () => {
+        const model = "black-forest-labs/flux-3-1-image";
         const definition = getRegistryModelDefinition(model);
-        const cutoff = Date.parse("2026-10-08T15:00:00Z");
+        const cutoff = Date.parse("2027-01-01T00:00:00Z");
         const now = vi.spyOn(Date, "now");
         try {
             for (const [time, oneK, twoK] of [
-                [cutoff - 1, 0.024, 0.05],
-                [cutoff, 0.048, 0.1],
-                [cutoff + 1, 0.048, 0.1],
+                [cutoff - 1, 0.01125, 0.03],
+                [cutoff, 0.015, 0.04],
+                [cutoff + 1, 0.015, 0.04],
             ]) {
                 now.mockReturnValue(time);
                 const info = modelInfoFromDefinition(model, definition);
                 expect(Number(info.pricing.completionImageTokens)).toBeCloseTo(
-                    oneK * 1.055,
+                    oneK,
                     10,
                 );
                 expect(
@@ -579,7 +685,7 @@ describe("resolution cost variants", () => {
                         info.pricing_variants?.find(({ name }) => name === "2k")
                             ?.pricing.completionImageTokens,
                     ),
-                ).toBeCloseTo(twoK * 1.055, 10);
+                ).toBeCloseTo(twoK, 10);
                 for (const [resolution, cost] of [
                     ["1k", oneK],
                     ["2k", twoK],
@@ -589,14 +695,8 @@ describe("resolution cost variants", () => {
                         { completionImageTokens: 1 },
                         { resolution },
                     );
-                    expect(billing.cost.totalCost).toBeCloseTo(
-                        cost * 1.055,
-                        10,
-                    );
-                    expect(billing.price.totalPrice).toBeCloseTo(
-                        cost * 1.055,
-                        10,
-                    );
+                    expect(billing.cost.totalCost).toBeCloseTo(cost, 10);
+                    expect(billing.price.totalPrice).toBeCloseTo(cost, 10);
                     // In-flight requests settle the actual provider receipt,
                     // even when it differs from the catalog's current quote.
                     const receipt = bill(
@@ -604,17 +704,11 @@ describe("resolution cost variants", () => {
                         { completionImageTokens: 1 },
                         {
                             resolution,
-                            providerBilling: { units: 0.024, unitCost: 1.055 },
+                            providerBilling: { units: 0.012, unitCost: 1 },
                         },
                     );
-                    expect(receipt.cost.totalCost).toBeCloseTo(
-                        0.024 * 1.055,
-                        10,
-                    );
-                    expect(receipt.price.totalPrice).toBeCloseTo(
-                        0.024 * 1.055,
-                        10,
-                    );
+                    expect(receipt.cost.totalCost).toBeCloseTo(0.012, 10);
+                    expect(receipt.price.totalPrice).toBeCloseTo(0.012, 10);
                 }
             }
         } finally {

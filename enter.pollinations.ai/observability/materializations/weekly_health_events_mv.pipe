@@ -1,0 +1,16 @@
+DESCRIPTION >
+    Same population as the historical start_date path in weekly_health_stats.
+    Repopulate when changing the traffic classification rules.
+
+NODE weekly_health_events_mv_node
+SQL >
+    SELECT start_time, response_status, response_time
+    FROM generation_events_classified
+    WHERE start_time >= now() - INTERVAL 85 DAY
+      AND traffic_group = 'regular'
+      AND is_final
+      AND event_type != 'safety.scan'
+      AND model_provider_used != 'community'
+
+TYPE MATERIALIZED
+DATASOURCE weekly_health_events

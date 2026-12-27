@@ -28,7 +28,7 @@ const value = (result) => {
     return JSON.parse(result.content[0].text);
 };
 
-test("search_code runs a reranked hybrid search and links each passage to its indexed commit", async (t) => {
+test("search_code runs a reranked hybrid code search that excludes issues and PRs before retrieval", async (t) => {
     const searches = [];
     const c = await client(t, {
         REPO_SEARCH: {
@@ -59,7 +59,11 @@ test("search_code runs a reranked hybrid search and links each passage to its in
         {
             query: "where is billing",
             ai_search_options: {
-                retrieval: { retrieval_type: "hybrid", max_num_results: 3 },
+                retrieval: {
+                    retrieval_type: "hybrid",
+                    max_num_results: 3,
+                    filters: { folder: { $nin: ["issues/", "pulls/"] } },
+                },
                 reranking: { enabled: true, match_threshold: 0 },
             },
         },
@@ -238,4 +242,134 @@ test("search_code rejects a folder longer than AI Search can filter", async (t) 
         });
         assert.equal(result.isError === true, !ok, path);
     }
+});
+
+test("search_code adds the line range of a passage at its indexed commit", async (t) => {
+    const sha = "a".repeat(40);
+    const fetched = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        fetched.push(input);
+        return new Response("one\nexport function bill() {\n  return 1;\n}\n");
+    });
+    const chunk = (text) => ({
+        score: 0.5,
+        text,
+        item: { key: "src/bill.js", metadata: { commit_sha: sha } },
+    });
+    const c = await client(t, {
+        REPO_SEARCH: {
+            search: async () => ({
+                chunks: [
+                    chunk("export function bill() {\r\n  return 1;"),
+                    chunk("not in the file"),
+                ],
+            }),
+        },
+    });
+    const { results } = value(
+        await c.callTool({ name: "search_code", arguments: { query: "bill" } }),
+    );
+    // One fetch per file and commit, shared by its passages.
+    assert.deepEqual(fetched, [
+        `https://raw.githubusercontent.com/pollinations/pollinations/${sha}/src/bill.js`,
+    ]);
+    assert.equal(results[0].startLine, 2);
+    assert.equal(results[0].endLine, 3);
+    assert.equal(
+        results[0].url,
+        `https://github.com/pollinations/pollinations/blob/${sha}/src/bill.js#L2-L3`,
+    );
+    assert.equal(results[1].startLine, undefined);
+    assert.equal(
+        results[1].url,
+        `https://github.com/pollinations/pollinations/blob/${sha}/src/bill.js`,
+    );
+});
+
+test("search_code with kind issue or pr searches only those and returns their state", async (t) => {
+    const searches = [];
+    const c = await client(t, {
+        REPO_SEARCH: {
+            async search(request) {
+                searches.push(request);
+                return {
+                    chunks: [
+                        {
+                            score: 0.9,
+                            text: "# Login fails",
+                            item: {
+                                key: "pulls/42.md",
+                                metadata: {
+                                    title: "Fix login",
+                                    state: "merged",
+                                    closed_at: "2026-12-01T00:00:00Z",
+                                },
+                            },
+                        },
+                    ],
+                };
+            },
+        },
+    });
+    const { results } = value(
+        await c.callTool({
+            name: "search_code",
+            arguments: { query: "login", kind: "pr", path: "src" },
+        }),
+    );
+    await c.callTool({
+        name: "search_code",
+        arguments: { query: "login", kind: "issue" },
+    });
+    assert.deepEqual(
+        searches.map((s) => s.ai_search_options.retrieval.filters),
+        [{ folder: "pulls/" }, { folder: "issues/" }],
+    );
+    assert.deepEqual(results, [
+        {
+            kind: "pr",
+            number: 42,
+            title: "Fix login",
+            state: "merged",
+            mergedAt: "2026-12-01T00:00:00Z",
+            url: "https://github.com/pollinations/pollinations/pull/42",
+            score: 0.9,
+            snippet: "# Login fails",
+        },
+    ]);
+});
+
+test("search_code links to the whole file when GitHub is too slow for line numbers", async (t) => {
+    mock.method(
+        globalThis,
+        "fetch",
+        (_input, init) =>
+            new Promise((_resolve, reject) =>
+                init.signal.addEventListener("abort", () =>
+                    reject(init.signal.reason),
+                ),
+            ),
+    );
+    const sha = "b".repeat(40);
+    const c = await client(t, {
+        REPO_SEARCH: {
+            search: async () => ({
+                chunks: [
+                    {
+                        score: 0.5,
+                        text: "x",
+                        item: { key: "a.js", metadata: { commit_sha: sha } },
+                    },
+                ],
+            }),
+        },
+    });
+    const { results } = value(
+        await c.callTool({ name: "search_code", arguments: { query: "x" } }),
+    );
+    assert.equal(results[0].startLine, undefined);
+    assert.equal(
+        results[0].url,
+        `https://github.com/pollinations/pollinations/blob/${sha}/a.js`,
+    );
 });

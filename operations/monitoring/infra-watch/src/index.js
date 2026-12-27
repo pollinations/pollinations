@@ -40,7 +40,11 @@ import {
     pipe,
     toolsFor,
 } from "./investigate.js";
-import { checkRecurrence, measureModel } from "./model-samples.js";
+import {
+    checkRecurrence,
+    measureModel,
+    retirementReason,
+} from "./model-samples.js";
 import { dueProbes, FORGET_MS, pool, probe, recordProbe } from "./probes.js";
 import {
     holdDomains,
@@ -479,7 +483,7 @@ export class Watch extends DurableObject {
         for (const [name, record] of records) {
             const key = record.closed?.key;
             if (key && open[key]?.messageId === name.slice("lines:".length)) {
-                if (modelOf(key))
+                if (modelOf(key) && !record.closed.incident.retired)
                     recoveredModels[key] = record.closed.incident.closedAt;
                 delete open[key];
             }
@@ -629,7 +633,14 @@ export class Watch extends DurableObject {
             const { key } = action;
             const model = modelOf(key);
             const incident = action.incident ?? next.state.open[key];
-            if (model) {
+            const retired =
+                model && retirementReason(model, data.official, publicModels);
+            if (retired) {
+                incident.retired = retired;
+                incident.closedAt = now;
+                delete next.state.open[key];
+                action.type = "close";
+            } else if (model) {
                 if (action.type === "open")
                     incident.previousRecovery = recoveredModels[key];
                 const closedAt = await measureModel(
@@ -656,7 +667,7 @@ export class Watch extends DurableObject {
                     incident.activeAtClose =
                         gpuPools?.[incident.info.pool]?.length;
                 const id = incident.messageId;
-                const closing = investigate && reserve();
+                const closing = !retired && investigate && reserve();
                 // With a closing line to come, the card closes with
                 // "checking why…" now and gets its last edit from the note.
                 const delivered = await this.writes(async () => {
@@ -678,7 +689,7 @@ export class Watch extends DurableObject {
                 events.push({
                     timestamp: Math.floor(incident.closedAt / 1000),
                     incident_id: id,
-                    event: "recovered",
+                    event: retired ? "retired" : "recovered",
                     kind: incident.kind,
                     key: incidentKey(key),
                     severity: "resolved",
@@ -1229,16 +1240,18 @@ export class Watch extends DurableObject {
                 return result;
             },
         );
-        // Every probe refused (401 or 402) means our key, not the models:
-        // revoked, out of balance or over its budget. Those probes don't
-        // count, so the models stay due and the cycle fails until it works.
+        // A 401 means our key is revoked: gen answers 502 for a model's own.
+        // Every probe answering 402 means it is out of balance or over its
+        // budget. Those probes don't count, so the models stay due and the
+        // cycle fails until the key works.
+        const revoked = probes.some((p) => p.status === 401);
         if (
-            probes.length > 1 &&
-            probes.every((p) => p.status === 401 || p.status === 402)
+            revoked ||
+            (probes.length > 1 && probes.every((p) => p.status === 402))
         ) {
             state.schedule = schedule;
             await save();
-            throw new Error(`probe key refused (${probes[0].status})`);
+            throw new Error(`probe key refused (${revoked ? 401 : 402})`);
         }
 
         const listings = await this.listingsToday(gen, catalog, now);

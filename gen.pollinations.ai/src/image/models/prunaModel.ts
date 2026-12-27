@@ -77,6 +77,7 @@ interface FluxSchnellInput {
     width: number;
     height: number;
     num_images: 1;
+    num_inference_steps: 4;
     seed?: number;
 }
 
@@ -191,9 +192,11 @@ export async function callFluxSchnellDeepInfraAPI(
         prompt,
         ...fluxSchnellDeepInfraSize(safeParams.width, safeParams.height),
         num_images: 1,
+        // Same as the self-hosted worker; DeepInfra defaults to 1 step.
+        num_inference_steps: 4,
     };
     if (safeParams.seed !== undefined) input.seed = safeParams.seed;
-    // DeepInfra prices FLUX.1 Schnell by image area; record its charge.
+    // DeepInfra prices by image area and steps; record its charge.
     return generateDeepInfraImage(
         "black-forest-labs/flux.1-schnell:deepinfra",
         input,

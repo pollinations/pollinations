@@ -19,7 +19,10 @@ import {
     callSeedream5ProAPI,
     callSeedreamAPI,
 } from "../../src/image/models/seedreamReplicateModel.ts";
-import { callSeedreamVercelAPI } from "../../src/image/models/seedreamVercelModel.ts";
+import {
+    callSeedream45VercelAPI,
+    callSeedreamVercelAPI,
+} from "../../src/image/models/seedreamVercelModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
 interface ReplicateRequest {
@@ -396,7 +399,7 @@ describe("seedreamReplicateModel - seedream5 5.0 Pro", () => {
             quotedBy: IMAGE_SERVICES["bytedance/seedream-5.0-pro"],
         });
         expect(billed.cost.totalCost).toBe(0.09);
-        expect(billed.price.totalPrice).toBe(0.035);
+        expect(billed.price.totalPrice).toBe(0.09);
     });
     it("posts to bytedance/seedream-5-pro with paid pro tracking label", async () => {
         const requests: ReplicateRequest[] = [];
@@ -488,13 +491,14 @@ describe("Seedream 5 Pro via Vercel", () => {
     );
 
     it("preserves all ten references and matches the first image's aspect ratio", async () => {
-        const fetch = mockGateway();
+        const fetch = mockGateway("0.12");
         const png = Buffer.alloc(24);
         png.set([137, 80, 78, 71, 13, 10, 26, 10]);
         png.writeUInt32BE(1024, 16);
         png.writeUInt32BE(512, 20);
         const reference = `data:image/png;base64,${png.toString("base64")}`;
-        await callSeedreamVercelAPI("edit", {
+        const model = "bytedance/seedream-5.0-pro";
+        const { trackingData } = await callSeedreamVercelAPI("edit", {
             ...baseParams,
             model: "bytedance/seedream-5.0-pro",
             image: Array.from({ length: 10 }, () => reference),
@@ -507,6 +511,19 @@ describe("Seedream 5 Pro via Vercel", () => {
             mediaType: "image/png",
         });
         expect(body.size).toBe("2832x1408");
+        // The listed rates add up to the receipt: $0.09 plus $0.003 a reference.
+        const { usage, providerBilling } = trackingData;
+        expect(usage.promptImageTokens).toBe(10);
+        for (const input of [undefined, { providerBilling }]) {
+            const billed = calculateUsageBilling({
+                model,
+                usage,
+                servedBy: IMAGE_SERVICES[model],
+                input,
+            });
+            expect(billed.cost.totalCost).toBeCloseTo(0.12, 9);
+            expect(billed.price.totalPrice).toBeCloseTo(0.12, 9);
+        }
     });
 
     it.each([
@@ -589,5 +606,83 @@ describe("Seedream 5 Pro via Vercel", () => {
                 model: "bytedance/seedream-5.0-pro",
             }),
         ).rejects.toThrow("valid billed cost");
+    });
+});
+
+describe("Seedream 4.5 via Vercel", () => {
+    // Sizes match the OpenRouter fallback's 2K presets and 4K tier.
+    it.each([
+        [undefined, 2048, 2048, "2048x2048"],
+        ["21:9", 2048, 2048, "3024x1296"],
+        ["adaptive", 2048, 2048, "2048x2048"],
+        ["16:9", 4096, 2304, "4096x2304"],
+        [undefined, 4096, 4096, "4096x4096"],
+    ] as const)(
+        "renders ratio %s at %sx%s as %s",
+        async (aspectRatio, width, height, size) => {
+            const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                Response.json({
+                    images: [Buffer.from(JPEG_BYTES).toString("base64")],
+                    providerMetadata: { gateway: { cost: "0.04" } },
+                }),
+            );
+            const model = "bytedance/seedream-4.5";
+            const { trackingData } = await callSeedream45VercelAPI("test", {
+                ...baseParams,
+                model,
+                aspectRatio,
+                width,
+                height,
+            });
+            const [, init] = fetch.mock.calls[0];
+            expect(new Headers(init?.headers).get("ai-model-id")).toBe(model);
+            expect(JSON.parse(init?.body as string)).toMatchObject({
+                size,
+                providerOptions: { gateway: { only: ["bytedance"] } },
+            });
+            expect(trackingData.providerBilling).toEqual({
+                units: 0.04,
+                unitCost: 1,
+            });
+        },
+    );
+
+    it("matches the first reference and charges nothing extra for fourteen", async () => {
+        const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            Response.json({
+                images: [Buffer.from(JPEG_BYTES).toString("base64")],
+                providerMetadata: { gateway: { cost: "0.04" } },
+            }),
+        );
+        const png = Buffer.alloc(24);
+        png.set([137, 80, 78, 71, 13, 10, 26, 10]);
+        png.writeUInt32BE(1600, 16);
+        png.writeUInt32BE(900, 20);
+        const model = "bytedance/seedream-4.5";
+        const { trackingData } = await callSeedream45VercelAPI("edit", {
+            ...baseParams,
+            model,
+            image: Array.from(
+                { length: 14 },
+                () => `data:image/png;base64,${png.toString("base64")}`,
+            ),
+        });
+        const body = JSON.parse(fetch.mock.calls[0][1]?.body as string);
+        expect(body.files).toHaveLength(14);
+        expect(body.size).toBe("2560x1440");
+        const { usage, providerBilling } = trackingData;
+        const warn = vi.spyOn(console, "warn");
+        for (const input of [undefined, { providerBilling }]) {
+            expect(
+                calculateUsageBilling({
+                    model,
+                    usage,
+                    servedBy: IMAGE_SERVICES[model],
+                    input,
+                }).price.totalPrice,
+            ).toBeCloseTo(0.04, 12);
+        }
+        // Every reported usage field must have a rate.
+        expect(warn).not.toHaveBeenCalled();
     });
 });

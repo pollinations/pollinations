@@ -197,7 +197,7 @@ export async function callFalFlux31Image(
     prompt: string,
     params: ImageParams,
 ): Promise<ImageGenerationResult> {
-    // OpenRouter accepts this ratio, which fal's Fast endpoints do not expose.
+    // Vercel accepts this ratio, which fal's Fast endpoints do not expose.
     if (params.aspectRatio === "9:21") {
         throw UpstreamError.fromProvider(501, {
             message: "fal FLUX 3.1 Fast does not support the 9:21 aspect ratio",

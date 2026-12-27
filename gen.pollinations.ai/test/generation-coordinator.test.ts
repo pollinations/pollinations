@@ -1342,10 +1342,13 @@ describe("GenerationCoordinator", () => {
         ["Replicate", false],
         ["Replicate", true],
         ["fal", false],
+        ["fal with a unit price", false],
     ] as const)(
         "resumes an interrupted %s job once across disconnect, rejoin and R2 replay (origin=%s)",
         { timeout: 15_000 },
         async (provider, origin) => {
+            const priced = provider === "fal with a unit price";
+            const fal = provider === "fal" || priced;
             const { key, userId } = await createTestApiKey({
                 user: { packBalance: 100 },
             });
@@ -1353,6 +1356,7 @@ describe("GenerationCoordinator", () => {
             env.FAL_KEY = "workers-test-only";
             const falJob =
                 "https://queue.fal.run/fal-ai/kling-video/requests/long";
+            let priceLookups = 0;
             let interrupted = false;
             if (origin) {
                 env.GENERATION_EXECUTION_ORIGIN = "https://gen.pollinations.ai";
@@ -1407,6 +1411,22 @@ describe("GenerationCoordinator", () => {
                             },
                         });
                     }
+                    if (url.host === "api.fal.ai") {
+                        // Down once the job resumes: a second lookup would
+                        // drop the running job for the Replicate fallback.
+                        if (++priceLookups > 1)
+                            return new Response("down", { status: 503 });
+                        return Response.json({
+                            prices: [
+                                {
+                                    endpoint_id:
+                                        url.searchParams.get("endpoint_id"),
+                                    unit_price: 0.025,
+                                    currency: "USD",
+                                },
+                            ],
+                        });
+                    }
                     if (url.host === "queue.fal.run") {
                         calls.push(`${req.method} ${url.pathname}`);
                         if (req.method === "POST")
@@ -1423,6 +1443,7 @@ describe("GenerationCoordinator", () => {
                             });
                         return Response.json(
                             {
+                                duration: 3,
                                 video: {
                                     url: "https://v3.fal.media/files/out.mp4",
                                 },
@@ -1448,9 +1469,9 @@ describe("GenerationCoordinator", () => {
                 },
             );
             const url = `https://gen.pollinations.ai/video/${crypto.randomUUID()}?${
-                provider === "fal"
-                    ? "model=kwaivgi/kling-v3.0-std"
-                    : "model=alibaba/happywan-prime&resolution=720p&task_type=edit&reference_videos=https://media.pollinations.ai/source.mp4"
+                fal
+                    ? `model=${priced ? "alibaba/happywan&duration=3" : "kwaivgi/kling-v3.0-std"}`
+                    : "model=bytedance/seedance-2.0-mini&duration=5"
             }&seed=42`;
             const request = (signal?: AbortSignal) =>
                 new Request(url, {
@@ -1548,10 +1569,12 @@ describe("GenerationCoordinator", () => {
                 output,
             );
             await Promise.all(handoffs.map(waitOnExecutionContext));
-            if (provider === "fal") {
+            if (fal) {
                 // One submission and one result read; status polls may repeat.
                 expect(calls[0]).toBe(
-                    "POST /fal-ai/kling-video/v3/standard/text-to-video",
+                    priced
+                        ? "POST /alibaba/happy-wan/text-to-video"
+                        : "POST /fal-ai/kling-video/v3/standard/text-to-video",
                 );
                 expect(
                     calls.filter((call) => call.startsWith("POST")),
@@ -1564,7 +1587,7 @@ describe("GenerationCoordinator", () => {
                 ).toHaveLength(2);
             } else {
                 expect(calls).toEqual([
-                    "POST /v1/models/alibaba/happywan-prime/predictions",
+                    "POST /v1/models/bytedance/seedance-2.0-mini/predictions",
                     "GET /v1/predictions/long-edit",
                     ...(origin ? ["GET /v1/predictions/long-edit"] : []),
                 ]);

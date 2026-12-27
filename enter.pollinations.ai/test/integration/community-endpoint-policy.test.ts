@@ -321,6 +321,77 @@ describe("community endpoint configuration policy", () => {
         expect(publicAgent.status).toBe(403);
     });
 
+    test("creates unlisted agents and models without publishing approval", async ({
+        accountToken,
+    }) => {
+        const headers = {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accountToken}`,
+        };
+        const agentResponse = await SELF.fetch(
+            "http://localhost:3000/api/account/agents",
+            {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                    name: "unlisted-agent",
+                    title: "Unlisted agent",
+                    systemPrompt: "Answer briefly.",
+                    baseModel: "openai",
+                    visibility: "unlisted",
+                }),
+            },
+        );
+        expect(agentResponse.status, await agentResponse.clone().text()).toBe(
+            200,
+        );
+        await expect(agentResponse.json()).resolves.toMatchObject({
+            visibility: "unlisted",
+            model: "community/testuser/unlisted-agent",
+        });
+
+        const publicAgent = await SELF.fetch(
+            "http://localhost:3000/api/account/agents",
+            {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                    name: "public-agent",
+                    title: "Public agent",
+                    systemPrompt: "Answer briefly.",
+                    baseModel: "openai",
+                    visibility: "public",
+                }),
+            },
+        );
+        expect(publicAgent.status).toBe(403);
+
+        const model = await postModel(accountToken, "", {
+            name: "unlisted-model",
+            title: "Unlisted model",
+            visibility: "unlisted",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "tok",
+            promptTextPrice: 0.000002,
+        });
+        expect(model).toMatchObject({
+            visibility: "unlisted",
+            promptTextPrice: 0.000002,
+            pending: null,
+        });
+
+        const publish = await SELF.fetch(
+            `${endpointUrl}/${model.id as string}/update`,
+            {
+                method: "POST",
+                headers,
+                body: JSON.stringify({ visibility: "public" }),
+            },
+        );
+        expect(publish.status).toBe(403);
+    });
+
     test("identifies invalid agent creation fields", async ({
         accountToken,
     }) => {
@@ -624,6 +695,95 @@ describe("community endpoint configuration policy", () => {
             baseModel: "retired-model",
         });
         expect(edited.status, await edited.clone().text()).toBe(200);
+    });
+
+    test("keeps a shared agent off its owner's private model", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const model = await postModel(accountToken, "", {
+            name: "agent-base",
+            title: "Agent base",
+            api: "chat_completions",
+            url: "https://model.example.com/v1/chat/completions",
+            bearerToken: "token",
+        });
+        const request = (method: string, url: string, body: object) =>
+            SELF.fetch(`http://localhost:3000/api/account/${url}`, {
+                method,
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${accountToken}`,
+                },
+                body: JSON.stringify(body),
+            });
+        const expectRefused = async (
+            response: Response,
+            message = "Make the model unlisted first",
+        ) => {
+            const text = await response.text();
+            expect(response.status, text).toBe(400);
+            expect(text).toContain(message);
+        };
+        const agent = {
+            name: "private-base-agent",
+            title: "Private base",
+            systemPrompt: "Answer briefly.",
+            baseModel: "community/testuser/agent-base",
+        };
+
+        for (const visibility of ["unlisted", "public"]) {
+            await expectRefused(
+                await request("POST", "agents", { ...agent, visibility }),
+            );
+        }
+        const created = await request("POST", "agents", agent);
+        expect(created.status, await created.clone().text()).toBe(200);
+        const { id } = await created.json<{ id: string }>();
+        for (const visibility of ["unlisted", "public"]) {
+            await expectRefused(
+                await request("PATCH", `agents/${id}`, { visibility }),
+            );
+            await expectRefused(
+                await request("POST", `my-models/${id}/update`, { visibility }),
+            );
+        }
+
+        const other = await request("POST", "agents", {
+            ...agent,
+            name: "shared-agent",
+            baseModel: "openai",
+            visibility: "unlisted",
+        });
+        expect(other.status, await other.clone().text()).toBe(200);
+        const { id: sharedId } = await other.json<{ id: string }>();
+        await expectRefused(
+            await request("PATCH", `agents/${sharedId}`, {
+                baseModel: agent.baseModel,
+            }),
+        );
+
+        // Once the model is unlisted the agent can be shared, and the model
+        // cannot go private again until the agent does.
+        await postModel(accountToken, `/${model.id}/update`, {
+            visibility: "unlisted",
+        });
+        const shared = await request("PATCH", `agents/${id}`, {
+            visibility: "unlisted",
+        });
+        expect(shared.status, await shared.clone().text()).toBe(200);
+        await expectRefused(
+            await request("POST", `my-models/${model.id}/update`, {
+                visibility: "private",
+            }),
+            "Your shared agents use this model: private-base-agent",
+        );
+        await postModel(accountToken, `/${id}/update`, {
+            visibility: "private",
+        });
+        await postModel(accountToken, `/${model.id}/update`, {
+            visibility: "private",
+        });
     });
 
     test("names the field when an agent update is invalid", async ({

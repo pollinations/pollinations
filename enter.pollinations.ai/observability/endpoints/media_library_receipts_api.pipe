@@ -1,7 +1,6 @@
 DESCRIPTION >
     Recent generated files received by one account, optionally within one connected app.
 
-TOKEN tinybird_read READ
 TOKEN tinybird_enter_read READ
 
 NODE media_library_receipts_node

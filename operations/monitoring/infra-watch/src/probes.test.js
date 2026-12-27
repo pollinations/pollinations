@@ -100,6 +100,7 @@ test("probes community text and image proxies with real traffic in 4h at 80% hea
         // Final 4xx are left out of its success.
         text("community/o/refusing", 95),
         text("community/o/agent", 10, { agent: true }),
+        text("community/o/paid", 10, { paid_only: true }),
         text("community/o/voice", 10, { category: "audio" }),
         { name: "openai", category: "text", health: { success_rate: 10 } },
         {
@@ -124,6 +125,7 @@ test("probes community text and image proxies with real traffic in 4h at 80% hea
         },
         traffic("community/o/refusing", 5, 0, 20),
         traffic("community/o/image", 0, 3),
+        traffic("community/o/paid", 0, 3),
         traffic("community/o/backoff", 10),
         traffic("community/o/recent", 10),
         // A route row is not the model's total.

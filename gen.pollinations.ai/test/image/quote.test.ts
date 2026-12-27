@@ -27,19 +27,84 @@ const referenceVideo = "https://example.com/clip.mp4";
 const referenceImage = "https://example.com/frame.png";
 
 describe("quoteMediaRequest", () => {
-    it("quotes FLUX 3.1 Video references at fal's reference rate", () => {
-        const model = "black-forest-labs/flux-3.1-video";
-        expect(quote(model)).toBeCloseTo(0.3);
-        expect(
-            quote(model, { reference_audios: [referenceVideo] }),
-        ).toBeCloseTo(0.325);
-        expect(
-            quote(model, {
-                resolution: "1080p",
-                reference_images: [referenceImage],
-            }),
-        ).toBeCloseTo(0.596);
-    });
+    it.each([
+        ["2027-01-06T07:59:59Z", 0.45, 0.825, 0.4875, 0.8625],
+        ["2027-01-06T08:00:00Z", 0.6, 1.1, 0.65, 1.15],
+    ] as const)(
+        "quotes FLUX 3.1 Video at fal's published rates at %s",
+        (date, sd, hd, sdReference, hdReference) => {
+            const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(date));
+            const model = "black-forest-labs/flux-3.1-video";
+            const resolution = "1080p";
+            const reference_images = [referenceImage];
+            try {
+                expect(quote(model)).toBeCloseTo(sd, 8);
+                expect(quote(model, { resolution })).toBeCloseTo(hd, 8);
+                expect(
+                    quote(model, { reference_audios: [referenceVideo] }),
+                ).toBeCloseTo(sdReference, 8);
+                expect(
+                    quote(model, { resolution, reference_images }),
+                ).toBeCloseTo(hdReference, 8);
+                // Quotes cover 5 s; the fallback adds OpenRouter's 5.5% fee.
+                expect(
+                    IMAGE_SERVICES[`${model}:openrouter`].cost
+                        .completionVideoSeconds,
+                ).toBeCloseTo((sd / 5) * 1.055, 8);
+            } finally {
+                now.mockRestore();
+            }
+        },
+    );
+
+    it.each([
+        ["2026-12-31T23:59:59Z", [0.01125, 0.03, 0.0825]],
+        ["2027-01-01T00:00:00Z", [0.015, 0.04, 0.11]],
+    ] as const)(
+        "charges FLUX 3.1 Image the same on Vercel and fal at %s",
+        (date, prices) => {
+            const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(date));
+            const model = "black-forest-labs/flux-3-1-image";
+            try {
+                for (const [i, resolution] of (
+                    ["1k", "2k", "4k"] as const
+                ).entries()) {
+                    expect(quote(model, { resolution })).toBeCloseTo(
+                        prices[i],
+                        8,
+                    );
+                    for (const servedBy of [
+                        IMAGE_SERVICES[model],
+                        IMAGE_SERVICES[`${model}:fal`],
+                    ]) {
+                        const billing = calculateUsageBilling({
+                            model,
+                            usage: { completionImageTokens: 1 },
+                            quotedBy: IMAGE_SERVICES[model],
+                            servedBy,
+                            input: {
+                                resolution,
+                                providerBilling: {
+                                    units: 1,
+                                    unitCost: prices[i],
+                                },
+                            },
+                        });
+                        expect(billing.cost.totalCost).toBeCloseTo(
+                            prices[i],
+                            8,
+                        );
+                        expect(billing.price.totalPrice).toBeCloseTo(
+                            prices[i],
+                            8,
+                        );
+                    }
+                }
+            } finally {
+                now.mockRestore();
+            }
+        },
+    );
 
     it.each([
         ["2026-12-20T12:00:00Z", 0.16],

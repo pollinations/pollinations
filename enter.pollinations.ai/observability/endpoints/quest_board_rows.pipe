@@ -7,7 +7,6 @@ DESCRIPTION >
     board). monthly and yesterday: credit claimed this month, and the part
     claimed before today (monthly race). supporter: any top-up quest.
 
-TOKEN tinybird_read READ
 TOKEN tinybird_enter_read READ
 
 NODE quest_board_rows_node

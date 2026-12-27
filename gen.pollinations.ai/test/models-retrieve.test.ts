@@ -686,19 +686,19 @@ test("free=true lists only models that cannot cost credits", async () => {
     ).toMatchObject({ promptCachedTokens: "0", promptCacheWriteTokens: "0" });
 });
 
-test("FLUX.3 launch pricing refreshes within the warm catalog cache TTL", async () => {
+test("FLUX 3.1 launch pricing refreshes within the warm catalog cache TTL", async () => {
     type CatalogPrice = Pick<ModelInfo, "pricing" | "pricing_variants"> & {
         name?: string;
         id?: string;
     };
-    const model = "black-forest-labs/flux-3-image";
-    const cutoff = Date.parse("2026-10-08T15:00:00Z");
+    const model = "black-forest-labs/flux-3-1-image";
+    const cutoff = Date.parse("2027-01-01T00:00:00Z");
     const now = vi.spyOn(Date, "now").mockReturnValue(cutoff - 1);
     const registry = await getGenerationModelRegistry(env);
     for (const [time, rate, twoK] of [
-        [cutoff - 1, 0.024, 0.05],
-        [cutoff, 0.024, 0.05],
-        [cutoff + 60_000, 0.048, 0.1],
+        [cutoff - 1, 0.01125, 0.03],
+        [cutoff, 0.01125, 0.03],
+        [cutoff + 60_000, 0.015, 0.04],
     ]) {
         now.mockReturnValue(time);
         const currentRegistry = await getGenerationModelRegistry(env);
@@ -724,7 +724,7 @@ test("FLUX.3 launch pricing refreshes within the warm catalog cache TTL", async 
                   ? body.data.find((info) => info.id === model)
                   : body;
             expect(Number(info?.pricing.completionImageTokens)).toBeCloseTo(
-                rate * 1.055,
+                rate,
                 10,
             );
             if (Array.isArray(body)) {
@@ -734,7 +734,7 @@ test("FLUX.3 launch pricing refreshes within the warm catalog cache TTL", async 
                             (variant) => variant.name === "2k",
                         )?.pricing.completionImageTokens,
                     ),
-                ).toBeCloseTo(twoK * 1.055, 10);
+                ).toBeCloseTo(twoK, 10);
             }
         }
     }
@@ -1089,6 +1089,14 @@ test("lists and retrieves the same audio input contracts", async () => {
             { ...audioFields(), transcription_options: ["language"] },
         ],
         ["zyphra/zonos3-mini", { ...audioFields(), max_reference_audios: 1 }],
+        [
+            "qwen/qwen-audio-3.1-tts-flash",
+            { ...audioFields(), max_reference_audios: 1 },
+        ],
+        [
+            "qwen/qwen-audio-3.1-tts-plus",
+            { ...audioFields(), max_reference_audios: 1 },
+        ],
     ] as const;
     const expected = [
         ...audioModels,

@@ -10,12 +10,55 @@ Deploy observability pipes and datasources to Tinybird Cloud.
 ## Requirements
 
 - **Preflight:** `which -a tb && tb --version`. If `tb` is missing or resolves to a pyenv/pip shim instead of `~/.local/bin/tb`, PATH is wrong or the Forward CLI isn't installed — fix PATH or point the user at the install docs; don't curl-pipe an installer.
-- Use the **Tinybird Forward CLI** as `tb`. On this machine it should resolve to `~/.local/bin/tb` and support `tb --cloud deployment create --check`.
+- Use the **Tinybird Forward CLI** as `tb`. On this machine it should resolve to `~/.local/bin/tb` and list `deployment` in `tb --help`.
 - Do **not** install or update this workflow with `pip install tinybird-cli`; that can put the Classic CLI first on PATH.
 - If `tb --cloud` is missing, or Tinybird says this is a Forward workspace but the CLI is Classic, fix PATH so `~/.local/bin` wins. The Classic CLI is kept only as `tb-classic`.
 - Run commands from `enter.pollinations.ai/observability`.
 - Set `TB_TOKEN` explicitly to a token with `WORKSPACE:DEPLOY` for the target workspace, and pass `--host` on every deploy command. Do not rely on `.tinyb` or `tb workspace use` for workspace selection.
 - `SELECT 1` cannot verify a token's grants. Test the operation the consumer actually uses.
+
+## Protect the local token cache
+
+Use this function in Bash or Zsh for every authenticated deployment command,
+including checks and listings. Start in a private checkout with no inherited
+access grants. Keep shell tracing off. Forward 5.0.4 can persist `TB_TOKEN`
+when passed an explicit `--host`. The wrapper validates that argument and
+supplies the same host through `TB_HOST` so Forward skips that save path.
+
+```bash
+tb_private() (
+    umask 077
+    if [ -e .tinyb ] || [ -L .tinyb ]; then
+        echo "Existing .tinyb. Use a clean private checkout." >&2
+        exit 1
+    fi
+    if [ -z "${TB_TOKEN:-}" ] || [ "${1:-}" != --cloud ] ||
+       [ "${2:-}" != --host ] || [ "${3:-}" != https://api.europe-west2.gcp.tinybird.co ]; then
+        echo "Expected TB_TOKEN and --cloud --host for europe-west2." >&2
+        exit 1
+    fi
+    unset TB_USER_TOKEN TB_CWD
+    export TB_TOKEN TB_HOST="$3"
+    shift 3
+    for arg in "$@"; do
+        case "$arg" in
+            login|logout|--host*|--token*|--user-token*|--show-tokens|--debug|--local|--branch*)
+                echo "Unsafe Tinybird option." >&2
+                exit 1 ;;
+        esac
+    done
+    rc=0
+    command tb --cloud "$@" || rc=$?
+    if [ -e .tinyb ] || [ -L .tinyb ]; then
+        echo "Unexpected .tinyb created. Stop and report it." >&2
+        exit 1
+    fi
+    exit "$rc"
+)
+```
+
+If a cache appears, do not print or reuse it. Check ownership and permissions,
+then obtain approval before removing a verified duplicate. Retest after CLI upgrades.
 
 ## Workspaces
 
@@ -30,16 +73,7 @@ Workspace routing is token-scoped: the same regional host serves both workspaces
 
 The local `.tinyb` is gitignored and must not be trusted for prod/staging selection. Set `TB_TOKEN` from the macOS Keychain, not from Enter runtime SOPS files (those only hold read/ingest tokens for the Worker). Use a staging-workspace deploy token for staging and a prod-workspace deploy token for prod. Keep tokens out of logs.
 
-Operator deploy tokens live in the macOS Keychain (same pattern as the SOPS age key):
-
-```bash
-# staging (pollinations_enter_staging)
-TB_TOKEN="$(security find-generic-password -a "$USER" -s tinybird-staging-deploy -w)"
-# prod (pollinations_enter)
-TB_TOKEN="$(security find-generic-password -a "$USER" -s tinybird-prod-deploy -w)"
-```
-
-Always sanity-check which workspace a token targets before deploying: `tb --cloud --host "$TB_HOST" info` prints `workspace_name`.
+Select one workspace per shell. Use the staging example below. For an approved production deployment, start a fresh shell and substitute `tinybird-prod-deploy` for `tinybird-staging-deploy`.
 
 ## Directory Structure
 
@@ -65,10 +99,15 @@ Set the region once per shell session and pull the staging deploy token from
 the Keychain:
 
 ```bash
+set +x
+unset TB_TOKEN
 TB_HOST="https://api.europe-west2.gcp.tinybird.co"
 TB_TOKEN="$(security find-generic-password -a "$USER" -s tinybird-staging-deploy -w)"
-export TB_HOST TB_TOKEN
+printf 'Authorization: Bearer %s\n' "$TB_TOKEN" |
+  curl -qfsS -H @- "$TB_HOST/v1/workspace" | jq -er '.name'
 ```
+
+Stop unless the returned name is exactly the intended workspace. Run `unset TB_TOKEN` when done.
 
 ## Step 0: Deploy From a Clean origin/main
 
@@ -87,7 +126,7 @@ For production, also check every `deleted` row against the code production runs,
 Always validate before deploying. This is safe to run against staging.
 
 ```bash
-tb --cloud --host "$TB_HOST" deployment create --check --no-allow-destructive-operations
+tb_private --cloud --host "$TB_HOST" deployment create --check --no-allow-destructive-operations
 ```
 
 Example output:
@@ -102,7 +141,7 @@ Example output:
 If validation passes, deploy to staging first. `deployment create --wait` creates a staging deployment and waits for it to be ready. It does not promote unless `--auto` is passed.
 
 ```bash
-tb --cloud --host "$TB_HOST" deployment create --wait --no-allow-destructive-operations
+tb_private --cloud --host "$TB_HOST" deployment create --wait --no-allow-destructive-operations
 ```
 
 Never pass `--auto` or run `deployment promote` unless the user explicitly asks for promotion.
@@ -114,10 +153,13 @@ Staging and prod are separate approvals — don't batch them into one command, s
 ## Step 3: Verify
 
 Check the deployment with the target workspace's deploy token. Omit `--staging` when checking live endpoints.
+Forward 5.0.4 also reads token metadata during `endpoint ls`. If it returns 403 or
+an empty list, use existing authorized access to compare endpoint names in
+`/v0/pipes?__tb__deployment=staging` and `/v0/pipes`. Do not widen deploy grants.
 
 ```bash
-tb --staging --cloud --host "$TB_HOST" endpoint ls
-tb --cloud --host "$TB_HOST" deployment ls
+tb_private --cloud --host "$TB_HOST" deployment ls
+tb_private --cloud --host "$TB_HOST" --staging endpoint ls
 ```
 
 Verify each changed reader with its [own token](../enter-services/token-rotation.md#tinybird)

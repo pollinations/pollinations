@@ -163,6 +163,8 @@ it("shows single-request models in stats, leaves out zero-request rows", async (
         .spyOn(process.stdout, "write")
         .mockImplementation(() => true);
     setOutputMode("json");
-    await modelsCommand.parseAsync(["--stats"], { from: "user" });
+    await modelsCommand.parseAsync(["--stats", "--type", "all"], {
+        from: "user",
+    });
     expect(JSON.parse(String(write.mock.calls[0][0]))).toEqual([rows[1]]);
 });

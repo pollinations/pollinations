@@ -124,14 +124,20 @@ async function peekStreamHead(
     const chunks: Uint8Array[] = [];
     let total = 0;
     let done = false;
-    while (total < maxBytes) {
-        const result = await reader.read();
-        if (result.done) {
-            done = true;
-            break;
+    try {
+        while (total < maxBytes) {
+            const result = await reader.read();
+            if (result.done) {
+                done = true;
+                break;
+            }
+            chunks.push(result.value);
+            total += result.value.byteLength;
         }
-        chunks.push(result.value);
-        total += result.value.byteLength;
+    } catch (error) {
+        await reader.cancel(error).catch(() => {});
+        reader.releaseLock();
+        throw error;
     }
     const head = new Uint8Array(Math.min(total, maxBytes));
     let offset = 0;
@@ -831,44 +837,46 @@ api.post(
                 return c.json(fileTooLargeError(uploadMaxSize), 413);
             }
 
-            let body: ReadableStream<Uint8Array> = c.req.raw.body;
-            let bodySize = size;
-            let shouldStripPrivacy =
-                privacyRequested && isImage(requestContentType);
-            if (
-                privacyRequested &&
-                !shouldStripPrivacy &&
-                isUntypedContentType(requestContentType)
-            ) {
-                const peeked = await peekStreamHead(c.req.raw.body);
-                body = peeked.stream;
-                shouldStripPrivacy = isPrivacyImageBytes(peeked.head);
-            }
-            if (shouldStripPrivacy) {
-                if (size > MAX_PRIVACY_IMAGE_SIZE) {
-                    await body.cancel().catch(() => {});
-                    return c.json(
-                        fileTooLargeError(MAX_PRIVACY_IMAGE_SIZE),
-                        413,
-                    );
-                }
-                let cleaned: Uint8Array;
-                try {
-                    cleaned = await stripImageMetadata(
-                        new Uint8Array(await new Response(body).arrayBuffer()),
-                    );
-                } catch {
-                    return c.json(
-                        { error: "Unable to process image metadata" },
-                        400,
-                    );
-                }
-                body = new Blob([cleaned]).stream();
-                bodySize = cleaned.byteLength;
-                privacyApplied = true;
-            }
-
             try {
+                let body: ReadableStream<Uint8Array> = c.req.raw.body;
+                let bodySize = size;
+                let shouldStripPrivacy =
+                    privacyRequested && isImage(requestContentType);
+                if (
+                    privacyRequested &&
+                    !shouldStripPrivacy &&
+                    isUntypedContentType(requestContentType)
+                ) {
+                    const peeked = await peekStreamHead(c.req.raw.body);
+                    body = peeked.stream;
+                    shouldStripPrivacy = isPrivacyImageBytes(peeked.head);
+                }
+                if (shouldStripPrivacy) {
+                    if (size > MAX_PRIVACY_IMAGE_SIZE) {
+                        await body.cancel().catch(() => {});
+                        return c.json(
+                            fileTooLargeError(MAX_PRIVACY_IMAGE_SIZE),
+                            413,
+                        );
+                    }
+                    let cleaned: Uint8Array;
+                    try {
+                        cleaned = await stripImageMetadata(
+                            new Uint8Array(
+                                await new Response(body).arrayBuffer(),
+                            ),
+                        );
+                    } catch {
+                        return c.json(
+                            { error: "Unable to process image metadata" },
+                            400,
+                        );
+                    }
+                    body = new Blob([cleaned]).stream();
+                    bodySize = cleaned.byteLength;
+                    privacyApplied = true;
+                }
+
                 const storedAt = new Date().toISOString();
                 const fileName = rawUploadFileName(c.req.raw.headers);
                 const id = crypto.randomUUID();

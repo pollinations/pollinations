@@ -1281,6 +1281,30 @@ describe("media.pollinations.ai", () => {
             GPS_ORIENTATION_JPEG,
         );
 
+        // Failing stream while peeking untyped bytes releases the reader and returns JSON 500.
+        const failingStream = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                controller.error(new Error("client disconnected"));
+            },
+        });
+        const failingRes = await app.fetch(
+            new Request("https://media.pollinations.ai/upload?safe=privacy", {
+                method: "POST",
+                body: failingStream,
+                // @ts-expect-error duplex required by Fetch for ReadableStream bodies
+                duplex: "half",
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "application/octet-stream",
+                    "Content-Length": "128",
+                },
+            }),
+            env,
+        );
+        expect(failingRes.status).toBe(500);
+        expect(await failingRes.json()).toEqual({ error: "Upload failed" });
+        expect(failingStream.locked).toBe(false);
+
         const oversized = await app.fetch(
             new Request("https://media.pollinations.ai/upload", {
                 method: "POST",

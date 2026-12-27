@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Teach Milo a Word",
+    "url": "https://rekty.github.io/teach-milo-a-word",
+    "description": "Teach Milo, a curious robot, one word from your dialect. Answer Milo's questions, stamp its tries in three everyday moments, and read its diary. Quest credit works.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/teach-milo-a-word",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24078",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/0961ca4d-6be9-4ddf-830c-702f24ec2774"
+  },
+  {
     "emoji": "🎮",
     "name": "Patent Pending",
     "url": "https://dolfijn004.github.io/patent-pending",

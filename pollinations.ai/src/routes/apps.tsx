@@ -21,7 +21,13 @@ import {
     TrendUpIcon,
 } from "@pollinations/ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { type KeyboardEvent, useMemo, useState } from "react";
+import {
+    type KeyboardEvent,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import {
     appIdentity,
     compareAppUsage,
@@ -406,6 +412,21 @@ function AppsPage() {
     const PAGE = 18;
     const [shown, setShown] = useState(PAGE);
     const visible = filtered.slice(0, shown);
+    const resultsRef = useRef<HTMLDivElement>(null);
+    const pendingFocusIndex = useRef<number | null>(null);
+
+    useLayoutEffect(() => {
+        const index = pendingFocusIndex.current;
+        pendingFocusIndex.current = null;
+        if (index === null) return;
+
+        const row = resultsRef.current?.children.item(index);
+        if (row instanceof HTMLElement) {
+            const title =
+                row.querySelector<HTMLAnchorElement>("[data-app-title]");
+            (title ?? row).focus();
+        }
+    }, [shown]);
 
     return (
         <>
@@ -592,7 +613,10 @@ function AppsPage() {
                     />
                 ) : (
                     <>
-                        <div className="border-t border-transparent">
+                        <div
+                            ref={resultsRef}
+                            className="border-t border-transparent"
+                        >
                             {visible.map((app) => (
                                 <AppRow key={appIdentity(app)} app={app} />
                             ))}
@@ -602,7 +626,13 @@ function AppsPage() {
                                 <Button
                                     intent="neutral"
                                     size="lg"
-                                    onClick={() => setShown((n) => n + PAGE)}
+                                    onClick={(event) => {
+                                        pendingFocusIndex.current =
+                                            event.detail === 0
+                                                ? visible.length
+                                                : null;
+                                        setShown((n) => n + PAGE);
+                                    }}
                                 >
                                     Show more
                                 </Button>

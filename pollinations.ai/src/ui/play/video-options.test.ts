@@ -75,9 +75,11 @@ describe("video controls", () => {
             videoOptions("bytedance/seedance-2.0", ["audio_output"]),
         ).toMatchObject({ sound: "optional", defaultSound: true });
         // Kling adds audio only for audio=true and bills it extra: off by default.
-        expect(
-            videoOptions("kwaivgi/kling-v3.0-std", ["audio_output"]),
-        ).toMatchObject({ sound: "optional", defaultSound: false });
+        for (const id of ["kwaivgi/kling-v3.0-std", "kwaivgi/kling-v3.0-pro"])
+            expect(videoOptions(id, ["audio_output"]), id).toMatchObject({
+                sound: "optional",
+                defaultSound: false,
+            });
         expect(
             videoOptions("black-forest-labs/flux-3-max", ["audio_output"]),
         ).toMatchObject({ sound: "optional", defaultSound: true });
@@ -108,6 +110,7 @@ describe("video controls", () => {
         for (const id of [
             "x-ai/grok-imagine-video-1.5",
             "kwaivgi/kling-v3.0-std",
+            "kwaivgi/kling-v3.0-pro",
             "alibaba/wan-3.0",
             "prunaai/p-video",
         ])

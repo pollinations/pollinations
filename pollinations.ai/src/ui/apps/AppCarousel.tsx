@@ -1,4 +1,10 @@
-import { ArrowRightIcon, Button, ScrollArea } from "@pollinations/ui";
+import {
+    ArrowRightIcon,
+    Button,
+    PauseIcon,
+    PlayIcon,
+    ScrollArea,
+} from "@pollinations/ui";
 import { useEffect, useRef, useState } from "react";
 import { appIdentity, type DirectoryApp } from "../../data/publicStats";
 import { AppTile, SpotlightTile } from "./cards";
@@ -8,7 +14,8 @@ export function SpotlightCarousel({ apps }: { apps: DirectoryApp[] }) {
     const [direction, setDirection] = useState<1 | -1>(1);
     const [hovered, setHovered] = useState(false);
     const [focusWithin, setFocusWithin] = useState(false);
-    const paused = hovered || focusWithin;
+    const [rotationPaused, setRotationPaused] = useState(false);
+    const paused = hovered || focusWithin || rotationPaused;
 
     useEffect(() => {
         if (
@@ -57,6 +64,25 @@ export function SpotlightCarousel({ apps }: { apps: DirectoryApp[] }) {
                 action={
                     apps.length > 1 ? (
                         <div className="flex items-center gap-2">
+                            <Button
+                                size="icon"
+                                intent="neutral"
+                                className="motion-reduce:hidden"
+                                aria-label={
+                                    rotationPaused
+                                        ? "Resume featured apps"
+                                        : "Pause featured apps"
+                                }
+                                onClick={() =>
+                                    setRotationPaused((value) => !value)
+                                }
+                            >
+                                {rotationPaused ? (
+                                    <PlayIcon className="size-4" />
+                                ) : (
+                                    <PauseIcon className="size-4" />
+                                )}
+                            </Button>
                             <Button
                                 size="icon"
                                 intent="neutral"

@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Toaster Teardown](https://rekty.github.io/toaster-teardown) | Open an everyday toaster piece by piece: shell, carriage, heating elements, spring, crumb tray. Curated notes explain each real part, and a Pollinations guide answers questions from those notes. | [@rekty](https://github.com/rekty) |
 | [📚 Teach Milo a Word](https://rekty.github.io/teach-milo-a-word) | Teach Milo, a curious robot, one word from your dialect. Answer Milo's questions, stamp its tries in three everyday moments, and read its diary. Quest credit works. | [@rekty](https://github.com/rekty) |
 | [🎮 Patent Pending](https://dolfijn004.github.io/patent-pending) | A pass-and-play party game: players draw or pitch daft inventions, then a Pollinations AI jury scores each entry and explains why. Paid in US$ from your own balance; quest credit works. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [📚 Fact Rewind](https://rekty.github.io/fact-rewind) | Check the claims in any video, podcast clip or transcript. Fact Rewind pins each verdict — with real sources — to the moment it was said. Untick claims you don't need. Quest credit works. | [@rekty](https://github.com/rekty) |
@@ -31,7 +32,6 @@
 | [🎮 SketchCourt](https://armin-git.github.io/sketch-court) | Speed-doodle party game where an AI jury critiques your sketch, scores it 0–100, and explains why. Uses Pollinations Pay and vision models; runs on quest credit (~$0.0002 per verdict). | [@armin-git](https://github.com/armin-git) |
 | [🎮 VectorDrift](https://armin-git.github.io/vector-drift) | Browser word game with vector math puzzles, hot/cold drift hunt, and a sandbox lab powered by Pollinations embeddings. Sign in with Pollinations Pay; runs on quest credit ( $0.0002 per puzzle). | [@armin-git](https://github.com/armin-git) |
 | [🎮 Break the Ice](https://cryogenainteractive-dotcom.github.io/break-the-ice) | A word game: six characters are frozen solid. You get five lines to melt each one while a Pollinations model judges every line and says why. Players sign in and use their own credit. | [@cryogenainteractive-dotcom](https://github.com/cryogenainteractive-dotcom) |
-| [🎮 Press 0](https://armin-git.github.io/press-zero) | Role-reversal browser game where an AI calls 0 for sarcasm, live Polaroids, and tricky overrides. Runs on quest credit with Pollinations text and image models (~$0.005 per shift). | [@armin-git](https://github.com/armin-git) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

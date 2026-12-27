@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "VectorDrift",
+    "url": "https://armin-git.github.io/vector-drift",
+    "description": "Browser word game with vector math puzzles, hot/cold drift hunt, and a sandbox lab powered by Pollinations embeddings. Sign in with Pollinations Pay; runs on quest credit ( $0.0002 per puzzle).",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "armin-git",
+    "githubUserId": "8854504",
+    "repositoryUrl": "https://github.com/armin-git/vector-drift",
+    "repositoryStars": null,
+    "discordUsername": "armin2588",
+    "other": null,
+    "submittedDate": "2026-12-22",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24009",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/9a6f7dd7-7027-42db-aaef-d7b5ca60de38"
+  },
+  {
+    "emoji": "🎮",
     "name": "Break the Ice",
     "url": "https://cryogenainteractive-dotcom.github.io/break-the-ice",
     "description": "A word game: six characters are frozen solid. You get five lines to melt each one while a Pollinations model judges every line and says why. Players sign in and use their own credit.",

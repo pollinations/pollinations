@@ -7,6 +7,7 @@ import {
     splitImages,
     splitReply,
     threadName,
+    withoutThread,
     withoutToolCalls,
     withTrigger,
 } from "./context.js";
@@ -189,6 +190,33 @@ test("the question being answered comes last, even past 50 newer replies", () =>
         trigger,
     ]);
     assert.equal(withTrigger(replies, trigger, { id: "1" }), replies);
+});
+
+test("after a safety block only the new message is left, and nothing when it opened the thread", () => {
+    const flagged = { id: "1", author: ana, content: "flagged" };
+    const trigger = {
+        id: "2",
+        author: ana,
+        content: `<@${BOT}> hola`,
+        reference: { messageId: "1" },
+    };
+    const opening = {
+        threadName: "flagged",
+        starter: trigger,
+        history: [],
+        botId: BOT,
+        repliedTo: () => undefined,
+    };
+    assert.equal(withoutThread(opening, trigger), undefined);
+    for (const older of [
+        { starter: flagged, history: [trigger] },
+        // Only the title is older: the thread's first message is gone.
+        { starter: undefined, history: [trigger] },
+        { repliedTo: () => flagged },
+    ])
+        assert.deepEqual(withoutThread({ ...opening, ...older }, trigger), [
+            { role: "user", content: "Ana (@ana): hola" },
+        ]);
 });
 
 test("long replies split at line breaks into Discord-sized messages", () => {

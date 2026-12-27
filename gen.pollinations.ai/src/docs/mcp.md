@@ -140,7 +140,26 @@ const { tools } = await client.listTools();
 Other clients use the same endpoint and bearer header; only their configuration
 format differs.
 
+#### Claude
+
+1. Open [Add custom connector](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Pollinations&connectorUrl=https%3A%2F%2Fgen.pollinations.ai%2Fmcp%2Fpollinations)
+   in Claude. The name and address are filled in.
+2. Add the connector and select **Connect**.
+3. Sign in to Pollinations, set a budget and expiry, and approve.
+
+Calls use your own credits, up to the budget you set. Sign in again when the
+access expires.
+
 #### Claude Code
+
+Add the server, then run `/mcp` in Claude Code and sign in to Pollinations:
+
+```bash
+claude mcp add --transport http pollinations \
+  https://gen.pollinations.ai/mcp/pollinations
+```
+
+Or send an API key instead of signing in:
 
 ```bash
 claude mcp add --transport http pollinations \

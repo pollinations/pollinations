@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🖼️",
+    "name": "Brushstroke — watch a model paint",
+    "url": "https://mhmdrizki803-boop.github.io/polli-brushstroke",
+    "description": "Enter a prompt; a Pollinations image appears and is uncovered in brush-like dabs. Drag to take over the brush.",
+    "language": "en",
+    "category": "image",
+    "platform": "web",
+    "githubUsername": "mhmdrizki803-boop",
+    "githubUserId": "311199657",
+    "repositoryUrl": "https://github.com/mhmdrizki803-boop/polli-brushstroke",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24199",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/3263a53d-1f6b-4bb0-898e-b5bcdf9812e8"
+  },
+  {
+    "emoji": "🖼️",
     "name": "Ayna — Private Fitting Room",
     "url": null,
     "description": "Preview clothing with Pollinations image editing and compare before and after. Sign in with your own account; eligible models use quest credit.",

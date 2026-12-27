@@ -1,3 +1,4 @@
+import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import googleCloudAuth from "../auth/googleCloudAuth.js";
 import { textEnvironmentValue } from "../environment.js";
 import type { TransformOptions } from "../types.js";
@@ -635,19 +636,31 @@ export const portkeyConfig: PortkeyConfigMap = {
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.2-astra/chat/completions?api-version=2025-04-01-preview",
-            { ...azureOpenAIParameters, minOutputTokens: 16 },
+            {
+                ...azureOpenAIParameters,
+                outputTokenFloor:
+                    TEXT_SERVICES["openai/gpt-6.2-astra"].outputTokenFloor,
+            },
         ),
     "gpt-6.3-astra": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.3-astra/chat/completions?api-version=2025-04-01-preview",
-            { ...azureOpenAIParameters, minOutputTokens: 16 },
+            {
+                ...azureOpenAIParameters,
+                outputTokenFloor:
+                    TEXT_SERVICES["openai/gpt-6.3-astra"].outputTokenFloor,
+            },
         ),
     "gpt-6.2-sol": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.2-sol/chat/completions?api-version=2025-04-01-preview",
-            { ...azureOpenAIParameters, minOutputTokens: 16 },
+            {
+                ...azureOpenAIParameters,
+                outputTokenFloor:
+                    TEXT_SERVICES["openai/gpt-6.2-sol"].outputTokenFloor,
+            },
         ),
     "gpt-6-luna": () =>
         createAzureResponsesModelConfig(

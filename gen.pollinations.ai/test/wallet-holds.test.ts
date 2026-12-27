@@ -369,6 +369,15 @@ describe("text attempt cost", () => {
         ).toBe(62.5);
     });
 
+    it("reserves against the effective output floor only for explicit limits", () => {
+        const floored = model({ outputTokenFloor: 16 });
+        expect(textAttemptCost(floored, { max_tokens: 1 })).toBe(4);
+        expect(textAttemptCost(floored, { max_completion_tokens: 15 })).toBe(4);
+        expect(textAttemptCost(floored, { max_output_tokens: 32 })).toBe(8);
+        expect(textAttemptCost(floored, {})).toBe(ASSUMED_OUTPUT_TOKENS);
+        expect(textAttemptCost(model(), { max_tokens: 1 })).toBe(0.25);
+    });
+
     it("sizes the answer at a quarter of the request's limit, an assumption without one, within the model's own maximum", () => {
         expect(
             textAttemptCost(model(), {

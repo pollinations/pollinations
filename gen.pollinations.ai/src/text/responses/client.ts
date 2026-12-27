@@ -38,6 +38,7 @@ export type DirectResponsesTarget = {
     model: string;
     defaults: JsonObject;
     minOutputTokens?: number;
+    outputTokenFloor?: number;
     serviceTier?: string;
     imageConversionModel?: string;
     reasoningEffortOverride?: string;
@@ -78,6 +79,9 @@ export function responsesTargetFromConfig(
             ? { disableReasoningForForcedTools: true as const }
             : {}),
         endpoint,
+        ...(typeof config.outputTokenFloor === "number"
+            ? { outputTokenFloor: config.outputTokenFloor }
+            : {}),
         ...(typeof config.minOutputTokens === "number"
             ? { minOutputTokens: config.minOutputTokens }
             : {}),
@@ -231,15 +235,25 @@ export async function callDirectResponses(
     fetcher: typeof fetch = fetch,
     inlineFileBytes?: number,
 ): Promise<{ response: Response; requestUrl: URL; requestId?: string }> {
-    if (
-        target.minOutputTokens !== undefined &&
-        request.max_output_tokens != null &&
-        request.max_output_tokens < target.minOutputTokens
-    ) {
-        throw new UpstreamError(400, {
-            message: `This route requires an output token limit of at least ${target.minOutputTokens}`,
-            errorCode: "output_token_limit_exceeded",
+    const minimum = target.outputTokenFloor ?? target.minOutputTokens;
+    const limit = request.max_output_tokens;
+    if (minimum !== undefined && limit != null && limit < minimum) {
+        if (
+            !target.outputTokenFloor ||
+            !Number.isInteger(limit) ||
+            limit <= 0
+        ) {
+            throw new UpstreamError(400, {
+                message: `This route requires an output token limit of at least ${minimum}`,
+                errorCode: "output_token_limit_exceeded",
+            });
+        }
+        console.info("Raised output token limit", {
+            model: target.model,
+            limit,
+            minimum,
         });
+        request = { ...request, max_output_tokens: minimum };
     }
     if (target.streamUpstream && !request.stream) {
         const result = await callDirectResponses(

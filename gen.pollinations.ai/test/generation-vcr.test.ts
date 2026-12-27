@@ -2101,7 +2101,7 @@ test.for(
         ),
     ),
 )(
-    "checks the Azure output minimum before dispatch for $model ($field)",
+    "applies the Azure output minimum before dispatch for $model ($field)",
     async ({ model, field }, { mocks }) => {
         await mocks.enable("tinybird", "responsesDirect");
         const { key, userId } = await createTestApiKey({
@@ -2134,44 +2134,43 @@ test.for(
             return { status: response.status, text };
         };
         const { requests } = mocks.responsesDirect.state;
-        for (const stream of [false, true]) {
-            const { status, text } = await post({ [field]: 15 }, stream);
-            expect(status, text.slice(0, 200)).toBe(400);
-            expect(JSON.parse(text).error).toMatchObject({
-                code: "output_token_limit_exceeded",
-                message: expect.stringContaining("at least 16"),
-            });
+        const invalid = await post({ [field]: 0 }, false);
+        expect(invalid.status).toBe(400);
+        expect(requests).toHaveLength(0);
+        expect(
+            (await getUserBalance(drizzle(env.DB), userId)).packBalance,
+        ).toBe(100);
+
+        expect(
+            mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+        ).toBe(false);
+        for (const [limit, stream, expected] of [
+            [1, false, 16],
+            [15, true, 16],
+            [16, false, 16],
+            [32, true, 32],
+        ] as const) {
+            const { status, text } = await post({ [field]: limit }, stream);
+            expect(status, text.slice(0, 200)).toBe(200);
+            expect(requests.at(-1)?.body.max_output_tokens).toBe(expected);
         }
         if (field === "max_tokens") {
             // Chat normalizes max_tokens first when both limits are supplied.
             const both = await post(
-                { max_tokens: 15, max_completion_tokens: 16 },
+                { max_tokens: 15, max_completion_tokens: 32 },
                 false,
             );
-            expect(both.status).toBe(400);
-            expect(JSON.parse(both.text).error.code).toBe(
-                "output_token_limit_exceeded",
-            );
+            expect(both.status).toBe(200);
+            expect(requests.at(-1)?.body.max_output_tokens).toBe(16);
         }
-        expect(requests).toHaveLength(0);
-        expect(
-            mocks.tinybird.state.events.some((event) => event.isBilledUsage),
-        ).toBe(false);
-        expect(
-            (await getUserBalance(drizzle(env.DB), userId)).packBalance,
-        ).toBe(100);
+        expect((await post({}, false)).status).toBe(200);
+        expect(requests.at(-1)?.body.max_output_tokens).toBeUndefined();
+        expect(requests).toHaveLength(field === "max_tokens" ? 6 : 5);
         expect(
             await env.DB.prepare("SELECT id FROM wallet_hold WHERE user_id = ?")
                 .bind(userId)
                 .first(),
         ).toBeNull();
-
-        for (const stream of [false, true]) {
-            expect((await post({ [field]: 16 }, stream)).status).toBe(200);
-        }
-        expect(
-            requests.map((request) => request.body.max_output_tokens),
-        ).toEqual([16, 16]);
     },
 );
 

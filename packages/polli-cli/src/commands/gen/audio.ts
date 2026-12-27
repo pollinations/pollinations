@@ -39,8 +39,7 @@ async function generateSimple(
     if (opts.instrumental) params.set("instrumental", "true");
     if (opts.negativePrompt !== undefined)
         params.set("negative_prompt", opts.negativePrompt);
-    if (opts.steps !== undefined ||
-                    opts.referenceVideo)
+    if (opts.steps !== undefined)
         params.set("steps", String(Number(opts.steps)));
     if (opts.seed) params.set("seed", opts.seed);
     if (opts.safe) params.set("safe", "true");

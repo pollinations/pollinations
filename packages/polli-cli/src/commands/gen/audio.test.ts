@@ -323,7 +323,14 @@ describe("gen audio output", () => {
         [["hi", "--timestamps", "--negative-prompt", ""]],
         [["hi", "--timestamps", "--steps", "8"]],
         [["hi", "--timestamps", "--steps", ""]],
-        [["hi", "--timestamps", "--reference-video", "https://example.com/clip.mp4"]],
+        [
+            [
+                "hi",
+                "--timestamps",
+                "--reference-video",
+                "https://example.com/clip.mp4",
+            ],
+        ],
     ])(
         "rejects --timestamps combined with music options (%j)",
         async (args) => {
@@ -499,6 +506,7 @@ describe("gen audio output", () => {
             const query = new URLSearchParams(requests[0].split("?")[1]);
             expect(query.get("safe")).toBe("true");
             expect(query.get("reference_video")).toBe(video);
+            expect(query.get("steps")).toBeNull();
         } finally {
             process.chdir(originalCwd);
             rmSync(folder, { recursive: true });

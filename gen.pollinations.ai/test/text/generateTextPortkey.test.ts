@@ -564,6 +564,61 @@ describe("generateTextPortkey", () => {
         ]);
     });
 
+    it("replays signed Claude thinking only to Claude", async () => {
+        const bodies: Record<string, unknown>[] = [];
+        const portkeyFetcher = vi.fn(
+            async (_input: RequestInfo | URL, init?: RequestInit) => {
+                bodies.push(JSON.parse(String(init?.body)));
+                return Response.json({
+                    choices: [
+                        {
+                            index: 0,
+                            message: { role: "assistant", content: "ok" },
+                            finish_reason: "stop",
+                        },
+                    ],
+                    usage: {
+                        prompt_tokens: 5,
+                        completion_tokens: 1,
+                        total_tokens: 6,
+                    },
+                });
+            },
+        );
+        const thinking = [
+            { type: "thinking", thinking: "A plan", signature: "sig" },
+            { type: "redacted_thinking", data: "opaque" },
+        ];
+        const text = { type: "text", text: "Reading it." };
+        const toolCall = {
+            id: "call_1",
+            type: "function",
+            function: { name: "read_file", arguments: "{}" },
+        };
+        const messages = [
+            { role: "user", content: "hello" },
+            { role: "assistant", content: [...thinking, text] },
+            { role: "user", content: "go on" },
+            { role: "assistant", content: thinking, tool_calls: [toolCall] },
+            { role: "tool", tool_call_id: "call_1", content: "ok" },
+        ];
+        const history = async (model: string) => {
+            await generateTextPortkey(
+                messages,
+                { model, portkeyGatewayUrl: "https://portkey.test" },
+                portkeyFetcher,
+            );
+            const sent = bodies.at(-1)?.messages as ChatMessage[];
+            return [sent[1].content, sent[3].content];
+        };
+
+        expect(await history("minimax/minimax-m3")).toEqual([[text], null]);
+        expect(await history("anthropic/claude-haiku-4.5:aws")).toEqual([
+            [...thinking, text],
+            thinking,
+        ]);
+    });
+
     it("drops echoed reasoning only for providers that reject it", async () => {
         const bodies: Record<string, unknown>[] = [];
         const respond = async (

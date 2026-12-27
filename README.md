@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Bellbuoy Bay](https://proplat28.github.io/bellbuoy-bay) | Write laws for a tiny fishing port. Pollinations simulates three residents, their trade-offs and the consequences of each tide. | [@ProPlat28](https://github.com/ProPlat28) |
 | [📚 Proof Petal](https://proplat28.github.io/proof-petal) | A Socratic notebook that uses Pollinations to turn each step of your reasoning into one focused question. | [@ProPlat28](https://github.com/ProPlat28) |
 | [📚 Never Seen One](https://patbing.github.io/never-seen-one) | Teach Bram to draw a thing without saying its name. He keeps a notebook, draws from that alone, then a model that knows neither tries to name it. Runs on Pollinations models; quest credit works. | [@patbing](https://github.com/patbing) |
 | [📚 Toaster Teardown](https://rekty.github.io/toaster-teardown) | Open an everyday toaster piece by piece: shell, carriage, heating elements, spring, crumb tray. Curated notes explain each real part, and a Pollinations guide answers questions from those notes. | [@rekty](https://github.com/rekty) |
@@ -31,7 +32,6 @@
 | [🎮 Smallweather — your rule, their town](https://hellway803-creator.github.io/polli-rule-town) | Write one rule for a four-resident fictional town; their reactions and a surprising side effect appear a week later. | [@hellway803-creator](https://github.com/hellway803-creator) |
 | [📚 Take It Apart — a toaster, piece by piece](https://measurerain-hash.github.io/polli-take-apart) | Open an everyday toaster into an exploded view, click any part, and read a conservative factual explanation. | [@measurerain-hash](https://github.com/measurerain-hash) |
 | [📚 Pip the Pupil](https://dipanusantara2077.github.io/pip-the-pupil) | Teach a curious AI pupil something you know, watch it try, coach it, and get its report card. Pollinations chat on your own quest credit. | [@dipanusantara2077](https://github.com/dipanusantara2077) |
-| [🎮 SketchCourt](https://armin-git.github.io/sketch-court) | Speed-doodle party game where an AI jury critiques your sketch, scores it 0–100, and explains why. Uses Pollinations Pay and vision models; runs on quest credit (~$0.0002 per verdict). | [@armin-git](https://github.com/armin-git) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

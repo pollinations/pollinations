@@ -39,7 +39,8 @@ async function generateSimple(
     if (opts.instrumental) params.set("instrumental", "true");
     if (opts.negativePrompt !== undefined)
         params.set("negative_prompt", opts.negativePrompt);
-    if (opts.steps !== undefined)
+    if (opts.steps !== undefined ||
+                    opts.referenceVideo)
         params.set("steps", String(Number(opts.steps)));
     if (opts.seed) params.set("seed", opts.seed);
     if (opts.safe) params.set("safe", "true");
@@ -131,10 +132,11 @@ export function createAudioCommand() {
                 (opts.duration ||
                     opts.instrumental ||
                     opts.negativePrompt !== undefined ||
-                    opts.steps !== undefined)
+                    opts.steps !== undefined ||
+                    opts.referenceVideo)
             ) {
                 printError(
-                    "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt or --steps (timestamps are only available for speech models)",
+                    "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt, --steps or --reference-video (timestamps are only available for speech models)",
                 );
                 throw new ExitSignal(1);
             }

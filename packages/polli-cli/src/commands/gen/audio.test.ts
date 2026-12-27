@@ -323,6 +323,7 @@ describe("gen audio output", () => {
         [["hi", "--timestamps", "--negative-prompt", ""]],
         [["hi", "--timestamps", "--steps", "8"]],
         [["hi", "--timestamps", "--steps", ""]],
+        [["hi", "--timestamps", "--reference-video", "https://example.com/clip.mp4"]],
     ])(
         "rejects --timestamps combined with music options (%j)",
         async (args) => {
@@ -340,7 +341,7 @@ describe("gen audio output", () => {
 
             expect(fetchMock).not.toHaveBeenCalled();
             expect(stderr.join("")).toContain(
-                "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt or --steps",
+                "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt, --steps or --reference-video",
             );
         },
     );

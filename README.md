@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ Ayna — Private Fitting Room](https://github.com/30behesht/ayna-fitting-room) | Preview clothing with Pollinations image editing and compare before and after. Sign in with your own account; eligible models use quest credit. | [@30behesht](https://github.com/30behesht) |
 | [🎬 Clip Ledger](https://proplat28.github.io/clip-ledger) | Transcribe a short recording with Pollinations, select a claim and compare it with live Exa search evidence and linked sources. | [@ProPlat28](https://github.com/ProPlat28) |
 | [🎮 My AI Boss](https://craftspeclabs.github.io/my-ai-boss) | An AI boss hires you as its human intern. Pick a boss, finish quirky micro-tasks and get witty KPI reviews generated live by Pollinations. Sign in with Pollinations and use your own balance. | [@craftspeclabs](https://github.com/craftspeclabs) |
 | [🎮 Word Algebra](https://housir2001.github.io/word-algebra) | Add and subtract word meanings (King − Man + Woman) and score by embedding similarity. Uses Pollinations embeddings; players pay from their own balance, quest credit works. | [@housir2001](https://github.com/housir2001) |
@@ -31,7 +32,6 @@
 | [🎮 The Strict Judge](https://housir2001.github.io/strict-judge) | An AI judges your words or doodles 0-10 and explains why. Pollinations text and vision models; players pay from their own balance, quest credit works. | [@housir2001](https://github.com/housir2001) |
 | [🎮 Rarest Right Answer](https://housir2001.github.io/rarest-right-answer) | A daily trivia game: same 5 open questions for everyone, the rarest valid free-text answer scores most. Pollinations text models; players pay from their own balance, quest credit works. | [@housir2001](https://github.com/housir2001) |
 | [💬 Councilroom](https://suraj7450.github.io/councilroom) | Explore a decision through three independent AI-guided perspectives. Councilroom synthesizes common ground, tradeoffs and practical next steps, using Pollinations Pay with Quest-eligible generation. | [@Suraj7450](https://github.com/Suraj7450) |
-| [💬 Dissent](https://palmunix.github.io/dissent) | Ask one real decision and five people with different stakes answer at once, then a report shows where they agree, where they split, and who you should hear twice. Billed from your own Pollen credits. | [@palmunix](https://github.com/palmunix) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

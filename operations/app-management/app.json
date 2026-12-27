@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Pip the Pupil",
+    "url": "https://dipanusantara2077.github.io/pip-the-pupil",
+    "description": "Teach a curious AI pupil something you know, watch it try, coach it, and get its report card. Pollinations chat on your own quest credit.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "dipanusantara2077",
+    "githubUserId": "114550610",
+    "repositoryUrl": "https://github.com/dipanusantara2077/pip-the-pupil",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24148",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/82e957f5-0ef6-455f-955c-ca9b2016b090"
+  },
+  {
     "emoji": "🎮",
     "name": "SketchCourt",
     "url": "https://armin-git.github.io/sketch-court",

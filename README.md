@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [💬 The Quiet Council](https://mhmdrizzzki.github.io/polli-council) | Ask one real-life question and hear three voices — practical, poetic, and skeptical — answer it together. Sign in with Pollinations and spend from your own balance. | [@mhmdrizzzki](https://github.com/mhmdrizzzki) |
 | [📚 Aletheia — a tutor that only asks](https://mhmdrizzzki.github.io/polli-socratic-tutor) | A Socratic tutor that replies with one question at a time. Pollinations text models power each question; the default path uses the free endpoint. | [@mhmdrizzzki](https://github.com/mhmdrizzzki) |
 | [🎮 Boss AI](https://baimoyan2005.github.io/boss-ai) | A browser game where an AI boss hands you five absurd office memos and grades every reply 0-100. Text models via Pollinations; players pay from their own balance, quest credit works. | [@baimoyan2005](https://github.com/baimoyan2005) |
 | [🎮 Bellbuoy Bay](https://proplat28.github.io/bellbuoy-bay) | Write laws for a tiny fishing port. Pollinations simulates three residents, their trade-offs and the consequences of each tide. | [@ProPlat28](https://github.com/ProPlat28) |
@@ -31,7 +32,6 @@
 | [📚 Teach Milo a Word](https://rekty.github.io/teach-milo-a-word) | Teach Milo, a curious robot, one word from your dialect. Answer Milo's questions, stamp its tries in three everyday moments, and read its diary. Quest credit works. | [@rekty](https://github.com/rekty) |
 | [🎮 Patent Pending](https://dolfijn004.github.io/patent-pending) | A pass-and-play party game: players draw or pitch daft inventions, then a Pollinations AI jury scores each entry and explains why. Paid in US$ from your own balance; quest credit works. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [📚 Fact Rewind](https://rekty.github.io/fact-rewind) | Check the claims in any video, podcast clip or transcript. Fact Rewind pins each verdict — with real sources — to the moment it was said. Untick claims you don't need. Quest credit works. | [@rekty](https://github.com/rekty) |
-| [🎮 Smallweather — your rule, their town](https://hellway803-creator.github.io/polli-rule-town) | Write one rule for a four-resident fictional town; their reactions and a surprising side effect appear a week later. | [@hellway803-creator](https://github.com/hellway803-creator) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

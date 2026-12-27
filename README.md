@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Pip the Pupil](https://dipanusantara2077.github.io/pip-the-pupil) | Teach a curious AI pupil something you know, watch it try, coach it, and get its report card. Pollinations chat on your own quest credit. | [@dipanusantara2077](https://github.com/dipanusantara2077) |
 | [🎮 SketchCourt](https://armin-git.github.io/sketch-court) | Speed-doodle party game where an AI jury critiques your sketch, scores it 0–100, and explains why. Uses Pollinations Pay and vision models; runs on quest credit (~$0.0002 per verdict). | [@armin-git](https://github.com/armin-git) |
 | [🎮 VectorDrift](https://armin-git.github.io/vector-drift) | Browser word game with vector math puzzles, hot/cold drift hunt, and a sandbox lab powered by Pollinations embeddings. Sign in with Pollinations Pay; runs on quest credit ( $0.0002 per puzzle). | [@armin-git](https://github.com/armin-git) |
 | [🎮 Break the Ice](https://cryogenainteractive-dotcom.github.io/break-the-ice) | A word game: six characters are frozen solid. You get five lines to melt each one while a Pollinations model judges every line and says why. Players sign in and use their own credit. | [@cryogenainteractive-dotcom](https://github.com/cryogenainteractive-dotcom) |
@@ -31,7 +32,6 @@
 | [🖼️ Brushstroke — watch a model paint](https://mhmdrizki803-boop.github.io/polli-brushstroke) | Enter a prompt; a Pollinations image appears and is uncovered in brush-like dabs. Drag to take over the brush. | [@mhmdrizki803-boop](https://github.com/mhmdrizki803-boop) |
 | [🖼️ Ayna — Private Fitting Room](https://github.com/30behesht/ayna-fitting-room) | Preview clothing with Pollinations image editing and compare before and after. Sign in with your own account; eligible models use quest credit. | [@30behesht](https://github.com/30behesht) |
 | [🎬 Clip Ledger](https://proplat28.github.io/clip-ledger) | Transcribe a short recording with Pollinations, select a claim and compare it with live Exa search evidence and linked sources. | [@ProPlat28](https://github.com/ProPlat28) |
-| [🎮 My AI Boss](https://craftspeclabs.github.io/my-ai-boss) | An AI boss hires you as its human intern. Pick a boss, finish quirky micro-tasks and get witty KPI reviews generated live by Pollinations. Sign in with Pollinations and use your own balance. | [@craftspeclabs](https://github.com/craftspeclabs) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

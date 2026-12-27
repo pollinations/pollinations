@@ -328,6 +328,7 @@ export function messagesToChatRequest(
             temperature: request.temperature,
         }),
         ...(request.top_p !== undefined && { top_p: request.top_p }),
+        ...(request.safe !== undefined && { safe: request.safe }),
         ...(effort && { reasoning_effort: effort }),
         ...tools(request),
         ...toolChoice(request.tool_choice),

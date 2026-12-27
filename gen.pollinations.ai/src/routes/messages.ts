@@ -183,8 +183,12 @@ export function createMessagesRoutes(dispatch: Dispatch) {
             const headers = new Headers(c.req.raw.headers);
             headers.delete("content-length");
             headers.set("Content-Type", "application/json");
+            // Clients add their own query (?beta=true); Chat only needs `safe`.
+            const url = new URL("/v1/chat/completions", c.req.url);
+            const safe = c.req.query("safe");
+            if (safe !== undefined) url.searchParams.set("safe", safe);
             const response = await dispatch(
-                new Request(new URL("/v1/chat/completions", c.req.url), {
+                new Request(url, {
                     method: "POST",
                     headers,
                     body: JSON.stringify(chatRequest),

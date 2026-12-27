@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Rarest Right Answer](https://housir2001.github.io/rarest-right-answer) | A daily trivia game: same 5 open questions for everyone, the rarest valid free-text answer scores most. Pollinations text models; players pay from their own balance, quest credit works. | [@housir2001](https://github.com/housir2001) |
 | [💬 Councilroom](https://suraj7450.github.io/councilroom) | Explore a decision through three independent AI-guided perspectives. Councilroom synthesizes common ground, tradeoffs and practical next steps, using Pollinations Pay with Quest-eligible generation. | [@Suraj7450](https://github.com/Suraj7450) |
 | [💬 Dissent](https://palmunix.github.io/dissent) | Ask one real decision and five people with different stakes answer at once, then a report shows where they agree, where they split, and who you should hear twice. Billed from your own Pollen credits. | [@palmunix](https://github.com/palmunix) |
 | [🎮 Gull Rock](https://rekty.github.io/gull-rock) | Post a rule for Gull Rock, a tiny island of five residents. Watch moods, four town meters and unexpected side effects change each week. Keep, change or repeal the rule. Quest credit works. | [@rekty](https://github.com/rekty) |
@@ -31,7 +32,6 @@
 | [🎮 Yukemuri Town Rules](https://kycodeclaude.github.io/yukemuri-town-rules) | Be mayor of a tiny Japanese hot-spring town. Enact one rule a day and watch eight AI residents live with it — joy, side effects and chaos included. Players sign in and pay from their own quest credit. | [@kycodeclaude](https://github.com/kycodeclaude) |
 | [💬 The Five Chairs](https://dolfijn004.github.io/the-five-chairs) | Ask a real-life question: four distinct voices answer in parallel, then a Chair turns their disagreement into one practical plan. Runs in your browser on Pollinations; your own quest credit pays. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [🖼️ StrokeLab](https://suraj7450.github.io/strokelab) | Watch AI paint a canvas stroke by stroke. Choose a scene and style, then pause, scrub, replay or export the artwork. Uses Pollinations Pay and a Quest-eligible model. | [@Suraj7450](https://github.com/Suraj7450) |
-| [🎮 Vector Vials](https://vector-vials.pollinations.app) | Vector Vials is a daily word-alchemy game: Pollinations embeddings turn A − B + C into a target vector, and you brew words to match its cosine score. Sign in and pay from your own balance. | [@giel-arch](https://github.com/giel-arch) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

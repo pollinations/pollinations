@@ -56,7 +56,9 @@ A realtime provider can return its own HTTP status and body when it refuses a We
 
 ### Output token limits and billing
 
-A provider can reject the output token limit itself, for example a limit below its minimum. Gen does the same before sending on routes with a known minimum. Both return `400 output_token_limit_exceeded` without charge. Increase `max_tokens`, `max_completion_tokens`, or `max_output_tokens`, as appropriate, before retrying.
+For GPT-6.2 Astra, GPT-6.3 Astra and GPT-6.2 Sol, including their provider fallbacks, Gen raises positive limits from 1 through 15 to 16. This applies to `max_tokens`, `max_completion_tokens` and `max_output_tokens`. You may receive and pay for up to 16 generated tokens, including reasoning. Omitting the limit keeps the usual default.
+
+Other routes can reject the output token limit itself, for example a limit below its minimum. These requests return `400 output_token_limit_exceeded` without charge. Increase `max_tokens`, `max_completion_tokens`, or `max_output_tokens`, as appropriate, before retrying.
 
 If the error specifies a minimum, set the limit to at least that value or omit it. The minimum applies even when you ask for a one-word reply.
 

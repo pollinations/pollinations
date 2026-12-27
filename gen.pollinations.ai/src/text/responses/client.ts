@@ -38,6 +38,7 @@ export type DirectResponsesTarget = {
     model: string;
     defaults: JsonObject;
     minOutputTokens?: number;
+    outputTokenFloor?: number;
     serviceTier?: string;
     imageConversionModel?: string;
     reasoningEffortOverride?: string;
@@ -78,6 +79,9 @@ export function responsesTargetFromConfig(
             ? { disableReasoningForForcedTools: true as const }
             : {}),
         endpoint,
+        ...(typeof config.outputTokenFloor === "number"
+            ? { outputTokenFloor: config.outputTokenFloor }
+            : {}),
         ...(typeof config.minOutputTokens === "number"
             ? { minOutputTokens: config.minOutputTokens }
             : {}),
@@ -231,13 +235,30 @@ export async function callDirectResponses(
     fetcher: typeof fetch = fetch,
     inlineFileBytes?: number,
 ): Promise<{ response: Response; requestUrl: URL; requestId?: string }> {
+    const floor = target.outputTokenFloor;
+    const limit = request.max_output_tokens;
     if (
-        target.minOutputTokens !== undefined &&
+        floor !== undefined &&
+        limit != null &&
+        Number.isInteger(limit) &&
+        limit > 0 &&
+        limit < floor
+    ) {
+        console.info("Raised output token limit", {
+            model: target.model,
+            limit,
+            minimum: floor,
+        });
+        request = { ...request, max_output_tokens: floor };
+    }
+    const minimum = target.minOutputTokens ?? floor;
+    if (
+        minimum !== undefined &&
         request.max_output_tokens != null &&
-        request.max_output_tokens < target.minOutputTokens
+        request.max_output_tokens < minimum
     ) {
         throw new UpstreamError(400, {
-            message: `This route requires an output token limit of at least ${target.minOutputTokens}`,
+            message: `This route requires an output token limit of at least ${minimum}`,
             errorCode: "output_token_limit_exceeded",
         });
     }

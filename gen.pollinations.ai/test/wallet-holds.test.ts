@@ -369,6 +369,32 @@ describe("text attempt cost", () => {
         ).toBe(62.5);
     });
 
+    it.each([
+        "openai/gpt-6.2-astra",
+        "openai/gpt-6.3-astra",
+        "openai/gpt-6.2-sol",
+        "openai/gpt-6.2-astra:aws",
+        "openai/gpt-6.3-astra:aws",
+        "openai/gpt-6.2-sol:aws",
+        "openai/gpt-6.2-astra:openai",
+        "openai/gpt-6.2-sol:openai",
+    ] as const)("uses the same hold for limits of 15 and 16 on %s", (id) => {
+        const definition = getRegistryModelDefinition(id);
+        const cost = (max_output_tokens: number) =>
+            textAttemptCost(definition, { max_output_tokens });
+        expect(cost(15)).toEqual(cost(16));
+        expect(cost(17)).not.toEqual(cost(16));
+    });
+
+    it("reserves against the effective output floor only for explicit limits", () => {
+        const floored = model({ outputTokenFloor: 16 });
+        expect(textAttemptCost(floored, { max_tokens: 1 })).toBe(4);
+        expect(textAttemptCost(floored, { max_completion_tokens: 15 })).toBe(4);
+        expect(textAttemptCost(floored, { max_output_tokens: 32 })).toBe(8);
+        expect(textAttemptCost(floored, {})).toBe(ASSUMED_OUTPUT_TOKENS);
+        expect(textAttemptCost(model(), { max_tokens: 1 })).toBe(0.25);
+    });
+
     it("sizes the answer at a quarter of the request's limit, an assumption without one, within the model's own maximum", () => {
         expect(
             textAttemptCost(model(), {

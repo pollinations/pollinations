@@ -2173,12 +2173,13 @@ test("iso_week follows ISO week-year boundaries", async (t) => {
         ["2021-01-01", 2020, 53, 5],
         ["2026-12-31", 2026, 53, 4],
         ["2027-01-01", 2026, 53, 5],
+        ["0999-06-15", 999, 24, 6],
     ])
         assert.deepEqual(
             await call(client, "iso_week", { date }),
             {
                 iso: date,
-                isoWeekDate: `${weekYear}-W${String(week).padStart(2, "0")}-${dayOfWeek}`,
+                isoWeekDate: `${String(weekYear).padStart(4, "0")}-W${String(week).padStart(2, "0")}-${dayOfWeek}`,
                 weekYear,
                 week,
                 dayOfWeek,

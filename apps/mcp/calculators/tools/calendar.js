@@ -140,7 +140,7 @@ export const calendarTools = [
             const week = value.weekOfYear;
             return {
                 iso: value.toString(),
-                isoWeekDate: `${weekYear}-W${String(week).padStart(2, "0")}-${value.dayOfWeek}`,
+                isoWeekDate: `${String(weekYear).padStart(4, "0")}-W${String(week).padStart(2, "0")}-${value.dayOfWeek}`,
                 weekYear,
                 week,
                 dayOfWeek: value.dayOfWeek,

@@ -128,4 +128,34 @@ describe("gen audio-stems", () => {
             rmSync(folder, { recursive: true });
         }
     });
+
+    it("fails cleanly on a truncated ZIP instead of throwing RangeError", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-stems-bad-zip-"));
+        try {
+            process.chdir(folder);
+            writeFileSync("song.mp3", "source audio");
+            setKeyOverride("sk_test");
+            setOutputMode("json");
+            const errors: string[] = [];
+            vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+                errors.push(String(value));
+                return true;
+            });
+            vi.stubGlobal(
+                "fetch",
+                async () => new Response(Buffer.from([0x50, 0x4b, 0x05, 0x06])),
+            );
+
+            await expect(
+                createStemsCommand().parseAsync(["song.mp3"], { from: "user" }),
+            ).rejects.toThrow(ExitSignal);
+
+            expect(errors.join("")).toContain(
+                "Stem separation did not return a valid ZIP file",
+            );
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
 });

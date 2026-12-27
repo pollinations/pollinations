@@ -133,6 +133,7 @@ export async function generateChatAttempt(
     c: TextContext,
     requestData: RequestData,
     candidate: FallbackCandidate,
+    inlineFileBytes?: number,
 ): Promise<ChatCompletion> {
     const portkey = c.env.PORTKEY;
     // An upstream without SSE is asked for JSON, then its answer is replayed
@@ -152,6 +153,7 @@ export async function generateChatAttempt(
         attemptData.messages,
         await gatewayContext(c, attemptData, candidate),
         portkey ? (input, init) => portkey.fetch(input, init) : undefined,
+        inlineFileBytes,
     );
     // An empty answer is returned as the provider sent it and billed from
     // the usage it reported, like any other answer. A provider error finish

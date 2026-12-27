@@ -1,6 +1,6 @@
 # Service Providers
 
-**Last updated: 2026-12-24**
+**Last updated: 2026-12-26**
 
 These providers process personal data for us. Some process it outside the EEA, including in the United States; see the [Privacy Policy](/privacy) for transfer safeguards.
 
@@ -40,6 +40,8 @@ Thinking Machines hosts Inkling Small requests routed by Vercel AI Gateway.
 Sourceful hosts Riverflow 2.7 Pro requests routed by OpenRouter.
 
 Inference.net hosts MiniMax M3.1 Flash fallback requests routed by Vercel AI Gateway.
+
+Moonshot AI hosts Kimi K3.2 Flash requests routed by Vercel AI Gateway and OpenRouter. Vercel AI Gateway may also route Kimi K3.1 Pro and Kimi K3.1 Pro Highspeed fallback requests to Moonshot AI.
 
 Baseten hosts GLM-5.3, GLM-5.3-Flash, and Kimi K3 requests routed by Microsoft Azure, under Baseten's own data processing terms. Baseten also hosts Muse Spark Open fallback requests routed by Vercel AI Gateway.
 

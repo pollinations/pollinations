@@ -80,6 +80,8 @@ export function publicChatStream(
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
     return publicSSEStream(body, (data) => {
         const chunk = withoutPayg(data as ChatCompletion);
+        // Failed Responses attempts carry usage only for internal cost tracking.
+        delete chunk.unbilledUsage;
         return {
             ...chunk,
             ...(chunk.usage && { usage: publicUsage(chunk.usage) }),

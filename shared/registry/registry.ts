@@ -212,6 +212,8 @@ export type ModelDefinition = {
     publisher: string;
     category: Category;
     cost: CostDefinition;
+    /** Rate reported audio/video input tokens without advertising those modalities. */
+    billMediaInputAsText?: boolean;
     // Named alternate rate sheets, merged over `cost` when selectCostVariant
     // picks one (keys not listed in a variant inherit the base rate). Rates
     // are always data — selectors return a NAME, never a number. Provider
@@ -305,6 +307,8 @@ export type ModelDefinition = {
     supportsTransparency?: boolean; // Image-only: `transparent=true` returns a PNG with alpha; other models reject it
     /** Output-token limit enforced on public requests and fallback routes. */
     maxCompletionTokens?: number;
+    /** Raise smaller positive output limits to this value before dispatch and reservation. */
+    outputTokenFloor?: number;
     /** False when the model rejects JSON/structured output requests. */
     supportsStructuredOutput?: boolean;
     /** False when the model answers JSON mode (json_object) with no content but honors json_schema. */
@@ -552,9 +556,21 @@ function rateAgainst(
         0,
     );
 
-    const effectiveCost = costVariant
+    const rates = costVariant
         ? { ...svc.cost, ...svc.costVariants?.[costVariant] }
         : svc.cost;
+    const effectiveCost =
+        svc.billMediaInputAsText && rates.promptTextTokens !== undefined
+            ? {
+                  ...(usage.promptAudioTokens && {
+                      promptAudioTokens: rates.promptTextTokens,
+                  }),
+                  ...(usage.promptVideoTokens && {
+                      promptVideoTokens: rates.promptTextTokens,
+                  }),
+                  ...rates,
+              }
+            : rates;
     const usageCost = calculateLinearCost(model, usage, effectiveCost);
     const cost =
         adjustmentCost === 0
@@ -599,7 +615,10 @@ function rateAgainst(
                       ),
                   },
         adjustments,
-        priceDefinition: getPriceDefinitionForModel(svc, costVariant),
+        priceDefinition:
+            typeof fixedPrices === "object"
+                ? fixedPrices
+                : derivePrice(effectiveCost, priceMultiplier),
         costVariant,
         costVariantStatus: selection.status,
     };

@@ -39,12 +39,14 @@ export function AccountPermissionsInput({
     disabled = false,
     visiblePermissions,
     section,
+    accessContext,
 }: {
     value: ConsentPermission[] | null;
     onChange: (permissions: ConsentPermission[]) => void;
     disabled?: boolean;
     visiblePermissions?: ReadonlySet<string>;
     section: "account" | "tools";
+    accessContext?: "app" | "device";
 }) {
     return accountPermissions
         .filter(
@@ -57,7 +59,16 @@ export function AccountPermissionsInput({
                 key={id}
                 checked={value?.includes(id) ?? false}
                 disabled={disabled}
-                details={id === "keys" ? keysPermissionWarning : undefined}
+                details={
+                    id === "keys"
+                        ? keysPermissionWarning
+                        : id === "profile" &&
+                            accessContext === "app" &&
+                            visiblePermissions?.has("profile") &&
+                            !value?.includes("profile")
+                          ? "Some apps need your name and email to sign you in. If sign-in fails, try allowing this permission."
+                          : undefined
+                }
                 info={
                     id === "keys" ? (
                         <WarningIcon

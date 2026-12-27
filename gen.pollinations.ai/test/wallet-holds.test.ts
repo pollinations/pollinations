@@ -369,6 +369,32 @@ describe("text attempt cost", () => {
         ).toBe(62.5);
     });
 
+    it.each([
+        "openai/gpt-6.2-astra",
+        "openai/gpt-6.3-astra",
+        "openai/gpt-6.2-sol",
+        "openai/gpt-6.2-astra:aws",
+        "openai/gpt-6.3-astra:aws",
+        "openai/gpt-6.2-sol:aws",
+        "openai/gpt-6.2-astra:openai",
+        "openai/gpt-6.2-sol:openai",
+    ] as const)("uses the same hold for limits of 15 and 16 on %s", (id) => {
+        const definition = getRegistryModelDefinition(id);
+        const cost = (max_output_tokens: number) =>
+            textAttemptCost(definition, { max_output_tokens });
+        expect(cost(15)).toEqual(cost(16));
+        expect(cost(17)).not.toEqual(cost(16));
+    });
+
+    it("reserves against the effective output floor only for explicit limits", () => {
+        const floored = model({ outputTokenFloor: 16 });
+        expect(textAttemptCost(floored, { max_tokens: 1 })).toBe(4);
+        expect(textAttemptCost(floored, { max_completion_tokens: 15 })).toBe(4);
+        expect(textAttemptCost(floored, { max_output_tokens: 32 })).toBe(8);
+        expect(textAttemptCost(floored, {})).toBe(ASSUMED_OUTPUT_TOKENS);
+        expect(textAttemptCost(model(), { max_tokens: 1 })).toBe(0.25);
+    });
+
     it("sizes the answer at a quarter of the request's limit, an assumption without one, within the model's own maximum", () => {
         expect(
             textAttemptCost(model(), {
@@ -479,6 +505,45 @@ describe("text attempt cost", () => {
                 ],
             }),
         ).toBe(2_000_000);
+    });
+
+    it("uses the actual size of each stored PDF and video, retaining full holds for unknown links", () => {
+        const reader = model({
+            contextLength: 1_000_000,
+            cost: { promptTextTokens: 1 },
+        });
+        const url = "https://media.pollinations.ai/i_known";
+        for (const [part, contentType] of [
+            [{ type: "input_file", file_url: url }, "application/pdf"],
+            [{ type: "input_video", video_url: url }, "video/mp4"],
+        ] as const) {
+            const stored = new Map([
+                [url, { sha256: "hash", contentType, byteLength: 30_000 }],
+            ]);
+            const cost = textAttemptCost(
+                reader,
+                { input: [part, part] },
+                stored,
+            );
+            expect(cost).toBeGreaterThan(20_000);
+            expect(cost).toBeLessThan(20_100);
+            expect(textAttemptCost(reader, { input: [part] })).toBe(1_000_000);
+            expect(
+                textAttemptCost(
+                    reader,
+                    {
+                        input: [
+                            part,
+                            {
+                                type: "input_file",
+                                file_url: "https://other.example/file",
+                            },
+                        ],
+                    },
+                    stored,
+                ),
+            ).toBe(1_000_000);
+        }
     });
 
     it("sizes Responses, decision and safety requests the same way", () => {

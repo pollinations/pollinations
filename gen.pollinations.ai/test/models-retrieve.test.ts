@@ -1089,6 +1089,14 @@ test("lists and retrieves the same audio input contracts", async () => {
             { ...audioFields(), transcription_options: ["language"] },
         ],
         ["zyphra/zonos3-mini", { ...audioFields(), max_reference_audios: 1 }],
+        [
+            "qwen/qwen-audio-3.1-tts-flash",
+            { ...audioFields(), max_reference_audios: 1 },
+        ],
+        [
+            "qwen/qwen-audio-3.1-tts-plus",
+            { ...audioFields(), max_reference_audios: 1 },
+        ],
     ] as const;
     const expected = [
         ...audioModels,

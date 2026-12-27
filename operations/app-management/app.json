@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💬",
+    "name": "Zaviye — A Council of Perspectives",
+    "url": "https://30behesht.github.io/zaviye-council",
+    "description": "A bilingual decision council explores three perspectives, maps tensions and suggests a reversible next step using Pollinations and your own credits.",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "30behesht",
+    "githubUserId": "105698379",
+    "repositoryUrl": "https://github.com/30behesht/zaviye-council",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24194",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/f13f3675-dc49-4135-a75f-5078a99d898e"
+  },
+  {
     "emoji": "🖼️",
     "name": "Brushstroke — watch a model paint",
     "url": "https://mhmdrizki803-boop.github.io/polli-brushstroke",

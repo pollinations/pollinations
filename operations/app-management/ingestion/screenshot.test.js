@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const { once } = require("node:events");
+const { createServer } = require("node:http");
 const test = require("node:test");
 const sharp = require("sharp");
 const {
@@ -79,4 +81,19 @@ test("screenshot downloads stop above 5 MiB and accept the boundary", async (t) 
             assert.equal((await downloadScreenshot(url)).length, limit);
         else await assert.rejects(downloadScreenshot(url), /at most 5 MB/);
     }
+});
+
+test("screenshot downloads try again after a rate limit", async (t) => {
+    const picture = await image(1280, 720);
+    let requests = 0;
+    const server = createServer((_request, response) => {
+        requests += 1;
+        response.statusCode = requests === 1 ? 429 : 200;
+        response.end(requests === 1 ? "" : picture);
+    }).listen(0, "127.0.0.1");
+    t.after(() => server.close());
+    await once(server, "listening");
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    assert.deepEqual(await downloadScreenshot(url, [1]), picture);
+    assert.equal(requests, 2);
 });

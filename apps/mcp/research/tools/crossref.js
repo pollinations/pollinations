@@ -120,6 +120,9 @@ export const crossRefTools = [
         },
         async ({ doi }, fetchJson) => {
             const normalizedDoi = normalizeDoi(doi);
+            if (!/^10\.\d{4,9}\/\S+$/.test(normalizedDoi)) {
+                throw new Error("The value is not a valid DOI.");
+            }
             const url = `${API_ROOT}/${encodeURIComponent(normalizedDoi)}?${MAILTO}`;
             const data = await fetchJson(url);
             return {

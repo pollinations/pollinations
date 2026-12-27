@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Clickwork Lab",
+    "url": "https://proplat28.github.io/clickwork-lab",
+    "description": "Disassemble a hand-drawn flashlight, trace its circuit and diagnose faults with a Pollinations lab coach.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "ProPlat28",
+    "githubUserId": "318176718",
+    "repositoryUrl": "https://github.com/ProPlat28/clickwork-lab",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24188",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/a057c39a-230b-4615-b922-83715fad7741"
+  },
+  {
     "emoji": "🎮",
     "name": "Tomorrow, Together",
     "url": "https://30behesht.github.io/tomorrow-together-town",

@@ -40,10 +40,19 @@ export const JAVASCRIPT_BACKEND = "javascript";
 const TMP_DIR = "/tmp";
 const COMMAND_TIMEOUT_MS = 60_000;
 
+// Concurrent calls share one /tmp. A call that finishes while another is still
+// running leaves /tmp alone; the last one out cleans it. New calls wait for any
+// cleanup in progress so they cannot create files the cleanup would remove.
+export type RunState = {
+    active: number;
+    cleanup: Promise<void>;
+};
+
 /** `onExec` runs once per call whose command started: the billable fact. */
 export function createComputerMcpServer(
     workspace: WorkspaceClient,
     onExec: () => void,
+    state: RunState,
 ): McpServer {
     const server = new McpServer(
         { name: "computer", version: "0.1.0" },
@@ -66,7 +75,14 @@ export function createComputerMcpServer(
             },
         },
         ({ command, stdin, cwd = HOME }, context) =>
-            run(workspace, command, { cwd, stdin }, context.signal, onExec),
+            run(
+                workspace,
+                command,
+                { cwd, stdin },
+                context.signal,
+                onExec,
+                state,
+            ),
     );
     server.registerTool(
         "javascript",
@@ -87,6 +103,7 @@ export function createComputerMcpServer(
                 { cwd, backend: JAVASCRIPT_BACKEND },
                 context.signal,
                 onExec,
+                state,
             ),
     );
     return server;
@@ -99,46 +116,61 @@ async function run(
     options: { cwd: string; stdin?: string; backend?: string },
     signal: AbortSignal,
     onExec: () => void,
+    state: RunState,
 ): Promise<CallToolResult> {
+    // Reserve the slot before waiting for an earlier cleanup so the
+    // last-one-out check cannot miss this call and remove /tmp under it.
+    state.active += 1;
     try {
-        await workspace.fs
-            .mkdir(options.cwd, { recursive: true })
-            .catch(() => undefined);
-        await workspace.fs.mkdir(TMP_DIR, { recursive: true });
-        const handle = await workspace.runtime.exec(source, {
-            ...options,
-            encoding: "utf8",
-            timeoutMs: COMMAND_TIMEOUT_MS,
-        });
-        // The command started, so it is billed even if it exits non-zero:
-        // the caller chooses the exit code.
-        onExec();
-        const onAbort = () => void handle.kill().catch(() => undefined);
-        signal.addEventListener("abort", onAbort, { once: true });
+        await state.cleanup;
         try {
-            const result = await handle.result();
-            return {
-                isError: result.exitCode !== 0,
-                content: [{ type: "text", text: formatOutput(result) }],
-            };
-        } finally {
-            signal.removeEventListener("abort", onAbort);
-            // /tmp does not persist: it is emptied after every call.
             await workspace.fs
-                .rm(TMP_DIR, { recursive: true })
+                .mkdir(options.cwd, { recursive: true })
                 .catch(() => undefined);
+            await workspace.fs.mkdir(TMP_DIR, { recursive: true });
+            const handle = await workspace.runtime.exec(source, {
+                ...options,
+                encoding: "utf8",
+                timeoutMs: COMMAND_TIMEOUT_MS,
+            });
+            // The command started, so it is billed even if it exits non-zero:
+            // the caller chooses the exit code.
+            onExec();
+            const onAbort = () => void handle.kill().catch(() => undefined);
+            signal.addEventListener("abort", onAbort, { once: true });
+            try {
+                const result = await handle.result();
+                return {
+                    isError: result.exitCode !== 0,
+                    content: [{ type: "text", text: formatOutput(result) }],
+                };
+            } finally {
+                signal.removeEventListener("abort", onAbort);
+            }
+        } catch (error) {
+            return {
+                isError: true,
+                content: [
+                    {
+                        type: "text",
+                        text:
+                            error instanceof Error
+                                ? error.message
+                                : String(error),
+                    },
+                ],
+            };
         }
-    } catch (error) {
-        return {
-            isError: true,
-            content: [
-                {
-                    type: "text",
-                    text:
-                        error instanceof Error ? error.message : String(error),
-                },
-            ],
-        };
+    } finally {
+        state.active -= 1;
+        if (state.active === 0) {
+            // /tmp does not persist: the last call out empties it.
+            state.cleanup = workspace.fs.rm(TMP_DIR, { recursive: true }).then(
+                () => undefined,
+                () => undefined,
+            );
+            await state.cleanup;
+        }
     }
 }
 

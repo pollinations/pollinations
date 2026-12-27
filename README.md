@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Tomorrow, Together](https://30behesht.github.io/tomorrow-together-town) | Shape a fictional town with rules and see four residents react over time using Pollinations. Players use their own quest credit. | [@30behesht](https://github.com/30behesht) |
 | [📚 Pip Practice](https://proplat28.github.io/pip-practice) | Teach a small robot a rule, test it on a new example and correct its mistakes. Pollinations plays the pupil. | [@ProPlat28](https://github.com/ProPlat28) |
 | [🎮 The Strict Judge](https://housir2001.github.io/strict-judge) | An AI judges your words or doodles 0-10 and explains why. Pollinations text and vision models; players pay from their own balance, quest credit works. | [@housir2001](https://github.com/housir2001) |
 | [🎮 Rarest Right Answer](https://housir2001.github.io/rarest-right-answer) | A daily trivia game: same 5 open questions for everyone, the rarest valid free-text answer scores most. Pollinations text models; players pay from their own balance, quest credit works. | [@housir2001](https://github.com/housir2001) |
@@ -31,7 +32,6 @@
 | [🎮 BridgeWords](https://suraj7450.github.io/bridgewords) | Find a word connecting two distant ideas. Pollinations embeddings score both affinities; play five rounds with authored practice scores or live Quest-eligible generation. | [@Suraj7450](https://github.com/Suraj7450) |
 | [📚 Inside Things](https://30behesht.github.io/inside-things) | Disassemble everyday objects, trace how they work and solve virtual faults. A Pollinations AI guide answers using your own quest credit. | [@30behesht](https://github.com/30behesht) |
 | [📚 Teach Pip](https://teach-pip-mmbm.surge.sh) | Teach a curious AI pupil something you know, then watch Pip try and score itself. Sign in with Pollinations; runs on quest credit with a free model, paid from your own balance. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
-| [🎮 Yukemuri Town Rules](https://kycodeclaude.github.io/yukemuri-town-rules) | Be mayor of a tiny Japanese hot-spring town. Enact one rule a day and watch eight AI residents live with it — joy, side effects and chaos included. Players sign in and pay from their own quest credit. | [@kycodeclaude](https://github.com/kycodeclaude) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

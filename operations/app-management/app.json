@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "Never Seen One",
+    "url": "https://patbing.github.io/never-seen-one",
+    "description": "Teach Bram to draw a thing without saying its name. He keeps a notebook, draws from that alone, then a model that knows neither tries to name it. Runs on Pollinations models; quest credit works.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "patbing",
+    "githubUserId": "188037210",
+    "repositoryUrl": "https://github.com/patbing/never-seen-one",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24093",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/73a66849-9459-42fa-852f-32d94f22fbda"
+  },
+  {
+    "emoji": "📚",
     "name": "Toaster Teardown",
     "url": "https://rekty.github.io/toaster-teardown",
     "description": "Open an everyday toaster piece by piece: shell, carriage, heating elements, spring, crumb tray. Curated notes explain each real part, and a Pollinations guide answers questions from those notes.",

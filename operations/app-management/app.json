@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Word Algebra",
+    "url": "https://housir2001.github.io/word-algebra",
+    "description": "Add and subtract word meanings (King − Man + Woman) and score by embedding similarity. Uses Pollinations embeddings; players pay from their own balance, quest credit works.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "housir2001",
+    "githubUserId": "54567124",
+    "repositoryUrl": "https://github.com/housir2001/word-algebra",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24152",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/777e5e59-6745-44c3-8eb8-ba9c8587e636"
+  },
+  {
     "emoji": "📚",
     "name": "Clickwork Lab",
     "url": "https://proplat28.github.io/clickwork-lab",

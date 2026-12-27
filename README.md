@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Word Algebra](https://housir2001.github.io/word-algebra) | Add and subtract word meanings (King − Man + Woman) and score by embedding similarity. Uses Pollinations embeddings; players pay from their own balance, quest credit works. | [@housir2001](https://github.com/housir2001) |
 | [📚 Clickwork Lab](https://proplat28.github.io/clickwork-lab) | Disassemble a hand-drawn flashlight, trace its circuit and diagnose faults with a Pollinations lab coach. | [@ProPlat28](https://github.com/ProPlat28) |
 | [🎮 Tomorrow, Together](https://30behesht.github.io/tomorrow-together-town) | Shape a fictional town with rules and see four residents react over time using Pollinations. Players use their own quest credit. | [@30behesht](https://github.com/30behesht) |
 | [📚 Pip Practice](https://proplat28.github.io/pip-practice) | Teach a small robot a rule, test it on a new example and correct its mistakes. Pollinations plays the pupil. | [@ProPlat28](https://github.com/ProPlat28) |
@@ -31,7 +32,6 @@
 | [💬 Dissent](https://palmunix.github.io/dissent) | Ask one real decision and five people with different stakes answer at once, then a report shows where they agree, where they split, and who you should hear twice. Billed from your own Pollen credits. | [@palmunix](https://github.com/palmunix) |
 | [🎮 Gull Rock](https://rekty.github.io/gull-rock) | Post a rule for Gull Rock, a tiny island of five residents. Watch moods, four town meters and unexpected side effects change each week. Keep, change or repeal the rule. Quest credit works. | [@rekty](https://github.com/rekty) |
 | [🎮 BridgeWords](https://suraj7450.github.io/bridgewords) | Find a word connecting two distant ideas. Pollinations embeddings score both affinities; play five rounds with authored practice scores or live Quest-eligible generation. | [@Suraj7450](https://github.com/Suraj7450) |
-| [📚 Inside Things](https://30behesht.github.io/inside-things) | Disassemble everyday objects, trace how they work and solve virtual faults. A Pollinations AI guide answers using your own quest credit. | [@30behesht](https://github.com/30behesht) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

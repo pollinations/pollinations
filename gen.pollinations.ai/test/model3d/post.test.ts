@@ -18,6 +18,7 @@ import { withInlineGenerationCoordinator } from "../helpers/inline-generation-co
 
 type ProviderBody = Record<string, unknown>;
 let reportedFalUnits: number | undefined;
+let reportedInferenceportCost: number | undefined;
 
 function create3dMocks() {
     const inferenceportBodies: ProviderBody[] = [];
@@ -44,9 +45,32 @@ function create3dMocks() {
                         inferenceportBodies.push(await request.json());
                         return Response.json({ job_id: "job-1" });
                     }
+                    const ip3d = String(
+                        inferenceportBodies.at(-1)?.model,
+                    ).startsWith("ip3d-");
+                    const glb = Buffer.alloc(24);
+                    glb.write("glTF");
+                    glb.writeUInt32LE(2, 4);
+                    glb.writeUInt32LE(24, 8);
+                    glb.writeUInt32LE(4, 12);
+                    glb.write("JSON{}  ", 16);
                     return Response.json({
                         status: "completed",
-                        data: [{ model_glb_b64_bytes: btoa("glTF") }],
+                        data: [
+                            {
+                                model_glb_b64_bytes: ip3d
+                                    ? glb.toString("base64")
+                                    : btoa("glTF"),
+                            },
+                        ],
+                        ...(reportedInferenceportCost === undefined
+                            ? {}
+                            : {
+                                  usage: {
+                                      payg_credits_charged:
+                                          reportedInferenceportCost,
+                                  },
+                              }),
                     });
                 },
             },
@@ -116,6 +140,7 @@ let mocks: ReturnType<typeof create3dMocks>;
 
 beforeEach(() => {
     reportedFalUnits = undefined;
+    reportedInferenceportCost = undefined;
     mocks = create3dMocks();
 });
 

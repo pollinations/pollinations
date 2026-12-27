@@ -43,7 +43,14 @@ interface InferenceportSubmitResponse {
 }
 
 interface InferenceportJobResponse {
-    status?: "pending" | "processing" | "completed" | "failed";
+    status?:
+        | "pending"
+        | "processing"
+        | "queued"
+        | "running"
+        | "completed"
+        | "failed"
+        | "refunded";
     data?: InferenceportJobData[];
     error?: string;
     usage?: { payg_credits_charged?: number };
@@ -53,7 +60,7 @@ interface RunOptions {
     model: string;
     imageUrls: string[];
     prompt?: string;
-    resolution?: "low" | "medium" | "high";
+    resolution?: "low" | "medium" | "high" | "ultra";
 }
 
 export interface InferenceportResult {
@@ -128,13 +135,18 @@ export async function runInferenceport(
                 cost,
             };
         }
-        if (job.status === "failed") {
+        if (job.status === "failed" || job.status === "refunded") {
             throw new InferenceportError(
                 job.error || "InferencePort generation failed",
                 502,
             );
         }
-        if (job.status !== "pending" && job.status !== "processing") {
+        if (
+            job.status !== "pending" &&
+            job.status !== "processing" &&
+            job.status !== "queued" &&
+            job.status !== "running"
+        ) {
             throw new InferenceportError(
                 "InferencePort returned an invalid job status",
                 502,

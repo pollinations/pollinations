@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎬 Native Names](https://faisalshah0.github.io/native-names) | Finds names from other languages in your English script and has a Pollinations voice say them natively. Exports narration and English captions. Sign in and pay from your own balance. | [@faisalshah0](https://github.com/faisalshah0) |
 | [💬 Zaviye — A Council of Perspectives](https://30behesht.github.io/zaviye-council) | A bilingual decision council explores three perspectives, maps tensions and suggests a reversible next step using Pollinations and your own credits. | [@30behesht](https://github.com/30behesht) |
 | [🖼️ Brushstroke — watch a model paint](https://mhmdrizki803-boop.github.io/polli-brushstroke) | Enter a prompt; a Pollinations image appears and is uncovered in brush-like dabs. Drag to take over the brush. | [@mhmdrizki803-boop](https://github.com/mhmdrizki803-boop) |
 | [🖼️ Ayna — Private Fitting Room](https://github.com/30behesht/ayna-fitting-room) | Preview clothing with Pollinations image editing and compare before and after. Sign in with your own account; eligible models use quest credit. | [@30behesht](https://github.com/30behesht) |
@@ -31,7 +32,6 @@
 | [📚 Clickwork Lab](https://proplat28.github.io/clickwork-lab) | Disassemble a hand-drawn flashlight, trace its circuit and diagnose faults with a Pollinations lab coach. | [@ProPlat28](https://github.com/ProPlat28) |
 | [🎮 Tomorrow, Together](https://30behesht.github.io/tomorrow-together-town) | Shape a fictional town with rules and see four residents react over time using Pollinations. Players use their own quest credit. | [@30behesht](https://github.com/30behesht) |
 | [📚 Pip Practice](https://proplat28.github.io/pip-practice) | Teach a small robot a rule, test it on a new example and correct its mistakes. Pollinations plays the pupil. | [@ProPlat28](https://github.com/ProPlat28) |
-| [🎮 The Strict Judge](https://housir2001.github.io/strict-judge) | An AI judges your words or doodles 0-10 and explains why. Pollinations text and vision models; players pay from their own balance, quest credit works. | [@housir2001](https://github.com/housir2001) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

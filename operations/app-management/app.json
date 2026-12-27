@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Native Names",
+    "url": "https://faisalshah0.github.io/native-names",
+    "description": "Finds names from other languages in your English script and has a Pollinations voice say them natively. Exports narration and English captions. Sign in and pay from your own balance.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "web",
+    "githubUsername": "faisalshah0",
+    "githubUserId": "371268986",
+    "repositoryUrl": "https://github.com/faisalshah0/native-names",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-25",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24246",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/7491b764-2af2-4db2-8181-32d5d1b64dfc"
+  },
+  {
     "emoji": "💬",
     "name": "Zaviye — A Council of Perspectives",
     "url": "https://30behesht.github.io/zaviye-council",

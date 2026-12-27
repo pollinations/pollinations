@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "One in a Hundred",
+    "url": "https://faisalshah0.github.io/one-in-a-hundred",
+    "description": "Daily history game: five open questions, the same for everyone, and the rarest right answer scores most. A Pollinations model judges answers. Players sign in and pay from their own balance.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "faisalshah0",
+    "githubUserId": "371268986",
+    "repositoryUrl": "https://github.com/faisalshah0/one-in-a-hundred",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-25",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24247",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/387c1ea7-a2c1-4c06-aeb0-d1b3a5c17d65"
+  },
+  {
     "emoji": "💬",
     "name": "The Quiet Council",
     "url": "https://mhmdrizzzki.github.io/polli-council",

@@ -75,7 +75,10 @@ function createHarness({
                     input,
                 });
                 if (uploadError) throw new Error(uploadError);
-                return { url: `https://media.pollinations.ai/${input.id}` };
+                return {
+                    url: `https://media.pollinations.ai/${input.id}`,
+                    expiresAt: "2027-01-20T12:00:00.000Z",
+                };
             },
         },
     };
@@ -142,6 +145,10 @@ test("a chart renders offline, is hosted, and bills its browser time", async () 
         name: "renderChart",
         mimeType: "image/png",
     });
+    assert.equal(
+        JSON.parse(result.content[1].text).expiresAt,
+        "2027-01-20T12:00:00.000Z",
+    );
     const usage = lastUsage(calls);
     assert.equal(
         usage.get(MCP_USAGE_HEADERS.adjustmentId),

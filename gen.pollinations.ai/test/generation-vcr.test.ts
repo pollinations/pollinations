@@ -2090,6 +2090,103 @@ test("Chat uses a native Responses target and preserves billing usage", async ({
     });
 });
 
+test.for(
+    [
+        "openai/gpt-6.2-sol",
+        "openai/gpt-6.2-astra",
+        "openai/gpt-6.3-astra",
+    ].flatMap((model) =>
+        ["max_tokens", "max_completion_tokens", "max_output_tokens"].map(
+            (field) => ({ model, field }),
+        ),
+    ),
+)(
+    "applies the Azure output minimum before dispatch for $model ($field)",
+    async ({ model, field }, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const responses = field === "max_output_tokens";
+        const path = responses ? "/v1/responses" : "/v1/chat/completions";
+        const post = async (
+            limits: Record<string, number>,
+            stream: boolean,
+        ) => {
+            const prompt = crypto.randomUUID();
+            const { response, wait } = await fetchWorker(path, {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${key}`,
+                },
+                body: JSON.stringify({
+                    model,
+                    stream,
+                    ...limits,
+                    ...(responses
+                        ? { input: prompt }
+                        : { messages: [{ role: "user", content: prompt }] }),
+                }),
+            });
+            const text = await response.text();
+            await wait();
+            return { status: response.status, text };
+        };
+        const { requests } = mocks.responsesDirect.state;
+        const invalid = await post({ [field]: 0 }, false);
+        expect(invalid.status).toBe(400);
+        expect(requests).toHaveLength(0);
+        expect(
+            (await getUserBalance(drizzle(env.DB), userId)).packBalance,
+        ).toBe(100);
+
+        expect(
+            mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+        ).toBe(false);
+        mocks.responsesDirect.state.failResponse = "unavailable";
+        const retry = await post({ [field]: 1 }, false);
+        expect(retry.status, retry.text.slice(0, 200)).toBe(200);
+        const deployment = model.slice("openai/".length);
+        expect(
+            requests.map(({ body }) => [body.model, body.max_output_tokens]),
+        ).toEqual([
+            [deployment, 16],
+            [`global.openai.${deployment}`, 16],
+        ]);
+        mocks.responsesDirect.state.failResponse = false;
+
+        for (const [limit, stream, expected] of [
+            [1, false, 16],
+            [15, true, 16],
+            [16, false, 16],
+            [32, true, 32],
+        ] as const) {
+            const { status, text } = await post({ [field]: limit }, stream);
+            expect(status, text.slice(0, 200)).toBe(200);
+            expect(requests.at(-1)?.body.max_output_tokens).toBe(expected);
+        }
+        if (field === "max_tokens") {
+            // Chat normalizes max_tokens first when both limits are supplied.
+            const both = await post(
+                { max_tokens: 15, max_completion_tokens: 32 },
+                false,
+            );
+            expect(both.status).toBe(200);
+            expect(requests.at(-1)?.body.max_output_tokens).toBe(16);
+        }
+        expect((await post({}, false)).status).toBe(200);
+        expect(requests.at(-1)?.body.max_output_tokens).toBeUndefined();
+        expect(requests).toHaveLength(field === "max_tokens" ? 8 : 7);
+
+        expect(
+            await env.DB.prepare("SELECT id FROM wallet_hold WHERE user_id = ?")
+                .bind(userId)
+                .first(),
+        ).toBeNull();
+    },
+);
+
 test.for([
     { model: "openai/gpt-6-astra", questAccess: true },
     { model: "openai/gpt-6.2-astra", questAccess: true },
@@ -2197,11 +2294,15 @@ test("large Responses at exactly 100 MiB reuse the same Media URL as Chat", asyn
     const model = "openai/gpt-6.3-astra";
     const base64 = "A".repeat(12 * 1024 * 1024);
     const uri = `data:image/png;base64,${base64}`;
-    const chatPart = JSON.stringify({
-        type: "image_url",
-        image_url: { url: uri },
-    });
-    const image = JSON.stringify({ type: "input_image", image_url: uri });
+    const chatPart = new Blob([
+        JSON.stringify({
+            type: "image_url",
+            image_url: { url: uri },
+        }),
+    ]);
+    const image = new Blob([
+        JSON.stringify({ type: "input_image", image_url: uri }),
+    ]);
     const state = mocks.responsesDirect.state;
     const json = new Blob([
         `{"model":"${model}","input":[{"role":"user","content":[`,
@@ -2256,7 +2357,7 @@ test("large Responses at exactly 100 MiB reuse the same Media URL as Chat", asyn
     expect(
         mocks.tinybird.state.events.filter((e) => e.isBilledUsage),
     ).toHaveLength(2);
-});
+}, 30_000); // Parsing 100 MiB and uploading through Media can exceed 5 s on shared CI runners.
 
 test("large Responses count stored images and PDFs together before adapted Bedrock dispatch", async ({
     mocks,

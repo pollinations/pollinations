@@ -225,7 +225,10 @@ export function textAttemptCost(
           )
         : 0;
     const outputTokens = Math.min(
-        requested * HELD_SHARE_OF_OUTPUT_LIMIT || ASSUMED_OUTPUT_TOKENS,
+        requested
+            ? Math.max(requested, definition.outputTokenFloor ?? 0) *
+                  HELD_SHARE_OF_OUTPUT_LIMIT
+            : ASSUMED_OUTPUT_TOKENS,
         positiveInteger(definition.maxCompletionTokens) ??
             Number.POSITIVE_INFINITY,
         window,

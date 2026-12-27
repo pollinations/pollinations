@@ -352,6 +352,46 @@ describe("direct Responses transport", () => {
         },
     );
 
+    it.each(["openai/gpt-6.2-astra:openai", "openai/gpt-6.2-sol:openai"])(
+        "sends the inherited token floor on %s",
+        async (model) => {
+            const input = request({ model, max_output_tokens: 1 });
+            const target = resolveDirectResponsesTarget(model, input);
+            if (!target) throw new Error("expected OpenAI fallback");
+            await callDirectResponses(
+                input,
+                { ...target, authConfigured: true },
+                async (_, init) => {
+                    expect(
+                        JSON.parse(String(init?.body)).max_output_tokens,
+                    ).toBe(16);
+                    return Response.json({ id: "resp_test" });
+                },
+            );
+            expect(input.max_output_tokens).toBe(1);
+        },
+    );
+
+    it("still enforces a stricter provider minimum after applying the floor", async () => {
+        const input = request({ max_output_tokens: 1 });
+        const fetcher = vi.fn<typeof fetch>();
+        await expect(
+            callDirectResponses(
+                input,
+                {
+                    ...authorizedTarget(input),
+                    outputTokenFloor: 16,
+                    minOutputTokens: 32,
+                },
+                fetcher,
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            errorCode: "output_token_limit_exceeded",
+        });
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
     it("rejects a limit below the route minimum before calling the provider", async () => {
         const input = request({ max_output_tokens: 1 });
         const fetcher = vi.fn<typeof fetch>();

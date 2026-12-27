@@ -282,7 +282,13 @@ async function render(env, deps, reportUsage, tool, scripts, draw, input) {
                 name: tool,
                 mimeType: "image/png",
             },
-            { type: "text", text: JSON.stringify({ url: image.url }) },
+            {
+                type: "text",
+                text: JSON.stringify({
+                    url: image.url,
+                    expiresAt: image.expiresAt,
+                }),
+            },
         ],
     };
 }

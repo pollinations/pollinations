@@ -670,6 +670,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "openai/gpt-6.3-astra": {
+        outputTokenFloor: 16,
         supportedParameters: CHAT_PARAMETERS.azureResponses,
         aliases: [],
         provider: "azure",
@@ -728,6 +729,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "openai/gpt-6.2-astra": {
+        outputTokenFloor: 16,
         supportedParameters: CHAT_PARAMETERS.azureResponses,
         aliases: [],
         provider: "azure",
@@ -785,6 +787,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "openai/gpt-6.2-sol": {
+        outputTokenFloor: 16,
         supportedParameters: CHAT_PARAMETERS.azureResponses,
         aliases: [],
         provider: "azure",

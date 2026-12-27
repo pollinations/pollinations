@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 My AI Boss](https://craftspeclabs.github.io/my-ai-boss) | An AI boss hires you as its human intern. Pick a boss, finish quirky micro-tasks and get witty KPI reviews generated live by Pollinations. Sign in with Pollinations and use your own balance. | [@craftspeclabs](https://github.com/craftspeclabs) |
 | [🎮 Word Algebra](https://housir2001.github.io/word-algebra) | Add and subtract word meanings (King − Man + Woman) and score by embedding similarity. Uses Pollinations embeddings; players pay from their own balance, quest credit works. | [@housir2001](https://github.com/housir2001) |
 | [📚 Clickwork Lab](https://proplat28.github.io/clickwork-lab) | Disassemble a hand-drawn flashlight, trace its circuit and diagnose faults with a Pollinations lab coach. | [@ProPlat28](https://github.com/ProPlat28) |
 | [🎮 Tomorrow, Together](https://30behesht.github.io/tomorrow-together-town) | Shape a fictional town with rules and see four residents react over time using Pollinations. Players use their own quest credit. | [@30behesht](https://github.com/30behesht) |
@@ -31,7 +32,6 @@
 | [💬 Councilroom](https://suraj7450.github.io/councilroom) | Explore a decision through three independent AI-guided perspectives. Councilroom synthesizes common ground, tradeoffs and practical next steps, using Pollinations Pay with Quest-eligible generation. | [@Suraj7450](https://github.com/Suraj7450) |
 | [💬 Dissent](https://palmunix.github.io/dissent) | Ask one real decision and five people with different stakes answer at once, then a report shows where they agree, where they split, and who you should hear twice. Billed from your own Pollen credits. | [@palmunix](https://github.com/palmunix) |
 | [🎮 Gull Rock](https://rekty.github.io/gull-rock) | Post a rule for Gull Rock, a tiny island of five residents. Watch moods, four town meters and unexpected side effects change each week. Keep, change or repeal the rule. Quest credit works. | [@rekty](https://github.com/rekty) |
-| [🎮 BridgeWords](https://suraj7450.github.io/bridgewords) | Find a word connecting two distant ideas. Pollinations embeddings score both affinities; play five rounds with authored practice scores or live Quest-eligible generation. | [@Suraj7450](https://github.com/Suraj7450) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

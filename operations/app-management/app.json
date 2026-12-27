@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💬",
+    "name": "The Quiet Council",
+    "url": "https://mhmdrizzzki.github.io/polli-council",
+    "description": "Ask one real-life question and hear three voices — practical, poetic, and skeptical — answer it together. Sign in with Pollinations and spend from your own balance.",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "mhmdrizzzki",
+    "githubUserId": "82577674",
+    "repositoryUrl": "https://github.com/mhmdrizzzki/polli-council",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-25",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24242",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/3e02ae45-b57b-4f6d-b2e3-6dae6fafee34"
+  },
+  {
     "emoji": "📚",
     "name": "Aletheia — a tutor that only asks",
     "url": "https://mhmdrizzzki.github.io/polli-socratic-tutor",

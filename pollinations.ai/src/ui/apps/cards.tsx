@@ -158,7 +158,7 @@ export function SpotlightTile({
             ) : (
                 image
             )}
-            <div className="flex h-[8.5rem] items-start justify-between gap-3 px-5 py-4">
+            <div className="flex min-h-[8.5rem] items-start justify-between gap-3 px-5 py-4">
                 <div
                     key={`${appIdentity(app)}-copy`}
                     className={cn(
@@ -171,12 +171,12 @@ export function SpotlightTile({
                             href={href}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="line-clamp-2 rounded-sm font-body text-lg font-semibold leading-tight text-theme-text-strong hover:text-theme-text-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-border sm:line-clamp-1"
+                            className="line-clamp-2 wrap-anywhere rounded-sm font-body text-lg font-semibold leading-tight text-theme-text-strong hover:text-theme-text-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-border sm:line-clamp-1"
                         >
                             {app.name}
                         </a>
                     ) : (
-                        <span className="line-clamp-2 font-body text-lg font-semibold leading-tight text-theme-text-strong sm:line-clamp-1">
+                        <span className="line-clamp-2 wrap-anywhere font-body text-lg font-semibold leading-tight text-theme-text-strong sm:line-clamp-1">
                             {app.name}
                         </span>
                     )}

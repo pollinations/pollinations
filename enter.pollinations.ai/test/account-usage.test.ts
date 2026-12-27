@@ -94,10 +94,15 @@ test("activity filters, cursors and exports keep the exact recorded model ID", a
     );
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
-        usage: Array<{ model: string; cursor_event_id: string }>;
+        usage: Array<{
+            model: string;
+            cursor_event_id: string;
+            input_video_tokens: number;
+        }>;
     };
     expect(body.usage.map((row) => row.model)).toEqual(ids);
     expect(body.usage[0].cursor_event_id).toBe("event-0");
+    expect(body.usage[0].input_video_tokens).toBe(0);
 
     // The real route must pass each exact selection through to Tinybird;
     // mapping an old ID to the current model would change historical meaning.
@@ -616,6 +621,7 @@ test("GET /api/account/usage?format=csv renders rows and sets filename from limi
             input_audio_tokens: 0,
             input_audio_seconds: 0,
             input_image_tokens: 0.9216,
+            input_video_tokens: 317,
             output_text_tokens: 20,
             output_reasoning_tokens: 0,
             output_audio_tokens: 0,
@@ -646,6 +652,11 @@ test("GET /api/account/usage?format=csv renders rows and sets filename from limi
     expect(lines[1]).toContain("alpha");
     const columns = lines[0].split(",");
     const values = lines[1].split(",");
+    expect(columns.slice(-2)).toEqual([
+        "response_time_ms",
+        "input_video_tokens",
+    ]);
+    expect(values.at(-1)).toBe("317");
     expect(values[columns.indexOf("input_image_tokens")]).toBe("0.9216");
     expect(values[columns.indexOf("output_image_tokens")]).toBe("2.0736");
     expect(columns.indexOf("input_cache_write_tokens")).toBe(
@@ -661,6 +672,7 @@ test("GET /api/account/usage?format=csv renders rows and sets filename from limi
     const body = (await jsonResponse.json()) as {
         usage: Array<Record<string, unknown>>;
     };
+    expect(body.usage[0].input_video_tokens).toBe(317);
     expect(body.usage[0].input_image_tokens).toBe(0.9216);
     expect(body.usage[0].output_image_tokens).toBe(2.0736);
     expect(body.usage[0].input_cache_write_tokens).toBe(10089);

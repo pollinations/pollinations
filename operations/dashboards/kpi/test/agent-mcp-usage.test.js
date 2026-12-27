@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { kpiRoutes } from "../worker/kpi.ts";
+import { tinybirdEnv } from "./tinybird-env.js";
 
 afterEach(() => {
     vi.useRealTimers();
@@ -34,10 +35,7 @@ it.each([
         const result = await kpiRoutes.request(
             `https://kpi.test/${route}?weeks_back=0`,
             {},
-            {
-                TINYBIRD_INGEST_URL: "https://tinybird.test/v0/events",
-                TINYBIRD_READ_TOKEN: "test-only-read-token",
-            },
+            tinybirdEnv(),
         );
         expect(upstream).toHaveBeenCalledTimes(1);
         expect(upstream.mock.calls[0][0]).toContain(
@@ -72,10 +70,7 @@ it("keeps finished weeks cached for a week and recent weeks for 30 minutes", asy
     await kpiRoutes.request(
         "https://kpi.test/wau?weeks_back=2",
         {},
-        {
-            TINYBIRD_INGEST_URL: "https://tinybird.test/v0/events",
-            TINYBIRD_READ_TOKEN: "test-only-read-token",
-        },
+        tinybirdEnv(),
     );
     vi.useRealTimers();
     expect(stored).toEqual([
@@ -106,10 +101,7 @@ it("shares only finished weeks and preserves their original expiry at a cold edg
         kpiRoutes.request(
             "https://kpi.test/wau?weeks_back=2",
             {},
-            {
-                TINYBIRD_INGEST_URL: "https://tinybird.test",
-                KPI_FINISHED_WEEKS: weeks,
-            },
+            tinybirdEnv(weeks),
         );
 
     const first = await (await load()).json();
@@ -167,10 +159,7 @@ it("falls back on KV failures and never stores a failed Tinybird response", asyn
         kpiRoutes.request(
             "https://kpi.test/official-apps?weeks_back=1",
             {},
-            {
-                TINYBIRD_INGEST_URL: "https://tinybird.test",
-                KPI_FINISHED_WEEKS: weeks,
-            },
+            tinybirdEnv(weeks),
         );
     expect((await load()).status).toBe(503);
     expect(weeks.put).not.toHaveBeenCalled();

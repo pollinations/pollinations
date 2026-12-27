@@ -24,8 +24,8 @@ folders in it. Nothing is shared between users. Files come in with `curl -o` (an
 (any public repository) and go out with `assets publish <path>`, which copies
 one file to the Pollinations media service (`MEDIA` service binding, the same
 one ffmpeg-mcp uses) and prints its unlisted `https://media.pollinations.ai/…`
-URL (a snapshot with media's 30-day retention, refreshed on reads; the
-command's expiry argument is ignored). Commits default to the caller's GitHub account
+URL, then `expiresAt: <ISO time>` on a second line (a snapshot with media's
+30-day retention, refreshed on reads; the command's expiry argument is ignored). Commits default to the caller's GitHub account
 (`id+username@users.noreply.github.com`, forwarded by gen), which a repo's
 `git config user.name/user.email` overrides. The git shim does not accept `git -c` options such as `git -c user.name=...`, so set identity with `git config` as its own step. Every executed call is billed at one flat rate (`computer.tool_call.v1`, reported to gen as a
 usage receipt), including a command that exits non-zero; discovery requests,

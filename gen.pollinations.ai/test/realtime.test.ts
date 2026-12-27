@@ -6,6 +6,7 @@ import {
 import { getLogger } from "@logtape/logtape";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { HOLD_TTL_SECONDS, heldFromKey } from "@shared/billing/wallet-holds.ts";
+import { disconnectedAt } from "@shared/caller-disconnect.ts";
 import {
     apikey as apiKeyTable,
     user as userTable,
@@ -49,12 +50,13 @@ async function fetchWorkerWithContext(
     bindings = env,
 ) {
     const ctx = createExecutionContext();
-    const response = await worker.fetch(
-        new Request(`https://gen.pollinations.ai${path}`, init),
-        bindings,
+    const request = new Request(`https://gen.pollinations.ai${path}`, init);
+    const response = await worker.fetch(request, bindings, ctx);
+    return {
+        response: response as WebSocketResponse,
         ctx,
-    );
-    return { response: response as WebSocketResponse, ctx };
+        signal: request.signal,
+    };
 }
 
 function nextMessage(socket: WebSocket): Promise<unknown> {
@@ -261,6 +263,7 @@ async function waitForTinybirdRequests(
 
 async function openPaidRealtimeSession({
     name,
+    bindings = env,
     model = "gpt-realtime-2.1",
     referrer,
     initialProviderMessage,
@@ -268,6 +271,7 @@ async function openPaidRealtimeSession({
     estimatedCost = 0,
 }: {
     name: string;
+    bindings?: typeof env;
     model?: string;
     referrer?: string;
     initialProviderMessage?: string;
@@ -299,9 +303,10 @@ async function openPaidRealtimeSession({
     };
     if (referrer) headers.Referer = referrer;
 
-    const { response, ctx } = await fetchWorkerWithContext(
+    const { response, ctx, signal } = await fetchWorkerWithContext(
         `/v1/realtime?model=${model}`,
         { headers },
+        bindings,
     );
 
     expect(response.status).toBe(101);
@@ -317,6 +322,7 @@ async function openPaidRealtimeSession({
         apiKeyId,
         client,
         ctx,
+        signal,
         upstream,
         userId,
         initialClientMessage,
@@ -338,7 +344,7 @@ async function openPaidScribeSession({
         user: { tierBalance: 0, packBalance: 1 },
     });
     const upstream = mockRealtimeProvider();
-    const { response, ctx } = await fetchWorkerWithContext(
+    const { response, ctx, signal } = await fetchWorkerWithContext(
         `${path}?model=${model}`,
         {
             headers: {
@@ -355,7 +361,7 @@ async function openPaidScribeSession({
     const initialClientMessage = nextJsonMessage(client);
     client.accept();
 
-    return { client, ctx, upstream, userId, initialClientMessage };
+    return { client, ctx, signal, upstream, userId, initialClientMessage };
 }
 
 type PaidRealtimeSession = Awaited<ReturnType<typeof openPaidRealtimeSession>>;
@@ -1081,6 +1087,9 @@ test("returns OpenAI errors for invalid Scribe events without billing", async ()
         },
     });
     await closeRealtimeSession(session);
+    await vi.waitFor(() =>
+        expect(disconnectedAt(session.signal)).toBeTypeOf("number"),
+    );
     expect(session.upstream.maybeServer).toBeUndefined();
     expect(session.upstream.tinybirdRequests).toHaveLength(0);
     expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
@@ -2009,11 +2018,62 @@ test("settles once when a cancelled response never reports usage", async () => {
             type: "response.cancel",
             response_id: "resp_1",
         });
+        expect(disconnectedAt(session.signal)).toBeTypeOf("number");
         const upstreamClose = nextClose(session.upstream.server);
         await vi.advanceTimersByTimeAsync(14_000);
         expect(session.upstream.tinybirdRequests).toHaveLength(0);
         await vi.advanceTimersByTimeAsync(1_000);
         await upstreamClose;
+    } finally {
+        vi.useRealTimers();
+    }
+    await expectBilledOnce(session, cachedModalityCharge);
+});
+
+test("a late realtime debit retries two D1 refusals within the disconnect deadline", async () => {
+    let settling = false;
+    const attempts: number[] = [];
+    const db = {
+        prepare: (query: string) => env.DB.prepare(query),
+        batch: async (statements: D1PreparedStatement[]) => {
+            if (settling) {
+                attempts.push(Date.now());
+                if (attempts.length === 1) {
+                    // The first refusal arrives after six seconds in the queue.
+                    await new Promise((resolve) => setTimeout(resolve, 6_000));
+                }
+                if (attempts.length <= 2)
+                    throw new Error(
+                        "D1_ERROR: D1 DB is overloaded. Too many requests queued.",
+                    );
+            }
+            return env.DB.batch(statements);
+        },
+    } as unknown as D1Database;
+    const session = await openPaidRealtimeSession({
+        name: "realtime-late-debit",
+        bindings: { ...env, DB: db },
+    });
+    const forwarded = nextJsonMessages(session.client, 2);
+    session.upstream.server.send(cachedModalityUsageEvent);
+    session.upstream.server.send(responseEvent("response.created", "pending"));
+    await forwarded;
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+        const cancel = nextUpstreamEvent(session.upstream.server);
+        session.client.close();
+        await cancel;
+        const leftAt = Date.now();
+        settling = true;
+        // The outstanding response never reports usage. After the 15 s drain,
+        // settle only the completed response.
+        const closed = nextClose(session.upstream.server);
+        await vi.advanceTimersByTimeAsync(15_000);
+        await closed;
+        await vi.advanceTimersByTimeAsync(9_000);
+        expect(attempts).toHaveLength(3);
+        expect(attempts[2] - leftAt).toBeLessThan(28_000);
     } finally {
         vi.useRealTimers();
     }

@@ -21,7 +21,7 @@ type AgentBase = {
     model: string | null;
     title: string;
     description: string | null;
-    visibility: "private" | "public";
+    visibility: "private" | "unlisted" | "public";
     createdAt: string;
     updatedAt: string;
 };
@@ -65,9 +65,10 @@ export function agentBody(
     if (
         opts.visibility !== undefined &&
         opts.visibility !== "private" &&
+        opts.visibility !== "unlisted" &&
         opts.visibility !== "public"
     ) {
-        printError("--visibility must be 'private' or 'public'");
+        printError("--visibility must be 'private', 'unlisted', or 'public'");
         throw new ExitSignal(1);
     }
     return {
@@ -165,7 +166,7 @@ const create = new Command("create")
     .option("--description <text>", "Prompt-agent description")
     .option(
         "--visibility <visibility>",
-        "Agent visibility: private (default) or public",
+        "Agent visibility: private (default), unlisted, or public",
     )
     .action(async (opts) => {
         const key = requireKey();
@@ -212,7 +213,10 @@ const update = new Command("update")
     .option("--name <name>", "Callable model name")
     .option("--title <title>", "Display title shown in the catalog")
     .option("--description <text>", "Agent description; empty clears it")
-    .option("--visibility <visibility>", "Agent visibility: private or public")
+    .option(
+        "--visibility <visibility>",
+        "Agent visibility: private, unlisted, or public",
+    )
     .action(async (id, opts) => {
         const key = requireKey();
         const body = agentBody(opts.config, opts);

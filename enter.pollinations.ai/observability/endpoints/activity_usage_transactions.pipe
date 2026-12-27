@@ -28,7 +28,8 @@ SQL >
         output_image_units AS output_image_tokens,
         output_video_seconds,
         price_usd as cost_usd,
-        response_time_ms
+        response_time_ms,
+        input_video_tokens
     FROM activity_usage_events
     WHERE
         user_id = {{ String(user_id, '') }}

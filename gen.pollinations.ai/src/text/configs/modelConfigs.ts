@@ -635,19 +635,19 @@ export const portkeyConfig: PortkeyConfigMap = {
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.2-astra/chat/completions?api-version=2025-04-01-preview",
-            azureOpenAIParameters,
+            { ...azureOpenAIParameters, minOutputTokens: 16 },
         ),
     "gpt-6.3-astra": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.3-astra/chat/completions?api-version=2025-04-01-preview",
-            azureOpenAIParameters,
+            { ...azureOpenAIParameters, minOutputTokens: 16 },
         ),
     "gpt-6.2-sol": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.2-sol/chat/completions?api-version=2025-04-01-preview",
-            azureOpenAIParameters,
+            { ...azureOpenAIParameters, minOutputTokens: 16 },
         ),
     "gpt-6-luna": () =>
         createAzureResponsesModelConfig(
@@ -667,10 +667,10 @@ export const portkeyConfig: PortkeyConfigMap = {
     "gpt-6.3-astra-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6.3-astra"),
     "gpt-6.2-astra-bedrock": () =>
-        createBedrockResponsesConfig("us.openai.gpt-6.2-astra"),
+        createBedrockResponsesConfig("global.openai.gpt-6.2-astra"),
     "gpt-6.2-sol-openai": createDirectOpenAIResponsesConfig("gpt-6.2-sol"),
     "gpt-6.2-sol-bedrock": () =>
-        createBedrockResponsesConfig("us.openai.gpt-6.2-sol"),
+        createBedrockResponsesConfig("global.openai.gpt-6.2-sol"),
     "gpt-6-luna-openai": createDirectOpenAIResponsesConfig("gpt-6-luna"),
     "gpt-6-luna-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6-luna"),
@@ -1775,6 +1775,18 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/FW-Kimi-K3/chat/completions?api-version=2024-12-01-preview",
             { requiresBase64ImageUrls: true },
         ),
+    "moonshotai/kimi-k3.2-flash": () =>
+        createVercelAIGatewayModelConfig({
+            model: "moonshotai/kimi-k3.2-flash",
+        }),
+    "moonshotai/kimi-k3.2-flash:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "moonshotai/kimi-k3.2-flash",
+            defaultOptions: {
+                // Fixed rates above: other hosts may list this open model.
+                provider: { only: ["moonshotai"], allow_fallbacks: false },
+            },
+        }),
     "moonshotai/kimi-k3.1-pro:vercel": () =>
         createVercelAIGatewayModelConfig({
             model: "moonshotai/kimi-k3.1-pro",

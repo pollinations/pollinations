@@ -555,14 +555,16 @@ for await (const chunk of chatStream([{ role: 'user', content: 'Write a poem' }]
 
 ## Responses API
 
-`responses()` returns the final response and `responsesStream()` yields the native Responses events. The last event carries the final response with its `usage`; a failed or interrupted stream throws a `PollinationsError`. Pass `signal` to cancel.
+`responses()` returns the final response and `responsesStream()` yields the native Responses events. The last event is `response.completed` or `response.incomplete`; both carry the final `status` and `usage`. A failed or interrupted stream throws a `PollinationsError`. Pass `signal` to cancel.
 
 ```javascript
 import { responsesStream } from '@pollinations/sdk';
 
 for await (const event of responsesStream({ input: 'Write a haiku' })) {
   if (event.type === 'response.output_text.delta') process.stdout.write(event.delta);
-  if (event.type === 'response.completed') console.log(event.response.usage);
+  if (event.type === 'response.completed' || event.type === 'response.incomplete') {
+    console.log(event.response.status, event.response.usage);
+  }
 }
 ```
 

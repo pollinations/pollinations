@@ -196,6 +196,9 @@ describe("modelBody", () => {
         expect(modelBody({ visibility: "public" }, false)).toEqual({
             visibility: "public",
         });
+        expect(modelBody({ visibility: "unlisted" }, false)).toEqual({
+            visibility: "unlisted",
+        });
         expect(modelBody({ paidOnly: true }, false)).toEqual({
             paidOnly: true,
         });

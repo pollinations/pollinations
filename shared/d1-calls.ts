@@ -184,13 +184,16 @@ function timedStatement(
 // error, such as a lost connection, may have run the query or would add load.
 const QUEUE_REFUSAL =
     /^(D1_ERROR: )?D1 DB is overloaded\. (Requests queued for too long|Too many requests queued)\./;
-// In production the refusals come in bursts of 5–7 s and a retry only gets
-// through once its burst is over: the key lookup's single retry 1–3 s later
-// recovered 30%. Two retries, about 1 s and 3 s apart with ±50% jitter so
-// isolates do not retry in step, reach past most bursts. That is at most 6 s
-// per D1 call, not per request: a request whose calls are refused one after
-// another waits for each. Only calls that would fail anyway wait.
-const RETRY_DELAYS_MS = [1000, 3000];
+// Retry short stalls quickly. Production queue refusals can last 5–7 s,
+// so reserve the last attempt for 7–10 s after the first refusal. Jitter
+// both waits so isolates do not all retry together. The budget is per call.
+const RETRY_DELAYS_MS = [
+    [500, 1500],
+    [6500, 8500],
+] as const;
+
+const retryWait = ([min, max]: readonly [number, number]) =>
+    min + Math.random() * (max - min);
 
 // Cloudflare stops a request's background work 30 s after its caller
 // disconnects. Retries stop waiting 28 s after, so the writes after them
@@ -204,7 +207,8 @@ const AFTER_DISCONNECT_MS = 28_000;
  * other deadline after one reads from the same record.
  */
 export function withD1DisconnectDeadline<T>(request: Request, run: () => T): T {
-    watchDisconnect(request.signal);
+    if (disconnectedAt(request.signal) === undefined)
+        watchDisconnect(request.signal);
     return deadline.run(
         () =>
             (disconnectedAt(request.signal) ?? Infinity) + AFTER_DISCONNECT_MS,
@@ -235,12 +239,17 @@ async function timeCall<T>(sql: string, call: () => Promise<T>): Promise<T> {
             const delay = RETRY_DELAYS_MS[attempt];
             if (
                 delay === undefined ||
+                noRetry.getStore() ||
                 !(error instanceof Error) ||
                 !QUEUE_REFUSAL.test(error.message)
             )
                 throw error;
-            const wait = delay * (0.5 + Math.random());
-            if (noRetry.getStore() || Date.now() + wait > doneBy()) throw error;
+            const remaining = doneBy() - Date.now();
+            let wait = retryWait(delay);
+            // Late settlement may still have time for a short final retry.
+            if (attempt > 0 && wait > remaining)
+                wait = retryWait(RETRY_DELAYS_MS[0]);
+            if (wait > remaining) throw error;
             await new Promise((resolve) => setTimeout(resolve, wait));
         }
     }

@@ -81,6 +81,7 @@ export async function generateTextPortkey(
     messages: ChatMessage[],
     options: TransformOptions = {},
     portkeyFetcher?: OpenAIClientConfig["fetcher"],
+    inlineFileBytes?: number,
 ): Promise<ChatCompletion> {
     let state: TransformResult = {
         messages,
@@ -119,7 +120,11 @@ export async function generateTextPortkey(
             return callSystemOne(state.messages, state.options);
         }
         state = await generateHeaders(state.messages, state.options);
-        state = await imageUrlToBase64Transform(state.messages, state.options);
+        state = await imageUrlToBase64Transform(
+            state.messages,
+            state.options,
+            inlineFileBytes,
+        );
         state = pdfFileParts(state.messages, state.options);
         state = await processParameters(state.messages, state.options);
     }

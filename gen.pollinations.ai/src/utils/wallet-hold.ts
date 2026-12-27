@@ -31,6 +31,7 @@ import type { FallbackCandidate } from "../fallback.ts";
 import type { AuthVariables } from "../middleware/auth.ts";
 import type { BalanceVariables } from "../middleware/balance.ts";
 import type { LoggerVariables } from "../middleware/logger.ts";
+import type { StoredInput } from "../middleware/multipart-inputs.ts";
 import {
     keyReservationFailed,
     requestLimitReached,
@@ -142,6 +143,7 @@ function priceSheets(definition: ModelDefinition) {
 export function textAttemptCost(
     definition: ModelDefinition | undefined,
     body: object,
+    storedInputs?: ReadonlyMap<string, StoredInput>,
 ): AttemptCost {
     const request = body as SizedRequest;
     if (!definition || !SIZED_CATEGORIES.has(definition.category))
@@ -153,6 +155,7 @@ export function textAttemptCost(
     let images = 0;
     let media = false;
     let linked = false;
+    let storedBytes = 0;
     const { messages, input, ...rest } = body as Record<string, unknown>;
     const conversation = JSON.stringify({ messages, input }, (_key, value) => {
         const type = (value as { type?: unknown } | null)?.type;
@@ -163,7 +166,20 @@ export function textAttemptCost(
         }
         if (MEDIA_PARTS.has(type)) {
             media = true;
-            linked ||= LINKED.test(JSON.stringify(value));
+            // Only our own uploads have a known size. Count each occurrence
+            // as its original base64 payload, including repeated URLs.
+            const url =
+                type === "input_file"
+                    ? value.file_url
+                    : type === "input_video"
+                      ? value.video_url
+                      : undefined;
+            const size = storedInputs?.get(url)?.byteLength;
+            if (size && value.file_id == null && value.file_data == null) {
+                storedBytes += 4 * Math.ceil(size / 3);
+            } else {
+                linked ||= LINKED.test(JSON.stringify(value));
+            }
         }
         return value;
     });
@@ -218,7 +234,8 @@ export function textAttemptCost(
     const inputTokens = linked
         ? window
         : Math.min(
-              Buffer.byteLength(text) / BYTES_PER_TOKEN + images * IMAGE_TOKENS,
+              (Buffer.byteLength(text) + storedBytes) / BYTES_PER_TOKEN +
+                  images * IMAGE_TOKENS,
               window,
           );
     const choices = positiveInteger(request.n) ?? 1;

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Pip Practice",
+    "url": "https://proplat28.github.io/pip-practice",
+    "description": "Teach a small robot a rule, test it on a new example and correct its mistakes. Pollinations plays the pupil.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "ProPlat28",
+    "githubUserId": "318176718",
+    "repositoryUrl": "https://github.com/ProPlat28/pip-practice",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24187",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/8b02a1ad-0c23-4311-b788-0a6ceb3ef353"
+  },
+  {
     "emoji": "🎮",
     "name": "The Strict Judge",
     "url": "https://housir2001.github.io/strict-judge",

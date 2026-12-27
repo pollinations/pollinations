@@ -80,7 +80,7 @@ export default async function ({ model, respond, mcp }) {
 
 The callback also receives `request`, `pollinations(path, init)`, `mcp.listTools(server)`, and `mcp(server, tool, arguments)` for direct request and tool handling. It must return a `Response`; ordinary Worker APIs, including timers and streams, remain available. Platform model and MCP helpers use the caller's permissions without exposing a reusable API key. Charges for these calls come from the caller's balance. `request` carries only the `Content-Type` header, so never ask callers to paste tokens into messages. `respond` does not emit the Vercel UI protocol or introduce a separate endpoint.
 
-`pollinations("/v1/images/generations", init)` returns base64 by default; send `response_format: "url"` to get a media URL that later steps, such as ffmpeg on `computer`, can download. The `pollinations` MCP image tool already returns a URL. Identical image and video requests return the cached result, and `seed: -1` is a fixed seed, not a random one: pass a new seed for a new result.
+`pollinations("/v1/images/generations", init)` returns base64 by default. Send `response_format: "url"` to get a media URL. The `pollinations` MCP image tool already returns a URL. Pass either URL as a media input to `runFfmpeg` on the `ffmpeg` MCP server. The `computer` shell lacks FFmpeg, and `runFfmpeg` stores its outputs outside the shell's `/workspace`. Each successful call returns one hosted output URL. Pass that URL to a later `runFfmpeg` call or explicitly download it into `/workspace` if you need a local file. Identical image and video requests return the cached result, and `seed: -1` is a fixed seed, not a random one: pass a new seed for a new result.
 
 Example `code-agent.json`:
 
@@ -91,7 +91,7 @@ Example `code-agent.json`:
 }
 ```
 
-Create it with `npx @pollinations/cli agents create --config code-agent.json`. Add `--visibility public` to publish after your account has community publisher access. The API stores the GitHub-derived listing fields, repository, and deployed commit SHA. It does not store the source code. The repository binding and model ID are fixed after creation; syncing refreshes the code, title, and description.
+Create it with `npx @pollinations/cli agents create --config code-agent.json`. Use an API key with the `account:keys` permission. A studio login key with only `profile` and `usage` is insufficient. Add `--visibility public` to publish after your account has community publisher access. The API stores the GitHub-derived listing fields, repository, and deployed commit SHA. It does not store the source code. The repository binding and model ID are fixed after creation; syncing refreshes the code, title, and description.
 
 To deploy the newest default-branch revision after a push, save an API key with `account:keys` as the repository secret `POLLINATIONS_API_KEY` and add this step to a GitHub Action (replace `AGENT_ID`):
 
@@ -118,7 +118,7 @@ Edit `agent.ts` in your fork to customize it. For automatic sync after a push, e
 
 ## Create with the CLI
 
-Create a prompt agent and its callable model listing in one command:
+Use an API key with the `account:keys` permission. Create a prompt agent and its callable model listing in one command:
 
 ```bash
 npx @pollinations/cli agents create \

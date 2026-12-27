@@ -1,0 +1,33 @@
+[package]
+name = "pollinations-cli"
+version = "0.1.0"
+edition = "2021"
+description = "Native Pollinations command-line client"
+license = "MIT"
+
+[[bin]]
+name = "polli"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+json5 = "0.4"
+pollinations-sdk = { path = "../sdk" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+toml = "0.8"
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-native-roots"] }
+url = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# Keep this crate independently buildable until the parent workspace integrates it.
+[workspace]

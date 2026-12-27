@@ -1,0 +1,26 @@
+[package]
+name = "pollinations-enter"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Standalone native Enter account routes with explicit adapter boundaries"
+
+[dependencies]
+axum = "0.8"
+pollinations-auth = { path = "../auth" }
+rust_decimal = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio-rustls"] }
+time = { version = "0.3", features = ["formatting", "parsing"] }
+tokio = { version = "1", features = ["rt", "time", "net", "sync"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+
+# Keep this crate independently buildable until the parent workspace integrates it.
+[workspace]

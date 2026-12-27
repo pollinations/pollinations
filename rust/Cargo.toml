@@ -1,0 +1,4 @@
+[workspace]
+members = ["gen-gateway"]
+exclude = ["apps", "auth", "billing", "cli", "enter", "mcp", "media", "operations", "registry", "sdk", "types"]
+resolver = "2"

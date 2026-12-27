@@ -1,0 +1,33 @@
+[package]
+name = "pollinations-gen-gateway"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+async-stream = "0.3"
+axum = "0.8"
+bytes = "1"
+futures-util = "0.3"
+http = "1"
+http-body = "1"
+percent-encoding = "2"
+pollinations-registry = { path = "../registry" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+rust_decimal = "1"
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+criterion = "0.5"
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
+
+[[bench]]
+name = "gateway"
+harness = false

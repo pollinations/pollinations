@@ -598,13 +598,79 @@ jobs:
         working-directory: packages/polli-cli
         run: npm test
 
+  rust:
+    name: Test Rust migration crates
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Check for Rust or workflow changes
+        id: changes
+        shell: bash
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- rust .github/workflows/ci-pull-request-checks.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Rust
+        if: steps.changes.outputs.changed == 'true'
+        uses: dtolnay/rust-toolchain@1.93.1
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust builds
+        if: steps.changes.outputs.changed == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust -> target
+            rust/apps -> target
+            rust/auth -> target
+            rust/billing -> target
+            rust/cli -> target
+            rust/enter -> target
+            rust/mcp -> target
+            rust/media -> target
+            rust/operations -> target
+            rust/registry -> target
+            rust/sdk -> target
+            rust/types -> target
+            rust/types/browser -> target
+
+      - name: Check Rust formatting
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          while read -r manifest; do
+            cargo fmt --manifest-path "$manifest" -- --check
+          done < <(find rust -mindepth 2 -maxdepth 3 -name Cargo.toml -not -path '*/target/*' | sort)
+
+      - name: Test Rust crates
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          while read -r manifest; do
+            cargo test --locked --manifest-path "$manifest"
+          done < <(find rust -mindepth 2 -maxdepth 3 -name Cargo.toml -not -path '*/target/*' | sort)
+
+      - name: Test Registry SQLite feature
+        if: steps.changes.outputs.changed == 'true'
+        run: cargo test --locked --features sqlite --manifest-path rust/registry/Cargo.toml
+
+      - name: Clippy Gen gateway
+        if: steps.changes.outputs.changed == 'true'
+        run: cargo clippy --locked --manifest-path rust/gen-gateway/Cargo.toml --all-targets -- -D warnings
+
   # Carries the status-check name required by the main branch ruleset so the
   # jobs above gate merges without a ruleset change.
   gate:
     name: Check formatting and linting
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [weaver, gpu-tunnels, lint, enter, gen, local-dev, media-docs, infra-watch, mcp, website, windows]
+    needs: [weaver, gpu-tunnels, lint, enter, gen, local-dev, media-docs, infra-watch, mcp, website, windows, rust]
     if: always()
 
     steps:

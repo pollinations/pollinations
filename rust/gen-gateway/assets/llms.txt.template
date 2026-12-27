@@ -1,0 +1,46 @@
+# Pollinations
+
+> Generate text, images, audio, video, 3D, and embeddings through the Pollinations API, CLI, or MCP server. Most API calls use a Pollinations key; a first image needs no account.
+
+## First call, no account
+
+- [Free image, no key and no sign-in](https://image.pollinations.ai/prompt/a%20cat%20in%20space?width=768&height=768): The Free API Classic route. One image per 45 seconds per IP, scaled to fit within a 768x768 area while preserving the requested aspect ratio, served by the sana model.
+
+## Start here
+
+- [Full docs in one file](${origin}/llms-full.txt): The API guide, CLI skill, and task recipes in a single request.
+- [Polli CLI task recipes](${origin}/docs/polli-tasks.md): Connect OpenCode or generate an image, with a check for the first result.
+- [Polli CLI agent skill](${origin}/docs/polli-skill.md): Commands, authentication, structured output, and common tasks.
+- [Agent Skills index](${origin}/.well-known/agent-skills/index.json): Install the polli skill with any Agent Skills discovery client.
+- [Direct REST API skill](${origin}/.well-known/agent-skills/pollinations-api/SKILL.md): Call the API with curl or fetch when the CLI cannot be installed.
+- [Pollinations SDK skill](${origin}/.well-known/agent-skills/pollinations-sdk/SKILL.md): Use the official npm SDK from code with an API key.
+- [Pollinations Pay skill](${origin}/.well-known/agent-skills/bring-your-own-pollen/SKILL.md): Let users authorize your app with OAuth PKCE, the fragment flow, or the device flow and spend from their own balance.
+- [API catalog](${origin}/.well-known/api-catalog): RFC 9727 linkset pointing agents at the OpenAPI schema and the plain-text API guide.
+- [API quick start and reference](${origin}/docs/llm.txt): Plain-text API reference and guides.
+- [Interactive API docs](${origin}/docs): Browse endpoints and examples in a browser.
+- [OpenAPI schema](${origin}/openapi.json): Current endpoints and request schemas.
+- [Live model catalog](${origin}/models): Current model IDs and capabilities. Send `Accept: text/markdown` for the same list as one line per model.
+- [MCP server catalog](${origin}/mcp): Agent tools and server URLs.
+- [OAuth protected resource metadata](${origin}/.well-known/oauth-protected-resource): RFC 9728 pointer to the authorization server that issues API keys.
+- [MCP AI Catalog](${origin}/.well-known/ai-catalog.json): SEP-2127 discovery of MCP Server Cards.
+
+## Guides
+
+- [Pollinations Pay](${origin}/docs/llm.txt?section=pollinations-pay): Let users pay from their own balance.
+- [Publish an Agent](${origin}/docs/llm.txt?section=publish-an-agent): Publish a hosted agent.
+- [Publish a Model](${origin}/docs/llm.txt?section=publish-a-model): Connect your model endpoint.
+- [Sandboxes](${origin}/docs/llm.txt?section=sandboxes): Run code in a virtual machine.
+- [Sites](${origin}/docs/llm.txt?section=sites): Host a static site at <name>.pollinations.app.
+- [Coding Harnesses](${origin}/docs/llm.txt?section=coding-harnesses): Connect a coding assistant.
+- [MCP Servers](${origin}/docs/llm.txt?section=mcp): Give agents access to tools.
+- [CLI](${origin}/docs/llm.txt?section=cli): Use Pollinations from a terminal.
+
+## Contribute
+
+- [Quest contributor agent skill](${origin}/.well-known/agent-skills/quest-contributor/SKILL.md): Find a community quest, submit a PR, and claim what you earned in Quest balance.
+
+## Account
+
+- [Create a secret key](${enterOrigin}/keys): Sign in and manage keys.
+- [Buy a prepaid key with USDC (x402)](${origin}/docs/llm.txt?section=x402): No account or sign-in; pay from $0.01 on Base.
+- [Balance](${enterOrigin}/pollen): Check your available balance.

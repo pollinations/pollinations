@@ -1,0 +1,16 @@
+[package]
+name = "pollinations-billing"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Standalone billing and persistence foundation for the Pollinations Rust migration"
+
+[dependencies]
+rust_decimal = { version = "1", features = ["serde-with-str"] }
+serde = { version = "1", features = ["derive"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+tokio = { version = "1", features = ["rt"] }
+uuid = { version = "1", features = ["v4"] }
+
+# Keep this crate independent of the parent Rust workspace and its lockfile.
+[workspace]

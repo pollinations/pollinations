@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Ayna — Private Fitting Room",
+    "url": null,
+    "description": "Preview clothing with Pollinations image editing and compare before and after. Sign in with your own account; eligible models use quest credit.",
+    "language": "en",
+    "category": "image",
+    "platform": "browser-ext",
+    "githubUsername": "30behesht",
+    "githubUserId": "105698379",
+    "repositoryUrl": "https://github.com/30behesht/ayna-fitting-room",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24147",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/4f736f7d-76cd-497c-a5ff-ef607ae90d7f"
+  },
+  {
     "emoji": "🎬",
     "name": "Clip Ledger",
     "url": "https://proplat28.github.io/clip-ledger",

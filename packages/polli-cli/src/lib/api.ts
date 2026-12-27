@@ -7,6 +7,8 @@ export class ApiError extends Error {
         public readonly status: number,
         message: string,
         public readonly body = "",
+        /** Raw Retry-After header when the server sent one (429 responses). */
+        public readonly retryAfter: string | null = null,
     ) {
         super(message);
         this.name = "ApiError";
@@ -92,6 +94,7 @@ const send = async (
                 permissionHint(res.status, text) ??
                 `${res.status} ${res.statusText}: ${text}`,
             text,
+            res.headers?.get?.("retry-after") ?? null,
         );
     }
 

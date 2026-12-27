@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setKeyOverride } from "../lib/config.js";
 import { ExitSignal, setOutputMode } from "../lib/output.js";
-import { mediaCommand } from "./media.js";
+import { mediaCommand, retryAfterMs, shellQuote } from "./media.js";
 
 const item = (overrides: Record<string, unknown> = {}) => ({
     id: "u_abc",
@@ -29,6 +29,7 @@ const generated = item({
 
 describe("media command", () => {
     afterEach(() => {
+        vi.useRealTimers();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
         setKeyOverride(undefined);
@@ -236,5 +237,142 @@ describe("media command", () => {
             ExitSignal,
         );
         expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads Retry-After as seconds or as an HTTP date", () => {
+        expect(retryAfterMs("2")).toBe(2000);
+        expect(retryAfterMs(" 0.5 ")).toBe(500);
+        expect(
+            retryAfterMs(
+                "Sun, 27 Dec 2026 10:00:05 GMT",
+                Date.parse("2026-12-27T10:00:00Z"),
+            ),
+        ).toBe(5000);
+        expect(retryAfterMs("soon")).toBeNull();
+        expect(retryAfterMs(null)).toBeNull();
+        expect(retryAfterMs("")).toBeNull();
+    });
+
+    it("shell-quotes search text for the More items hint", () => {
+        expect(shellQuote("cat")).toBe("cat");
+        expect(shellQuote('say "hi" $HOME')).toBe(`'say "hi" $HOME'`);
+        expect(shellQuote("it's me")).toBe(`'it'\\''s me'`);
+    });
+
+    it("list --all waits for Retry-After on 429 and keeps the pages already loaded", async () => {
+        vi.useFakeTimers();
+        let calls = 0;
+        const { fetch, stdout } = prepare(() => {
+            calls += 1;
+            if (calls === 2) {
+                return Response.json(
+                    { error: "Rate limit" },
+                    { status: 429, headers: { "retry-after": "2" } },
+                );
+            }
+            if (calls === 1) {
+                return Response.json({
+                    items: [item()],
+                    nextCursor: "cur2",
+                    hasMore: true,
+                });
+            }
+            return Response.json({
+                items: [item({ id: "u_def" })],
+                nextCursor: null,
+                hasMore: false,
+            });
+        });
+
+        const promise = parse(["list", "--all"]);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fetch).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(1900);
+        expect(fetch).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(200);
+        await promise;
+
+        expect(fetch).toHaveBeenCalledTimes(3);
+        const out = JSON.parse(stdout.mock.calls.map((c) => c[0]).join(""));
+        expect(out.items.map((i: { id: string }) => i.id)).toEqual([
+            "u_abc",
+            "u_def",
+        ]);
+    });
+
+    it("stops after three retries when 429 never clears", async () => {
+        vi.useFakeTimers();
+        const { fetch } = prepare(() =>
+            Response.json(
+                { error: "Rate limit" },
+                { status: 429, headers: { "retry-after": "1" } },
+            ),
+        );
+
+        const promise = parse(["list"]);
+        const failed = expect(promise).rejects.toThrow(ExitSignal);
+        await vi.advanceTimersByTimeAsync(10_000);
+        await failed;
+        expect(fetch).toHaveBeenCalledTimes(4);
+    });
+
+    it("extend retries after Retry-After when the server answers 429", async () => {
+        vi.useFakeTimers();
+        let posts = 0;
+        const expiresAt = "2027-01-30T00:00:00.000Z";
+        const { fetch, stdout } = prepare((url) => {
+            if (url.endsWith("/extend")) {
+                posts += 1;
+                if (posts === 1) {
+                    return Response.json(
+                        { error: "Rate limit" },
+                        { status: 429, headers: { "retry-after": "1" } },
+                    );
+                }
+                return Response.json({ expiresAt });
+            }
+            return Response.json({
+                items: [item()],
+                nextCursor: null,
+                hasMore: false,
+            });
+        });
+
+        const promise = parse(["extend", "u_abc"]);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fetch).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(1100);
+        await promise;
+
+        expect(fetch).toHaveBeenCalledTimes(3);
+        expect(JSON.parse(stdout.mock.calls.map((c) => c[0]).join(""))).toEqual(
+            { id: "u_abc", expiresAt },
+        );
+    });
+
+    it("quotes the search text in the More items hint", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("human");
+        vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+        const stderr = vi
+            .spyOn(process.stderr, "write")
+            .mockImplementation(() => true);
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () =>
+                Response.json({
+                    items: [item()],
+                    nextCursor: "cur2",
+                    hasMore: true,
+                }),
+            ),
+        );
+
+        await parse(["list", "--search", 'say "hi" $HOME']);
+
+        const text = stderr.mock.calls.map((c) => c[0]).join("");
+        expect(text).toContain(
+            `More items: polli media list --search 'say "hi" $HOME' --cursor cur2`,
+        );
     });
 });

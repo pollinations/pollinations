@@ -31,6 +31,9 @@ interface MediaPage {
 }
 
 const PAGE_SIZE = 25;
+const MAX_RETRIES = 3;
+const DEFAULT_WAIT_MS = 1_000;
+const MAX_WAIT_MS = 60_000;
 const GENERATED_ID = /^[0-9a-f]{64}$/;
 const SOURCES = ["uploaded", "generated"];
 const TYPES = ["image", "video", "audio", "other"];
@@ -50,6 +53,59 @@ function listPath(params: Record<string, string | number | undefined>): string {
     }
     const qs = search.toString();
     return qs ? `/media/mine?${qs}` : "/media/mine";
+}
+
+/** Retry-After is either a number of seconds or an HTTP date. */
+export function retryAfterMs(
+    header: string | null | undefined,
+    now = Date.now(),
+): number | null {
+    const text = header?.trim();
+    if (!text) return null;
+    if (/^\d+(?:\.\d+)?$/.test(text)) {
+        return Math.max(0, Math.round(Number(text) * 1000));
+    }
+    const at = Date.parse(text);
+    return Number.isNaN(at) ? null : Math.max(0, at - now);
+}
+
+/** Wrap a value so a shell runs it as one word, whatever it contains. */
+export function shellQuote(value: string): string {
+    if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(value)) return value;
+    return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+const sleep = (ms: number) =>
+    new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** The media server allows 60 library requests a minute. Wait for Retry-After
+ * on a 429 and continue, so a long `list --all` or `extend` keeps the pages it
+ * already loaded. Gives up after MAX_RETRIES retries. */
+async function mediaRequest<T>(
+    path: string,
+    options: Parameters<typeof media>[1] = {},
+): Promise<T> {
+    for (let attempt = 0; ; attempt += 1) {
+        try {
+            return await media<T>(path, options);
+        } catch (err) {
+            if (
+                !(err instanceof ApiError) ||
+                err.status !== 429 ||
+                attempt >= MAX_RETRIES
+            ) {
+                throw err;
+            }
+            const wait = Math.min(
+                retryAfterMs(err.retryAfter) ?? DEFAULT_WAIT_MS * (attempt + 1),
+                MAX_WAIT_MS,
+            );
+            printInfo(
+                `Media server is busy (60 requests a minute). Waiting ${Math.ceil(wait / 1000)}s, then continuing.`,
+            );
+            await sleep(wait);
+        }
+    }
 }
 
 function printItems(items: MediaItem[]): void {
@@ -76,7 +132,7 @@ async function findItem(
 ): Promise<MediaItem | undefined> {
     let cursor: string | null | undefined;
     for (;;) {
-        const page = await media<MediaPage>(
+        const page = await mediaRequest<MediaPage>(
             listPath({
                 limit: PAGE_SIZE,
                 cursor: cursor ?? undefined,
@@ -122,7 +178,7 @@ const list = new Command("list")
             fail("--all cannot be combined with --cursor");
 
         try {
-            const page = await media<MediaPage>(
+            const page = await mediaRequest<MediaPage>(
                 listPath({
                     limit,
                     cursor: opts.cursor,
@@ -137,7 +193,7 @@ const list = new Command("list")
                 const items = [...page.items];
                 let cursor = page.nextCursor;
                 while (page.hasMore && cursor) {
-                    const next = await media<MediaPage>(
+                    const next = await mediaRequest<MediaPage>(
                         listPath({
                             limit,
                             cursor,
@@ -163,9 +219,11 @@ const list = new Command("list")
                 const args = ["polli media list"];
                 if (opts.source) args.push(`--source ${opts.source}`);
                 if (opts.type) args.push(`--type ${opts.type}`);
-                if (opts.search) args.push(`--search "${opts.search}"`);
+                if (opts.search) {
+                    args.push(`--search ${shellQuote(opts.search)}`);
+                }
                 if (limit !== undefined) args.push(`--limit ${limit}`);
-                args.push(`--cursor ${result.nextCursor}`);
+                args.push(`--cursor ${shellQuote(result.nextCursor)}`);
                 printInfo(`More items: ${args.join(" ")}`);
             }
         } catch (err) {
@@ -195,7 +253,7 @@ const extend = new Command("extend")
                 }
                 storedAt = item.storedAt;
             }
-            const result = await media<{ expiresAt: string }>(
+            const result = await mediaRequest<{ expiresAt: string }>(
                 `/media/${encodeURIComponent(id)}/extend`,
                 { method: "POST", body: { storedAt }, apiKey: key },
             );
@@ -221,7 +279,7 @@ const remove = new Command("delete")
             let result: Record<string, unknown>;
             let deleted = true;
             try {
-                result = await media<Record<string, unknown>>(
+                result = await mediaRequest<Record<string, unknown>>(
                     `/media/${path}`,
                     {
                         method: "DELETE",
@@ -236,7 +294,7 @@ const remove = new Command("delete")
                     err.status === 404 &&
                     GENERATED_ID.test(id)
                 ) {
-                    result = await media<Record<string, unknown>>(
+                    result = await mediaRequest<Record<string, unknown>>(
                         `/media/mine/${path}`,
                         { method: "DELETE", apiKey: key },
                     );

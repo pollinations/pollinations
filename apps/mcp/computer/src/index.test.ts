@@ -8,8 +8,16 @@ import {
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
 } from "../../../../shared/registry/mcp.ts";
+// @ts-expect-error Vite returns the file as text.
+import productionConfig from "../wrangler.jsonc?raw";
 
 const MCP_URL = "https://mcp.internal/";
+
+it("sends production requests over the public internet only", () => {
+    expect(productionConfig).toMatch(
+        /"compatibility_flags": \[[^\]]*"global_fetch_strictly_public"/,
+    );
+});
 
 let lastResponse: Response | undefined;
 

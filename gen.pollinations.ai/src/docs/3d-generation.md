@@ -39,6 +39,12 @@ Content-Type: application/json
 {"model":"sandflow/sand3d-object-v1","effort":"low"}
 ```
 
+### IP3D v1.0 Pro
+
+`inferenceport-ai/ip3d-v1.0-pro` requires a text prompt and accepts up to four optional PNG or JPEG reference image URLs. It returns a textured GLB.
+Set `resolution` to `medium`, `ultra`, `high`; `high` is the default.
+See `/3d/models` for tier prices and the per-reference-image charge.
+
 ### NVIDIA Asset Harvester
 
 `nvidia/asset-harvester` generates 3D Gaussian Splat

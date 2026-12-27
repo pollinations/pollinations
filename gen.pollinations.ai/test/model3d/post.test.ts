@@ -234,6 +234,74 @@ test("POST /3d caches distinct JSON Trellis parameter sets", async () => {
     expect(balance.packBalance).toBeCloseTo(1.41, 10);
 });
 
+test("IP3D v1.0 Pro quotes reference costs and settles the actual provider receipt once", async () => {
+    await mocks.enable("tinybird", "inferenceport");
+    const model = "inferenceport-ai/ip3d-v1.0-pro";
+    const image = [
+        "https://example.com/ref1.png",
+        "https://example.com/ref2.jpg",
+    ];
+    const prompt = `chair-${crypto.randomUUID()}`;
+    const path = `/3d/${prompt}`;
+    const body = JSON.stringify({ model, image });
+    const request = (key: string) => ({
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+        },
+        body,
+    });
+    const tooLow = await createTestApiKey({
+        user: { tierBalance: 10, packBalance: 1.29 },
+    });
+    expect((await fetch3d(path, request(tooLow.key))).status).toBe(402);
+    const questOnly = await createTestApiKey({
+        user: { tierBalance: 10, packBalance: 0 },
+    });
+    expect((await fetch3d(path, request(questOnly.key))).status).toBe(402);
+    expect(mocks.inferenceport.state.bodies).toHaveLength(0);
+
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 10, packBalance: 5 },
+    });
+    reportedInferenceportCost = 1.29 + 0.06;
+    const bindings = withInlineGenerationCoordinator({
+        ...env,
+        INFERENCEPORT_API_KEY: "test-only",
+    });
+    const response = await fetch3d(path, request(key), bindings);
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(response.headers.get("content-type")).toContain("model/gltf-binary");
+    const first = await response.arrayBuffer();
+    const cache = await fetch3d(path, request(key), bindings);
+    expect(cache.headers.get("x-cache")).toBe("HIT");
+    expect(await cache.arrayBuffer()).toEqual(first);
+    expect(mocks.inferenceport.state.bodies).toEqual([
+        {
+            model: "ip3d-v1.0-pro",
+            prompt,
+            image_urls: image,
+            resolution: "high",
+        },
+    ]);
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: model,
+        modelProviderUsed: "inferenceport",
+        tokenCountPromptImage: 2,
+        tokenCountCompletionImage: 1,
+    });
+    expect(billed[0].totalPrice).toBeCloseTo(1.29 + 0.06, 10);
+    expect(billed[0].totalCost).toBeCloseTo(1.29 + 0.06, 10);
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.tierBalance).toBe(10);
+    expect(balance.packBalance).toBeCloseTo(5 - 1.29 - 0.06, 10);
+}, 15000);
+
 test("POST /3d sends JSON image and seed to the existing Rodin provider path", async () => {
     syncModel3dEnvironment({
         ...env,

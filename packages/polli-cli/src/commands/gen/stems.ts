@@ -12,7 +12,8 @@ const VARIATIONS = { 2: "two_stems_v1", 6: "six_stems_v1" } as const;
 // The stems arrive as a ZIP. Read its central directory with zlib instead of
 // adding a zip dependency; entries are either stored (0) or deflated (8).
 function unzip(zip: Buffer): { name: string; data: Buffer }[] {
-    const badZip = () => fail("Stem separation did not return a valid ZIP file");
+    const badZip = () =>
+        fail("Stem separation did not return a valid ZIP file");
     const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
     if (end < 0 || end + 22 > zip.length) return badZip();
     let entry = zip.readUInt32LE(end + 16);

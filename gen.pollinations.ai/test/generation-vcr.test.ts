@@ -2144,6 +2144,18 @@ test.for(
         expect(
             mocks.tinybird.state.events.some((event) => event.isBilledUsage),
         ).toBe(false);
+        mocks.responsesDirect.state.failResponse = "unavailable";
+        const retry = await post({ [field]: 1 }, false);
+        expect(retry.status, retry.text.slice(0, 200)).toBe(200);
+        const deployment = model.slice("openai/".length);
+        expect(
+            requests.map(({ body }) => [body.model, body.max_output_tokens]),
+        ).toEqual([
+            [deployment, 16],
+            [`global.openai.${deployment}`, 16],
+        ]);
+        mocks.responsesDirect.state.failResponse = false;
+
         for (const [limit, stream, expected] of [
             [1, false, 16],
             [15, true, 16],
@@ -2165,7 +2177,8 @@ test.for(
         }
         expect((await post({}, false)).status).toBe(200);
         expect(requests.at(-1)?.body.max_output_tokens).toBeUndefined();
-        expect(requests).toHaveLength(field === "max_tokens" ? 6 : 5);
+        expect(requests).toHaveLength(field === "max_tokens" ? 8 : 7);
+
         expect(
             await env.DB.prepare("SELECT id FROM wallet_hold WHERE user_id = ?")
                 .bind(userId)

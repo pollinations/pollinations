@@ -235,25 +235,32 @@ export async function callDirectResponses(
     fetcher: typeof fetch = fetch,
     inlineFileBytes?: number,
 ): Promise<{ response: Response; requestUrl: URL; requestId?: string }> {
-    const minimum = target.outputTokenFloor ?? target.minOutputTokens;
+    const floor = target.outputTokenFloor;
     const limit = request.max_output_tokens;
-    if (minimum !== undefined && limit != null && limit < minimum) {
-        if (
-            !target.outputTokenFloor ||
-            !Number.isInteger(limit) ||
-            limit <= 0
-        ) {
-            throw new UpstreamError(400, {
-                message: `This route requires an output token limit of at least ${minimum}`,
-                errorCode: "output_token_limit_exceeded",
-            });
-        }
+    if (
+        floor !== undefined &&
+        limit != null &&
+        Number.isInteger(limit) &&
+        limit > 0 &&
+        limit < floor
+    ) {
         console.info("Raised output token limit", {
             model: target.model,
             limit,
-            minimum,
+            minimum: floor,
         });
-        request = { ...request, max_output_tokens: minimum };
+        request = { ...request, max_output_tokens: floor };
+    }
+    const minimum = target.minOutputTokens ?? floor;
+    if (
+        minimum !== undefined &&
+        request.max_output_tokens != null &&
+        request.max_output_tokens < minimum
+    ) {
+        throw new UpstreamError(400, {
+            message: `This route requires an output token limit of at least ${minimum}`,
+            errorCode: "output_token_limit_exceeded",
+        });
     }
     if (target.streamUpstream && !request.stream) {
         const result = await callDirectResponses(

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Clip Ledger",
+    "url": "https://proplat28.github.io/clip-ledger",
+    "description": "Transcribe a short recording with Pollinations, select a claim and compare it with live Exa search evidence and linked sources.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "web",
+    "githubUsername": "ProPlat28",
+    "githubUserId": "318176718",
+    "repositoryUrl": "https://github.com/ProPlat28/clip-ledger",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24184",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/68ef737c-fd8b-409b-95e2-2ebdc314dbc5"
+  },
+  {
     "emoji": "🎮",
     "name": "My AI Boss",
     "url": "https://craftspeclabs.github.io/my-ai-boss",

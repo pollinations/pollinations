@@ -21,7 +21,7 @@ import {
     TrendUpIcon,
 } from "@pollinations/ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { type KeyboardEvent, useMemo, useState } from "react";
+import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import {
     appIdentity,
     compareAppUsage,
@@ -141,6 +141,13 @@ function AppSearchInput({
     const [draft, setDraft] = useState<AppFilterDraft>();
     const [pendingRemoval, setPendingRemoval] = useState<string>();
     const [open, setOpen] = useState(false);
+    const comboboxRef = useRef<HTMLDivElement>(null);
+
+    const focusSearch = () => {
+        comboboxRef.current
+            ?.querySelector<HTMLInputElement>("input[data-app-search-input]")
+            ?.focus();
+    };
 
     const visibleSearch = draft?.value ?? query;
     const availablePlatforms = APP_PLATFORMS.filter(
@@ -235,12 +242,14 @@ function AppSearchInput({
         setPendingRemoval(undefined);
         setDraft({ key: "platform", value: "", editingPlatform: value });
         setOpen(true);
+        focusSearch();
     };
 
     const editPollenPay = () => {
         setPendingRemoval(undefined);
         setDraft({ key: "pollinations-pay", value: "" });
         setOpen(true);
+        focusSearch();
     };
 
     const removeFilter = (id: string) => {
@@ -254,6 +263,11 @@ function AppSearchInput({
         }
     };
 
+    const editedFilter = draft?.editingPlatform
+        ? `platform:${draft.editingPlatform}`
+        : draft?.key === "pollinations-pay" && pollenPay !== undefined
+          ? "pollinations-pay"
+          : undefined;
     const visiblePlatforms = platforms.filter(
         (platform) => platform !== draft?.editingPlatform,
     );
@@ -291,9 +305,10 @@ function AppSearchInput({
         }
     };
 
-    return (
+    const combobox = (
         <EditableCombobox
             search
+            data-app-search-input=""
             value={visibleSearch}
             options={options}
             onChange={handleChange}
@@ -301,8 +316,13 @@ function AppSearchInput({
             onOpenChange={setOpen}
             onClick={() => setPendingRemoval(undefined)}
             onKeyDown={handleKeyDown}
-            onBlur={() => {
-                if (draft) resetDraft();
+            onBlur={(event) => {
+                if (
+                    draft &&
+                    !event.relatedTarget?.hasAttribute("data-app-filter-remove")
+                ) {
+                    resetDraft();
+                }
             }}
             placeholder={
                 draft
@@ -346,11 +366,39 @@ function AppSearchInput({
                                 </span>
                             </div>
                         )}
+                        {draft && editedFilter && (
+                            <Button
+                                type="button"
+                                intent="neutral"
+                                size="sm"
+                                data-app-filter-remove=""
+                                aria-label={`Remove filter: ${APP_FILTER_LABELS[draft.key]}`}
+                                onMouseDown={(event) => event.preventDefault()}
+                                onBlur={(event) => {
+                                    if (
+                                        !event.relatedTarget?.hasAttribute(
+                                            "data-app-search-input",
+                                        )
+                                    ) {
+                                        resetDraft();
+                                    }
+                                }}
+                                onClick={() => {
+                                    removeFilter(editedFilter);
+                                    resetDraft();
+                                    focusSearch();
+                                }}
+                            >
+                                Remove filter
+                            </Button>
+                        )}
                     </>
                 )
             }
         />
     );
+
+    return <div ref={comboboxRef}>{combobox}</div>;
 }
 
 function AppsPage() {

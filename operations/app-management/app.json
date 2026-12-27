@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Fact Rewind",
+    "url": "https://rekty.github.io/fact-rewind",
+    "description": "Check the claims in any video, podcast clip or transcript. Fact Rewind pins each verdict — with real sources — to the moment it was said. Untick claims you don't need. Quest credit works.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/fact-rewind",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24082",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/4a9952da-5c25-4721-bc03-2a86ec6c743f"
+  },
+  {
     "emoji": "🎮",
     "name": "Smallweather — your rule, their town",
     "url": "https://hellway803-creator.github.io/polli-rule-town",

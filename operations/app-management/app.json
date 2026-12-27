@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Aletheia — a tutor that only asks",
+    "url": "https://mhmdrizzzki.github.io/polli-socratic-tutor",
+    "description": "A Socratic tutor that replies with one question at a time. Pollinations text models power each question; the default path uses the free endpoint.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "mhmdrizzzki",
+    "githubUserId": "82577674",
+    "repositoryUrl": "https://github.com/mhmdrizzzki/polli-socratic-tutor",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24198",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/089ef868-86d4-4b19-b3b9-90c8b1ca7d0e"
+  },
+  {
     "emoji": "🎮",
     "name": "Boss AI",
     "url": "https://baimoyan2005.github.io/boss-ai",

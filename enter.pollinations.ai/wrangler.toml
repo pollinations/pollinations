@@ -478,6 +478,8 @@ CODE_AGENT_DISPATCH_NAMESPACE = "pollinations-code-agents-production"
 SITES_DISPATCH_NAMESPACE = "pollinations-hosting-test"
 SITES_HOST_SUFFIX = ".pollinations.app"
 SITES_UNLIMITED_USER_ID = "test-unlimited-sites-user"
+SITES_ANALYTICS_API_TOKEN = "test-analytics-token-not-a-secret"
+SITES_ANALYTICS_ZONE_ID = "test-sites-zone"
 CODE_AGENT_DEPLOY_API_TOKEN = "test-deploy-token-not-a-secret"
 STRIPE_AUTO_TOP_UP_PMC_ID = "pmc_1TUpob6O03AauPe8EgmA4mvg"
 # Single broad checkout PMC; Stripe filters methods by buyer currency/country.

@@ -71,11 +71,30 @@ function compactPeriod(period) {
     };
 }
 
-async function forecastPeriods(url) {
-    const forecast = await nws(url);
+function nwsForecastUrl(address) {
+    let url;
+    try {
+        url = new URL(address);
+    } catch {
+        url = null;
+    }
+    if (url?.origin !== "https://api.weather.gov")
+        throw new Error(
+            "The NWS returned a forecast address outside https://api.weather.gov/.",
+        );
+    return url.href;
+}
+
+async function forecastPeriods(address) {
+    const forecast = await nws(nwsForecastUrl(address));
     if (!forecast)
         throw new Error("The NWS forecast is not available for this point.");
-    return forecast.properties?.periods ?? [];
+    const periods = forecast.properties?.periods;
+    if (!Array.isArray(periods) || periods.length === 0)
+        throw new Error(
+            "The NWS forecast response did not include any forecast periods.",
+        );
+    return periods;
 }
 
 /** The fields that fit in a list entry. Long prose stays in weather_alert. */

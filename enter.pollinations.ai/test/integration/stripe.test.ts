@@ -2390,6 +2390,93 @@ test("POST /api/stripe/auto-top-up/trigger skips during claim window", async ({
     ).toBe(false);
 });
 
+async function seedExpiredClaim(stripe: MockStripeState, amountUsd: number) {
+    const userId = await getSeededUserId();
+    const customer = mockCustomer("cus_auto_top_up_stale_claim");
+    customer.invoice_settings.default_payment_method = "pm_card";
+    stripe.customers.push(customer);
+    stripe.paymentMethods.push(mockCardPaymentMethod("pm_card", customer.id));
+
+    await drizzle(env.DB)
+        .update(userTable)
+        .set({
+            packBalance: 1,
+            stripeCustomerId: customer.id,
+            autoTopUpEnabled: true,
+            autoTopUpAmountUsd: amountUsd,
+        })
+        .where(eq(userTable.id, userId));
+
+    const staleAt = Date.now() - 6 * 60 * 1000;
+    await insertAutoTopUpAttempt({
+        id: "attempt_stale_claim",
+        userId,
+        invoiceId: null,
+        status: "claimed",
+        createdAt: staleAt,
+        updatedAt: staleAt,
+    });
+
+    return userId;
+}
+
+function triggerAutoTopUp(userId: string) {
+    return SELF.fetch(`${base}/auto-top-up/trigger`, {
+        method: "POST",
+        headers: {
+            "Authorization": `Bearer ${env.PLN_ENTER_TOKEN}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ userId, environment: env.ENVIRONMENT }),
+    });
+}
+
+test.for([
+    { previous: 100, current: 5 },
+    { previous: 5, current: 100 },
+])(
+    "POST /api/stripe/auto-top-up/trigger skips a pack changed from $previous to $current before the claim",
+    async ({ previous, current }, { sessionToken, mocks }) => {
+        void sessionToken;
+        await mocks.enable("stripe", "tinybird");
+        const userId = await seedExpiredClaim(mocks.stripe.state, previous);
+
+        // Simulate a settings save after the pack read but before the next claim.
+        await env.DB.prepare(
+            `CREATE TRIGGER change_pack_during_cleanup
+             AFTER DELETE ON stripe_auto_top_up_attempt
+             WHEN OLD.id = 'attempt_stale_claim'
+             BEGIN
+                 UPDATE user SET auto_top_up_amount_usd = ${current} WHERE id = OLD.user_id;
+             END`,
+        ).run();
+        try {
+            const response = await triggerAutoTopUp(userId);
+            expect(response.status).toBe(200);
+            const saved = await env.DB.prepare(
+                "SELECT auto_top_up_amount_usd FROM user WHERE id = ?",
+            )
+                .bind(userId)
+                .first("auto_top_up_amount_usd");
+            expect(saved).toBe(current);
+            const attempt = await env.DB.prepare(
+                "SELECT amount_usd FROM stripe_auto_top_up_attempt WHERE user_id = ?",
+            )
+                .bind(userId)
+                .first();
+            expect(attempt).toBeNull();
+            await expect(response.json()).resolves.toMatchObject({
+                status: "skipped",
+            });
+            expect(mocks.stripe.state.requests).toHaveLength(0);
+        } finally {
+            await env.DB.prepare(
+                "DROP TRIGGER change_pack_during_cleanup",
+            ).run();
+        }
+    },
+);
+
 test("POST /api/stripe/auto-top-up/trigger expires stale claimed attempts", async ({
     sessionToken,
     mocks,
@@ -2397,50 +2484,8 @@ test("POST /api/stripe/auto-top-up/trigger expires stale claimed attempts", asyn
     void sessionToken;
     await mocks.enable("stripe", "tinybird");
 
-    const db = drizzle(env.DB);
-    const [user] = await db
-        .select({ id: userTable.id })
-        .from(userTable)
-        .limit(1);
-
-    expect(user).toBeTruthy();
-    if (!user) throw new Error("Expected seeded test user");
-
-    const customer = mockCustomer("cus_auto_top_up_stale_claim");
-    customer.invoice_settings.default_payment_method = "pm_card";
-    mocks.stripe.state.customers.push(customer);
-    mocks.stripe.state.paymentMethods.push(
-        mockCardPaymentMethod("pm_card", customer.id),
-    );
-
-    await db
-        .update(userTable)
-        .set({
-            packBalance: 1,
-            stripeCustomerId: customer.id,
-            autoTopUpEnabled: true,
-            autoTopUpAmountUsd: 10,
-        })
-        .where(eq(userTable.id, user.id));
-
-    const staleAt = Date.now() - 6 * 60 * 1000;
-    await insertAutoTopUpAttempt({
-        id: "attempt_stale_claim",
-        userId: user.id,
-        invoiceId: null,
-        status: "claimed",
-        createdAt: staleAt,
-        updatedAt: staleAt,
-    });
-
-    const response = await SELF.fetch(`${base}/auto-top-up/trigger`, {
-        method: "POST",
-        headers: {
-            "Authorization": `Bearer ${env.PLN_ENTER_TOKEN}`,
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ userId: user.id, environment: env.ENVIRONMENT }),
-    });
+    const userId = await seedExpiredClaim(mocks.stripe.state, 10);
+    const response = await triggerAutoTopUp(userId);
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({

@@ -3139,6 +3139,24 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000055,
     },
   },
+  "inferenceport-ai/ip3d-v1.0": {
+    "cost": {
+      "completionImageTokens": 0.49,
+      "promptImageTokens": 0.03,
+    },
+    "costVariants": {
+      "high": {
+        "completionImageTokens": 0.59,
+      },
+      "low": {
+        "completionImageTokens": 0.45,
+      },
+    },
+    "price": {
+      "completionImageTokens": 0.49,
+      "promptImageTokens": 0.03,
+    },
+  },
   "inferenceport-ai/lightning-image-turbo": {
     "cost": {
       "completionImageTokens": 0.02,

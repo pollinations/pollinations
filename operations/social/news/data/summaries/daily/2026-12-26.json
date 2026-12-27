@@ -1,0 +1,227 @@
+{
+  "date": "2026-12-26",
+  "period_start": "2026-12-26",
+  "period_end": "2026-12-26",
+  "title": "Qwen speech adds two ways to clone a voice",
+  "summary": "Two new model families, larger eligible Responses uploads, and 17 community apps made for a crowded garden.\n\nAdded paid-credit-only Qwen-Audio 3.1 TTS Flash and Plus. Both support preset voices, style instructions, and voice cloning from a recording of up to 10 MB, with mp3, opus, wav, and pcm output. Voice cloning requires the speaker's permission.\n\nThe community-added `moonshotai/kimi-k3.2-flash` accepts text and images, supports tools and always-on reasoning, and has a 1,048,576-token context window. It is available to paid-balance users.\n\nSeventeen apps joined the catalog across games, learning, chat, and images. They range from embedding-based word games and rule-making town simulations to AI pupils, decision councils, fact-checking, and stroke-by-stroke painting.",
+  "pr_count": 24,
+  "prs": [
+    {
+      "number": 24068,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24244,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24262,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24263,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24264,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24265,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24266,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24267,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24268,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24270,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24271,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24272,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24273,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24274,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24275,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24276,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24277,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24278,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24279,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24307,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24314,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24316,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24318,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24322,
+      "date": "2026-12-26"
+    }
+  ],
+  "generated_at": "2026-12-27T06:07:08.914790+00:00",
+  "daily": [
+    {
+      "emoji": "🎵",
+      "title": "Qwen TTS Flash",
+      "text": "Generate speech with `qwen/qwen-audio-3.1-tts-flash` using preset voices, style `instructions`, or `reference_audio` for voice cloning. Cloning requires the speaker's permission and a recording no larger than 10 MB; the model requires paid credit. [Browse Qwen TTS Flash](https://enter.pollinations.ai/models?q=qwen/qwen-audio-3.1-tts-flash).",
+      "prs": [
+        24068
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Qwen TTS Plus",
+      "text": "Generate speech with `qwen/qwen-audio-3.1-tts-plus` using preset voices, style `instructions`, or `reference_audio` for voice cloning. Cloning requires the speaker's permission and a recording no larger than 10 MB; the model requires paid credit. [Browse Qwen TTS Plus](https://enter.pollinations.ai/models?q=qwen/qwen-audio-3.1-tts-plus).",
+      "prs": [
+        24068
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Kimi K3.2 Flash",
+      "text": "Try `moonshotai/kimi-k3.2-flash` with text and image input, tools, always-on reasoning, and a 1,048,576-token context window. It requires a paid balance; reasoning effort `none` and `minimal` are treated as `low`. [Browse Kimi K3.2 Flash](https://enter.pollinations.ai/models?q=moonshotai/kimi-k3.2-flash).",
+      "prs": [
+        24244
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🚀",
+      "title": "Larger Responses media requests",
+      "text": "Authenticated `/v1/responses` requests with Content-Length can contain up to 100 MiB of JSON when supported inline images, video, or PDFs can be moved to temporary media links. Those links are unlisted but readable by anyone with the URL, with deletion scheduled after about two days. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        24316,
+        24318
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🎯",
+      "title": "Video tokens in usage",
+      "text": "Check `input_video_tokens` in account and key usage JSON, detailed account CSV, the SDK, and the CLI. Older records and missing counts report zero. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        24316
+      ],
+      "kind": "api"
+    }
+  ],
+  "changelog": [
+    {
+      "pr_number": 24314,
+      "url": "https://github.com/pollinations/pollinations/pull/24314",
+      "merged_at": "2026-12-26T12:05:58Z",
+      "api_changes": [
+        {
+          "id": "pr-24314:PATCH /account/agents/{id}",
+          "endpoint": "PATCH /account/agents/{id}",
+          "summary": "Update Agent",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "body:visibility",
+              "before": {
+                "type": "\"private\"|\"public\"",
+                "required": false
+              },
+              "after": {
+                "type": "\"private\"|\"unlisted\"|\"public\"",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        },
+        {
+          "id": "pr-24314:POST /account/my-models/endpoint-agents",
+          "endpoint": "POST /account/my-models/endpoint-agents",
+          "summary": "Create Endpoint Agent",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "body:visibility",
+              "before": {
+                "type": "\"private\"|\"public\"",
+                "required": false
+              },
+              "after": {
+                "type": "\"private\"|\"unlisted\"|\"public\"",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        },
+        {
+          "id": "pr-24314:POST /account/my-models/{id}/update",
+          "endpoint": "POST /account/my-models/{id}/update",
+          "summary": "Update My Model",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "body:visibility",
+              "before": {
+                "type": "\"private\"|\"public\"",
+                "required": false
+              },
+              "after": {
+                "type": "\"private\"|\"unlisted\"|\"public\"",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

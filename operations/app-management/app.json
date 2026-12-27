@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "Proof Petal",
+    "url": "https://proplat28.github.io/proof-petal",
+    "description": "A Socratic notebook that uses Pollinations to turn each step of your reasoning into one focused question.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "ProPlat28",
+    "githubUserId": "318176718",
+    "repositoryUrl": "https://github.com/ProPlat28/proof-petal",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24183",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/ad33123f-bce9-4964-a9f2-34de2b13be63"
+  },
+  {
+    "emoji": "📚",
     "name": "Never Seen One",
     "url": "https://patbing.github.io/never-seen-one",
     "description": "Teach Bram to draw a thing without saying its name. He keeps a notebook, draws from that alone, then a model that knows neither tries to name it. Runs on Pollinations models; quest credit works.",

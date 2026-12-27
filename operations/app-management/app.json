@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Boss AI",
+    "url": "https://baimoyan2005.github.io/boss-ai",
+    "description": "A browser game where an AI boss hands you five absurd office memos and grades every reply 0-100. Text models via Pollinations; players pay from their own balance, quest credit works.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "baimoyan2005",
+    "githubUserId": "286565108",
+    "repositoryUrl": "https://github.com/baimoyan2005/boss-ai",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-25",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24222",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/a73e5d46-62f1-4d01-8f04-2256ef3d7f6f"
+  },
+  {
+    "emoji": "🎮",
     "name": "Bellbuoy Bay",
     "url": "https://proplat28.github.io/bellbuoy-bay",
     "description": "Write laws for a tiny fishing port. Pollinations simulates three residents, their trade-offs and the consequences of each tide.",

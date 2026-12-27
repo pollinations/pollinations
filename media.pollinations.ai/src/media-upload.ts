@@ -9,6 +9,7 @@ import {
     DEFAULT_R2_TTL_REFRESH_AGE_MS,
     matchR2UploadTime,
     putGenerationResult,
+    R2_LIFECYCLE_TTL_MS,
 } from "@shared/r2-storage.ts";
 import { storedInputId } from "@shared/stored-input.ts";
 import {
@@ -42,6 +43,12 @@ export function mediaUrl(
     origin = "https://media.pollinations.ai",
 ): string {
     return `${origin}/${id}`;
+}
+
+export function expiresAtFrom(storedAt: Date | string | number): string {
+    return new Date(
+        new Date(storedAt).getTime() + R2_LIFECYCLE_TTL_MS,
+    ).toISOString();
 }
 
 type MediaStorageEnv = {
@@ -128,6 +135,7 @@ export type UnlistedMediaUploadResult = {
     url: string;
     contentType: string;
     size: number;
+    expiresAt: string;
 };
 
 const FILENAME_EXT_PARAM = /(?:^|;)\s*filename\*\s*=\s*UTF-8''([^;\s]+)/i;
@@ -179,12 +187,14 @@ export async function uploadUnlistedMedia(
     }
     const id = input.id ?? newId;
     const contentType = input.contentType || "application/octet-stream";
-    if (input.id && (await env.MEDIA_BUCKET.head(id))) {
+    const existing = input.id ? await env.MEDIA_BUCKET.head(id) : null;
+    if (existing) {
         return {
             id,
             url: mediaUrl(id, env.MEDIA_ORIGIN),
             contentType,
             size: input.size,
+            expiresAt: expiresAtFrom(existing.uploaded),
         };
     }
     const upload = new FixedLengthStream(input.size);
@@ -218,6 +228,7 @@ export async function uploadUnlistedMedia(
         url: mediaUrl(id, env.MEDIA_ORIGIN),
         contentType,
         size: input.size,
+        expiresAt: expiresAtFrom(storedAt),
     };
 }
 

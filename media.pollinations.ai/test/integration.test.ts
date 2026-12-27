@@ -77,6 +77,7 @@ interface UploadResponse {
     url: string;
     contentType: string;
     size: number;
+    expiresAt: string;
     tags?: string[];
 }
 
@@ -610,6 +611,10 @@ describe("media.pollinations.ai", () => {
         );
 
         expect(upload.url).toBe(`https://media.pollinations.ai/${upload.id}`);
+        const lifetime = new Date(upload.expiresAt).getTime() - Date.now();
+        expect(Math.abs(lifetime - 30 * 24 * 60 * 60 * 1000)).toBeLessThan(
+            60_000,
+        );
         const object = bucket.getObject(upload.id);
         expect(object?.body).toEqual(TINY_PNG);
         expect(object?.httpMetadata?.contentType).toBe("image/png");
@@ -796,6 +801,16 @@ describe("media.pollinations.ai", () => {
         );
         const dup = (await dupRes.json()) as UploadResponse;
         expect(dup.id).not.toBe(upload.id);
+    });
+
+    it("returns the expiry of an upload", async () => {
+        const { status, body } = await uploadViaForm(VALID_KEY);
+        expect(status).toBe(200);
+        const lifetime =
+            new Date((body as UploadResponse).expiresAt).getTime() - Date.now();
+        expect(Math.abs(lifetime - 30 * 24 * 60 * 60 * 1000)).toBeLessThan(
+            60_000,
+        );
     });
 
     it("serves a single byte range and rejects a range past the end", async () => {

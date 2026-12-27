@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "Take It Apart — a toaster, piece by piece",
+    "url": "https://measurerain-hash.github.io/polli-take-apart",
+    "description": "Open an everyday toaster into an exploded view, click any part, and read a conservative factual explanation.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "measurerain-hash",
+    "githubUserId": "356748801",
+    "repositoryUrl": "https://github.com/measurerain-hash/polli-take-apart",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24201",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/787cae6b-93d3-4fee-8a5c-ee50abbe69f4"
+  },
+  {
+    "emoji": "📚",
     "name": "Pip the Pupil",
     "url": "https://dipanusantara2077.github.io/pip-the-pupil",
     "description": "Teach a curious AI pupil something you know, watch it try, coach it, and get its report card. Pollinations chat on your own quest credit.",

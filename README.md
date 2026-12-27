@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Take It Apart — a toaster, piece by piece](https://measurerain-hash.github.io/polli-take-apart) | Open an everyday toaster into an exploded view, click any part, and read a conservative factual explanation. | [@measurerain-hash](https://github.com/measurerain-hash) |
 | [📚 Pip the Pupil](https://dipanusantara2077.github.io/pip-the-pupil) | Teach a curious AI pupil something you know, watch it try, coach it, and get its report card. Pollinations chat on your own quest credit. | [@dipanusantara2077](https://github.com/dipanusantara2077) |
 | [🎮 SketchCourt](https://armin-git.github.io/sketch-court) | Speed-doodle party game where an AI jury critiques your sketch, scores it 0–100, and explains why. Uses Pollinations Pay and vision models; runs on quest credit (~$0.0002 per verdict). | [@armin-git](https://github.com/armin-git) |
 | [🎮 VectorDrift](https://armin-git.github.io/vector-drift) | Browser word game with vector math puzzles, hot/cold drift hunt, and a sandbox lab powered by Pollinations embeddings. Sign in with Pollinations Pay; runs on quest credit ( $0.0002 per puzzle). | [@armin-git](https://github.com/armin-git) |
@@ -31,7 +32,6 @@
 | [💬 Zaviye — A Council of Perspectives](https://30behesht.github.io/zaviye-council) | A bilingual decision council explores three perspectives, maps tensions and suggests a reversible next step using Pollinations and your own credits. | [@30behesht](https://github.com/30behesht) |
 | [🖼️ Brushstroke — watch a model paint](https://mhmdrizki803-boop.github.io/polli-brushstroke) | Enter a prompt; a Pollinations image appears and is uncovered in brush-like dabs. Drag to take over the brush. | [@mhmdrizki803-boop](https://github.com/mhmdrizki803-boop) |
 | [🖼️ Ayna — Private Fitting Room](https://github.com/30behesht/ayna-fitting-room) | Preview clothing with Pollinations image editing and compare before and after. Sign in with your own account; eligible models use quest credit. | [@30behesht](https://github.com/30behesht) |
-| [🎬 Clip Ledger](https://proplat28.github.io/clip-ledger) | Transcribe a short recording with Pollinations, select a claim and compare it with live Exa search evidence and linked sources. | [@ProPlat28](https://github.com/ProPlat28) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

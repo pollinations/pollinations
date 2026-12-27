@@ -1,0 +1,903 @@
+{
+  "date": "2026-12-27",
+  "period_start": "2026-12-20",
+  "period_end": "2026-12-26",
+  "title": "Safety checks got their own API and model category",
+  "summary": "More models and community apps arrived, while safety checks, media handling, and the tools around them became easier to use.\n\nThe new OpenAI-compatible `/v1/moderations` endpoint checks text with `qwen-safety` by default or `amazon/bedrock-guardrails`. Both require paid credit. Safety models also moved into their own catalog category, with check prices shown in model and agent forms. Keys can allow Safety without allowing other Text models, and the docs now distinguish moderation scoring from `safe` checks before generation.\n\nClaude Opus 5.6, Claude Sonnet 5.6, Gemini Helium, Kimi K3.2 Flash, Riverflow 2.7 Pro, and Seedance 2.6 Flash joined the catalog. Qwen-Audio 3.1 TTS Flash and Plus added preset voices, style instructions, and voice cloning with the speaker's permission. Decider moved to V1.3, and Classic text kept its `openai-fast` name while switching to Nemotron 3.5 Lightning.\n\nHappyWan Prime's maximum video length rose from 30 to 45 seconds; Standard remains at 15. Nano Banana 3 gained transparent PNG output, and FLUX 3.1 Image can preserve a reference image's aspect ratio in adaptive edits. The CLI added GIF timing and format controls, audio negative prompts and sampling steps, and `--safe` for video and 3D generation.\n\nGPT-6.3 Astra's image limit rose from 10 to 50. When a resent `/v1/responses` conversation reaches a model's image limit, older images can be omitted instead of making a later request fail; a new turn over the limit still returns HTTP 400. Eligible authenticated Responses requests with Content-Length can carry up to 100 MiB of JSON when supported inline media can be moved to temporary links. Long Replicate predictions can also resume polling past the former 15-minute limit.",
+  "pr_count": 223,
+  "prs": [
+    {
+      "number": 22419,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22507,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22758,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22770,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22783,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22799,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22825,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22826,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22848,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23265,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23299,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23300,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23301,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23305,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23349,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23399,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23406,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23448,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23515,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23519,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23520,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23547,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23549,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23579,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23581,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23609,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23620,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23622,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23629,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23639,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23656,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23662,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23664,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23669,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23675,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23676,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23677,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23678,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23682,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23684,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23685,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23686,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23690,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23692,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23693,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23704,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23705,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23706,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23707,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23708,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23711,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23712,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23714,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23718,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23720,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23721,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23722,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23723,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23724,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23725,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23727,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23732,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23733,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23741,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23742,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23745,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23748,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23751,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23752,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23753,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23759,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23763,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23765,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23778,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23779,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23781,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23783,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23785,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23796,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 21855,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23205,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23206,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23207,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23308,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23322,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23573,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23636,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23730,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23812,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23817,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23820,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23831,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23832,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23834,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23835,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23840,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23845,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23848,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23859,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23860,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23864,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23872,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23881,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23894,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23895,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 21838,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 22002,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23247,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23249,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23702,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23746,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23815,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23873,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23904,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23912,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23914,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23916,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23917,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23924,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23932,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23935,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23944,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23946,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23949,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23951,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23952,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23954,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23956,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23959,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23960,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23963,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23965,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23982,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23983,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23985,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 24005,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 24006,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 21914,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 21919,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 23106,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 23252,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 23564,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 23642,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 23761,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 23773,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24013,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24015,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24026,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24029,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24050,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24055,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24058,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24060,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24063,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24070,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24076,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24102,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24108,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24113,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24117,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24120,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24124,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24125,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24127,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24136,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24137,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24138,
+      "date": "2026-12-23"
+    },
+    {
+      "number": 24128,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24142,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24143,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24146,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24157,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24169,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24170,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24171,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24172,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24173,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24174,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24176,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24177,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24181,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 24192,
+      "date": "2026-12-24"
+    },
+    {
+      "number": 23108,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 23284,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24000,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24053,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24054,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24057,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24114,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24197,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24203,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24211,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24215,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24245,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24249,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24257,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24258,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24260,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24261,
+      "date": "2026-12-25"
+    },
+    {
+      "number": 24068,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24244,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24262,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24263,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24264,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24265,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24266,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24267,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24268,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24270,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24271,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24272,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24273,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24274,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24275,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24276,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24277,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24278,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24279,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24307,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24314,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24316,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24318,
+      "date": "2026-12-26"
+    },
+    {
+      "number": 24322,
+      "date": "2026-12-26"
+    }
+  ],
+  "generated_at": "2026-12-27T06:07:58.359964+00:00"
+}

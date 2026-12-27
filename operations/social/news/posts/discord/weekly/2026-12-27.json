@@ -1,0 +1,14 @@
+{
+  "platform": "discord",
+  "scope": "weekly",
+  "date": "2026-12-27",
+  "period_start": "2026-12-20",
+  "period_end": "2026-12-26",
+  "generated_at": "2026-12-27T06:07:58.359964+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/0c98ef73ada9665e54af2fc4d81cd77ed015000319d4d39b22b31d632844662d"
+    }
+  ],
+  "text": "## Weekly Update - 2026-12-27\nHey <@&1424461167883194418>, here’s what changed this week.\n\n🛡️ **Safety**\n- Added OpenAI-compatible `/v1/moderations` for text. It defaults to `qwen-safety`, with `amazon/bedrock-guardrails` as another option. Both require paid credit. Safety has its own catalog category and key permission, separate from Text. The docs also distinguish moderation scoring from `safe` checks before generation.\n\n🧠 **Models**\n- Added Claude Opus 5.6, Claude Sonnet 5.6, Gemini Helium, Kimi K3.2 Flash, Riverflow 2.7 Pro, and Seedance 2.6 Flash. Qwen-Audio 3.1 TTS Flash and Plus add preset voices, style instructions, and voice cloning with the speaker’s permission.\n- Decider moved to V1.3. Classic text still uses `openai-fast`, now backed by Nemotron 3.5 Lightning.\n\n🎞️ **Media and longer requests**\n- HappyWan Prime goes up to 45 seconds (Standard stays at 15). Nano Banana 3 can output transparent PNGs. FLUX 3.1 Image can preserve a reference image’s aspect ratio in adaptive edits.\n- CLI controls now include GIF timing and format, audio negative prompts and sampling steps, and `--safe` for video and 3D.\n- GPT-6.3 Astra’s image limit rose from 10 to 50. Resent `/v1/responses` threads can omit older images at the limit; a new turn over it still gets HTTP 400. Eligible authenticated requests with Content-Length can carry up to 100 MiB of JSON when supported inline media can move to temporary links. Long Replicate predictions can poll past 15 minutes.\n\n🌱 **Community and tools**\n- 40 apps joined the catalog. Unlisted community models and agents can be shared by `community/owner/name` ID. Anyone with the ID can call them, so keep confidential prompts and metered upstreams elsewhere.\n- Enter and Apps search improved. Repo MCP links matches to exact lines; Polli can use Discord reply context and supported image attachments. The CLI’s Crumb adapter is back for Crumb 1.8.0+, and usage reports include `input_video_tokens`.\n\nCode and changes: https://github.com/pollinations/pollinations"
+}

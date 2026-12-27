@@ -1,0 +1,23 @@
+{
+  "platform": "instagram",
+  "scope": "weekly",
+  "date": "2026-12-27",
+  "period_start": "2026-12-20",
+  "period_end": "2026-12-26",
+  "generated_at": "2026-12-27T06:07:58.359964+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/d80a3a1cfc52a781c0071381a3fee5dacf41f42a7f1d78947f46434fca35148c"
+    },
+    {
+      "url": "https://media.pollinations.ai/bcc7ffd2d549f19c559f144ce5c03bcba3bf9661fc7f9cc3fd7bd8b3cff14b11"
+    },
+    {
+      "url": "https://media.pollinations.ai/e038fcb21f9f52c5fe3ca2737afe765191a634d010320a8ebe73b71ade1485b6"
+    }
+  ],
+  "text": "This week, Safety models got their own catalog category and key permissions. Claude Opus and Sonnet 5.6, Gemini Helium, and Qwen-Audio 3.1 TTS Flash and Plus joined the model shelf. HappyWan Prime now goes up to 45 seconds (Standard stays at 15), and Nano Banana 3 can make transparent PNGs. We added 40 community apps, better search, and line-linked repo results. Long resent Responses threads can omit older images when they reach a model’s limit. That’s 223 selected PRs for this recap, not the total merge count. Code: github.com/pollinations\n\n#pollinations #opensource #aitools #pixelart #creativecoding #indiedev #aivideo #communityapps",
+  "metadata": {
+    "post_type": "carousel"
+  }
+}

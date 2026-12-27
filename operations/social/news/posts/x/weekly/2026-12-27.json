@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "weekly",
+  "date": "2026-12-27",
+  "period_start": "2026-12-20",
+  "period_end": "2026-12-26",
+  "generated_at": "2026-12-27T06:07:58.359964+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/1e7d675e6cfda5747204b15a70e8d2e5f4e6d68488d75dfde3421c3efda2e159"
+    }
+  ],
+  "text": "This week: added `/v1/moderations` for text checks and separate Safety key permissions. HappyWan Prime's max rose to 45 seconds, Nano Banana 3 gained transparent PNG output, and 40 community apps joined the catalog. The changelog needs a scrollbar."
+}

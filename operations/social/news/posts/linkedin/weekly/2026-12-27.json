@@ -1,0 +1,14 @@
+{
+  "platform": "linkedin",
+  "scope": "weekly",
+  "date": "2026-12-27",
+  "period_start": "2026-12-20",
+  "period_end": "2026-12-26",
+  "generated_at": "2026-12-27T06:07:58.359964+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/ce4581b0a8c93d624b48dc3b3316de9595283b5bc520cc44282765324d7d34b9"
+    }
+  ],
+  "text": "·˚✿ POLLINATIONS WEEKLY ✿˚·\nvol.01: safety & media\n\n1. Added OpenAI-compatible /v1/moderations and a Safety model category. Keys can allow Safety without other Text models.\n\n2. Catalog additions: Claude Opus 5.6, Claude Sonnet 5.6, Gemini Helium, Kimi K3.2 Flash, Riverflow 2.7 Pro, Seedance 2.6 Flash, and Qwen-Audio 3.1 TTS Flash and Plus.\n\n3. HappyWan Prime rose from 30 to 45 seconds; Standard stays at 15. Nano Banana 3 gained transparent PNGs. The CLI added GIF, audio and video controls.\n\n4. GPT-6.3 Astra's image limit rose from 10 to 50. Resent /v1/responses threads can omit older images at the limit; a new turn over it still gets HTTP 400. Conversations remain a storage problem in disguise.\n\n5. Forty community apps joined. Unlisted community models can be shared by ID; anyone with the ID can call them.\n\n6. Search matching improved. Repo results link to exact lines, Discord replies provide context, and usage reports include input_video_tokens.\n\nCode and contributions: https://github.com/pollinations/pollinations\n\n#OpenSource #AI #DevTools #BuildInPublic"
+}

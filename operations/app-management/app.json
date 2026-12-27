@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Bellbuoy Bay",
+    "url": "https://proplat28.github.io/bellbuoy-bay",
+    "description": "Write laws for a tiny fishing port. Pollinations simulates three residents, their trade-offs and the consequences of each tide.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "ProPlat28",
+    "githubUserId": "318176718",
+    "repositoryUrl": "https://github.com/ProPlat28/bellbuoy-bay",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24186",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/585f3780-24d8-48d2-93ed-2e4e5ca54ba5"
+  },
+  {
     "emoji": "📚",
     "name": "Proof Petal",
     "url": "https://proplat28.github.io/proof-petal",

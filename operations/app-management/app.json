@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Smallweather — your rule, their town",
+    "url": "https://hellway803-creator.github.io/polli-rule-town",
+    "description": "Write one rule for a four-resident fictional town; their reactions and a surprising side effect appear a week later.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "hellway803-creator",
+    "githubUserId": "347834573",
+    "repositoryUrl": "https://github.com/hellway803-creator/polli-rule-town",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24200",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/56da21d0-ebae-4bbc-915a-45ed5689c81c"
+  },
+  {
     "emoji": "📚",
     "name": "Take It Apart — a toaster, piece by piece",
     "url": "https://measurerain-hash.github.io/polli-take-apart",

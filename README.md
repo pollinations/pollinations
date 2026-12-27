@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Break the Ice](https://cryogenainteractive-dotcom.github.io/break-the-ice) | A word game: six characters are frozen solid. You get five lines to melt each one while a Pollinations model judges every line and says why. Players sign in and use their own credit. | [@cryogenainteractive-dotcom](https://github.com/cryogenainteractive-dotcom) |
 | [🎮 Press 0](https://armin-git.github.io/press-zero) | Role-reversal browser game where an AI calls 0 for sarcasm, live Polaroids, and tricky overrides. Runs on quest credit with Pollinations text and image models (~$0.005 per shift). | [@armin-git](https://github.com/armin-git) |
 | [🎬 Native Names](https://faisalshah0.github.io/native-names) | Finds names from other languages in your English script and has a Pollinations voice say them natively. Exports narration and English captions. Sign in and pay from your own balance. | [@faisalshah0](https://github.com/faisalshah0) |
 | [💬 Zaviye — A Council of Perspectives](https://30behesht.github.io/zaviye-council) | A bilingual decision council explores three perspectives, maps tensions and suggests a reversible next step using Pollinations and your own credits. | [@30behesht](https://github.com/30behesht) |
@@ -31,7 +32,6 @@
 | [🎮 My AI Boss](https://craftspeclabs.github.io/my-ai-boss) | An AI boss hires you as its human intern. Pick a boss, finish quirky micro-tasks and get witty KPI reviews generated live by Pollinations. Sign in with Pollinations and use your own balance. | [@craftspeclabs](https://github.com/craftspeclabs) |
 | [🎮 Word Algebra](https://housir2001.github.io/word-algebra) | Add and subtract word meanings (King − Man + Woman) and score by embedding similarity. Uses Pollinations embeddings; players pay from their own balance, quest credit works. | [@housir2001](https://github.com/housir2001) |
 | [📚 Clickwork Lab](https://proplat28.github.io/clickwork-lab) | Disassemble a hand-drawn flashlight, trace its circuit and diagnose faults with a Pollinations lab coach. | [@ProPlat28](https://github.com/ProPlat28) |
-| [🎮 Tomorrow, Together](https://30behesht.github.io/tomorrow-together-town) | Shape a fictional town with rules and see four residents react over time using Pollinations. Players use their own quest credit. | [@30behesht](https://github.com/30behesht) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

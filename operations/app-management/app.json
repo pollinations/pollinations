@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Break the Ice",
+    "url": "https://cryogenainteractive-dotcom.github.io/break-the-ice",
+    "description": "A word game: six characters are frozen solid. You get five lines to melt each one while a Pollinations model judges every line and says why. Players sign in and use their own credit.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "cryogenainteractive-dotcom",
+    "githubUserId": "372743278",
+    "repositoryUrl": "https://github.com/cryogenainteractive-dotcom/break-the-ice",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24079",
+    "approvedDate": "2026-12-27",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/c73e79d9-8151-4107-a80b-ce33839da56b"
+  },
+  {
+    "emoji": "🎮",
     "name": "Press 0",
     "url": "https://armin-git.github.io/press-zero",
     "description": "Role-reversal browser game where an AI calls 0 for sarcasm, live Polaroids, and tricky overrides. Runs on quest credit with Pollinations text and image models (~$0.005 per shift).",

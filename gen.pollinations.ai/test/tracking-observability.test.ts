@@ -4027,6 +4027,50 @@ describe("trackResponse modelUsed", () => {
         },
     );
 
+    it.each(["HTTP", "SSE"] as const)(
+        "tracks valid %s Responses error usage without billing it",
+        async (transport) => {
+            const model = "openai/gpt-6.3-astra";
+            const body = JSON.stringify({
+                message: "provider failed",
+                usage: {
+                    input_tokens: 1000,
+                    input_tokens_details: {
+                        audio_tokens: 200,
+                        video_tokens: 300,
+                    },
+                    output_tokens: 0,
+                    total_tokens: 1000,
+                },
+            });
+            const stream = transport === "SSE";
+            const tracking = await trackResponse(
+                "generate.text",
+                requestTrackingFixture(stream, model, "responses"),
+                stream
+                    ? new Response(`event: error\ndata: ${body}\n\n`, {
+                          headers: {
+                              "content-type": "text/event-stream",
+                              "x-model-used": model,
+                          },
+                      })
+                    : new Response(null, { status: 502 }),
+                candidateFixture(model),
+                undefined,
+                stream
+                    ? undefined
+                    : UpstreamError.fromProvider(502, { responseBody: body }),
+            );
+            expect(tracking.isBilledUsage).toBe(false);
+            expect(tracking.usage).toMatchObject({
+                promptTextTokens: 500,
+                promptAudioTokens: 200,
+                promptVideoTokens: 300,
+            });
+            expect(tracking.cost?.totalCost).toBeCloseTo(0.008, 12);
+        },
+    );
+
     it("prices JSON error usage by the attempted route and preserves cache metadata", async () => {
         const model = "qwen/qwen3.8-max" as const;
         const candidate = candidateFixture(model);

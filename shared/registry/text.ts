@@ -562,6 +562,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-09-04").getTime(),
         // Provider retires this route on 2028-01-11.
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         paidOnly: false,
         cost: {
             promptTextTokens: perMillion(10.0),
@@ -677,6 +678,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-12-11").getTime(),
         paidOnly: false,
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         cost: {
             promptTextTokens: perMillion(8),
             promptCachedTokens: perMillion(0.4),
@@ -734,6 +736,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-11-17").getTime(),
         paidOnly: false,
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         cost: {
             promptTextTokens: perMillion(8),
             promptCachedTokens: perMillion(0.4),
@@ -790,6 +793,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-11-17").getTime(),
         paidOnly: false,
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         cost: {
             promptTextTokens: perMillion(2),
             promptCachedTokens: perMillion(0.1),
@@ -3280,6 +3284,35 @@ const TEXT_BASE_SERVICES = {
         title: "Kimi K3.1 Pro",
         description:
             "Use screenshots to guide code changes across a large project.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
+    "moonshotai/kimi-k3.2-flash": {
+        supportedParameters: CHAT_PARAMETERS.vercelReasoningSampled,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Moonshot AI",
+        category: "text",
+        addedDate: new Date("2026-12-25").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        // Vercel AI Gateway list rates (2026-12-25), no gateway fee; cache
+        // writes and image input bill at the input rate.
+        // https://ai-gateway.vercel.sh/v1/models/moonshotai/kimi-k3.2-flash/endpoints
+        cost: {
+            promptTextTokens: perMillion(0.3),
+            promptCachedTokens: perMillion(0.006),
+            promptCacheWriteTokens: perMillion(0.3),
+            promptImageTokens: perMillion(0.3),
+            completionTextTokens: perMillion(1.2),
+        },
+        title: "Kimi K3.2 Flash",
+        description:
+            "Run high-volume or latency-sensitive coding and agent tasks at low cost, with screenshots, tools and reasoning that is always on.",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
         tools: true,

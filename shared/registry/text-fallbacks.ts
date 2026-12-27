@@ -607,7 +607,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-6.2-astra": {
-        "openai/gpt-6.2-astra:aws": { provider: "aws", paidOnly: true },
+        "openai/gpt-6.2-astra:aws": {
+            provider: "aws",
+            paidOnly: true,
+            priceMultiplier: 1,
+        },
         "openai/gpt-6.2-astra:openai": {
             provider: "openai",
             paidOnly: true,
@@ -615,7 +619,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-6.2-sol": {
-        "openai/gpt-6.2-sol:aws": { provider: "aws", paidOnly: true },
+        "openai/gpt-6.2-sol:aws": {
+            provider: "aws",
+            paidOnly: true,
+            priceMultiplier: 1,
+        },
         "openai/gpt-6.2-sol:openai": {
             provider: "openai",
             paidOnly: true,
@@ -1022,6 +1030,21 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptTextTokens: perMillion(0.5),
                 completionTextTokens: perMillion(1.5),
+            },
+        },
+    },
+    "moonshotai/kimi-k3.2-flash": {
+        "moonshotai/kimi-k3.2-flash:openrouter": {
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-25").getTime(),
+            // OpenRouter's Moonshot AI rates (2026-12-25) plus its 5.5% fee.
+            cost: {
+                promptTextTokens: perMillion(0.3) * 1.055,
+                promptCachedTokens: perMillion(0.006) * 1.055,
+                promptCacheWriteTokens: perMillion(0.3) * 1.055,
+                promptImageTokens: perMillion(0.3) * 1.055,
+                completionTextTokens: perMillion(1.2) * 1.055,
             },
         },
     },

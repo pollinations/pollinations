@@ -486,6 +486,97 @@ test("RubyGems latest and exact versions keep licenses, downloads and dependenci
         /Invalid rubygems package name/,
     );
 });
+test("package_lookup reads Maven Central's own metadata, not the stale search index", async (t) => {
+    // guava's search index lagged four minor releases behind this file when the
+    // ecosystem was added, so the version list has to come from the repository.
+    const metadata = `<?xml version="1.0" encoding="UTF-8"?>
+<metadata modelVersion="1.1.0">
+  <groupId>com.google.guava</groupId>
+  <artifactId>guava</artifactId>
+  <versioning>
+    <latest>34.0-jre</latest>
+    <release>34.0-jre</release>
+    <versions>
+      <version>32.1.3-jre</version>
+      <version>33.0.0-jre</version>
+      <version>33.4.8-jre</version>
+      <version>34.0-jre</version>
+    </versions>
+    <lastUpdated>20251201000000</lastUpdated>
+  </versioning>
+</metadata>`;
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(String(url));
+        return new Response(metadata, { status: 200 });
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "package_lookup", {
+        ecosystem: "maven",
+        name: "com.google.guava:guava",
+    });
+    assert.equal(data.version, "34.0-jre");
+    assert.equal(data.groupId, "com.google.guava");
+    assert.equal(data.artifactId, "guava");
+    assert.equal(data.releaseVersion, "34.0-jre");
+    assert.equal(data.isSnapshot, false);
+    assert.equal(data.versionCount, 4);
+    assert.deepEqual(data.recentVersions, [
+        "34.0-jre",
+        "33.4.8-jre",
+        "33.0.0-jre",
+        "32.1.3-jre",
+    ]);
+    assert.equal(
+        data.registryUrl,
+        "https://central.sonatype.com/artifact/com.google.guava/guava/34.0-jre",
+    );
+    const pinned = await call(client, "package_lookup", {
+        ecosystem: "maven",
+        name: "com.google.guava:guava",
+        version: "33.0.0-jre",
+    });
+    assert.equal(pinned.version, "33.0.0-jre");
+    assert.deepEqual(urls, [
+        "https://repo1.maven.org/maven2/com/google/guava/guava/maven-metadata.xml",
+        "https://repo1.maven.org/maven2/com/google/guava/guava/maven-metadata.xml",
+    ]);
+});
+test("Maven rejects unknown versions, bad coordinates and missing artifacts", async (t) => {
+    const metadata = `<metadata><versioning><latest>34.0-jre</latest><release>34.0-jre</release><versions><version>33.0.0-jre</version><version>34.0-jre</version></versions></versioning></metadata>`;
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async (url) => {
+        calls += 1;
+        if (String(url).includes("/no/such/missing/"))
+            return new Response("Not Found", { status: 404 });
+        return new Response(metadata, { status: 200 });
+    });
+    await assert.rejects(
+        lookup({
+            ecosystem: "maven",
+            name: "com.google.guava:guava",
+            version: "99.0-jre",
+        }),
+        /lists 2 versions of com\.google\.guava:guava and none is 99\.0-jre/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "maven", name: "guava" }),
+        /Invalid maven package name/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "maven", name: "com..google:guava" }),
+        /Invalid maven package name/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "maven", name: "com.google.guava:" }),
+        /Invalid maven package name/,
+    );
+    assert.equal(calls, 1);
+    await assert.rejects(
+        lookup({ ecosystem: "maven", name: "no.such:missing" }),
+        /Maven Central has no artifact no\.such:missing/,
+    );
+});
 test("OSV preserves advisories, affected ranges and pagination without claiming safety", async (t) => {
     const advisory = {
         id: "GHSA-example",

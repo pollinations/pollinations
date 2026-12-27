@@ -63,6 +63,7 @@ import {
     PROMPT_CACHE_TYPE_HEADER,
     PROVIDER_BILLING_HEADERS,
     parseUsageHeaders,
+    responsesUsageToUsage,
     USAGE_MISSING_HEADER,
 } from "@shared/registry/usage-headers.ts";
 import type {
@@ -80,6 +81,7 @@ import {
     type ContentFilterResult,
     ContentFilterResultSchema,
     ContentFilterSeveritySchema,
+    ResponseUsageSchema,
 } from "@shared/schemas/openai.ts";
 import { getRoutePath, removeUnset } from "@shared/util.ts";
 import { eq } from "drizzle-orm";
@@ -904,6 +906,10 @@ function quotedModel(
         : request.modelDefinition;
 }
 
+const FailedTextUsageSchema = CompletionUsageSchema.transform(
+    openaiUsageToUsage,
+).or(ResponseUsageSchema.transform(responsesUsageToUsage));
+
 function trackUnbilledTextUsage(
     eventType: EventType,
     request: RequestTrackingData,
@@ -913,18 +919,27 @@ function trackUnbilledTextUsage(
 ): Partial<ResponseTrackingData> {
     if (eventType !== "generate.text" || !(error instanceof Error)) return {};
 
-    // A failed attempt's body can report usage. Keep its cost off the bill.
-    if (!("responseBody" in error) || typeof error.responseBody !== "string")
-        return {};
+    // Retried attempts carry the service error directly. The final failure
+    // wraps it as the cause of an UpstreamError.
+    const cause = error instanceof UpstreamError ? error.cause : error;
     let output: { usage?: unknown } | undefined;
-    try {
-        output = JSON.parse(error.responseBody);
-    } catch {
+    if (cause instanceof Error && "unbilledUsage" in cause) {
+        output = { usage: cause.unbilledUsage };
+    } else if (
+        "responseBody" in error &&
+        typeof error.responseBody === "string"
+    ) {
+        try {
+            output = JSON.parse(error.responseBody);
+        } catch {
+            return {};
+        }
+    } else {
         return {};
     }
-    const parsed = CompletionUsageSchema.safeParse(output?.usage);
+    const parsed = FailedTextUsageSchema.safeParse(output?.usage);
     if (!parsed.success) return {};
-    const usage = openaiUsageToUsage(parsed.data);
+    const usage = parsed.data;
     return {
         usage,
         ...calculateUsageBilling({
@@ -1969,8 +1984,16 @@ async function extractUsageAndContentFilterResultsStream(
         }
         const parseResult = EventSchema.safeParse(event);
         // Optional choice/filter metadata must not invalidate genuine usage.
+        const chunk = event as {
+            usage?: unknown;
+            error?: unknown;
+            unbilledUsage?: unknown;
+        } | null;
         const usageResult = EventSchema.shape.usage.safeParse(
-            (event as { usage?: unknown } | null)?.usage,
+            chunk?.usage ??
+                (chunk?.error && typeof chunk.error === "object"
+                    ? chunk.unbilledUsage
+                    : undefined),
         );
         if (doneSeen) {
             billingOutput ??= { streamEvents: streamEvents.slice(), doneSeen };

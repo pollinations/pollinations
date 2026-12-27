@@ -1017,6 +1017,35 @@ describe("static provider fallbacks", () => {
         });
     });
 
+    it.each([
+        "openai/gpt-6-astra",
+        "openai/gpt-6.2-astra",
+        "openai/gpt-6.3-astra",
+        "openai/gpt-6.2-sol",
+    ] as const)(
+        "keeps audio and video input disabled across %s routes",
+        (model) => {
+            const primary = TEXT_SERVICES[model];
+            for (const id of [model, ...(primary.fallbacks ?? [])]) {
+                for (const type of [
+                    "input_audio",
+                    "audio_url",
+                    "input_video",
+                    "video_url",
+                ]) {
+                    expect(
+                        textCapabilityError(
+                            TEXT_SERVICES[id as keyof typeof TEXT_SERVICES],
+                            {
+                                input: [{ role: "user", content: [{ type }] }],
+                            },
+                        ),
+                    ).toMatch(/does not support (audio|video) input/);
+                }
+            }
+        },
+    );
+
     it("keeps the Azure GPT-6.3 Astra quote on Bedrock Global", () => {
         const model = "openai/gpt-6.3-astra";
         const primary = TEXT_SERVICES[model];
@@ -1041,18 +1070,12 @@ describe("static provider fallbacks", () => {
         expect(billing.price.totalPrice).toBeCloseTo(0.009, 10);
     });
 
-    it.each(["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"] as const)(
-        "requires paid credit only on the AWS backup for %s",
-        (model) => {
-            expect(TEXT_SERVICES[model].paidOnly).toBe(false);
-            expect(TEXT_SERVICES[`${model}:aws`].paidOnly).toBe(true);
-        },
-    );
-
     it.each([
         "openai/gpt-5.5",
         "openai/gpt-6.1-terra",
         "openai/gpt-6-luna",
+        "openai/gpt-6.2-astra",
+        "openai/gpt-6.2-sol",
         "openai/gpt-6.1-sol",
         "openai/gpt-6-sol",
     ] as const)(
@@ -1070,6 +1093,7 @@ describe("static provider fallbacks", () => {
             expect(fallback.costVariants).toEqual(primary.costVariants);
             expect(fallback.priceMultiplier).toBe(1);
             expect(findModelByName(`${model}:aws`)?.config()).toMatchObject({
+                serviceTier: "default",
                 responsesEndpoint:
                     "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses",
             });

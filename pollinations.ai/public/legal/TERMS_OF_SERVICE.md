@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Last updated: 2026-12-13**
+**Last updated: 2026-12-25**
 
 ## About Pollinations
 
@@ -60,6 +60,8 @@ You retain all rights to data you submit ("Customer Data"). How personal data is
 ## 5) Acceptable Use & Safety
 
 Do not violate law; infringe IP/likeness/privacy; attack the Service; evade rate limits or spending controls; abuse credit grants, app attribution, or developer earnings; or replicate non-public features to build a competing hosted service. **No deepfakes of real people without consent. No CSAM (real or fictional).**
+
+If you send a recording to clone a voice, you must have the speaker's permission to do so. If you build an app on our API, you are responsible for making sure your users have that permission too.
 
 You may not use Pollinations.ai or its APIs, directly or through a third-party app, to generate, offer, or distribute pornography or other sexually explicit content intended for sexual gratification. You may not build, operate, or monetize an app that uses Pollinations.ai for that purpose.
 

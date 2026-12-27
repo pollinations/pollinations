@@ -481,6 +481,45 @@ describe("text attempt cost", () => {
         ).toBe(2_000_000);
     });
 
+    it("uses the actual size of each stored PDF and video, retaining full holds for unknown links", () => {
+        const reader = model({
+            contextLength: 1_000_000,
+            cost: { promptTextTokens: 1 },
+        });
+        const url = "https://media.pollinations.ai/i_known";
+        for (const [part, contentType] of [
+            [{ type: "input_file", file_url: url }, "application/pdf"],
+            [{ type: "input_video", video_url: url }, "video/mp4"],
+        ] as const) {
+            const stored = new Map([
+                [url, { sha256: "hash", contentType, byteLength: 30_000 }],
+            ]);
+            const cost = textAttemptCost(
+                reader,
+                { input: [part, part] },
+                stored,
+            );
+            expect(cost).toBeGreaterThan(20_000);
+            expect(cost).toBeLessThan(20_100);
+            expect(textAttemptCost(reader, { input: [part] })).toBe(1_000_000);
+            expect(
+                textAttemptCost(
+                    reader,
+                    {
+                        input: [
+                            part,
+                            {
+                                type: "input_file",
+                                file_url: "https://other.example/file",
+                            },
+                        ],
+                    },
+                    stored,
+                ),
+            ).toBe(1_000_000);
+        }
+    });
+
     it("sizes Responses, decision and safety requests the same way", () => {
         const reader = (category: string) =>
             model({

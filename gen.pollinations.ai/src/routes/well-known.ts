@@ -1,8 +1,13 @@
 import { OAUTH_SCOPES } from "@shared/auth/authorize-config.ts";
 import { getPublicOrigin, siblingOrigin } from "@shared/public-origin.ts";
-import { MCP_SERVERS } from "@shared/registry/mcp.ts";
+import {
+    getMcpOAuthScopes,
+    getMcpServerDefinition,
+    MCP_SERVERS,
+} from "@shared/registry/mcp.ts";
 import { Hono } from "hono";
 import { etag } from "hono/etag";
+import { HTTPException } from "hono/http-exception";
 import type { Env } from "@/env.ts";
 import BYOP_SKILL from "../../../.claude/skills/bring-your-own-pollen/SKILL.md?raw";
 import API_SKILL from "../../../.claude/skills/pollinations-api/SKILL.md?raw";
@@ -61,6 +66,24 @@ function buildCatalogEntries(origin: string) {
         type: SERVER_CARD_MEDIA_TYPE,
         url: `${origin}/mcp/${server.id}/server-card`,
     }));
+}
+
+// RFC 9728: tells an agent that hits a 401 here which authorization server
+// issues keys. enter hosts the RFC 8414 metadata.
+function protectedResourceMetadata(
+    origin: string,
+    path: string,
+    name: string,
+    scopes: readonly string[],
+) {
+    return {
+        resource: `${origin}${path}`,
+        authorization_servers: [siblingOrigin(origin, "enter")],
+        scopes_supported: scopes,
+        bearer_methods_supported: ["header"],
+        resource_name: name,
+        resource_documentation: `${origin}/docs/llm.txt`,
+    };
 }
 
 export const wellKnownRoutes = new Hono<Env>()
@@ -152,16 +175,30 @@ export const wellKnownRoutes = new Hono<Env>()
         );
     })
     .get("/oauth-protected-resource", (c) => {
-        // RFC 9728: tells an agent that hits a 401 here which authorization
-        // server issues keys. enter hosts the RFC 8414 metadata.
-        const origin = getPublicOrigin(c);
         c.header("Cache-Control", "public, max-age=3600");
-        return c.json({
-            resource: origin,
-            authorization_servers: [siblingOrigin(origin, "enter")],
-            scopes_supported: [...OAUTH_SCOPES],
-            bearer_methods_supported: ["header"],
-            resource_name: "Pollinations API",
-            resource_documentation: `${origin}/docs/llm.txt`,
-        });
+        return c.json(
+            protectedResourceMetadata(
+                getPublicOrigin(c),
+                "",
+                "Pollinations API",
+                OAUTH_SCOPES,
+            ),
+        );
+    })
+    // Each MCP server is its own resource: MCP clients expect `resource` to be
+    // the address they connect to, path included (RFC 9728 section 3.1).
+    .get("/oauth-protected-resource/mcp/:serverId", (c) => {
+        const server = getMcpServerDefinition(c.req.param("serverId"));
+        if (!server) {
+            throw new HTTPException(404, { message: "MCP server not found" });
+        }
+        c.header("Cache-Control", "public, max-age=3600");
+        return c.json(
+            protectedResourceMetadata(
+                getPublicOrigin(c),
+                `/mcp/${server.id}`,
+                `${server.name} MCP`,
+                getMcpOAuthScopes(server),
+            ),
+        );
     });

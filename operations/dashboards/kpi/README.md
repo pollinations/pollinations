@@ -33,6 +33,16 @@ locations can also share its results through `KPI_FINISHED_WEEKS` for seven
 days. Bump `TINYBIRD_CACHE_VERSION` when a query or traffic classification
 change invalidates saved results.
 
+On a miss, all locations use the same `KpiTinybirdQueue` Durable Object.
+It runs one Tinybird request at a time and reuses successful results in
+memory for 60 seconds while KV updates propagate. The 15-second timeout
+starts when each fetch begins. A queue failure or timeout makes the affected
+source unavailable. Other dashboard sources can still load.
+
+[Cloudflare blocks rollbacks across a Durable Object class migration](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/).
+To undo the first rollout, deploy a follow-up restoring the previous fetch
+path while keeping the class export, binding and migration.
+
 ## Run
 
 ```bash

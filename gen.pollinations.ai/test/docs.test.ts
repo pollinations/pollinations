@@ -492,7 +492,7 @@ describe("docs routes", () => {
         });
         expect(model3dBodySchema.properties.safe).toBeUndefined();
         expect(model3dBodySchema.properties.resolution).toMatchObject({
-            enum: ["low", "medium", "high", "ultra"],
+            enum: ["low", "medium", "high"],
         });
         // The model registry, not the POST schema, owns the default tier.
         expect(model3dBodySchema.properties.resolution).not.toHaveProperty(

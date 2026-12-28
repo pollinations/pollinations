@@ -42,14 +42,7 @@ interface InferenceportSubmitResponse {
 }
 
 interface InferenceportJobResponse {
-    status?:
-        | "pending"
-        | "processing"
-        | "queued"
-        | "running"
-        | "completed"
-        | "failed"
-        | "refunded";
+    status?: "pending" | "processing" | "completed" | "failed";
     data?: InferenceportJobData[];
     error?: string;
     usage?: { payg_credits_charged?: number };
@@ -59,7 +52,7 @@ interface RunOptions {
     model: string;
     imageUrls: string[];
     prompt?: string;
-    resolution?: "low" | "medium" | "high" | "ultra";
+    resolution?: "low" | "medium" | "high";
     /** How long to wait for the job; defaults to five minutes. */
     timeoutMs?: number;
 }
@@ -140,18 +133,13 @@ export async function runInferenceport(
                 cost,
             };
         }
-        if (job.status === "failed" || job.status === "refunded") {
+        if (job.status === "failed") {
             throw new InferenceportError(
                 job.error || "InferencePort generation failed",
                 502,
             );
         }
-        if (
-            job.status !== "pending" &&
-            job.status !== "processing" &&
-            job.status !== "queued" &&
-            job.status !== "running"
-        ) {
+        if (job.status !== "pending" && job.status !== "processing") {
             throw new InferenceportError(
                 "InferencePort returned an invalid job status",
                 502,
@@ -204,7 +192,10 @@ async function inferenceportFetch<T>(
     }
 
     // A failed status check does not mean the generation failed. Never resubmit.
-    if (method === "GET" && (response.status >= 500 || response.status === 429)) {
+    if (
+        method === "GET" &&
+        (response.status >= 500 || response.status === 429)
+    ) {
         await response.body?.cancel();
         await sleep(Math.min(POLL_INTERVAL_MS, remainingTime(deadline)));
         return inferenceportFetch<T>(token, method, path, deadline);

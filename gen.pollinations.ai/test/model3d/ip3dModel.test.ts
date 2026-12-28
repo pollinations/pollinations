@@ -222,10 +222,10 @@ describe("IP3D v1.0", () => {
         });
     });
 
-    it("does not charge a refunded provider job", async () => {
+    it("does not charge a failed provider job", async () => {
         vi.spyOn(globalThis, "fetch")
             .mockResolvedValueOnce(Response.json({ job_id: "job-id" }))
-            .mockResolvedValueOnce(Response.json({ status: "refunded" }));
+            .mockResolvedValueOnce(Response.json({ status: "failed" }));
         const error = await createAndReturnModel3d(
             "chair",
             Model3dParamsSchema.parse({ model }),

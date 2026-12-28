@@ -20,7 +20,7 @@ export function createModel3dCommand() {
         )
         .option(
             "--resolution <res>",
-            "Model-specific resolution tier (low/medium/high/ultra; see models --type 3d)",
+            "Model-specific resolution tier (low/medium/high; see models --type 3d)",
         )
         .option("--seed <n>", "Seed for varied generations")
         .option("--safe", "Enable safety filters")

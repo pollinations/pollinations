@@ -52,8 +52,7 @@ export function model3dResolution(
 ): Model3dGenerateOptions["resolution"] {
     return resolution === "low" ||
         resolution === "medium" ||
-        resolution === "high" ||
-        resolution === "ultra"
+        resolution === "high"
         ? resolution
         : undefined;
 }

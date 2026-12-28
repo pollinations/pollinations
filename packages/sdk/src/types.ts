@@ -152,7 +152,7 @@ export interface VideoResponse {
 export interface Model3dGenerateOptions extends RequestOptions {
     model?: string;
     referenceImage?: string | string[];
-    resolution?: "low" | "medium" | "high" | "ultra";
+    resolution?: "low" | "medium" | "high";
     seed?: number;
     safe?: boolean;
 }

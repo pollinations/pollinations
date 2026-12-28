@@ -1,4 +1,3 @@
-import { UpstreamError } from "@shared/error.ts";
 import type { Model3dGenerationResult } from "../createAndReturnModel3d.ts";
 import { downloadMesh, requireImages, toUpstreamError } from "../modelUtils.ts";
 import type { Model3dParams } from "../params.ts";
@@ -14,10 +13,6 @@ export async function callTrellis2Fal(
     params: Model3dParams,
 ): Promise<Model3dGenerationResult> {
     requireImages(params, "microsoft/trellis-2");
-    if (params.resolution === "ultra")
-        throw new UpstreamError(400, {
-            message: "Trellis 2 supports low, medium and high resolutions.",
-        });
 
     try {
         const result = await runFalJob({

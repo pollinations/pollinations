@@ -57,7 +57,7 @@ export const model3dTools = [
                 .union([z.string(), z.array(z.string())])
                 .optional()
                 .describe("Reference image URL or URLs"),
-            resolution: z.enum(["low", "medium", "high", "ultra"]).optional(),
+            resolution: z.enum(["low", "medium", "high"]).optional(),
             seed: z.number().int().optional(),
             safe: z.union([z.string(), z.boolean()]).optional(),
             async: z

@@ -49,10 +49,7 @@ export const Model3dParamsSchema = z
         const resolution =
             params.resolution ??
             Model3dResolution.parse(resolutions?.[0] ?? "low");
-        if (
-            (resolutions && !resolutions.includes(resolution)) ||
-            (!resolutions && resolution === "ultra")
-        ) {
+        if (resolutions && !resolutions.includes(resolution)) {
             ctx.addIssue({
                 code: "custom",
                 path: ["resolution"],

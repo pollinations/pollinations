@@ -10,7 +10,7 @@ export const SandflowEffort = z.enum(["low", "high", "max"]).optional().meta({
         "Paid Sandflow generation effort. Defaults to low for Instant and high for Object. Higher effort may increase cost and duration.",
 });
 
-export const Model3dResolution = z.enum(["low", "medium", "high", "ultra"]);
+export const Model3dResolution = z.enum(["low", "medium", "high"]);
 
 const VALID_3D_MODELS = [
     ...Object.keys(MODEL3D_SERVICES),

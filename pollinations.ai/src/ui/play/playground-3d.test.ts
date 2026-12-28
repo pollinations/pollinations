@@ -80,7 +80,6 @@ describe("3D playground input", () => {
 
     it("only forwards supported resolution values", () => {
         expect(model3dResolution("medium")).toBe("medium");
-        expect(model3dResolution("ultra")).toBe("ultra");
         expect(model3dResolution("1080p")).toBeUndefined();
         expect(model3dResolution()).toBeUndefined();
     });

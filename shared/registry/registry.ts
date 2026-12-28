@@ -273,6 +273,8 @@ export type ModelDefinition = {
     // audio (e.g. Stable Audio) from per-character TTS, which share cost fields.
     flatRate?: boolean;
     priceUnits?: PriceUnits;
+    /** Speech billed per Unicode character (an emoji is one) instead of per UTF-16 unit. */
+    billsUnicodeCharacters?: boolean;
     hidden?: boolean; // Hidden from /models endpoints and dashboard, but still usable via API
     /** Internal provider route: hidden from discovery and rejected when selected by a caller. */
     fallbackOnly?: boolean;
@@ -829,6 +831,13 @@ export function getRegistryModelDefinition(model: ModelName): ModelDefinition {
     }
     return definition;
 }
+
+/** Characters a speech model bills for `text`; reserving and billing both use it. */
+export const billedCharacters = (
+    definition: ModelDefinition,
+    text: string,
+): number =>
+    definition.billsUnicodeCharacters ? [...text].length : text.length;
 
 export function getPriceDefinitionForModel(
     svc: ModelDefinition,

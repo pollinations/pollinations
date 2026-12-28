@@ -266,6 +266,62 @@ describe("direct Responses transport", () => {
         });
     });
 
+    it.each([
+        ["moonshotai/kimi-k3.1-pro-highspeed", "kimi-k3p1-pro-ultrafast"],
+        ["minimax/minimax-m3", "minimax-m3"],
+    ])(
+        "turns reasoning off into effort none on %s's direct Responses body",
+        async (model, deployment) => {
+            // The reported case (#24115) reported reasoning tokens while asking
+            // for no reasoning: providers on the direct route read only
+            // `effort`, so `enabled: false` on its own left thinking at its
+            // default.
+            const offRequest = request({
+                model,
+                reasoning: { enabled: false, effort: "high" },
+            });
+            const offTarget = resolveDirectResponsesTarget(model, offRequest);
+            if (!offTarget) throw new Error("expected direct target");
+            expect(
+                buildDirectResponsesRequestBody(offRequest, offTarget),
+            ).toMatchObject({ reasoning: { enabled: false, effort: "none" } });
+
+            const fetcher = vi.fn(
+                async (_input: RequestInfo | URL, init?: RequestInit) => {
+                    expect(JSON.parse(String(init?.body))).toMatchObject({
+                        model: deployment,
+                        reasoning: { enabled: false, effort: "none" },
+                    });
+                    return new Response("{}", { status: 500 });
+                },
+            );
+            await callDirectResponses(
+                offRequest,
+                {
+                    ...offTarget,
+                    authConfigured: true,
+                    headers: { Authorization: "Bearer fireworks-test-key" },
+                },
+                fetcher,
+            ).catch(() => undefined);
+            expect(fetcher).toHaveBeenCalledOnce();
+
+            // An explicit level still reaches the provider unchanged.
+            const levelRequest = request({
+                model,
+                reasoning: { enabled: true, effort: "high" },
+            });
+            const levelTarget = resolveDirectResponsesTarget(
+                model,
+                levelRequest,
+            );
+            if (!levelTarget) throw new Error("expected direct target");
+            expect(
+                buildDirectResponsesRequestBody(levelRequest, levelTarget),
+            ).toMatchObject({ reasoning: { enabled: true, effort: "high" } });
+        },
+    );
+
     it("drops a caller's processing tier on unpinned native Responses routes", () => {
         const input = request({
             model: "minimax/minimax-m3",

@@ -1,5 +1,6 @@
 import { bytesToHex } from "@shared/client-ip.ts";
 import { errorCategory, UpstreamError } from "@shared/error.ts";
+import type { Usage } from "@shared/registry/registry.ts";
 import stableStringify from "fast-json-stable-stringify";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -96,6 +97,12 @@ export type GenerationCacheVariables = {
     generationMediaStream?: {
         body: ReadableStream<Uint8Array>;
         length?: number;
+        /** Set when the provider charged for the job and it can be downloaded again. */
+        reopen?: () => Promise<{
+            stream: ReadableStream<Uint8Array>;
+            length?: number;
+        }>;
+        billedUsage?: Usage;
     };
     /** Detached media already in memory, which Media receives as bytes. */
     generationMediaBytes?: Uint8Array<ArrayBuffer>;
@@ -121,6 +128,8 @@ export type GenerationCacheVariables = {
         admittedAt?: number;
         providerJob?: ProviderJob;
         updateProviderJob?: UpdateProviderJob;
+        /** Releases a job kept until its output is stored. */
+        settleProviderJob?: () => Promise<void>;
         cacheKey: string;
         originalPath?: string;
         originalModel?: string;
@@ -359,6 +368,53 @@ export function createGenerationCache(adapter: GenerationCacheAdapter) {
     });
 }
 
+const STORE_ATTEMPTS = 3;
+
+/**
+ * Media is only successful once stored: settle before the outer tracking
+ * middleware bills it, so nobody pays for a lost output. The exception is a
+ * job the provider charged for and can deliver again: a broken transfer is
+ * downloaded again, and the charge stands if every attempt fails.
+ */
+async function storeMedia(
+    c: Context<GenerationCacheEnv>,
+    adapter: GenerationCacheAdapter,
+    cacheKey: string,
+    write: Promise<void>,
+): Promise<void> {
+    const media = c.var.generationMediaStream;
+    const reopen = media?.reopen;
+    if (!reopen) return write;
+    const settle = c.var.generationExecution?.settleProviderJob;
+    for (let attempt = 1; ; attempt++) {
+        try {
+            if (attempt === 1) await write;
+            else {
+                const { stream, length } = await reopen();
+                c.set("generationMediaStream", { body: stream, length });
+                await adapter.capture(c, cacheKey, c.res).write;
+            }
+            break;
+        } catch (error) {
+            c.get("log")
+                .getChild(adapter.label)
+                .error("Error storing generated media {cause}", {
+                    attempt,
+                    ...cacheFailureFields(error),
+                });
+            if (attempt < STORE_ATTEMPTS) continue;
+            await settle?.();
+            throw UpstreamError.fromProvider(502, {
+                message:
+                    "The generated video could not be saved. The video was generated, so this request was charged.",
+                billedUsage: media.billedUsage,
+                cause: error,
+            });
+        }
+    }
+    await settle?.();
+}
+
 /** Cache lifecycle used only by the detached generation executor. */
 export function createGenerationExecutionCache(
     adapter: GenerationCacheAdapter,
@@ -404,10 +460,12 @@ export function createGenerationExecutionCache(
             });
         }
 
-        // Media is only successful once stored: settle before the outer
-        // tracking middleware bills it, so nobody pays for a lost output. Text
-        // stores what the caller reads, so it cannot wait here.
-        if (adapter.storage === "media") await cacheWrite;
+        if (adapter.storage === "media") {
+            await storeMedia(c, adapter, cacheKey, cacheWrite);
+            execution.registerCacheWrite(Promise.resolve());
+            return;
+        }
+        // Text stores what the caller reads, so it cannot wait here.
         execution.registerCacheWrite(cacheWrite);
     });
 }

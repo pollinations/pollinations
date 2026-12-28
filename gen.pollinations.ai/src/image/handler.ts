@@ -337,6 +337,9 @@ async function generateMediaWithFallback(
     const shouldFallback = (error: unknown, candidate: FallbackCandidate) => {
         // A newer step owns the submitted job; this origin must not start another.
         if (c.var.track?.detachedExecutionTracked) return false;
+        // Only the attempt that ends the request is billed, so one the provider
+        // already charged for ends it.
+        if (error instanceof UpstreamError && error.billedUsage) return false;
         if (
             candidate.definition?.provider === "azure" &&
             candidate.definition.publisher === "OpenAI"
@@ -565,6 +568,8 @@ export async function generateImageOrVideoResponse(
             c.set("generationMediaStream", {
                 body: result.stream,
                 length: result.length,
+                reopen: result.reopen,
+                billedUsage: result.trackingData.usage,
             });
             return new Response(null, { headers });
         }

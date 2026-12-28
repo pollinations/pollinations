@@ -4139,7 +4139,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["source"],
         title: "Eleven Lipsync v1",
         description:
-            "Match the lips in a video of up to 60 seconds and 1080p to a replacement voice track, or to its own soundtrack when no audio is sent.",
+            "Match the lips in a video of up to 60 seconds and 1080p to a replacement voice track, or to its own soundtrack when no audio is sent. The video must show a speaking face; a processed video is charged even if no face is found.",
         inputModalities: ["video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [

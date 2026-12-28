@@ -69,15 +69,17 @@ export async function callElevenLabsLipsyncAPI(
     }
 
     const { seconds, url } = await waitForJob(id, headers, deadline);
-    const video = await chargedAfterGeneration(seconds, async () =>
+    const download = async () =>
         videoBody(
             await fetchUpstream(url, {
                 errorLabel: "Failed to download the ElevenLabs lip sync video",
             }),
-        ),
-    );
+        );
     return {
-        ...video,
+        ...(await chargedAfterGeneration(seconds, () =>
+            download().catch(download),
+        )),
+        reopen: download,
         durationSeconds: seconds,
         trackingData: {
             actualModel: params.model,

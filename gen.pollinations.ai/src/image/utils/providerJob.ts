@@ -34,8 +34,14 @@ export async function runProviderAttempt<T>(
         c.var.track.detachedExecutionTracked = true;
         throw new Error("Generation step is no longer active");
     };
+    const settle = async () => {
+        if (!id) return;
+        await save();
+        execution.providerJob = undefined;
+    };
+    let result: T;
     try {
-        return await providerJob.run(
+        result = await providerJob.run(
             {
                 admittedAt: execution.admittedAt ?? Date.now(),
                 id,
@@ -46,10 +52,13 @@ export async function runProviderAttempt<T>(
             },
             run,
         );
-    } finally {
-        if (id) {
-            await save();
-            execution.providerJob = undefined;
-        }
+    } catch (error) {
+        await settle();
+        throw error;
     }
+    // Storage settles a job it may have to download from again.
+    if (result && typeof result === "object" && "reopen" in result)
+        execution.settleProviderJob = settle;
+    else await settle();
+    return result;
 }

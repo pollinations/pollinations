@@ -19,6 +19,7 @@ import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
 import worker from "../src/index.ts";
 import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
 import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
+import { prunaSource } from "./image/fixtures/pruna-source-videos.ts";
 
 function testJob(key: string, method = "GET"): GenerationJob {
     return {
@@ -1604,6 +1605,115 @@ describe("GenerationCoordinator", () => {
             );
         },
     );
+
+    it("downloads a finished lip sync job again after an interrupted transfer", {
+        timeout: 20_000,
+    }, async () => {
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const original = env.ELEVENLABS_API_KEY;
+        env.ELEVENLABS_API_KEY = "workers-test-only";
+        onTestFinished(() => {
+            env.ELEVENLABS_API_KEY = original;
+        });
+        const tinybird = createMockTinybird();
+        const source = Uint8Array.from(atob(prunaSource), (char) =>
+            char.charCodeAt(0),
+        );
+        const output = Uint8Array.of(0, 0, 0, 24);
+        let submissions = 0;
+        let downloads = 0;
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                const url = new URL(req.url);
+                if (url.host === "api.elevenlabs.io") {
+                    if (req.method === "POST") {
+                        submissions++;
+                        return Response.json({ lipsync_id: "job-1" });
+                    }
+                    return Response.json({
+                        status: "completed",
+                        duration_s: 5,
+                        outputs: {
+                            synced_video: "https://out.example.test/out.mp4",
+                        },
+                    });
+                }
+                if (url.host === "in.example.test")
+                    return new Response(source, {
+                        status: 206,
+                        headers: {
+                            "content-type": "video/mp4",
+                            "content-range": `bytes 0-${source.length - 1}/${source.length}`,
+                        },
+                    });
+                if (url.host === "out.example.test") {
+                    const headers = { "content-type": "video/mp4" };
+                    if (++downloads > 1)
+                        return new Response(output, { headers });
+                    // The first transfer hangs after one chunk.
+                    return new Response(
+                        new ReadableStream<Uint8Array>({
+                            start: (controller) =>
+                                controller.enqueue(output.subarray(0, 1)),
+                        }),
+                        { headers },
+                    );
+                }
+                if (url.pathname === "/v0/pipes/public_model_stats.json")
+                    return Response.json({ data: [] });
+                const handler = tinybird.handlerMap[url.host];
+                if (handler) return handler(req);
+                throw new Error(`Unexpected host ${url.host}`);
+            },
+        );
+        const before = await getUserBalance(drizzle(env.DB), userId);
+        const existing = await listDurableObjectIds(env.GENERATION_COORDINATOR);
+        const pending = SELF.fetch(
+            `https://gen.pollinations.ai/video/${crypto.randomUUID()}?model=elevenlabs/eleven-lipsync-v1&reference_videos=https://in.example.test/in.mp4`,
+            { headers: { authorization: `Bearer ${key}` } },
+        );
+        await vi.waitFor(() => expect(downloads).toBe(1), { timeout: 9000 });
+        const [id] = await newJobCoordinatorIds(existing);
+        const stub = env.GENERATION_COORDINATOR.get(id);
+        expect(
+            await runInDurableObject(
+                stub,
+                async (_, state) =>
+                    (await state.storage.get<GenerationJob>("job"))?.providerJob
+                        ?.id,
+            ),
+        ).toBe("job-1");
+        await expect(
+            runInDurableObject(stub, (_, state) =>
+                state.abort("test interruption"),
+            ),
+        ).rejects.toThrow("test interruption");
+        const resumed = env.GENERATION_COORDINATOR.get(id);
+        await vi.waitFor(async () =>
+            expect(
+                await runInDurableObject(
+                    resumed,
+                    (coordinator) => Reflect.get(coordinator, "waiters").size,
+                ),
+            ).toBeGreaterThan(0),
+        );
+        await runInDurableObject(resumed, (coordinator) => coordinator.alarm());
+
+        const response = await pending;
+        expect(response.status).toBe(200);
+        expect(await response.bytes()).toEqual(output);
+        expect(submissions).toBe(1);
+        expect(downloads).toBe(2);
+        const billed = tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        expect(billed).toHaveLength(1);
+        const after = await getUserBalance(drizzle(env.DB), userId);
+        expect(before.packBalance - after.packBalance).toBeCloseTo(0.275, 8);
+    });
 
     it("does not execute a generation again after an alarm interruption", async () => {
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);

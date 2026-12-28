@@ -49,7 +49,11 @@ function createBillingVariantMocks() {
         calls: ReplicateCall[];
         omitLipsyncUsage: boolean;
     } = { calls: [], omitLipsyncUsage: false };
-    const mediaState = { truncateVideo: false };
+    const mediaState: {
+        truncateVideo: boolean;
+        video?: () => Response;
+        videoDownloads: number;
+    } = { truncateVideo: false, videoDownloads: 0 };
     const openRouterState: {
         calls: Record<string, unknown>[];
     } = { calls: [] };
@@ -296,6 +300,8 @@ function createBillingVariantMocks() {
                         });
                     }
                     if (pathname.endsWith(".mp4")) {
+                        mediaState.videoDownloads++;
+                        if (mediaState.video) return mediaState.video();
                         return new Response(VIDEO_BYTES, {
                             headers: {
                                 "content-type": "video/mp4",
@@ -313,6 +319,8 @@ function createBillingVariantMocks() {
             },
             reset: () => {
                 mediaState.truncateVideo = false;
+                mediaState.video = undefined;
+                mediaState.videoDownloads = 0;
             },
         },
     });
@@ -698,6 +706,85 @@ test("Eleven Lipsync charges the reported seconds once and preserves quest credi
     expect(balance.packBalance).toBeCloseTo(99.6425, 8);
     expect(balance.tierBalance).toBe(100);
     // The first status check comes five seconds after the job starts.
+}, 15_000);
+
+const brokenVideo = () =>
+    new Response(
+        new ReadableStream<Uint8Array>({
+            start: (controller) =>
+                controller.enqueue(VIDEO_BYTES.subarray(0, 4)),
+            pull: (controller) =>
+                controller.error(new Error("Download interrupted")),
+        }),
+        { headers: { "content-type": "video/mp4" } },
+    );
+
+test.for([
+    ["cannot be opened", () => new Response("gone", { status: 503 }), 2],
+    ["always breaks after its first chunk", brokenVideo, 3],
+] as const)(
+    "Eleven Lipsync charges one job when its download %s and the model is listed twice",
+    { timeout: 15_000 },
+    async ([, video, downloads], { mocks }) => {
+        await mocks.enable("tinybird", "elevenlabs", "media");
+        mocks.media.state.video = video;
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(
+                `https://gen.pollinations.ai${ELEVEN_LIPSYNC_PATH.replace(ELEVEN_LIPSYNC_MODEL, `${ELEVEN_LIPSYNC_MODEL},${ELEVEN_LIPSYNC_MODEL}`)}`,
+                { headers: { authorization: `Bearer ${key}` } },
+            ),
+            withInlineGenerationCoordinator({
+                ...env,
+                ELEVENLABS_API_KEY: "elevenlabs-test-key",
+            }),
+            ctx,
+        );
+        expect(response.status).toBe(502);
+        expect(await response.text()).toContain("this request was charged");
+        await waitOnExecutionContext(ctx);
+
+        expect(mocks.elevenlabs.state.submissions).toBe(1);
+        expect(mocks.media.state.videoDownloads).toBe(downloads);
+        const billed = mocks.tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            tokenCountCompletionVideoSeconds: 6.5,
+            totalPrice: expect.closeTo(0.3575, 8),
+        });
+        expect(
+            (await getUserBalance(drizzle(env.DB), userId)).packBalance,
+        ).toBeCloseTo(99.6425, 8);
+    },
+);
+
+test("Eleven Lipsync delivers the same job after its download breaks once", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "elevenlabs", "media");
+    mocks.media.state.video = () => {
+        mocks.media.state.video = undefined;
+        return brokenVideo();
+    };
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 100 },
+    });
+    const response = await generate(ELEVEN_LIPSYNC_PATH, key);
+
+    expect(response.headers.get("content-type")).toContain("video/mp4");
+    expect(mocks.elevenlabs.state.submissions).toBe(1);
+    expect(mocks.media.state.videoDownloads).toBe(2);
+    expect(
+        mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+    ).toHaveLength(1);
+    expect(
+        (await getUserBalance(drizzle(env.DB), userId)).packBalance,
+    ).toBeCloseTo(99.6425, 8);
 }, 15_000);
 
 test("Upscale Turbo bills the returned 4K tier when 720p is requested", async ({

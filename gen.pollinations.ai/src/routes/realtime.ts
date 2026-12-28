@@ -1,3 +1,4 @@
+import { getLogger } from "@logtape/logtape";
 import {
     isPrepaidKey,
     PREPAID_KEY_REFUSAL,
@@ -31,6 +32,10 @@ import {
 } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
+import {
+    REALTIME_SERVICES,
+    type RealtimeModelName,
+} from "@shared/registry/realtime.ts";
 import type { ElevenRealtimeCharge } from "@shared/registry/realtime-billing.ts";
 import {
     type BillingAdjustment,
@@ -171,7 +176,15 @@ type RealtimeBillingContext = {
     finalize?: () => Promise<void>;
     /** Removes what the provider stored, once the session is settled. */
     cleanup?: () => Promise<void>;
+    /** A Durable Object settles the hold if this Worker does not. */
+    recoverable?: boolean;
 };
+/** What settles an ElevenLabs session without the Worker that served it. */
+export type SavedElevenSession = Omit<
+    RealtimeBillingContext,
+    "modelDefinition" | "funded" | "stop" | "finalize" | "cleanup"
+>;
+type SettlementContext = Parameters<typeof releaseFunds>[0];
 
 async function createSafetyIdentifier(
     userId: string,
@@ -250,9 +263,15 @@ async function connectElevenRealtime(
         headers: { "xi-api-key": apiKey, "Upgrade": "websocket" },
     });
     if (response.webSocket) return { socket: response.webSocket, deployment };
-    await ensureUpstreamOk(response, endpoint);
+    // The body describes our ElevenLabs account, so only our log gets it.
+    c.get("log")
+        .getChild("realtime")
+        .error("ElevenLabs refused a realtime session: {status} {body}", {
+            status: response.status,
+            body: (await response.text()).slice(0, 500),
+        });
     throw new UpstreamError(502, {
-        message: "Realtime provider returned no WebSocket.",
+        message: "The realtime provider refused the connection. Try again.",
     });
 }
 
@@ -932,7 +951,7 @@ function sessionBilling(tracking: RealtimeBillingContext, usage: Usage) {
 }
 
 async function settleRealtimeSession(
-    c: Context<Env>,
+    c: SettlementContext,
     tracking: RealtimeBillingContext,
 ): Promise<void> {
     if (tracking.settled) return;
@@ -944,17 +963,14 @@ async function settleRealtimeSession(
     tracking.settlementAttempts += 1;
 
     const usage = positiveEntries(tracking.usage);
-    const billing = hasPositiveUsage(usage)
-        ? sessionBilling(tracking, usage)
-        : undefined;
+    const { cost, price, adjustments } = sessionBilling(tracking, usage);
     // Nothing to bill: the key's reservation and the hold go back.
-    if (!billing || billing.price.totalPrice <= 0) {
+    if (price.totalPrice <= 0) {
         await releaseSessionHold(c, tracking);
         tracking.settled = true;
         await tracking.cleanup?.();
         return;
     }
-    const { cost, price, adjustments } = billing;
 
     const eventEndTime = new Date();
     const db = drizzle(c.env.DB) as unknown as Parameters<
@@ -979,10 +995,17 @@ async function settleRealtimeSession(
             questPollenOnly: tracking.questPollenOnly,
             walletHoldId: tracking.walletHold?.id,
         }).catch(async (error) => {
-            // Releasing the hold gives back its wallet and key budget.
-            await releaseSessionHold(c, tracking);
+            // Releasing the hold gives back its wallet and key budget. A
+            // recoverable session keeps it: that hold is still to be settled.
+            if (!tracking.recoverable) await releaseSessionHold(c, tracking);
             throw error;
         });
+    }
+    // Its coordinator settled the hold first, with its own event.
+    if (tracking.recoverable && !tracking.deduction.payerBucket) {
+        tracking.settled = true;
+        await tracking.cleanup?.();
+        return;
     }
 
     const balances = await getUserBalance(db, tracking.identity.userId);
@@ -1003,7 +1026,7 @@ async function settleRealtimeSession(
         }),
         c.env.TINYBIRD_INGEST_URL,
         c.env.TINYBIRD_INGEST_TOKEN,
-        c.get("log").getChild("realtime"),
+        c.var.log.getChild("realtime"),
     );
     tracking.settled = true;
     await tracking.cleanup?.();
@@ -1211,11 +1234,22 @@ function scheduleRealtimeSettlement(
 
 const ELEVEN_METER_MS = 10_000;
 
+/** Whether ElevenLabs starts a session's paid time on this client event. */
+function startsElevenCharge(event: Record<string, unknown>): boolean {
+    return (
+        event.type === "input_audio_buffer.append" ||
+        event.type === "input_audio_buffer.clear" ||
+        event.type === "response.create" ||
+        asRecord(event.item).type === "function_call_output"
+    );
+}
+
 /**
  * ElevenLabs bills a session's connected time from its first input, plus its
  * tokens, and publishes the exact total after it closes. Until then the time
  * is measured here, so the hold keeps up with a session that stays silent and
- * a session whose record never arrives is still billed.
+ * a session whose record never arrives is still billed. A coordinator keeps
+ * the session until it is billed and deleted, in case this Worker cannot.
  */
 function meterElevenSession(
     c: Context<Env>,
@@ -1225,26 +1259,58 @@ function meterElevenSession(
 ): void {
     const log = c.get("log").getChild("realtime");
     const apiKey = c.env.ELEVENLABS_API_KEY;
+    // Only the record says whether peak pricing applied, so the hold assumes it.
+    const charge: ElevenRealtimeCharge = { textReplies: 0, burstMinutes: 0 };
+    tracking.elevenRealtime = charge;
     let sessionId: string | undefined;
     let textOnly = false;
     let measuredAt: number | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
+    let charged = false;
+    let final = false;
+    let saved: Promise<void> | undefined;
 
+    const coordinator = () =>
+        c.env.GENERATION_COORDINATOR.getByName(`realtime:${sessionId}`);
+    const save = () => {
+        if (saved || !charged || !sessionId || !tracking.finalize) return;
+        const { modelDefinition, funded, stop, finalize, cleanup, ...session } =
+            tracking;
+        saved = coordinator()
+            .watchRealtime({ ...session, recoverable: true })
+            .then(
+                () => {
+                    tracking.recoverable = true;
+                },
+                () => {
+                    log.error(
+                        "ElevenLabs session not saved for recovery: session={session}",
+                        { session: sessionId },
+                    );
+                },
+            );
+        c.executionCtx.waitUntil(saved);
+    };
     const connectedTime = (): Usage => {
         const now = Date.now();
         const seconds = (now - (measuredAt ?? now)) / 1000;
         measuredAt = now;
-        return textOnly ? {} : { promptAudioSeconds: seconds };
+        if (textOnly) return {};
+        charge.burstMinutes += seconds / 60;
+        return { promptAudioSeconds: seconds };
     };
     downstream.addEventListener("message", ({ data }) => {
-        const { type } = asRecord(parseEventData(data));
+        const event = asRecord(parseEventData(data));
         if (
-            timer ||
+            charged ||
             !tracking.finalize ||
-            type === "session.update" ||
+            event.type === "session.update" ||
             validateElevenClientEvent(data)
         )
             return;
+        charged = startsElevenCharge(event);
+        save();
+        if (timer) return;
         measuredAt = Date.now();
         timer = setInterval(
             () => addSessionUsage(c, tracking, connectedTime()),
@@ -1257,17 +1323,13 @@ function meterElevenSession(
         if (typeof session.id === "string") {
             sessionId = session.id;
             tracking.upstreamRequestId = sessionId;
+            save();
         }
         if (Array.isArray(session.output_modalities)) {
             // Fixed once the first input is sent.
             textOnly = !session.output_modalities.includes("audio");
         }
-        if (textOnly && event.type === "response.done") {
-            tracking.elevenRealtime = {
-                textReplies: (tracking.elevenRealtime?.textReplies ?? 0) + 1,
-                burstMinutes: 0,
-            };
-        }
+        if (textOnly && event.type === "response.done") charge.textReplies++;
     });
 
     tracking.finalize = async () => {
@@ -1275,30 +1337,71 @@ function meterElevenSession(
         // Settings alone never start an ElevenLabs session.
         if (!measuredAt) return;
         addUsage(tracking.usage, connectedTime());
-        const record =
-            sessionId && (await readSessionRecord(apiKey, sessionId));
-        if (record) {
-            tracking.usage = record.usage;
-            tracking.elevenRealtime = record.charge;
+        const record = sessionId
+            ? await readSessionRecord(apiKey, sessionId)
+            : undefined;
+        if (record?.final) {
+            final = true;
+            tracking.usage = record.final.usage;
+            tracking.elevenRealtime = record.final.charge;
             return;
         }
-        if (record === null && !tracking.usage.completionTextTokens) {
+        // Nothing shows a charge: no session, and no input that starts one.
+        if (!charged && !record?.found) {
             tracking.usage = {};
-            sessionId = undefined;
+            tracking.elevenRealtime = undefined;
             return;
         }
+        charge.burstMinutes = 0;
         log.error(
             "ElevenLabs session record missing; billing measured usage: session={session}",
             { session: sessionId },
         );
     };
     tracking.cleanup = async () => {
-        if (!measuredAt || !sessionId) return;
-        if (await deleteSession(apiKey, sessionId)) return;
-        log.error("ElevenLabs session not deleted: session={session}", {
+        if (!sessionId || (!charged && !final)) return;
+        // Deleted before its record is final, a session comes back.
+        if (final && (await deleteSession(apiKey, sessionId))) {
+            await saved;
+            if (tracking.recoverable) await coordinator().forgetRealtime();
+            return;
+        }
+        log.error("ElevenLabs session not deleted yet: session={session}", {
             session: sessionId,
         });
     };
+}
+
+/**
+ * Finishes a saved session once its record is final: bills it unless its hold
+ * is already settled, then deletes it. False means try again later.
+ */
+export async function recoverElevenSession(
+    env: CloudflareBindings,
+    session: SavedElevenSession,
+): Promise<boolean> {
+    const sessionId = session.upstreamRequestId;
+    if (!sessionId) return true;
+    const apiKey = env.ELEVENLABS_API_KEY;
+    const { final } = await readSessionRecord(apiKey, sessionId, 0);
+    if (!final) return false;
+    const context = {
+        env,
+        var: {
+            auth: { user: { id: session.identity.userId } },
+            log: getLogger(["hono"]),
+        },
+    } as unknown as SettlementContext;
+    await settleRealtimeSession(context, {
+        ...session,
+        modelDefinition:
+            REALTIME_SERVICES[
+                session.resolvedModelRequested as RealtimeModelName
+            ],
+        usage: final.usage,
+        elevenRealtime: final.charge,
+    });
+    return deleteSession(apiKey, sessionId);
 }
 
 function wireClose(
@@ -1914,7 +2017,7 @@ async function reserveSessionFunds(
 }
 
 async function releaseSessionHold(
-    c: Context<Env>,
+    c: SettlementContext,
     tracking: RealtimeBillingContext,
 ): Promise<void> {
     const hold = tracking.walletHold;

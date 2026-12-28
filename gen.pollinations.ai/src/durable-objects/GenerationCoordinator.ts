@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
 import type {
     AsyncJobRecord,
     GenerationCacheIdentity,
@@ -12,12 +13,18 @@ import {
     GENERATION_HANDOFF_PATH,
     readHandoffResponse,
 } from "@/utils/execute-generation.ts";
+import {
+    recoverElevenSession,
+    type SavedElevenSession,
+} from "../routes/realtime.ts";
 
 // Leave a minute to hand off polling before Cloudflare ends the alarm.
 const STEP_MS = 14 * 60_000;
 const JOB_KEY = "job";
 const ASYNC_KEY = "async";
 const ASYNC_TTL_MS = 24 * 60 * 60 * 1_000;
+const REALTIME_KEY = "realtime";
+const REALTIME_CHECK_MS = 5 * 60_000;
 const BODY_KEY_PREFIX = "body:";
 const BODY_CHUNK_BYTES = 1_000_000;
 
@@ -262,7 +269,45 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         return true;
     }
 
+    /**
+     * Keeps a running ElevenLabs session, so it is still billed and deleted
+     * when the Worker that serves it restarts. Such an object holds no job.
+     */
+    async watchRealtime(session: SavedElevenSession): Promise<void> {
+        await this.ctx.storage.put(REALTIME_KEY, session);
+        await this.ctx.storage.setAlarm(Date.now() + REALTIME_CHECK_MS);
+    }
+
+    async forgetRealtime(): Promise<void> {
+        await this.ctx.storage.deleteAlarm();
+        await this.ctx.storage.deleteAll();
+    }
+
+    private async checkRealtime(session: SavedElevenSession): Promise<void> {
+        // Armed first, so any failure below is tried again.
+        await this.ctx.storage.setAlarm(Date.now() + REALTIME_CHECK_MS);
+        const done = await withD1Calls(
+            "gen",
+            this.env,
+            this.ctx,
+            rpcCaller("realtime.recover"),
+            () => recoverElevenSession(this.env, session),
+        ).catch(() => false);
+        const expired =
+            Date.now() - session.sessionStartTime.getTime() > ASYNC_TTL_MS;
+        if (!done && !expired) return;
+        if (!done)
+            console.error(
+                `ElevenLabs session not billed and deleted within a day: ${session.upstreamRequestId}`,
+            );
+        await this.forgetRealtime();
+    }
+
     async alarm(): Promise<void> {
+        const realtime =
+            await this.ctx.storage.get<SavedElevenSession>(REALTIME_KEY);
+        if (realtime) return this.checkRealtime(realtime);
+
         let stored: PersistedJob | undefined;
 
         await this.ctx.blockConcurrencyWhile(async () => {

@@ -93,25 +93,28 @@ export function parseSessionRecord(
 }
 
 /**
- * Waits for a closed session's final charge. Null means ElevenLabs kept no
- * session, so it charged nothing: a charged one is visible from its first
- * input. Undefined means no final record arrived.
+ * Waits for a closed session's final charge. `found` tells a session whose
+ * charge is not final yet from one ElevenLabs does not show at all.
  */
-export async function readSessionRecord(apiKey: string, sessionId: string) {
-    const deadline = Date.now() + RECORD_DEADLINE_MS;
-    let missing = 0;
-    while (Date.now() < deadline) {
+export async function readSessionRecord(
+    apiKey: string,
+    sessionId: string,
+    waitMs = RECORD_DEADLINE_MS,
+) {
+    const deadline = Date.now() + waitMs;
+    let found = false;
+    do {
         try {
             const response = await sessionRequest(apiKey, sessionId, "GET");
-            missing = response.status === 404 ? missing + 1 : 0;
-            if (missing === 2) return null;
-            const record = parseSessionRecord(await response.json());
-            if (record) return record;
+            found ||= response.ok;
+            const final = parseSessionRecord(await response.json());
+            if (final) return { found, final };
         } catch {
             // Not ready, timed out or refused: ask again until the deadline.
         }
         await new Promise((resolve) => setTimeout(resolve, RECORD_POLL_MS));
-    }
+    } while (Date.now() < deadline);
+    return { found };
 }
 
 /**
@@ -123,7 +126,8 @@ export async function deleteSession(
     sessionId: string,
 ): Promise<boolean> {
     try {
-        return (await sessionRequest(apiKey, sessionId, "DELETE")).ok;
+        const response = await sessionRequest(apiKey, sessionId, "DELETE");
+        return response.ok || response.status === 404;
     } catch {
         return false;
     }

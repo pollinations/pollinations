@@ -12,14 +12,15 @@ const SESSIONS_ENDPOINT = "https://api.elevenlabs.io/v1/convai/conversations/";
 // the caller leaves, so this keeps time for the debit and the deletion.
 const RECORD_DEADLINE_MS = 15_000;
 const RECORD_POLL_MS = 1000;
-const REQUEST_TIMEOUT_MS = 5000;
+const REQUEST_TIMEOUT_MS = 3000;
 
 const amount = z.number().nonnegative();
 const tokens = z.object({ tokens: amount });
 const quantity = z.object({ quantity: amount }).optional();
 
 const SessionRecordSchema = z.object({
-    status: z.literal("done"),
+    // A session cut off by an error ends as failed and is charged too.
+    status: z.enum(["done", "failed"]),
     metadata: z.object({
         charging: z.object({
             is_burst: z.boolean(),
@@ -91,12 +92,19 @@ export function parseSessionRecord(
     };
 }
 
-/** Waits for a closed session's final charge, or undefined if none arrives. */
+/**
+ * Waits for a closed session's final charge. Null means ElevenLabs kept no
+ * session, so it charged nothing: a charged one is visible from its first
+ * input. Undefined means no final record arrived.
+ */
 export async function readSessionRecord(apiKey: string, sessionId: string) {
     const deadline = Date.now() + RECORD_DEADLINE_MS;
+    let missing = 0;
     while (Date.now() < deadline) {
         try {
             const response = await sessionRequest(apiKey, sessionId, "GET");
+            missing = response.status === 404 ? missing + 1 : 0;
+            if (missing === 2) return null;
             const record = parseSessionRecord(await response.json());
             if (record) return record;
         } catch {

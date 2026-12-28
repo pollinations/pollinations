@@ -2700,9 +2700,9 @@ test.each([
 const ELEVEN_SESSION_ID = "conv_test";
 
 /** ElevenLabs' session record: 30 connected seconds and one cut-off reply. */
-function elevenSessionRecord(isBurst = false) {
+function elevenSessionRecord(isBurst = false, status = "done") {
     return {
-        status: "done",
+        status,
         metadata: {
             charging: {
                 is_burst: isBurst,
@@ -2948,29 +2948,81 @@ test("charges nothing and looks nothing up for an Eleven Realtime session withou
     expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
 });
 
-test("closes an Eleven Realtime session that sends an image", async () => {
-    const session = await openElevenSession("eleven-image", () =>
-        Response.json(elevenSessionRecord()),
+test("bills an Eleven Realtime session that ElevenLabs marks failed", async () => {
+    const session = await openElevenSession("eleven-failed", () =>
+        Response.json(elevenSessionRecord(false, "failed")),
+    );
+    // Clearing the buffer already starts ElevenLabs' paid time.
+    session.client.send(JSON.stringify({ type: "input_audio_buffer.clear" }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const telemetry = await closeElevenSession(session);
+    expect(telemetry.totalPrice).toBeCloseTo(0.0509, 8);
+});
+
+test("charges nothing when ElevenLabs kept no session for the input", async () => {
+    const session = await openElevenSession(
+        "eleven-not-kept",
+        () => new Response("not found", { status: 404 }),
+    );
+    session.client.send(JSON.stringify({ type: "conversation.item.create" }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await closeRealtimeSession(session);
+    await vi.waitFor(
+        async () => expect(await walletHoldAmounts(session.userId)).toEqual([]),
+        5000,
+    );
+    expect(session.calls).toEqual([
+        `GET ${ELEVEN_RECORD_PATH}`,
+        `GET ${ELEVEN_RECORD_PATH}`,
+    ]);
+    expect(session.upstream.tinybirdRequests).toHaveLength(0);
+    expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
+});
+
+test("refuses an Eleven Realtime event that hides a model change from the proxy", async () => {
+    const session = await openElevenSession(
+        "eleven-unreadable",
+        () => Response.json(elevenSessionRecord()),
+        "elevenlabs/eleven-realtime-v1-mini",
     );
     const closed = nextClose(session.client);
     session.client.send(
-        JSON.stringify({
-            type: "conversation.item.create",
-            item: {
-                type: "message",
-                role: "user",
-                content: [{ type: "input_image", image_url: "data:," }],
-            },
-        }),
+        '{"type":"session.update","x":NaN,"session":{"model":"eleven_realtime_v1_max"}}',
     );
     await expect(closed).resolves.toMatchObject({
         code: 1008,
-        reason: "This realtime model does not accept image input.",
+        reason: "Expected an OpenAI Realtime JSON event.",
     });
-    expect(
-        session.sent.some(({ type }) => type === "conversation.item.create"),
-    ).toBe(false);
+    expect(session.sent).toHaveLength(1);
     await closeRealtimeSession(session);
-    expect(session.calls).toEqual([]);
-    expect(session.upstream.tinybirdRequests).toHaveLength(0);
 });
+
+const ELEVEN_IMAGE_ITEM = {
+    type: "message",
+    role: "user",
+    content: [{ type: "input_image", image_url: "data:," }],
+};
+
+test.each([
+    { type: "conversation.item.create", item: ELEVEN_IMAGE_ITEM },
+    { type: "response.create", response: { input: [ELEVEN_IMAGE_ITEM] } },
+])(
+    "closes an Eleven Realtime session that sends an image in $type",
+    async (event) => {
+        const session = await openElevenSession("eleven-image", () =>
+            Response.json(elevenSessionRecord()),
+        );
+        const closed = nextClose(session.client);
+        session.client.send(JSON.stringify(event));
+        await expect(closed).resolves.toMatchObject({
+            code: 1008,
+            reason: "This realtime model does not accept image input.",
+        });
+        expect(session.sent.some(({ type }) => type === event.type)).toBe(
+            false,
+        );
+        await closeRealtimeSession(session);
+        expect(session.calls).toEqual([]);
+        expect(session.upstream.tinybirdRequests).toHaveLength(0);
+    },
+);

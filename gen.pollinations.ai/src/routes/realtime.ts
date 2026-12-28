@@ -780,11 +780,18 @@ function validateClientRealtimeEvent(
     return null;
 }
 
-/** ElevenLabs drops images silently, so the model would answer without them. */
 function validateElevenClientEvent(data: unknown): string | null {
-    const content = asRecord(asRecord(parseEventData(data)).item).content;
-    return Array.isArray(content) &&
-        content.some((part) => asRecord(part).type === "input_image")
+    const event = asRecord(parseEventData(data));
+    // ElevenLabs accepts some JSON that JSON.parse refuses, such as NaN. Passed
+    // on unread, it could select a model the key may not use.
+    if (typeof event.type !== "string") {
+        return "Expected an OpenAI Realtime JSON event.";
+    }
+    // ElevenLabs drops images silently, so the model would answer without them.
+    return [event.item, asRecord(event.response).input]
+        .flat()
+        .flatMap((item) => asRecord(item).content)
+        .some((part) => asRecord(part).type === "input_image")
         ? "This realtime model does not accept image input."
         : null;
 }
@@ -1203,12 +1210,6 @@ function scheduleRealtimeSettlement(
 }
 
 const ELEVEN_METER_MS = 10_000;
-const ELEVEN_INPUT_EVENTS = [
-    "conversation.item.create",
-    "input_audio_buffer.append",
-    "input_audio_buffer.commit",
-    "response.create",
-];
 
 /**
  * ElevenLabs bills a session's connected time from its first input, plus its
@@ -1239,7 +1240,8 @@ function meterElevenSession(
         const { type } = asRecord(parseEventData(data));
         if (
             timer ||
-            !ELEVEN_INPUT_EVENTS.includes(type as string) ||
+            !tracking.finalize ||
+            type === "session.update" ||
             validateElevenClientEvent(data)
         )
             return;
@@ -1270,7 +1272,7 @@ function meterElevenSession(
 
     tracking.finalize = async () => {
         clearInterval(timer);
-        // Without input ElevenLabs keeps no session and charges nothing.
+        // Settings alone never start an ElevenLabs session.
         if (!measuredAt) return;
         addUsage(tracking.usage, connectedTime());
         const record =
@@ -1278,6 +1280,11 @@ function meterElevenSession(
         if (record) {
             tracking.usage = record.usage;
             tracking.elevenRealtime = record.charge;
+            return;
+        }
+        if (record === null && !tracking.usage.completionTextTokens) {
+            tracking.usage = {};
+            sessionId = undefined;
             return;
         }
         log.error(

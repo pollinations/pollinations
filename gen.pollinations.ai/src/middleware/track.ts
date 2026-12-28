@@ -877,6 +877,11 @@ function withFinalResponseHeaders(
     if (contentType) {
         headers.set("content-type", contentType);
     }
+    // A route can keep usage out of the reply and hand it only to tracking.
+    for (const [name, value] of override.headers) {
+        if (name.startsWith("x-usage-") && !headers.has(name))
+            headers.set(name, value);
+    }
     return new Response(override.body, {
         status: override.status,
         headers,

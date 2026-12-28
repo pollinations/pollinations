@@ -1,4 +1,3 @@
-import { providerErrorType } from "@shared/error.ts";
 import {
     type ResponseUsage,
     ResponseUsageSchema,
@@ -24,6 +23,7 @@ import { createResponsesStreamUsageValidator } from "./stream.js";
 import {
     isRefusalEvent,
     RESPONSE_TERMINAL_EVENT_TYPES,
+    reportedFailure,
     responsesErrorEnvelope,
     responsesRefusal,
 } from "./tracking.js";
@@ -264,18 +264,17 @@ export function responsesToChatCompletion(
     }
     const data = value as ResponsesData;
     if (data.status === "failed" || data.error) {
+        // Error bodies can be returned to callers. Keep accounting private.
+        const reported = reportedFailure({ response: data });
         throw Object.assign(
             serviceError(
-                data.error?.message ?? "Responses provider failed the request",
+                reported.error.message ??
+                    "Responses provider failed the request",
                 requestUrl,
-                data.error && {
-                    error: data.error,
-                    error_type: data.error_type,
-                },
+                reported,
             ),
-            // Error bodies can be returned to callers. Keep accounting private.
             { unbilledUsage: data.usage },
-            responsesRefusal(data) ?? textProviderRejection(data),
+            responsesRefusal(data) ?? textProviderRejection(reported),
         );
     }
     if (
@@ -701,24 +700,16 @@ export function responsesToChatStream(
                         return;
                     }
                     if (failed) {
-                        const response = (payload.response ??
-                            payload) as ResponsesData;
+                        const { error, error_type } = reportedFailure(payload);
                         fail(
                             controller,
-                            (type === "error" &&
-                            typeof payload.message === "string"
-                                ? payload.message
-                                : response.error?.message) ??
-                                "The model request failed",
-                            typeof payload.code === "string"
-                                ? payload.code
-                                : (response.error?.code ?? "upstream_error"),
+                            error.message ?? "The model request failed",
+                            error.code ?? "upstream_error",
                             typeof payload.status === "number"
                                 ? payload.status
                                 : undefined,
                             responsesErrorEnvelope(payload).usage,
-                            providerErrorType(response) ??
-                                providerErrorType(payload),
+                            error_type,
                         );
                         return;
                     }
@@ -933,11 +924,9 @@ function endAfterTerminal(
             }
         },
         async cancel(reason) {
-            try {
-                await reader.cancel(reason);
-            } finally {
-                reader.releaseLock();
-            }
+            // Nothing is left to stop when the provider has already reset.
+            await reader.cancel(reason).catch(() => {});
+            reader.releaseLock();
         },
     });
 }

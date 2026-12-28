@@ -3119,9 +3119,110 @@ const announcedRefusal = {
 };
 const failed = (error: object, extra = {}) => ({
     type: "response.failed",
-    response: { status: "failed", output: [], error, ...extra },
+    response: {
+        status: "failed",
+        output: [],
+        error: { ...error, usage: refusedUsage },
+        usage: refusedUsage,
+        ...extra,
+    },
 });
 const refusals: [string, Record<string, unknown>[]][] = [
+    [
+        "a policy failure",
+        [failed({ code: "cyber_policy", message: "Declined" })],
+    ],
+    [
+        "a standalone policy error",
+        [
+            {
+                type: "error",
+                code: "cyber_policy",
+                message: "Declined",
+                usage: refusedUsage,
+            },
+        ],
+    ],
+    [
+        "a standalone policy error with a response object",
+        [
+            {
+                type: "error",
+                response: {
+                    error: { code: "cyber_policy", message: "Declined" },
+                    usage: refusedUsage,
+                },
+            },
+        ],
+    ],
+    // The refusal can sit on the event while its response has a generic error.
+    ...(["error", "response.failed"] as const).flatMap((type) =>
+        [{ error_type: "refusal" }, { code: "cyber_policy" }].map(
+            (outer): [string, Record<string, unknown>[]] => [
+                `${Object.values(outer)[0]} on an outer ${type} event`,
+                [
+                    {
+                        ...failed({
+                            code: "server_error",
+                            message: "Provider returned error",
+                        }),
+                        type,
+                        ...outer,
+                    },
+                ],
+            ],
+        ),
+    ),
+    [
+        "a policy code under a generic outer code",
+        [
+            {
+                ...failed({ code: "cyber_policy", message: "Declined" }),
+                code: "server_error",
+            },
+        ],
+    ],
+    [
+        "a policy error beside a generic response error",
+        [
+            {
+                ...failed({ code: "server_error", message: "Provider failed" }),
+                error: { code: "cyber_policy", message: "Declined" },
+            },
+        ],
+    ],
+    [
+        "a refusal message under a generic outer message",
+        [
+            {
+                ...failed({
+                    code: "server_error",
+                    message: "Content flagged for violence",
+                }),
+                message: "Provider failed",
+            },
+        ],
+    ],
+    [
+        "a refusal named only in the raw provider error",
+        [
+            failed({
+                code: "server_error",
+                message: "Provider returned error",
+                metadata: { raw: "Content flagged for violence" },
+            }),
+        ],
+    ],
+    [
+        "a policy failure without a response object",
+        [
+            {
+                type: "response.failed",
+                error: { code: "cyber_policy", message: "Declined" },
+                usage: refusedUsage,
+            },
+        ],
+    ],
     [
         "a policy failure after a malformed tool",
         [malformedTool, failed({ code: "cyber_policy", message: "Declined" })],
@@ -3166,7 +3267,7 @@ const refusals: [string, Record<string, unknown>[]][] = [
             failed({ code: "server_error", message: "Provider failed" }),
         ],
     ],
-    ["a dropped connection after an announced refusal", [announcedRefusal]],
+    ["an announced refusal without a final event", [announcedRefusal]],
     [
         "an announced refusal with empty usage",
         [
@@ -3183,7 +3284,7 @@ const refusals: [string, Record<string, unknown>[]][] = [
     ],
 ];
 
-test.for([
+const refusalCases = [
     ...refusals.flatMap(([name, events]) => [
         { name, events, chat: true, stream: true },
         { name, events, chat: true, stream: false },
@@ -3196,14 +3297,19 @@ test.for([
         chat,
         stream: false,
     })),
-])(
-    "a refusal never reaches the fallback: $name (chat=$chat, stream=$stream)",
-    async ({ events, chat, stream }, { mocks, paidApiKey }) => {
+];
+
+test.for(
+    refusalCases.flatMap((refusal) => [
+        { ...refusal, reset: false },
+        { ...refusal, reset: true },
+    ]),
+)(
+    "a refusal never reaches the fallback: $name (chat=$chat, stream=$stream, reset=$reset)",
+    async ({ events, chat, stream, reset }, { mocks, paidApiKey }) => {
         await mocks.enable("tinybird", "responsesDirect");
         mocks.responsesDirect.state.firstEvents = events;
-        // Without a final event, the provider's connection is lost.
-        mocks.responsesDirect.state.dropAfterFirstEvents =
-            events.at(-1) === announcedRefusal;
+        mocks.responsesDirect.state.dropAfterFirstEvents = reset;
         const content = crypto.randomUUID();
         const { response, wait } = await fetchWorker(
             chat ? "/v1/chat/completions" : "/v1/responses",
@@ -3232,6 +3338,209 @@ test.for([
             isFinal: true,
             isBilledUsage: false,
         });
+    },
+);
+
+const paths = [
+    { chat: true, stream: true },
+    { chat: true, stream: false },
+    { chat: false, stream: false },
+];
+const inputErrors = [
+    "invalid_prompt",
+    "invalid_image",
+    "invalid_base64_image",
+    "image_parse_error",
+    "empty_image_file",
+    "invalid_image_format",
+    "invalid_image_mode",
+    "unsupported_image_media_type",
+    "image_too_large",
+    "image_too_small",
+    "image_file_too_large",
+];
+
+async function callSol(
+    { chat, stream }: { chat: boolean; stream: boolean },
+    key: string,
+) {
+    const content = crypto.randomUUID();
+    const { response, wait } = await fetchWorker(
+        chat ? "/v1/chat/completions" : "/v1/responses",
+        {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${key}`,
+            },
+            body: JSON.stringify({
+                model: "openai/gpt-5.6-sol",
+                stream,
+                ...(chat
+                    ? { messages: [{ role: "user", content }] }
+                    : { input: content }),
+            }),
+        },
+    );
+    const body = await response.text();
+    await wait();
+    return { response, body };
+}
+
+test.for([
+    ...inputErrors.flatMap((code) =>
+        paths.map((path) => ({
+            code,
+            message: "Unusable input",
+            status: 400,
+            ...path,
+        })),
+    ),
+    ...paths.map((path) => ({
+        code: "invalid_prompt",
+        message: "Your prompt was flagged",
+        status: 422,
+        ...path,
+    })),
+    // The control: a provider failure still pays for one backup.
+    ...paths.map((path) => ({
+        code: "server_error",
+        message: "Provider failed",
+        status: 200,
+        ...path,
+    })),
+])(
+    "a streamed $code returns $status (chat=$chat, stream=$stream)",
+    async ({ code, message, status, ...path }, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.firstEvents = [failed({ code, message })];
+        const caller = await createTestApiKey({
+            user: { packBalance: 100, tierBalance: 0 },
+        });
+        const { response, body } = await callSol(path, caller.key);
+        expect(response.status, body).toBe(status);
+        const { events } = mocks.tinybird.state;
+        const retried = status === 200;
+        expect(mocks.responsesDirect.state.requests).toHaveLength(
+            retried ? 2 : 1,
+        );
+        expect(events).toHaveLength(retried ? 2 : 1);
+        const primary = events.find(
+            (event) => event.modelUsed === "openai/gpt-5.6-sol",
+        );
+        expect(primary).toMatchObject({ isBilledUsage: false, totalPrice: 0 });
+        expect(primary?.totalCost).toBeGreaterThan(0);
+        expect(events.filter((event) => event.isBilledUsage)).toHaveLength(
+            retried ? 1 : 0,
+        );
+        const { packBalance } = await getUserBalance(
+            drizzle(env.DB),
+            caller.userId,
+        );
+        if (retried) expect(packBalance).toBeLessThan(100);
+        else {
+            expect(packBalance).toBe(100);
+            expect(body).not.toContain("_tokens");
+        }
+    },
+);
+
+test.for(
+    [true, false].flatMap((stream) => [
+        { stream, reset: false },
+        { stream, reset: true },
+    ]),
+)(
+    "a complete failed native response keeps its usage private (stream=$stream, reset=$reset)",
+    async ({ stream, reset }, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const event = failed(
+            { code: "server_error", message: "Provider failed" },
+            { id: "resp_failed", object: "response", model: "gpt-5.6-sol" },
+        );
+        mocks.responsesDirect.state.firstEvents = [event];
+        mocks.responsesDirect.state.dropAfterFirstEvents = reset;
+        const caller = await createTestApiKey({
+            user: { packBalance: 100, tierBalance: 0 },
+        });
+        const { response, body } = await callSol(
+            { chat: false, stream },
+            caller.key,
+        );
+        expect(response.status, body).toBe(200);
+        expect(body).toContain('"status":"failed"');
+        expect(body).toContain('"usage":null');
+        expect(body).toContain('"message":"Provider failed"');
+        expect(body).not.toContain("_tokens");
+        expect([...response.headers.keys()].join()).not.toContain("usage");
+        expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+        const { events } = mocks.tinybird.state;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+        });
+        expect(events[0].totalCost).toBeGreaterThan(0);
+        const balance = await getUserBalance(drizzle(env.DB), caller.userId);
+        expect(balance.packBalance).toBe(100);
+    },
+);
+
+test.for([
+    { name: "keeps a finished answer", finished: true, attempts: 1 },
+    { name: "tries the backup without one", finished: false, attempts: 2 },
+])(
+    "a reset connection $name in buffered Chat",
+    async ({ finished, attempts }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const response = {
+            id: "resp_finished",
+            object: "response",
+            model: "gpt-5.6-sol",
+        };
+        mocks.responsesDirect.state.firstEvents = [
+            { type: "response.created", response },
+            ...(finished
+                ? [
+                      {
+                          type: "response.completed",
+                          response: {
+                              ...response,
+                              status: "completed",
+                              output: [
+                                  {
+                                      ...refusalMessage,
+                                      content: [
+                                          { type: "output_text", text: "Done" },
+                                      ],
+                                  },
+                              ],
+                              usage: refusedUsage,
+                          },
+                      },
+                  ]
+                : []),
+        ];
+        mocks.responsesDirect.state.dropAfterFirstEvents = true;
+        const { response: reply, wait } = await fetchWorker(
+            "/v1/chat/completions",
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${paidApiKey}`,
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-5.6-sol",
+                    messages: [{ role: "user", content: crypto.randomUUID() }],
+                }),
+            },
+        );
+        const body = await reply.text();
+        await wait();
+        expect(reply.status, body).toBe(200);
+        expect(body).toContain(finished ? "Done" : "direct response");
+        expect(mocks.responsesDirect.state.requests).toHaveLength(attempts);
     },
 );
 

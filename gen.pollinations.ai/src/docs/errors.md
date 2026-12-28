@@ -15,7 +15,7 @@ Pollinations HTTP errors usually include a status and a machine-readable `error.
 
 | Status | `error.code` | Meaning |
 |--------|--------------|---------|
-| `400` | `BAD_REQUEST` | Invalid parameters, malformed request, or an output-token limit below the model's minimum (`output_token_limit_exceeded`) |
+| `400` | `BAD_REQUEST` | Invalid parameters, malformed request, a prompt or image the provider cannot use, or an output-token limit below the model's minimum (`output_token_limit_exceeded`) |
 | `401` | `UNAUTHORIZED` | Missing or invalid API key |
 | `402` | `PAYMENT_REQUIRED` | Key budget or account balance cannot cover the request |
 | `403` | `FORBIDDEN` | API key lacks required permission, or an x402 prepaid key used something other than generation |

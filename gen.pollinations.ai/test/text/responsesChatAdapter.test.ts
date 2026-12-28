@@ -1092,6 +1092,28 @@ describe("Chat Completions over Responses", () => {
         }
     });
 
+    it("keeps every usage field of a failed JSON response private", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+            Response.json({
+                status: "failed",
+                error: {
+                    code: "cyber_policy",
+                    message: "Declined",
+                    usage: usage(),
+                },
+                usage: usage(),
+            }),
+        );
+        const error = await callChatViaResponses(
+            [{ role: "user", content: "Hi" }],
+            { model: "provider-model", modelConfig },
+        ).catch((thrown) => thrown);
+        expect(error).toMatchObject({ status: 422, unbilledUsage: usage() });
+        expect(error.details).toEqual({
+            error: { code: "cyber_policy", message: "Declined" },
+        });
+    });
+
     it.each(["cancelled", "reset"])(
         "stops the opening timer when a silent stream is %s",
         async (end) => {

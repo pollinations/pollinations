@@ -25,6 +25,23 @@ const REFUSAL_CODES: unknown[] = [
     "image_content_policy_violation",
 ];
 
+// The caller has to change the prompt or image, so a backup would only add a
+// second provider charge. Image URL and file lookup codes are left out: they can
+// also be a provider's own download failure.
+const INPUT_ERROR_CODES: unknown[] = [
+    "invalid_prompt",
+    "invalid_image",
+    "invalid_base64_image",
+    "image_parse_error",
+    "empty_image_file",
+    "invalid_image_format",
+    "invalid_image_mode",
+    "unsupported_image_media_type",
+    "image_too_large",
+    "image_too_small",
+    "image_file_too_large",
+];
+
 // A provider's own 422 can be input validation, so only a refusal gets the code.
 const CONTENT_REFUSAL = {
     status: CONTENT_POLICY_STATUS,
@@ -68,6 +85,7 @@ export function textProviderRejection(details: unknown, status?: number) {
             isContentPolicyViolation(providerReason(error, status)))
     )
         return CONTENT_REFUSAL;
+    if (INPUT_ERROR_CODES.includes(code)) return { status: 400 } as const;
     if (
         code === "context_length_exceeded" ||
         code === "context_window_exceeded" ||

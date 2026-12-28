@@ -1,9 +1,11 @@
+import { providerErrorType } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
 import {
     hasExplicitPromptCacheHit,
     responsesUsageToUsage,
 } from "@shared/registry/usage-headers.ts";
 import { ResponseTerminalEventSchema } from "@shared/schemas/openai.ts";
+import { CONTENT_POLICY_STATUS } from "../../image/utils/contentModeration.ts";
 import { textProviderRejection } from "../errors.js";
 import { isPlainObject } from "../utils/objectCleaners.js";
 
@@ -35,6 +37,62 @@ export function responsesErrorEnvelope(event: Record<string, unknown>) {
     return isPlainObject(event.response) && event.response.usage != null
         ? event.response
         : event;
+}
+
+/**
+ * The provider's failure from an `error` or `response.failed` event. The event,
+ * its response object and the `error` inside each can all describe it, so
+ * classify them one by one: a refusal in any of them must not reach another
+ * provider. Only the code, message and type leave here; other fields can hold
+ * usage.
+ */
+export function reportedFailure(event: Record<string, unknown>) {
+    const { response } = event;
+    const layers = [
+        event,
+        response,
+        event.error,
+        isPlainObject(response) ? response.error : undefined,
+    ]
+        .map((layer) =>
+            typeof layer === "string" ? { message: layer } : layer,
+        )
+        .filter(isPlainObject);
+    const text = (value: unknown) =>
+        typeof value === "string" ? value : undefined;
+    const first = (read: (layer: Record<string, unknown>) => unknown) =>
+        layers.map((layer) => text(read(layer))).find(Boolean);
+    const code = first((layer) => layer.code);
+    const message = first((layer) => layer.message);
+    const errorType = first(providerErrorType);
+
+    const failures = layers.map((layer) => {
+        const failure = {
+            error: {
+                code: text(layer.code) ?? code,
+                message: text(layer.message) ?? message,
+            },
+            error_type: providerErrorType(layer) ?? errorType,
+        };
+        const rejection = textProviderRejection({
+            ...failure,
+            error: { ...failure.error, metadata: layer.metadata },
+        });
+        return { failure, rejection };
+    });
+    const isRefusal = (rejection: ReturnType<typeof textProviderRejection>) =>
+        rejection?.status === CONTENT_POLICY_STATUS;
+    const refusal = failures.find(({ rejection }) =>
+        isRefusal(rejection),
+    )?.failure;
+    // The refusal can be named only in the raw provider error dropped above.
+    if (refusal && !isRefusal(textProviderRejection(refusal)))
+        return { ...refusal, error_type: "refusal" };
+    return (
+        refusal ??
+        failures.find(({ rejection }) => rejection)?.failure ??
+        failures[0].failure
+    );
 }
 
 export function getResponsesEventUsage(event: unknown): {

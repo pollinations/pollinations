@@ -25,6 +25,7 @@ import { outputItemValidator, validFunctionOutput } from "./stream.js";
 import {
     isRefusalEvent,
     RESPONSE_TERMINAL_EVENT_TYPES,
+    reportedFailure,
     responsesErrorEnvelope,
     responsesRefusal,
 } from "./tracking.js";
@@ -207,9 +208,16 @@ async function finalStreamResponse(
             );
             if (type === "response.output_item.done" && !rejectedItem)
                 rejectedItem = !validItem(event.item);
-            if (type === "error") failure = event;
+            if (
+                type === "error" ||
+                (type === "response.failed" && !event.response)
+            )
+                failure = event;
             if (RESPONSE_TERMINAL_EVENT_TYPES.has(String(type))) {
-                final = event.response;
+                final =
+                    type === "response.failed" && isPlainObject(event.response)
+                        ? { ...event.response, ...reportedFailure(event) }
+                        : event.response;
             }
         },
     });
@@ -228,7 +236,10 @@ async function finalStreamResponse(
     // Match the streaming adapter: accept a final event closed by EOF.
     parser.feed(`${decoder.decode()}\n\n`);
     parser.reset({ consume: true });
-    if (readError && !refused) throw readError;
+    // A reset after the provider's verdict must not hide it, or a refusal
+    // would look like a lost connection and try the backup.
+    if (readError && !refused && final === undefined && !failure)
+        throw readError;
     // The final event can omit a refusal that an earlier event announced.
     const answer = CreateResponseResponseSchema.safeParse(final).data;
     const usable =
@@ -261,19 +272,21 @@ async function finalStreamResponse(
         throw invalidFunctionOutput(requestUrl, final);
     }
     if (final !== undefined) return final;
+    const reported = failure && reportedFailure(failure);
     const error = new Error(
-        failure
-            ? errorMessage(failure, response)
+        reported
+            ? errorMessage(reported, response)
             : "Responses provider stream ended without a final response",
     ) as ServiceError;
     error.status = 502;
     error.requestUrl = requestUrl;
-    error.details = failure;
+    // Error bodies can be returned to callers. Keep accounting private.
+    error.details = reported;
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
     throw Object.assign(
         error,
         { unbilledUsage: failure && responsesErrorEnvelope(failure).usage },
-        textProviderRejection(failure),
+        textProviderRejection(reported),
     );
 }
 

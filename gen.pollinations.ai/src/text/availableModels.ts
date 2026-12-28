@@ -191,7 +191,9 @@ const hy41FlashThinking = pipe(
         messages,
         options: {
             ...options,
-            reasoning_effort: options.reasoning_effort ?? "none",
+            reasoning_effort:
+                options.reasoning_effort ??
+                (options.adaptiveThinking ? "high" : "none"),
         },
     }),
     fireworksThinkingWithoutCacheControl,

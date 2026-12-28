@@ -52,6 +52,8 @@ export interface TransformOptions extends GatewayOptions {
     parallel_tool_calls?: boolean;
     jsonMode?: boolean;
     voice?: string;
+    /** The caller asked for adaptive thinking without a level. */
+    adaptiveThinking?: boolean;
     reasoning_effort?: string;
     web_search_options?: {
         search_context_size: "low" | "medium" | "high";

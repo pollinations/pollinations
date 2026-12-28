@@ -1715,6 +1715,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptAudioSeconds": 0.005,
     },
   },
+  "elevenlabs/voice-design-v4": {
+    "cost": {
+      "completionAudioTokens": 0.0001661,
+    },
+    "price": {
+      "completionAudioTokens": 0.0001661,
+    },
+  },
   "elevenlabs/voice-isolator": {
     "cost": {
       "promptAudioSeconds": 0.002,

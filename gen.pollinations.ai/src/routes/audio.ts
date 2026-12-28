@@ -85,6 +85,12 @@ import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { audioAttemptCost } from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
 import {
+    generateElevenLabsVoiceDesign,
+    requireVoiceDesignLengths,
+    requireVoiceDesignRequest,
+    VOICE_DESIGN_MODEL,
+} from "./elevenlabs-voice-design.ts";
+import {
     mediaBodyLimit,
     type SimpleAudioQuery,
     urlOnlyBodyLimit,
@@ -126,7 +132,7 @@ export const CreateSpeechRequestSchema = z
             .optional()
             .meta({
                 description:
-                    "The audio format for the output. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; MAI-Voice-2.1 and MAI-Voice-2.1 Flash support mp3 and 24 kHz pcm; Gemini TTS defaults to wav and supports wav or raw 24 kHz pcm; other explicit formats are rejected; CSM and Kokoro support mp3, opus, flac, wav, and pcm; qwen/qwen3-tts-flash and qwen/qwen-audio-3.0-tts-flash return WAV regardless of this setting; Qwen-Audio 3.1 supports mp3, opus, wav, and 24 kHz pcm; google/lyria-3.5, google/lyria-3-clip-preview, ElevenLabs sound effects, and sonilo/sonilo-1.1-sfx support mp3 only.",
+                    "The audio format for the output. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; MAI-Voice-2.1 and MAI-Voice-2.1 Flash support mp3 and 24 kHz pcm; Gemini TTS defaults to wav and supports wav or raw 24 kHz pcm; other explicit formats are rejected; CSM and Kokoro support mp3, opus, flac, wav, and pcm; qwen/qwen3-tts-flash and qwen/qwen-audio-3.0-tts-flash return WAV regardless of this setting; Qwen-Audio 3.1 supports mp3, opus, wav, and 24 kHz pcm; google/lyria-3.5, google/lyria-3-clip-preview, ElevenLabs sound effects, and sonilo/sonilo-1.1-sfx support mp3 only; elevenlabs/voice-design-v4 supports mp3, opus, and 44.1 kHz pcm.",
                 example: "mp3",
             }),
         duration: z.number().min(0.5).max(380).optional().meta({
@@ -206,7 +212,7 @@ export const CreateSpeechRequestSchema = z
             }),
         instructions: z.string().optional().meta({
             description:
-                "Emotion/style instruction (Gemini TTS and Qwen-Audio 3.0 and 3.1). e.g. 'excited and cheerful'.",
+                "Emotion/style instruction (Gemini TTS and Qwen-Audio 3.0 and 3.1), e.g. 'excited and cheerful'. For elevenlabs/voice-design-v4, the required voice description, 20-1000 characters.",
             example: "speak softly and warmly",
         }),
         speed: z.number().min(0.25).max(4).optional().meta({
@@ -4360,6 +4366,35 @@ async function generateAudioFromSpeechRequest(
                 );
         }
 
+        if (candidate.id === VOICE_DESIGN_MODEL) {
+            const instructions = requireVoiceDesignRequest(
+                request,
+                responseFormat,
+            );
+            const [text, description] = await applySafetyToInput(
+                c,
+                [input, instructions],
+                safe,
+            );
+            requireVoiceDesignLengths(
+                text,
+                description,
+                " after safety redaction",
+            );
+            return async () =>
+                withSafetyHeaders(
+                    c,
+                    await generateElevenLabsVoiceDesign({
+                        description,
+                        text,
+                        responseFormat,
+                        seed,
+                        apiKey: c.env.ELEVENLABS_API_KEY,
+                        log,
+                    }),
+                );
+        }
+
         safeInput ??= applySafetyToInput(c, input, safe);
         const text = await safeInput;
         return async () => {
@@ -5056,6 +5091,8 @@ export const audioRoutes = new Hono<Env>()
                 "",
                 "You need the speaker's permission to clone their voice.",
                 "",
+                "**`elevenlabs/voice-design-v4`** — Creates a new voice from a description and returns one audio file in that voice. Put the voice description in `instructions` (20-1000 characters) and the text to read in `input` (100-1000 characters). Billed per character of `input`. Supports mp3, opus, or pcm output. An identical request returns the same cached audio; change `seed` for another voice. A seed does not reproduce a voice exactly. `voice` is not supported.",
+                "",
                 "For multi-speaker audio, set `model` to `elevenlabs/eleven-v3:dialogue` and put one turn per line in `input` as `<voice>: <text>`. Voice labels may be preset names or ElevenLabs voice IDs; the top-level `voice` field is ignored for this model. Dialogue supports up to 10 unique voices and 2,000 total text characters.",
                 "",
                 `**Available voices:** ${AUDIO_VOICES.join(", ")}`,
@@ -5143,7 +5180,7 @@ export const audioRoutes = new Hono<Env>()
                                 instructions: {
                                     type: "string",
                                     description:
-                                        "Emotion/style instruction for Gemini TTS and Qwen instruct speech.",
+                                        "Emotion/style instruction for Gemini TTS and Qwen instruct speech, or the voice description for `elevenlabs/voice-design-v4`.",
                                 },
                                 loop: { type: "boolean" },
                                 prompt_influence: {

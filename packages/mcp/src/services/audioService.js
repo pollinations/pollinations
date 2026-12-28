@@ -257,7 +257,9 @@ export const audioTools = [
             instructions: z
                 .string()
                 .optional()
-                .describe("Emotion or style instruction where supported"),
+                .describe(
+                    "Emotion or style instruction where supported; the required voice description for elevenlabs/voice-design-v4",
+                ),
             loop: z
                 .boolean()
                 .optional()

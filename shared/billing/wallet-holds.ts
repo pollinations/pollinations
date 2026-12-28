@@ -152,6 +152,22 @@ export async function raiseWalletHold(
 }
 
 /**
+ * Restarts a hold's HOLD_TTL_SECONDS while its charge is still pending, wallet
+ * and key amounts alike. The money is already spent, so unlike raiseWalletHold
+ * this never refuses: a balance other charges have since lowered must keep
+ * counting it. A hold already settled is not brought back.
+ */
+export async function renewWalletHold(
+    db: DrizzleD1Database,
+    userId: string,
+    id: string,
+): Promise<void> {
+    await db.run(sql`
+        UPDATE wallet_hold SET created_at = unixepoch()
+        WHERE id = ${id} AND user_id = ${userId}`);
+}
+
+/**
  * Sets up to `amount` of the key's budget aside on a running hold, replacing
  * what it set aside before: all the key has left after every other hold, if
  * that is more than nothing and at least `atLeast`. One statement, so

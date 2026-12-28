@@ -242,6 +242,49 @@ describe("runInferenceport", () => {
         ).rejects.toMatchObject({ name: "InferenceportError", status: 504 });
     });
 
+    it("keeps waiting through dropped and rate limited status checks", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(submitResponse())
+            .mockRejectedValueOnce(new TypeError("Network connection lost."))
+            .mockResolvedValueOnce(new Response("Slow down", { status: 429 }))
+            .mockResolvedValueOnce(
+                jobResponse("completed", {
+                    data: [{ model_glb_b64_bytes: "Zm9v" }],
+                }),
+            );
+
+        await expect(
+            runInferenceport({
+                model: "trellis2",
+                imageUrls: ["https://example.com/a.jpg"],
+            }),
+        ).resolves.toMatchObject({ glbBase64: "Zm9v" });
+        expect(fetchSpy).toHaveBeenCalledTimes(4);
+    }, 20_000);
+
+    it("waits past five minutes when a longer timeout is asked for", async () => {
+        let now = 0;
+        vi.spyOn(Date, "now").mockImplementation(() => now);
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(submitResponse())
+            .mockImplementationOnce(async () => {
+                now = 14 * 60 * 1_000;
+                return jobResponse("processing");
+            });
+
+        await expect(
+            runInferenceport({
+                model: "ip3d-v1.0-pro",
+                imageUrls: [],
+                timeoutMs: 14 * 60 * 1_000,
+            }),
+        ).rejects.toMatchObject({
+            status: 504,
+            message: "InferencePort generation timed out after 840 seconds",
+        });
+    });
+
     it("passes through 402 (insufficient credits)", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(JSON.stringify({ detail: "Insufficient credits" }), {

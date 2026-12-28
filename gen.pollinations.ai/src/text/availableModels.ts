@@ -34,6 +34,8 @@ const maxToHigh = { max: "high" };
 const minimalToLow = { minimal: "low" };
 const maxToXhighAndMinimalToLow = { ...maxToXhigh, ...minimalToLow };
 const noneAndMinimalToLow = { none: "low", ...minimalToLow };
+// Hy4.1 Flash only lists `high` and `none` (OpenRouter, 2026-12-28).
+const onlyHigh = { low: "high", medium: "high", ...maxToHigh, xhigh: "high" };
 const effortMaxToXhigh = remapReasoningEffort(maxToXhigh);
 const gptOssEffort = remapReasoningEffort({
     none: "low",
@@ -1668,6 +1670,18 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["reflection/beam-1.0:openrouter"],
         transform: reasoningOffAsEffort,
         reasoningEffortMap: noneToLow,
+    },
+    {
+        name: "tencent/hy4.1-flash",
+        config: portkeyConfig["accounts/fireworks/models/hy4p1-flash"],
+        transform: fireworksThinkingWithoutCacheControl,
+        reasoningEffortMap: onlyHigh,
+    },
+    {
+        name: "tencent/hy4.1-flash:deepinfra",
+        config: portkeyConfig["tencent/Hy4.1-flash"],
+        transform: fireworksThinkingWithoutCacheControl,
+        reasoningEffortMap: onlyHigh,
     },
     {
         name: "tencent/hy4-flash",

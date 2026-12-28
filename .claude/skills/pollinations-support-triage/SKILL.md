@@ -38,7 +38,7 @@ For public replies on an issue, use the [GitHub support skill](../pollinations-s
    brief answer with concrete steps and useful links. Be warm and direct;
    acknowledge inconvenience without marketing, forced jokes or unsupported
    promises. Do not dump internal investigation details into the reply.
-5. Show the sender, recipients, subject and proposed reply in chat. For
+5. Show From, To, Cc, Bcc, subject and proposed reply in chat. For
    non-English replies, include an English translation for review only.
    Create a separate preview or Gmail draft only when explicitly requested.
    `Send` approves the current recipient-language reply. Show any edits in
@@ -86,7 +86,9 @@ set `from_address` explicitly and supply both MIME alternatives. For `gog`, use
 `gmail drafts create` or `gmail drafts update <draft-id>` with explicit `--from`,
 `--to`, `--subject`, `--body-file` and `--body-html`. Set the parent message ID
 only for replies (`reply_message_id` in Gmail, `--reply-to-message-id` in gog).
-Use the sender and recipients shown in chat. Pass HTML through an argument
+Apply [reply identity](references/local-access.md#reply-identity) before
+previewing. Use only the approved recipients, including hidden copies
+(`bcc` in Gmail, `--bcc` in gog). Verify Bcc on the sender's copy. Pass HTML through an argument
 array without shell interpolation. Verify both MIME alternatives and threading after
 saving. After approval, send an existing draft by ID or send the exact reviewed
 reply directly. Verify the Sent copy in the original thread.

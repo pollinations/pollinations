@@ -78,6 +78,14 @@ export function audioFilesForModelSwitch(
         : [];
 }
 
+/** Counts characters the way the API does: trimmed, an emoji as one. */
+function lengthError(label: string, text: string, min: number) {
+    const { length } = [...text.trim()];
+    return length < min || length > 1000
+        ? `${label} must be ${min} to 1,000 characters. You have ${length.toLocaleString("en-US")}.`
+        : null;
+}
+
 export function audioInputError(
     model: AudioModel,
     prompt: string,
@@ -94,8 +102,13 @@ export function audioInputError(
             : "Upload an audio file first.";
     if (generatesAudio && !prompt.trim())
         return "Add text or a description first.";
-    if (needsVoiceDescription(model) && !instructions?.trim())
-        return "Describe the voice first.";
+    if (needsVoiceDescription(model)) {
+        if (!instructions?.trim()) return "Describe the voice first.";
+        const error =
+            lengthError("Text", prompt, 100) ??
+            lengthError("Voice description", instructions, 20);
+        if (error) return error;
+    }
     if (
         generatesAudio &&
         !file &&

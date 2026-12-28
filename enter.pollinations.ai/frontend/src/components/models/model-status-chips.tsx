@@ -117,6 +117,8 @@ export function ModelHealthStatus({
         <Tooltip
             content={facts}
             ariaLabel={`${label} · ${facts}`}
+            // py-1 makes the trigger a 24px touch target (16px text + 4px each side).
+            className="py-1"
             tapEnabled
             displayContents
         >

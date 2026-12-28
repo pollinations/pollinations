@@ -392,6 +392,7 @@ const AUDIO_BASE_SERVICES = {
             // https://elevenlabs.io/pricing/api — regular rate after the launch offer.
             completionAudioTokens: 0.08 / 1000,
         },
+        billsUnicodeCharacters: true,
         title: "Eleven v4",
         description:
             "Read a script in over 90 languages, using cues in the text to shape the performance.",
@@ -416,6 +417,7 @@ const AUDIO_BASE_SERVICES = {
             // https://elevenlabs.io/pricing/api — regular rate after the launch offer.
             completionAudioTokens: 0.04 / 1000,
         },
+        billsUnicodeCharacters: true,
         title: "Eleven v4 Turbo",
         description:
             "Generate speech quickly in over 90 languages, with cues in the script to guide delivery.",
@@ -465,6 +467,7 @@ const AUDIO_BASE_SERVICES = {
             // (2026-12-28); a 500-character probe metered 0.24 credits/char.
             completionAudioTokens: 0.04 / 1000,
         },
+        billsUnicodeCharacters: true,
         title: "Eleven v3 Conversational",
         description:
             "Give voice agents lively, natural speech in over 70 languages, with cues in the script to guide delivery.",

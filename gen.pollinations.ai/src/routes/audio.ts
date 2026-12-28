@@ -17,7 +17,9 @@ import {
     resolveElevenLabsVoiceId,
 } from "@shared/registry/audio.ts";
 import {
+    billedCharacters,
     durationError,
+    getRegistryModelDefinition,
     type ModelDefinition,
     type Usage,
 } from "@shared/registry/registry.ts";
@@ -491,12 +493,12 @@ export async function generateElevenLabsSpeech(opts: {
     const { modelName, text, voice, responseFormat, apiKey, log } = opts;
     const modelId = ELEVENLABS_TTS_MODEL_IDS[modelName];
     const isV4 = ["eleven_v4", "eleven_v4_turbo"].includes(modelId);
-    // v4 and v3 Conversational bill Unicode characters. Their character-cost
-    // header contains rounded credits, not exact billable characters.
-    const characters =
-        isV4 || modelId === "eleven_v3_conversational"
-            ? [...text].length
-            : text.length;
+    // The character-cost header contains rounded credits, not exact billable
+    // characters.
+    const characters = billedCharacters(
+        getRegistryModelDefinition(modelName),
+        text,
+    );
 
     if (responseFormat === "flac") {
         throw new UpstreamError(400 as ContentfulStatusCode, {
@@ -565,12 +567,12 @@ export async function generateElevenLabsSpeechWithTimestamps(opts: {
     const { modelName, text, voice, responseFormat, seed, apiKey, log } = opts;
     const modelId = ELEVENLABS_TTS_MODEL_IDS[modelName];
     const isV4 = ["eleven_v4", "eleven_v4_turbo"].includes(modelId);
-    // v4 and v3 Conversational bill Unicode characters. Their character-cost
-    // header contains rounded credits, not exact billable characters.
-    const characters =
-        isV4 || modelId === "eleven_v3_conversational"
-            ? [...text].length
-            : text.length;
+    // The character-cost header contains rounded credits, not exact billable
+    // characters.
+    const characters = billedCharacters(
+        getRegistryModelDefinition(modelName),
+        text,
+    );
 
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {

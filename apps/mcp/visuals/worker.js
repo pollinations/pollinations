@@ -399,10 +399,50 @@ const DATA_URL_ERROR =
 
 const SPEC_ARRAY_KEYS = ["layer", "concat", "hconcat", "vconcat"];
 
-// Path to the first data.url in a spec, its layers, concats or facet/repeat spec.
+// Path to the first data.url in a spec, its layers, concats, facet/repeat
+// spec, or named datasets. Composition children and spec arrays are walked,
+// but inline row values (data.values) are never inspected, so ordinary rows
+// that happen to contain a `data.url` field stay accepted.
 function findDataUrl(spec, path = []) {
     if (!spec || typeof spec !== "object") return null;
-    if (spec.data?.url !== undefined) return [...path, "data", "url"];
+    if (Array.isArray(spec)) {
+        for (const [index, child] of spec.entries()) {
+            const found = findDataUrl(child, [...path, index]);
+            if (found) return found;
+        }
+        return null;
+    }
+    if (typeof spec.data === "string") {
+        return [...path, "data"];
+    }
+    if (
+        spec.data &&
+        typeof spec.data === "object" &&
+        !Array.isArray(spec.data) &&
+        spec.data.url !== undefined
+    ) {
+        return [...path, "data", "url"];
+    }
+    // Named datasets are Data objects, not row values, so their url loads.
+    if (
+        spec.datasets &&
+        typeof spec.datasets === "object" &&
+        !Array.isArray(spec.datasets)
+    ) {
+        for (const [name, data] of Object.entries(spec.datasets)) {
+            if (typeof data === "string") {
+                return [...path, "datasets", name];
+            }
+            if (
+                data &&
+                typeof data === "object" &&
+                !Array.isArray(data) &&
+                data.url !== undefined
+            ) {
+                return [...path, "datasets", name, "url"];
+            }
+        }
+    }
     for (const key of SPEC_ARRAY_KEYS) {
         if (!Array.isArray(spec[key])) continue;
         for (const [index, child] of spec[key].entries()) {
@@ -410,7 +450,22 @@ function findDataUrl(spec, path = []) {
             if (found) return found;
         }
     }
-    return findDataUrl(spec.spec, [...path, "spec"]);
+    if (spec.spec !== undefined) {
+        const found = findDataUrl(spec.spec, [...path, "spec"]);
+        if (found) return found;
+    }
+    for (const key of ["facet", "repeat"]) {
+        if (
+            spec[key] &&
+            typeof spec[key] === "object" &&
+            !Array.isArray(spec[key]) &&
+            spec[key].spec !== undefined
+        ) {
+            const found = findDataUrl(spec[key].spec, [...path, key, "spec"]);
+            if (found) return found;
+        }
+    }
+    return null;
 }
 
 /**

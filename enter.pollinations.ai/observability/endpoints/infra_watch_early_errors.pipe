@@ -52,6 +52,7 @@ SQL >
                     'Failed to create checkout session', 'Generation coordination is unavailable',
                     'Generation cache is temporarily unavailable', 'rate_limited', 'quota_or_billing',
                     'content_filtered', 'authentication', 'timeout', 'overloaded', 'network', 'config', 'upstream_error',
+                    'server_error', 'invalid_prompt', 'data_residency_mismatch', 'vector_store_timeout',
                     'output_limit_too_low', 'unsupported_parameter'
                 ), message,
                 d1, 'D1_ERROR',

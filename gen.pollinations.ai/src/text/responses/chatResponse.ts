@@ -46,7 +46,7 @@ type ResponsesData = JsonObject & {
     incomplete_details?: { reason?: string };
     output?: ResponseItem[];
     usage?: unknown;
-    error?: { message?: string; status?: number };
+    error?: { code?: string; message?: string; status?: number };
 };
 
 function serviceError(
@@ -342,6 +342,13 @@ function withUpstreamRequestUrl(
     return completion;
 }
 
+/**
+ * How long a stream may stay silent so a failure before any output can still
+ * reach the fallback loop. Cloudflare ends a subrequest that has no response
+ * headers after ~125 s, so a long reasoning phase must open its stream first.
+ */
+const OPENING_HOLD_MS = 60_000;
+
 export function responsesToChatStream(
     source: ReadableStream<Uint8Array<ArrayBuffer>>,
     requestedModel: string,
@@ -351,6 +358,7 @@ export function responsesToChatStream(
     let created = Math.floor(Date.now() / 1000);
     let model = requestedModel;
     let roleSent = false;
+    let opening: ReturnType<typeof setTimeout> | undefined;
     let terminal = false;
     let processingItem = false;
     let rejectedItem: string | undefined;
@@ -379,6 +387,7 @@ export function responsesToChatStream(
         controller: TransformStreamDefaultController<Uint8Array<ArrayBuffer>>,
     ) => {
         if (roleSent) return;
+        clearTimeout(opening);
         controller.enqueue(chunk({ role: "assistant", content: "" }));
         roleSent = true;
     };
@@ -395,6 +404,7 @@ export function responsesToChatStream(
             rejectedItem = message;
             return;
         }
+        clearTimeout(opening);
         const usage = ResponseUsageSchema.safeParse(reportedUsage);
         controller.enqueue(
             dataEvent({
@@ -506,6 +516,15 @@ export function responsesToChatStream(
         .pipeThrough(new EventSourceParserStream())
         .pipeThrough(
             new TransformStream<EventSourceMessage, Uint8Array<ArrayBuffer>>({
+                start(controller) {
+                    opening = setTimeout(() => {
+                        try {
+                            ensureRole(controller);
+                        } catch {
+                            // The stream was cancelled or reset meanwhile.
+                        }
+                    }, OPENING_HOLD_MS);
+                },
                 transform(event, controller) {
                     if (terminal || event.data === "[DONE]") return;
                     let payload: JsonObject;
@@ -546,7 +565,6 @@ export function responsesToChatStream(
                         id = response.id ?? id;
                         created = response.created_at ?? created;
                         model = response.model ?? model;
-                        ensureRole(controller);
                         return;
                     }
                     if (type === "response.output_text.delta") {
@@ -662,7 +680,7 @@ export function responsesToChatStream(
                                 "The model request failed",
                             typeof payload.code === "string"
                                 ? payload.code
-                                : "upstream_error",
+                                : (response.error?.code ?? "upstream_error"),
                             typeof payload.status === "number"
                                 ? payload.status
                                 : undefined,

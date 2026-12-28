@@ -15,6 +15,14 @@ import {
 import type { ServiceError } from "./types.js";
 import { isPlainObject } from "./utils/objectCleaners.js";
 
+const REFUSAL_CODES: unknown[] = [
+    "content_filter",
+    "bio_policy",
+    "cyber_policy",
+    "misalignment_policy_violation",
+    "image_content_policy_violation",
+];
+
 /** Only inspect the provider's error fields. Other fields may echo caller input. */
 export function textProviderRejection(details: unknown, status?: number) {
     const error =
@@ -22,7 +30,7 @@ export function textProviderRejection(details: unknown, status?: number) {
     const code = isPlainObject(error) ? error.code : undefined;
     const message = isPlainObject(error) ? error.message : error;
     const text = typeof message === "string" ? message : "";
-    if (code === "content_filter" && !isAccountLevelBlock(text))
+    if (REFUSAL_CODES.includes(code) && !isAccountLevelBlock(text))
         return { status: CONTENT_POLICY_STATUS } as const;
     // OpenRouter types a provider's refusal of the request as a 403, whatever
     // the provider's own status. Its permission and budget 403s use other types.

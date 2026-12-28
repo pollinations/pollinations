@@ -32,6 +32,7 @@ import {
     getDefaultErrorMessage,
     getErrorCode,
     remapUpstreamStatus,
+    responseErrorCode,
     UPSTREAM_REQUEST_ID_HEADER,
     UpstreamError,
     upstreamRequestId,
@@ -1465,7 +1466,8 @@ function streamError(raw: unknown): StreamError {
     ) {
         return { status, code };
     }
-    return { status };
+    if (status === CONTENT_POLICY_STATUS) return { status };
+    return { status, code: responseErrorCode(raw) };
 }
 
 function finishReasonError(

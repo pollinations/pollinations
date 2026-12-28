@@ -147,6 +147,7 @@ function createGenerationMocks() {
             | "server_error"
             | "content_filter"
             | "early_tool_filter"
+            | "late_server_error"
             | "duplicate_tool"
             | "early_tool"
             | "malformed_tool"
@@ -321,14 +322,21 @@ function createGenerationMocks() {
                 output: [],
                 status: "failed",
                 error: {
-                    code: responsesState.failResponse,
+                    code:
+                        responsesState.failResponse === "late_server_error"
+                            ? "server_error"
+                            : responsesState.failResponse,
                     message: "provider failed",
                 },
                 usage: responsesState.reportMedia ? response.usage : null,
             };
             return body.stream
                 ? new Response(
-                      `event: response.failed\ndata: ${JSON.stringify({ type: "response.failed", response: failed })}\n\n`,
+                      `data: ${JSON.stringify({ type: "response.created", response: { id: "resp_failed" } })}\n\n${
+                          responsesState.failResponse === "late_server_error"
+                              ? `data: ${JSON.stringify({ type: "response.output_text.delta", delta: "partial" })}\n\n`
+                              : ""
+                      }event: response.failed\ndata: ${JSON.stringify({ type: "response.failed", response: failed })}\n\n`,
                       { headers: { "content-type": "text/event-stream" } },
                   )
                 : Response.json(failed);
@@ -2639,14 +2647,9 @@ test.for([false, true])(
     },
 );
 
-test.for([
-    { chat: true, failure: "duplicate_tool" },
-    { chat: true, failure: "early_tool" },
-    { chat: false, failure: "early_tool" },
-    { chat: false, failure: "malformed_tool" },
-] as const)(
-    "malformed streamed tool records only our cost (chat=$chat, $failure)",
-    async ({ chat, failure }, { mocks }) => {
+test.for(["early_tool", "malformed_tool"] as const)(
+    "malformed native streamed tool records only our cost (%s)",
+    async (failure, { mocks }) => {
         await mocks.enable("tinybird", "responsesDirect");
         mocks.responsesDirect.state.reportMedia = true;
         mocks.responsesDirect.state.failResponse = failure;
@@ -2654,23 +2657,18 @@ test.for([
             user: { packBalance: 100, tierBalance: 0 },
         });
         const content = crypto.randomUUID();
-        const { response, wait } = await fetchWorker(
-            chat ? "/v1/chat/completions" : "/v1/responses",
-            {
-                method: "POST",
-                headers: {
-                    "content-type": "application/json",
-                    authorization: `Bearer ${caller.key}`,
-                },
-                body: JSON.stringify({
-                    model: "openai/gpt-6.3-astra",
-                    stream: true,
-                    ...(chat
-                        ? { messages: [{ role: "user", content }] }
-                        : { input: content }),
-                }),
+        const { response, wait } = await fetchWorker("/v1/responses", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${caller.key}`,
             },
-        );
+            body: JSON.stringify({
+                model: "openai/gpt-6.3-astra",
+                stream: true,
+                input: content,
+            }),
+        });
         const text = await response.text();
         await wait();
         expect(response.status).toBe(200);
@@ -2815,9 +2813,7 @@ test.for([
         );
         const body = await response.text();
         await wait();
-        expect(response.status, body).toBe(
-            failed && chat && !stream ? 422 : 200,
-        );
+        expect(response.status, body).toBe(failed && chat ? 422 : 200);
         if (failed && chat)
             expect(body).not.toMatch(/unbilledUsage|audio_tokens|video_tokens/);
         expect(mocks.tinybird.state.events).toHaveLength(1);
@@ -2855,6 +2851,20 @@ test.for([
         failure: "nested_error",
     },
     {
+        deployment: "gpt-6.3-astra",
+        cost: 0.0003628,
+        price: 0.0002721,
+        failure: "early_tool",
+        stream: true,
+    },
+    {
+        deployment: "gpt-6.3-astra",
+        cost: 0.0003628,
+        price: 0.0002721,
+        failure: "duplicate_tool",
+        stream: true,
+    },
+    {
         deployment: "gpt-6.2-astra",
         cost: 0.0003628,
         price: 0.0002721,
@@ -2868,8 +2878,8 @@ test.for([
         failure: "server_error",
     },
 ] as const)(
-    "Global retry accounting for $deployment after $failure records both costs and charges once",
-    async ({ deployment, cost, price, failure }, { mocks }) => {
+    "Global retry accounting for $deployment after $failure (stream=$stream) records both costs and charges once",
+    async ({ deployment, cost, price, failure, ...options }, { mocks }) => {
         const model = `openai/${deployment}`;
         await mocks.enable("tinybird", "responsesDirect");
         mocks.responsesDirect.state.reportMedia = true;
@@ -2886,11 +2896,15 @@ test.for([
             body: JSON.stringify({
                 model,
                 messages: [{ role: "user", content: crypto.randomUUID() }],
+                ...options,
             }),
         });
         const body = await response.text();
         await wait();
         expect(response.status, body).toBe(200);
+        expect(body).not.toMatch(
+            /broken|must stay hidden|provider failed|unbilledUsage/,
+        );
         expect(
             mocks.responsesDirect.state.requests.map((r) => r.body.model),
         ).toEqual([deployment, `global.openai.${deployment}`]);
@@ -3003,11 +3017,56 @@ test("Chat-over-Responses stream without usage fails closed and remains unbilled
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
 });
 
-test("Chat-over-Responses stream failure is tracked as an upstream error and remains unbilled", async ({
+test("Chat-over-Responses stream that fails before output is served by the fallback", async ({
     mocks,
+    paidApiKey,
 }) => {
     await mocks.enable("tinybird", "responsesDirect");
     mocks.responsesDirect.state.failResponse = "server_error";
+    const { response, wait } = await fetchWorker("/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body: JSON.stringify({
+            model: "openai/gpt-5.6-sol",
+            stream: true,
+            messages: [{ role: "user", content: crypto.randomUUID() }],
+        }),
+    });
+
+    const stream = await response.text();
+    await wait();
+    expect(response.status, stream).toBe(200);
+    expect(stream).toContain('"content":"direct response"');
+    expect(stream).toContain("data: [DONE]");
+    expect(stream).not.toContain("provider failed");
+    expect(
+        mocks.responsesDirect.state.requests.map((r) => r.body.model),
+    ).toEqual(["gpt-5.6-sol", "global.openai.gpt-5.6-sol"]);
+
+    const { events } = mocks.tinybird.state;
+    expect(events).toHaveLength(2);
+    expect(events.find((event) => !event.isFinal)).toMatchObject({
+        responseStatus: 502,
+        modelUsed: "openai/gpt-5.6-sol",
+        isBilledUsage: false,
+        errorMessage: "server_error",
+    });
+    expect(events.find((event) => event.isFinal)).toMatchObject({
+        responseStatus: 200,
+        modelUsed: "openai/gpt-5.6-sol:aws",
+        fallbackUsed: true,
+        isBilledUsage: true,
+    });
+});
+
+test("Chat-over-Responses stream failure after output is tracked as an upstream error and remains unbilled", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "responsesDirect");
+    mocks.responsesDirect.state.failResponse = "late_server_error";
     const caller = await createTestApiKey({
         name: "failed-adapted-responses-stream",
         user: { packBalance: 100 },
@@ -3041,7 +3100,7 @@ test("Chat-over-Responses stream failure is tracked as an upstream error and rem
         modelUsed: "openai/gpt-5.6-luna",
         isBilledUsage: false,
         totalPrice: 0,
-        errorResponseCode: "upstream_error",
+        errorResponseCode: "server_error",
         errorMessage: expect.not.stringContaining("provider failed"),
     });
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
@@ -3293,7 +3352,7 @@ test("direct Responses stream failure remains unbilled", async ({ mocks }) => {
         modelUsed: "qwen/qwen3.8-flash",
         isBilledUsage: false,
         totalPrice: 0,
-        errorResponseCode: "upstream_finish_reason_error",
+        errorResponseCode: "server_error",
     });
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
 });

@@ -438,16 +438,17 @@ describe("Chat Completions over Responses", () => {
                 },
             })}\n\n`,
         ]);
-        const completion = await callChatViaResponses(
+        const error = await callChatViaResponses(
             [{ role: "user", content: "Call it" }],
             { model: "provider-model", modelConfig, stream: true },
-        );
-        const events = await streamEvents(completion);
-        expect(events.at(-1)).toMatchObject({
-            error: { code: "upstream_error" },
+        ).catch((error) => error);
+        expect(error).toMatchObject({
+            status: 502,
             unbilledUsage: { prompt_tokens: 10, completion_tokens: 5 },
         });
-        expect(events.some((event) => event?.usage)).toBe(false);
+        expect(
+            JSON.stringify([error.details, error.responseBody]),
+        ).not.toContain("tokens");
     });
 
     it("fails a stream when a completed function call is malformed", async () => {
@@ -464,21 +465,16 @@ describe("Chat Completions over Responses", () => {
             })}\n\n`,
         ]);
 
-        const completion = await callChatViaResponses(
-            [{ role: "user", content: "Call it" }],
-            { model: "provider-model", modelConfig, stream: true },
-        );
-        const events = await streamEvents(completion);
-
-        expect(events.at(-1)).toMatchObject({
-            error: {
-                message:
-                    "Responses provider returned a malformed function call",
-                code: "upstream_error",
-            },
+        await expect(
+            callChatViaResponses([{ role: "user", content: "Call it" }], {
+                model: "provider-model",
+                modelConfig,
+                stream: true,
+            }),
+        ).rejects.toMatchObject({
+            status: 502,
+            message: "Responses provider returned a malformed function call",
         });
-        expect(events.some((event) => event?.usage)).toBe(false);
-        expect(events).not.toContain("[DONE]");
     });
 
     it("streams text and reasoning before releasing pending client tools at completion", async () => {
@@ -763,9 +759,19 @@ describe("Chat Completions over Responses", () => {
                         hostedCompletion(output, false),
                     ).rejects.toMatchObject({ status: 502 });
                 } else {
-                    const events = await streamEvents(
-                        await hostedCompletion(output, true),
-                    );
+                    // A failure before any output rejects the call; one after
+                    // it ends the stream.
+                    const completion = await hostedCompletion(
+                        output,
+                        true,
+                    ).catch((error) => {
+                        expect(error).toMatchObject({ status: 502 });
+                    });
+                    if (!completion) {
+                        vi.restoreAllMocks();
+                        continue;
+                    }
+                    const events = await streamEvents(completion);
                     expect(events.at(-1)).toMatchObject({
                         error: { type: "upstream_error" },
                     });
@@ -1000,8 +1006,94 @@ describe("Chat Completions over Responses", () => {
         expect(events.at(-1)).toBe("[DONE]");
     });
 
-    it("preserves a provider's top-level stream error and omits success markers", async () => {
+    it.each([
+        ["server_error", { status: 502 }],
+        [
+            "rate_limit_exceeded",
+            { status: 503, errorCode: "provider_rate_limit" },
+        ],
+        ["bio_policy", { status: 422 }],
+        ["cyber_policy", { status: 422 }],
+    ])(
+        "rejects a stream that fails with %s before any output",
+        async (code, expected) => {
+            const item = { type: "reasoning", id: "rs_1", summary: [] };
+            mockStream([
+                'data: {"type":"response.created","response":{"id":"resp_1"}}\n\n',
+                'data: {"type":"response.in_progress","response":{"id":"resp_1"}}\n\n',
+                `data: ${JSON.stringify({ type: "response.output_item.added", item })}\n\n`,
+                `data: ${JSON.stringify({
+                    type: "response.failed",
+                    response: {
+                        status: "failed",
+                        error: { code, message: "Try again" },
+                    },
+                })}\n\n`,
+            ]);
+            await expect(
+                callChatViaResponses([{ role: "user", content: "Hi" }], {
+                    model: "provider-model",
+                    modelConfig,
+                    stream: true,
+                }),
+            ).rejects.toMatchObject(expected);
+        },
+    );
+
+    it("opens a stream that is still silent after 60 seconds", async () => {
+        vi.useFakeTimers();
+        try {
+            let upstream!: ReadableStreamDefaultController<Uint8Array>;
+            vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+                new Response(
+                    new ReadableStream<Uint8Array>({
+                        start(controller) {
+                            upstream = controller;
+                        },
+                    }),
+                    { headers: { "Content-Type": "text/event-stream" } },
+                ),
+            );
+            let opened = false;
+            const pending = callChatViaResponses(
+                [{ role: "user", content: "Think hard" }],
+                { model: "provider-model", modelConfig, stream: true },
+            ).then((completion) => {
+                opened = true;
+                return completion;
+            });
+            await vi.advanceTimersByTimeAsync(59_000);
+            expect(opened).toBe(false);
+            await vi.advanceTimersByTimeAsync(1_000);
+            const completion = await pending;
+
+            upstream.enqueue(
+                new TextEncoder().encode(
+                    `data: ${JSON.stringify({
+                        type: "response.completed",
+                        response: {
+                            status: "completed",
+                            output: [],
+                            usage: usage(),
+                        },
+                    })}\n\n`,
+                ),
+            );
+            upstream.close();
+            const events = await streamEvents(completion);
+            expect(events[0].choices[0].delta.role).toBe("assistant");
+            expect(
+                events.filter((event) => event.choices?.[0]?.delta?.role),
+            ).toHaveLength(1);
+            expect(events.at(-1)).toBe("[DONE]");
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("preserves a provider's top-level error after output and omits success markers", async () => {
         mockStream([
+            'data: {"type":"response.output_text.delta","delta":"partial"}\n\n',
             'event: error\ndata: {"type":"error","message":"Provider capacity exhausted","code":"rate_limit_exceeded","param":null,"sequence_number":3}\n\n',
         ]);
         const events = await streamEvents(
@@ -1011,15 +1103,14 @@ describe("Chat Completions over Responses", () => {
                 stream: true,
             }),
         );
-        expect(events).toEqual([
-            {
-                error: {
-                    message: "Provider capacity exhausted",
-                    code: "rate_limit_exceeded",
-                    type: "upstream_error",
-                },
+        expect(events).toHaveLength(3);
+        expect(events[2]).toEqual({
+            error: {
+                message: "Provider capacity exhausted",
+                code: "rate_limit_exceeded",
+                type: "upstream_error",
             },
-        ]);
+        });
     });
 
     it.each([false, true])(

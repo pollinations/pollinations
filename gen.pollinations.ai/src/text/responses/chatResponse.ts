@@ -22,6 +22,7 @@ import { textProviderRejection } from "../errors.js";
 import type { ChatCompletion, ChatMessage, ServiceError } from "../types.js";
 import { createResponsesStreamUsageValidator } from "./stream.js";
 import {
+    isRefusalEvent,
     RESPONSE_TERMINAL_EVENT_TYPES,
     responsesErrorEnvelope,
     responsesRefusal,
@@ -574,10 +575,7 @@ export function responsesToChatStream(
                             ? payload.type
                             : event.event;
 
-                    refused ||=
-                        type?.startsWith("response.refusal.") ||
-                        !!responsesRefusal(payload.response) ||
-                        !!responsesRefusal({ output: [payload.item] });
+                    refused ||= isRefusalEvent(payload, type ?? "");
                     // The provider's own failure outranks a malformed item.
                     const failed =
                         type === "response.failed" || type === "error";

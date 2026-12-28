@@ -87,6 +87,18 @@ export function responsesRefusal(response: unknown) {
         : undefined;
 }
 
+/** Whether a stream event shows a refusal, even before any refusal text. */
+export function isRefusalEvent(event: Record<string, unknown>, type: string) {
+    return (
+        type.startsWith("response.refusal.") ||
+        (type.startsWith("response.content_part.") &&
+            isPlainObject(event.part) &&
+            event.part.type === "refusal") ||
+        !!responsesRefusal(event.response) ||
+        !!responsesRefusal({ output: [event.item] })
+    );
+}
+
 export function isResponsesFailure(value: unknown): boolean {
     if (!value || typeof value !== "object") return false;
     const event = value as {

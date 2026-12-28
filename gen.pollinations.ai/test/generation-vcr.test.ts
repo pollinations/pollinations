@@ -3137,6 +3137,17 @@ const refusals: [string, Record<string, unknown>[]][] = [
         ],
     ],
     [
+        "a failure after a refusal is announced without text",
+        [
+            {
+                type: "response.content_part.added",
+                item_id: "msg_refused",
+                part: { type: "refusal", refusal: "" },
+            },
+            failed({ code: "server_error", message: "Provider failed" }),
+        ],
+    ],
+    [
         "a content filter stop without usage",
         [{ type: "response.incomplete", response: filtered }],
     ],

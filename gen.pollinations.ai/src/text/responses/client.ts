@@ -20,6 +20,7 @@ import { isPlainObject } from "../utils/objectCleaners.js";
 import { buildDirectResponsesRequestBody } from "./request.js";
 import { outputItemValidator } from "./stream.js";
 import {
+    isRefusalEvent,
     RESPONSE_TERMINAL_EVENT_TYPES,
     responsesErrorEnvelope,
     responsesRefusal,
@@ -189,6 +190,7 @@ async function finalStreamResponse(
 ): Promise<unknown> {
     const validItem = outputItemValidator();
     let rejectedItem = false;
+    let refused = false;
     let final: unknown;
     let failure: Record<string, unknown> | undefined;
     const parser = createParser({
@@ -196,6 +198,7 @@ async function finalStreamResponse(
             const event = parseJson(message.data);
             if (!isPlainObject(event)) return;
             const type = event.type ?? message.event;
+            refused ||= isRefusalEvent(event, String(type));
             if (type === "response.output_item.done" && !rejectedItem)
                 rejectedItem = !validItem(event.item);
             if (type === "error") failure = event;
@@ -207,6 +210,27 @@ async function finalStreamResponse(
     // Match the streaming adapter: accept a final event closed by EOF.
     parser.feed(`${await response.text()}\n\n`);
     parser.reset({ consume: true });
+    // The final event can omit a refusal that an earlier event announced.
+    const usable =
+        !rejectedItem &&
+        isPlainObject(final) &&
+        (final.status === "completed" || final.status === "incomplete") &&
+        Array.isArray(final.output) &&
+        final.usage;
+    if (refused && !usable) {
+        const details = { error: { code: "content_filter" } };
+        const source = isPlainObject(final) ? final : failure;
+        throw Object.assign(
+            new Error("The model declined this request"),
+            {
+                requestUrl,
+                details,
+                upstreamHeaders: collectUpstreamHeaders(response.headers),
+                unbilledUsage: source && responsesErrorEnvelope(source).usage,
+            },
+            textProviderRejection(details),
+        );
+    }
     // Keep an explicit provider refusal authoritative. Reclassifying it as
     // malformed output would turn an unbilled policy failure into a retry.
     if (

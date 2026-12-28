@@ -12,6 +12,7 @@ import {
     CONTENT_POLICY_STATUS,
     isAccountLevelBlock,
     isContentPolicyViolation,
+    providerErrorText,
 } from "../image/utils/contentModeration.ts";
 import type { ServiceError } from "./types.js";
 import { isPlainObject } from "./utils/objectCleaners.js";
@@ -21,6 +22,24 @@ const CONTENT_REFUSAL = {
     status: CONTENT_POLICY_STATUS,
     errorCode: CONTENT_POLICY_ERROR_CODE,
 } as const;
+
+// Values a validation error quotes from the request: Pydantic's input_value, and
+// single names such as 'report_nsfw'. A quoted JSON key or value stays.
+const QUOTED_INPUT =
+    /input_value=(?:'[^']*'|"[^"]*")|(?<!['"]\s*:\s*)(['"`])[\w.-]+\1(?!\s*:)/g;
+
+/** The provider's own words, including OpenRouter's nested error.metadata.raw. */
+function providerReason(error: unknown, status?: number): string {
+    const metadata = isPlainObject(error) ? error.metadata : undefined;
+    const raw = isPlainObject(metadata) ? metadata.raw : undefined;
+    const reason = [error, raw]
+        .map((value) => providerErrorText(serializeDetails(value)))
+        .filter(Boolean)
+        .join("; ");
+    return status === 400 || status === 422
+        ? reason.replace(QUOTED_INPUT, "")
+        : reason;
+}
 
 /** Only inspect the provider's error fields. Other fields may echo caller input. */
 export function textProviderRejection(details: unknown, status?: number) {
@@ -35,7 +54,11 @@ export function textProviderRejection(details: unknown, status?: number) {
     // the provider's own status. Its permission and budget 403s use other types.
     const refusal = typedContentRefusal(details);
     // A typed permission or guardrail 403 can quote a filter without being one.
-    if (refusal || (refusal === undefined && isContentPolicyViolation(text)))
+    if (
+        refusal ||
+        (refusal === undefined &&
+            isContentPolicyViolation(providerReason(error, status)))
+    )
         return CONTENT_REFUSAL;
     if (
         code === "context_length_exceeded" ||
@@ -76,19 +99,14 @@ function serializeDetails(details: unknown): string | undefined {
 
 /** Classify provider errors consistently for HTTP responses and stream metrics. */
 export function classifyTextApiError(details: unknown, status: number) {
-    const refusal = typedContentRefusal(details);
-    // Classify the provider's error, not echoed request data beside it. Keep
-    // nested diagnostics such as OpenRouter's error.metadata.raw available.
+    const rejection = textProviderRejection(details, status);
+    if (rejection) return rejection;
+    // Classify the provider's error, not echoed request data beside it.
     const error =
         details && typeof details === "object" && "error" in details
             ? details.error
             : details;
     const serialized = serializeDetails(error) ?? "";
-    // A typed permission or guardrail 403 can quote a filter without being one.
-    if (refusal === undefined && isContentPolicyViolation(serialized))
-        return CONTENT_REFUSAL;
-    const rejection = textProviderRejection(details, status);
-    if (rejection) return rejection;
     if (
         /no endpoints found that support (?:image|audio|video) input|multimodal processing failed|(?:image|audio) decode error|invalid or unsupported audio file|failed to load image|cannot identify image file|image URL must be a valid and downloadable URL or look like data:|Tool call id was [^\r\n]* but must be a-z, A-Z, 0-9, with a length of 9\./i.test(
             serialized,

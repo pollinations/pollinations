@@ -266,7 +266,7 @@ const OVERRIDE_ERROR_CODES = {
     ],
     422: ["content_policy_violation"],
     429: ["community_model_rate_limit", "CONCURRENCY_LIMIT"],
-    503: ["provider_rate_limit"],
+    503: ["provider_rate_limit", "safety_check_unavailable"],
 } as const;
 
 export type OverrideErrorCode =

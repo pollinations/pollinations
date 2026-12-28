@@ -1,13 +1,25 @@
 import { UpstreamError } from "@shared/error.ts";
 import debug from "debug";
+import { UserImageError } from "../../userImage.ts";
 import { getImageEnv } from "../env.ts";
+import { transformImage } from "./imageTransform.ts";
 
 const logError = debug("pollinations:error");
 
 const CONTENT_SAFETY_ENDPOINT =
     "https://myceli-prod-eastus.cognitiveservices.azure.com";
 const CATEGORIES = ["Hate", "SelfHarm", "Sexual", "Violence"] as const;
+const SEVERITIES = [0, 2, 4, 6];
 const SEVERITY_THRESHOLD = 4;
+// Azure's limit per call, in Unicode code points.
+const MAX_TEXT_LENGTH = 10_000;
+// Longer prompts are checked in parts that share this much text, so wording
+// across a boundary is still read together.
+const TEXT_OVERLAP = 1_000;
+// Cloudflare Images codes for a file it can't read: not an image, over 100
+// megapixels, unsupported format. Not 9523, which Workers also uses for outages.
+// https://developers.cloudflare.com/images/reference/troubleshooting/
+const UNREADABLE_IMAGE_CODES = [9412, 9413, 9520];
 
 type ContentSafetyResults = {
     safe: boolean;
@@ -16,11 +28,10 @@ type ContentSafetyResults = {
 };
 
 type ContentViolationCategory = (typeof CATEGORIES)[number];
-type ContentViolationSeverity = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 type ContentViolation = {
     category: ContentViolationCategory;
-    severity: ContentViolationSeverity;
+    severity: number;
 };
 
 const SAFE_RESULT: ContentSafetyResults = {
@@ -39,18 +50,20 @@ function formatViolations(violations: ContentViolation[]): string {
         .join(", ");
 }
 
-function buildResultFromCategories(
-    categoriesAnalysis: Array<{ category: string; severity?: number }>,
-): ContentSafetyResults {
-    const violations: ContentViolation[] = [];
+/** Returns undefined unless Azure gave every category a valid rating. */
+function readVerdict(body: unknown): ContentSafetyResults | undefined {
+    const analysis = (body as { categoriesAnalysis?: unknown } | null)
+        ?.categoriesAnalysis;
+    if (!Array.isArray(analysis)) return undefined;
 
-    for (const analysis of categoriesAnalysis) {
-        const severity = analysis.severity ?? 0;
+    const violations: ContentViolation[] = [];
+    for (const category of CATEGORIES) {
+        const severity = analysis.find(
+            (entry) => entry?.category === category,
+        )?.severity;
+        if (!SEVERITIES.includes(severity)) return undefined;
         if (severity >= SEVERITY_THRESHOLD) {
-            violations.push({
-                category: analysis.category as ContentViolationCategory,
-                severity: severity as ContentViolationSeverity,
-            });
+            violations.push({ category, severity });
         }
     }
 
@@ -61,63 +74,116 @@ function buildResultFromCategories(
     };
 }
 
+function safetyCheckUnavailable(): UpstreamError {
+    return new UpstreamError(503, {
+        message:
+            "The safety check is unavailable, so nothing was generated. Try again shortly.",
+        errorCode: "safety_check_unavailable",
+    });
+}
+
+/**
+ * Retries once, then refuses: a caller can try again later, but an image made
+ * without its check can't be taken back. Returns undefined when Azure rejects
+ * the input itself; its error code doesn't say why.
+ */
 async function analyzeContent(
     path: string,
     body: object,
-): Promise<ContentSafetyResults> {
+): Promise<ContentSafetyResults | undefined> {
     const apiKey = getImageEnv("AZURE_MYCELI_PROD_API_KEY");
-    if (!apiKey) return SAFE_RESULT;
-
-    try {
-        const response = await fetch(
-            `${CONTENT_SAFETY_ENDPOINT}${path}?api-version=2023-10-01`,
-            {
-                method: "POST",
-                headers: {
-                    "Ocp-Apim-Subscription-Key": apiKey,
-                    "Content-Type": "application/json",
+    for (let attempt = 0; apiKey && attempt < 2; attempt++) {
+        try {
+            const response = await fetch(
+                `${CONTENT_SAFETY_ENDPOINT}${path}?api-version=2023-10-01`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Ocp-Apim-Subscription-Key": apiKey,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify(body),
                 },
-                body: JSON.stringify(body),
-            },
-        );
+            );
 
-        if (!response.ok) {
+            if (response.ok) {
+                const verdict = readVerdict(await response.json());
+                if (verdict) return verdict;
+                console.error("Azure Content Safety returned no verdict");
+                continue;
+            }
+
             await response.body?.cancel();
             console.error(
                 "Azure Content Safety analysis error:",
                 response.status,
             );
-            return SAFE_RESULT;
+            if (response.status === 400 || response.status === 413)
+                return undefined;
+        } catch {
+            console.error("Azure Content Safety analysis failed");
         }
-
-        const data = (await response.json()) as {
-            categoriesAnalysis?: Array<{
-                category: string;
-                severity?: number;
-            }>;
-        };
-        return buildResultFromCategories(data.categoriesAnalysis || []);
-    } catch {
-        console.error("Azure Content Safety analysis failed");
-        return SAFE_RESULT;
     }
+    throw safetyCheckUnavailable();
 }
 
 export async function analyzeTextSafety(
     text: string,
 ): Promise<ContentSafetyResults> {
-    return analyzeContent("/contentsafety/text:analyze", { text });
+    // Azure rejects blank text, and there is nothing to check in it.
+    if (!text.trim()) return SAFE_RESULT;
+
+    const characters = Array.from(text);
+    const parts: string[] = [];
+    let start = 0;
+    do {
+        parts.push(characters.slice(start, start + MAX_TEXT_LENGTH).join(""));
+        start += MAX_TEXT_LENGTH - TEXT_OVERLAP;
+    } while (start + TEXT_OVERLAP < characters.length);
+
+    const results = await Promise.all(
+        parts.map(async (part) => {
+            if (!part.trim()) return SAFE_RESULT;
+            const result = await analyzeContent("/contentsafety/text:analyze", {
+                text: part,
+            });
+            if (!result) throw safetyCheckUnavailable();
+            return result;
+        }),
+    );
+    return results.find(({ safe }) => !safe) ?? SAFE_RESULT;
+}
+
+function analyzeImage(image: Buffer) {
+    return analyzeContent("/contentsafety/image:analyze", {
+        image: { content: image.toString("base64") },
+    });
 }
 
 export async function analyzeImageSafety(
-    imageData: Buffer | string,
+    image: Buffer,
 ): Promise<ContentSafetyResults> {
-    const content = Buffer.isBuffer(imageData)
-        ? imageData.toString("base64")
-        : imageData;
-    return analyzeContent("/contentsafety/image:analyze", {
-        image: { content },
+    const result = await analyzeImage(image);
+    if (result) return result;
+
+    // Azure takes images of 50 to 7,200 pixels a side and up to 4 MB. Check a
+    // copy that fits; the provider still gets the original.
+    const copy = await transformImage(image, {
+        format: "image/jpeg",
+        width: 1536,
+        height: 1536,
+        fit: "pad",
+    }).catch((error) => {
+        if (!UNREADABLE_IMAGE_CODES.includes(error.cause?.code))
+            throw safetyCheckUnavailable();
+        throw new UserImageError(
+            "Input image could not be read. Use a valid JPEG, PNG or WebP image.",
+            "unsupported_image_media_type",
+        );
     });
+    const copyResult = await analyzeImage(copy);
+    if (!copyResult) throw safetyCheckUnavailable();
+    return copyResult;
 }
 
 export async function requireSafePrompt(prompt: string): Promise<void> {

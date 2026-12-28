@@ -16,6 +16,7 @@ import { afterEach, expect } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 import worker from "../../src/index.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
+import { contentSafetyResponse } from "./mockImageProviderFetch.ts";
 
 const oldModel = "microsoft/mai-image-2.5-flash";
 const currentModel = "microsoft/mai-image-2.6-flash";
@@ -42,8 +43,8 @@ test("old MAI ID with an image-restricted key uses 2.6 routing and billing", asy
         contentSafety: {
             state: {},
             handlerMap: {
-                "content-safety.test": async () =>
-                    Response.json({ categoriesAnalysis: [] }),
+                "myceli-prod-eastus.cognitiveservices.azure.com": async () =>
+                    contentSafetyResponse(),
             },
             reset: () => {},
         },

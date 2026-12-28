@@ -85,6 +85,7 @@ export async function transformImage(
                 stage,
             }),
             requestUrl: new URL(CLOUDFLARE_IMAGES_UPSTREAM_URL),
+            cause: error,
         });
     }
 }

@@ -23,7 +23,7 @@ Read the repository `AGENTS.md` and inspect the current route before diagnosing 
 - A server-side 200 can still arrive after the client's timeout. Inspect the latency tail per user and request shape, not just status rates or p95.
 - For streaming failures or missing usage, inspect the final SSE chunks and the original transport error across provider, adapter, and validator before blaming the provider.
 - A provider 500 can originate from invalid caller input, such as a seed above signed INT32 range. Compare failures by request shape before declaring an upstream outage.
-- Azure Content Safety returns a safe result when its configuration is missing or its request fails. If image moderation appears absent, check the current configuration and gen logs; a successful image response does not prove the safety check ran.
+- Image requests fail with `503 safety_check_unavailable` when Azure Content Safety is misconfigured, down or gives no valid verdict. No backup provider is tried. Look for `Azure Content Safety` in the gen logs and check Azure before blaming the image provider. Gemini image models run this check only with `safe`.
 - An immediate queue-full or rate-limit error can come from limiter state or many clients sharing one proxy IP while the backend is idle. Compare limiter and backend counters before restarting a worker.
 - If a suspected deploy or proxy caused timeouts, compare the symptom before and after the change and inspect the outermost hop. Use sequential direct-versus-proxy probes from a relevant region; parallel bursts can create misleading client failures.
 

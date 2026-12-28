@@ -734,10 +734,14 @@ function parseDialogueInput(input: string): { text: string; voice: string }[] {
 }
 
 const ELEVENLABS_AUDIO_CREDITS_PER_SECOND = 12;
+// $0.002 per second at the $0.16611 per 1K credits ElevenLabs reports for our
+// plan. Matches its reported cost for recorded clips from 2 to 305 seconds.
+const ELEVENLABS_VOICE_CHANGER_V2_CREDITS_PER_SECOND = 12.04;
 
 export function getElevenLabsMeteredInputSeconds(
     response: Response,
     log: Logger,
+    creditsPerSecond = ELEVENLABS_AUDIO_CREDITS_PER_SECOND,
 ): number {
     // The provider's `character-cost` header is its metering source for these
     // audio-input APIs. Direct 1s and 61s probes returned 12 and 734 units for
@@ -758,17 +762,40 @@ export function getElevenLabsMeteredInputSeconds(
                 "ElevenLabs response did not include valid input-duration metering.",
         });
     }
-    return characterCost / ELEVENLABS_AUDIO_CREDITS_PER_SECOND;
+    return characterCost / creditsPerSecond;
 }
 
+const ELEVENLABS_VOICE_CHANGER_MODEL_IDS = {
+    "elevenlabs/eleven-multilingual-sts-v2": "eleven_multilingual_sts_v2",
+    "elevenlabs/eleven-voice-changer-v2": "eleven_voice_changer_v2",
+} as const;
+
+type ElevenLabsVoiceChangerModelName =
+    keyof typeof ELEVENLABS_VOICE_CHANGER_MODEL_IDS;
+
 export async function changeVoiceWithElevenLabs(opts: {
+    modelName: ElevenLabsVoiceChangerModelName;
+    mode?: FormDataEntryValue | null;
     audio: File;
     voice: string;
     responseFormat: string;
     apiKey: string;
     log: Logger;
 }): Promise<Response> {
-    const { audio, voice, responseFormat, apiKey, log } = opts;
+    const { modelName, mode, audio, voice, responseFormat, apiKey, log } = opts;
+    if (modelName === "elevenlabs/eleven-voice-changer-v2") {
+        if (mode && mode !== "speech" && mode !== "singing") {
+            throw new UpstreamError(400 as ContentfulStatusCode, {
+                message: "mode must be speech or singing.",
+            });
+        }
+    } else if (mode === "singing") {
+        // v1 predates `mode`, so any other value stays ignored there.
+        throw new UpstreamError(400 as ContentfulStatusCode, {
+            message:
+                "mode=singing requires the elevenlabs/eleven-voice-changer-v2 model.",
+        });
+    }
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
             message:
@@ -792,7 +819,8 @@ export async function changeVoiceWithElevenLabs(opts: {
     const endpoint = `https://api.elevenlabs.io/v1/speech-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}`;
     const formData = new FormData();
     formData.append("audio", audio, audio.name || "audio");
-    formData.append("model_id", "eleven_multilingual_sts_v2");
+    formData.append("model_id", ELEVENLABS_VOICE_CHANGER_MODEL_IDS[modelName]);
+    if (mode === "singing") formData.append("voice_changer_mode", mode);
 
     log.info(
         "Voice Changer request: voice={voice}, format={format}, bytes={bytes}",
@@ -814,12 +842,15 @@ export async function changeVoiceWithElevenLabs(opts: {
         }),
         endpoint,
     );
-    const inputSeconds = getElevenLabsMeteredInputSeconds(response, log);
+    const inputSeconds = getElevenLabsMeteredInputSeconds(
+        response,
+        log,
+        modelName === "elevenlabs/eleven-voice-changer-v2"
+            ? ELEVENLABS_VOICE_CHANGER_V2_CREDITS_PER_SECOND
+            : undefined,
+    );
     const usageHeaders = {
-        ...buildUsageHeaders(
-            "elevenlabs/eleven-multilingual-sts-v2",
-            createAudioSecondsUsage(inputSeconds),
-        ),
+        ...buildUsageHeaders(modelName, createAudioSecondsUsage(inputSeconds)),
         "x-voice-changer-voice": voice,
     };
     log.info("Voice Changer success: inputSeconds={seconds}", {
@@ -4436,8 +4467,10 @@ export async function handleVoiceChanger(c: AudioContext): Promise<Response> {
         });
     }
 
-    return withAudioFallback(c, () =>
+    return withAudioFallback(c, (candidate) =>
         changeVoiceWithElevenLabs({
+            modelName: candidate.id as ElevenLabsVoiceChangerModelName,
+            mode: formData.get("mode"),
             audio,
             voice: typeof voice === "string" && voice !== "" ? voice : "alloy",
             responseFormat: resolvedFormat,
@@ -4874,6 +4907,13 @@ export const audioRoutes = new Hono<Env>()
                                     default: "alloy",
                                     description:
                                         "Target preset voice name or custom ElevenLabs voice ID.",
+                                },
+                                mode: {
+                                    type: "string",
+                                    enum: ["speech", "singing"],
+                                    default: "speech",
+                                    description:
+                                        "`singing` keeps the melody of a sung recording and requires `elevenlabs/eleven-voice-changer-v2`. Upload vocals without accompaniment; copyrighted music is refused with a 400 error. `elevenlabs/eleven-multilingual-sts-v2` (the default model) returns a 400 error for `singing` and ignores any other value; `elevenlabs/eleven-voice-changer-v2` returns a 400 error for an unknown value.",
                                 },
                                 response_format: {
                                     type: "string",

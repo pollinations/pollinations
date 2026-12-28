@@ -1626,6 +1626,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioTokens": 0.00004,
     },
   },
+  "elevenlabs/eleven-voice-changer-v2": {
+    "cost": {
+      "promptAudioSeconds": 0.002,
+    },
+    "price": {
+      "promptAudioSeconds": 0.002,
+    },
+  },
   "elevenlabs/music-v2": {
     "cost": {
       "completionAudioSeconds": 0.0025,

@@ -104,15 +104,30 @@ export async function generateVideoMusic(opts: {
     // The fixed length aborts the upload when the source breaks off, so
     // ElevenLabs never bills music for half a video.
     const body = new FixedLengthStream(head.length + video.size + tail.length);
-    video.body
-        .pipeThrough(
-            new TransformStream<Uint8Array, Uint8Array>({
-                start: (controller) => controller.enqueue(head),
-                flush: (controller) => controller.enqueue(tail),
-            }),
-        )
-        .pipeTo(body.writable)
-        .catch(() => undefined); // The fetch below reports it.
+    const reader = video.body.getReader();
+    const writer = body.writable.getWriter();
+    // A source that breaks off is the caller's error, not a provider outage.
+    let sourceBroke = false;
+    const upload = async () => {
+        await writer.write(head);
+        let sent = 0;
+        for (;;) {
+            const { done, value } = await reader.read().catch((cause) => {
+                sourceBroke = true;
+                throw cause;
+            });
+            if (done) break;
+            sent += value.length;
+            await writer.write(value);
+        }
+        sourceBroke = sent !== video.size;
+        await writer.write(tail);
+        await writer.close();
+    };
+    // The fetch below reports a failed upload.
+    upload().catch((cause) =>
+        Promise.allSettled([writer.abort(cause), reader.cancel(cause)]),
+    );
 
     const url =
         "https://api.elevenlabs.io/v1/music/video-to-music?output_format=mp3_44100_192";
@@ -124,9 +139,15 @@ export async function generateVideoMusic(opts: {
         },
         body: body.readable,
     }).catch((cause) => {
+        if (sourceBroke) {
+            throw new UpstreamError(400, {
+                message:
+                    "reference_video broke off before it was complete. Check that its URL serves the whole file.",
+                cause,
+            });
+        }
         throw UpstreamError.fromProvider(502, {
-            message:
-                "Could not send reference_video to the music provider. Check that its URL serves the complete file.",
+            message: "Could not send reference_video to the music provider.",
             cause,
         });
     });

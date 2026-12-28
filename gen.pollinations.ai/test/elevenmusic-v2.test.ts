@@ -414,8 +414,8 @@ describe("ElevenLabs Music for a video", () => {
             "content-length": String(video.length + 1),
         });
         await expect(generateVideoMusic(options)).rejects.toMatchObject({
-            status: 502,
-            message: expect.stringContaining("serves the complete file"),
+            status: 400,
+            message: expect.stringContaining("broke off"),
         });
         expect(uploads).toHaveLength(0);
     });

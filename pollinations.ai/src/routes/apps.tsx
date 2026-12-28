@@ -493,7 +493,7 @@ function AppsPage() {
 
             <section
                 className={cn(
-                    "flex flex-col gap-5",
+                    "relative flex flex-col gap-5",
                     !spotlightLoading &&
                         spotlight.length === 0 &&
                         postHeroSpacingClassName,
@@ -511,10 +511,9 @@ function AppsPage() {
                         onSelect={(value) => updateSearch({ category: value })}
                     />
 
-                    <div className="flex w-full flex-wrap items-center justify-between gap-3">
-                        {/* The count sits right by the search, as plain text:
-                            it is what the search and filters leave. */}
-                        <div className="flex min-w-0 max-w-xl flex-1 basis-[280px] items-center gap-3">
+                    {/* The sort trigger keeps its icon and accessible name on phones. */}
+                    <div className="flex w-full items-center justify-between gap-3 max-sm:[&>button]:text-[0px] max-sm:[&>button>svg]:hidden">
+                        <div className="flex min-w-0 max-w-xl flex-1 items-center gap-3">
                             <div className="min-w-0 flex-1">
                                 <AppSearchInput
                                     query={q ?? ""}
@@ -538,13 +537,11 @@ function AppsPage() {
                                     }
                                 />
                             </div>
-                            {/* One live region, mounted from the start and
-                                sized for "0000 / 0000 apps" (tabular digits),
-                                so loading and filtering never move the search
-                                and the first count is announced. */}
+                            {/* Keep the count by the heading on phones so search
+                                and sort share a row. Reserve its width on desktop. */}
                             <span
                                 aria-live="polite"
-                                className="relative shrink-0 text-sm tabular-nums text-theme-text-muted"
+                                className="absolute top-0 right-0 shrink-0 text-sm tabular-nums text-theme-text-muted sm:relative"
                             >
                                 <StableLabel
                                     text={

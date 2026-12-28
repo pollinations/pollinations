@@ -1002,6 +1002,17 @@ describe("error observability", () => {
         expect(errorCategory(error)).toBe("upstream_error");
     });
 
+    it("labels our concurrency limit as a rate limit, not billing", () => {
+        const error = new PaymentRequiredError(
+            "CONCURRENCY_LIMIT",
+            "Wait for one to finish, or buy a credit pack.",
+            "https://enter.pollinations.ai/top-up",
+            true,
+            429,
+        );
+        expect(errorCategory(error)).toBe("rate_limited");
+    });
+
     it("keeps an empty GPU pool an outage, not a full queue", () => {
         const error = UpstreamError.fromProvider(503, {
             message: "No active flux servers available",

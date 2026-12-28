@@ -777,6 +777,8 @@ export function errorCategory(error: Error): string {
     if (upstream?.upstreamStatus === 503 && isGpuQueueFull(responseBody))
         return "queue_full";
     if (
+        // Our own limit: its message offers a credit pack, which is not billing.
+        ("errorCode" in error && error.errorCode === "CONCURRENCY_LIMIT") ||
         ("upstreamStatus" in error && error.upstreamStatus === 429) ||
         /rate.?limit|too many requests/i.test(text)
     )

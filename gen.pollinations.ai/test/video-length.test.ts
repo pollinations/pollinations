@@ -205,6 +205,16 @@ describe("videoSeconds", () => {
             (file) => patch(file, "stts", 12, (units) => units / 10),
         ],
         [
+            "more than 240 frames a second",
+            "fragmented",
+            (file) => patch(file, "mdhd", 12, (scale) => scale * 40),
+        ],
+        [
+            "a time scale that can be read as negative",
+            "fragmented",
+            (file) => patch(file, "mdhd", 12, () => 0x80000000),
+        ],
+        [
             "samples without a time",
             "mp4",
             (file) => patch(file, "stts", 8, (count) => count / 10),

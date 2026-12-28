@@ -13,6 +13,8 @@ const CHUNK = 1024 * 1024;
 /** The sample tables of five minutes at 240 frames per second need under 3 MB. */
 const MAX_INDEX = 8 * CHUNK;
 const MAX_PACKETS = 500_000;
+/** The fastest slow-motion phones record. */
+const MAX_FRAME_RATE = 240;
 /** Audio priming and rounding make honest lengths differ by less than this. */
 const TOLERANCE_SECONDS = 1;
 
@@ -24,7 +26,8 @@ const TOLERANCE_SECONDS = 1;
  *
  * Not detected, as it takes decoding: several AAC frames packed into one
  * sample, HE-AAC (which can hold twice the sound counted here), speeded-up
- * sound in other codecs, and speeded-up frames without AAC or Opus sound.
+ * sound in other codecs, and frames speeded up to at most 240 a second
+ * without AAC or Opus sound.
  */
 export async function videoSeconds(read: Read, size: number): Promise<number> {
     let chunk: Uint8Array = new Uint8Array();
@@ -79,6 +82,12 @@ export async function videoSeconds(read: Read, size: number): Promise<number> {
                 if (isAac) decoded += 1024 / track.sampleRate;
             }
             longest = Math.max(longest, shown, decoded);
+            // One frame more, as rounded times can make the last one short.
+            if (
+                track.isVideoTrack() &&
+                packets - from > shown * MAX_FRAME_RATE * 1.01 + 1
+            )
+                throw new Error("Too many frames");
             const table = stated.tracks.get(track.id);
             stated.tracks.delete(track.id);
             // PCM packets hold many samples each: compare their time instead.
@@ -185,8 +194,12 @@ async function readMp4(bytes: Read, size: number) {
         }
         if (!["mdhd", "stsz", "stz2", "stts", "trun"].includes(type)) return;
         if (!track) throw new Error("Unknown track");
-        if (type === "mdhd")
-            track.scale = Math.min(track.scale, data.getUint32(wide ? 20 : 12));
+        if (type === "mdhd") {
+            const scale = data.getInt32(wide ? 20 : 12);
+            // Some players read these as negative.
+            if (scale < 0) throw new Error("Unclear time scale");
+            track.scale = Math.min(track.scale, scale);
+        }
         if (type === "stsz" || type === "stz2")
             track.sized += data.getUint32(8);
         if (type === "stts")

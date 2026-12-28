@@ -479,19 +479,27 @@ async function ensureElevenLabsVoiceOk(response: Response, endpoint: string) {
 
 type ElevenLabsTtsModelName = keyof typeof ELEVENLABS_TTS_MODEL_IDS;
 
-// v4 and Flash v2 bill Unicode characters, and Flash v2 does not bill phoneme
-// tags. The character-cost header contains rounded credits, not exact billable
-// characters; verified against usage analytics.
+const ELEVENLABS_FLASH_CREDITS_PER_CHARACTER = 0.24;
+
+// v4 and Flash v2 bill Unicode characters. The character-cost header contains
+// rounded credits, not exact billable characters; verified against usage
+// analytics. Only that header tells what Flash v2 markup costs, because a
+// phoneme tag bills the sounds in its `ph` attribute, not the tagged word.
 function countBilledCharacters(
     modelId: (typeof ELEVENLABS_TTS_MODEL_IDS)[ElevenLabsTtsModelName],
     text: string,
+    providerHeaders: Headers,
 ): number {
     switch (modelId) {
         case "eleven_v4":
         case "eleven_v4_turbo":
             return [...text].length;
-        case "eleven_flash_v2":
-            return [...text.replace(/<\/?phoneme\b[^>]*>/g, "")].length;
+        case "eleven_flash_v2": {
+            const credits = Number(providerHeaders.get("character-cost"));
+            return text.includes("<") && credits > 0
+                ? Math.round(credits / ELEVENLABS_FLASH_CREDITS_PER_CHARACTER)
+                : [...text].length;
+        }
         default:
             return text.length;
     }
@@ -509,7 +517,6 @@ export async function generateElevenLabsSpeech(opts: {
     const { modelName, text, voice, responseFormat, apiKey, log } = opts;
     const modelId = ELEVENLABS_TTS_MODEL_IDS[modelName];
     const isV4 = ["eleven_v4", "eleven_v4_turbo"].includes(modelId);
-    const characters = countBilledCharacters(modelId, text);
 
     if (responseFormat === "flac") {
         throw new UpstreamError(400 as ContentfulStatusCode, {
@@ -531,7 +538,7 @@ export async function generateElevenLabsSpeech(opts: {
     log.info("TTS request: voice={voice}, format={format}, chars={chars}", {
         voice,
         format: responseFormat,
-        chars: characters,
+        chars: text.length,
     });
 
     const elevenLabsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}`;
@@ -555,6 +562,7 @@ export async function generateElevenLabsSpeech(opts: {
         body: JSON.stringify(elevenLabsBody),
     });
     const response = await ensureElevenLabsVoiceOk(rawResponse, elevenLabsUrl);
+    const characters = countBilledCharacters(modelId, text, response.headers);
 
     const usageHeaders = {
         ...buildUsageHeaders(modelName, createAudioTokenUsage(characters)),
@@ -578,7 +586,6 @@ export async function generateElevenLabsSpeechWithTimestamps(opts: {
     const { modelName, text, voice, responseFormat, seed, apiKey, log } = opts;
     const modelId = ELEVENLABS_TTS_MODEL_IDS[modelName];
     const isV4 = ["eleven_v4", "eleven_v4_turbo"].includes(modelId);
-    const characters = countBilledCharacters(modelId, text);
 
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
@@ -604,7 +611,7 @@ export async function generateElevenLabsSpeechWithTimestamps(opts: {
         {
             voice,
             format: responseFormat,
-            chars: characters,
+            chars: text.length,
         },
     );
 
@@ -626,6 +633,7 @@ export async function generateElevenLabsSpeechWithTimestamps(opts: {
             message: "ElevenLabs returned an invalid timestamp response.",
         });
     }
+    const characters = countBilledCharacters(modelId, text, response.headers);
 
     log.info("Timestamped TTS success: {chars} characters", {
         chars: characters,

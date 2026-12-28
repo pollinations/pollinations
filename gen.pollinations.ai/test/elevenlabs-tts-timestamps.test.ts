@@ -85,17 +85,22 @@ describe("ElevenLabs timestamped TTS", () => {
         await expect(response.json()).resolves.toEqual(providerResponse);
     });
 
-    it.each([
+    describe.each([
         ["speech", generateElevenLabsSpeech],
         ["timestamps", generateElevenLabsSpeechWithTimestamps],
-    ] as const)(
-        "Flash v2 %s sends phoneme tags but bills only the spoken Unicode text",
-        async (_name, generate) => {
-            const fetchMock = vi
-                .spyOn(globalThis, "fetch")
-                .mockResolvedValue(Response.json(providerResponse));
-            const text =
-                'Hi 😀 <phoneme alphabet="cmu-arpabet" ph="T AH0 M EY1 T OW2">tomato</phoneme>';
+    ] as const)("Flash v2 %s billing", (_name, generate) => {
+        const tagged =
+            '<phoneme alphabet="cmu-arpabet" ph="HH AH0 L OW1 HH AH0 L OW1">hi</phoneme>';
+        it.each([
+            ["plain text by Unicode character", "Hi 😀", "1", "4"],
+            ["markup by the provider's credits", tagged, "12", "50"],
+            ["unmetered markup in full", tagged, null, String(tagged.length)],
+        ])("counts %s", async (_case, text, credits, billed) => {
+            const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                Response.json(providerResponse, {
+                    headers: credits ? { "character-cost": credits } : {},
+                }),
+            );
             const response = await generate({
                 modelName: "elevenlabs/eleven-flash-v2",
                 text,
@@ -106,7 +111,7 @@ describe("ElevenLabs timestamped TTS", () => {
             });
             expect(
                 response.headers.get("x-usage-completion-audio-tokens"),
-            ).toBe(String([..."Hi 😀 tomato"].length));
+            ).toBe(billed);
             const request = new Request(
                 fetchMock.mock.calls[0][0],
                 fetchMock.mock.calls[0][1],
@@ -116,8 +121,8 @@ describe("ElevenLabs timestamped TTS", () => {
                 model_id: "eleven_flash_v2",
             });
             await response.arrayBuffer();
-        },
-    );
+        });
+    });
 
     describe.each([
         ["elevenlabs/eleven-v4", "eleven_v4"],

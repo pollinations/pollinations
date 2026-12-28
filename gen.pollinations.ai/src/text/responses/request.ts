@@ -99,9 +99,20 @@ export function buildDirectResponsesRequestBody(
     delete body.safe;
     delete body.client_metadata;
 
+    // Providers on this route read only `effort`, so an OpenRouter-style
+    // `enabled: false` has to arrive as `"none"`; forwarding `reasoning` alone
+    // leaves thinking on and keeps billing reasoning tokens (#24115). Off wins
+    // over a level sent with it, as in the Chat transform.
+    const reasoning = isPlainObject(request.reasoning)
+        ? request.reasoning
+        : undefined;
+    if (reasoning?.enabled === false) {
+        body.reasoning = { ...reasoning, effort: "none" };
+    }
+
     if (target.reasoningEffortOverride !== undefined) {
         body.reasoning = {
-            ...request.reasoning,
+            ...(isPlainObject(body.reasoning) ? body.reasoning : {}),
             effort: target.reasoningEffortOverride,
         };
     }

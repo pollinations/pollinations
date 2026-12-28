@@ -84,6 +84,7 @@ import { audioAttemptCost } from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
 import {
     generateElevenLabsVoiceDesign,
+    requireVoiceDesignLengths,
     requireVoiceDesignRequest,
     VOICE_DESIGN_MODEL,
 } from "./elevenlabs-voice-design.ts";
@@ -4307,6 +4308,11 @@ async function generateAudioFromSpeechRequest(
                 c,
                 [input, instructions],
                 safe,
+            );
+            requireVoiceDesignLengths(
+                text,
+                description,
+                " after safety redaction",
             );
             return async () =>
                 withSafetyHeaders(

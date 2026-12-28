@@ -7,10 +7,17 @@ import {
 
 export const VOICE_DESIGN_MODEL = "elevenlabs/voice-design-v4";
 
-const OUTPUT_FORMATS: Record<string, string> = {
-    mp3: "mp3_44100_128",
-    opus: "opus_48000_128",
-    pcm: "pcm_44100",
+const OUTPUT_FORMATS: Record<
+    string,
+    { id: string; mediaType: string; start?: RegExp }
+> = {
+    mp3: {
+        id: "mp3_44100_128",
+        mediaType: "audio/mpeg",
+        start: /^(ID3|\xff[\xe0-\xff])/,
+    },
+    opus: { id: "opus_48000_128", mediaType: "audio/opus", start: /^OggS/ },
+    pcm: { id: "pcm_44100", mediaType: "audio/pcm" },
 };
 
 type VoiceDesignRequest = {
@@ -34,14 +41,25 @@ function requireLength(
     value: string,
     min: number,
     max: number,
+    when: string,
 ): void {
     // The provider counts Unicode characters, not UTF-16 units.
     const { length } = [...value];
     if (length < min || length > max) {
         throw badRequest(
-            `${field} must be ${min} to ${max} characters for ${VOICE_DESIGN_MODEL}; got ${length}.`,
+            `${field} must be ${min} to ${max} characters for ${VOICE_DESIGN_MODEL}; got ${length}${when}.`,
         );
     }
+}
+
+/** Safety redaction can change both lengths, so check again after it. */
+export function requireVoiceDesignLengths(
+    input: string,
+    instructions: string,
+    when = "",
+): void {
+    requireLength("instructions", instructions, 20, 1000, when);
+    requireLength("input", input, 100, 1000, when);
 }
 
 /** Refuses what the provider would refuse or ignore. Returns the voice description. */
@@ -55,8 +73,7 @@ export function requireVoiceDesignRequest(
             `${VOICE_DESIGN_MODEL} needs instructions: describe the voice in 20 to 1000 characters.`,
         );
     }
-    requireLength("instructions", instructions, 20, 1000);
-    requireLength("input", input, 100, 1000);
+    requireVoiceDesignLengths(input, instructions);
     if (!(responseFormat in OUTPUT_FORMATS)) {
         throw badRequest(
             `${VOICE_DESIGN_MODEL} supports mp3, opus, and pcm output.`,
@@ -92,6 +109,20 @@ export function requireVoiceDesignRequest(
     return instructions;
 }
 
+/** Decodes a preview, or returns undefined unless it is the audio requested. */
+function decodePreview(
+    preview: { audio_base_64?: string; media_type?: string } | undefined,
+    { mediaType, start }: (typeof OUTPUT_FORMATS)[string],
+): Buffer<ArrayBuffer> | undefined {
+    const encoded = preview?.audio_base_64;
+    if (!encoded || preview?.media_type !== mediaType) return;
+    const audio = Buffer.from(encoded, "base64");
+    // Buffer skips invalid characters, which leaves fewer bytes than expected.
+    if (audio.length !== Buffer.byteLength(encoded, "base64")) return;
+    if (start && !start.test(audio.toString("latin1", 0, 4))) return;
+    return audio;
+}
+
 /** Designs a voice and returns the first of the provider's three previews. */
 export async function generateElevenLabsVoiceDesign(opts: {
     description: string;
@@ -102,7 +133,8 @@ export async function generateElevenLabsVoiceDesign(opts: {
     log: Logger;
 }): Promise<Response> {
     const { description, text, responseFormat, seed, apiKey, log } = opts;
-    const endpoint = `https://api.elevenlabs.io/v1/text-to-voice/design?output_format=${OUTPUT_FORMATS[responseFormat]}`;
+    const format = OUTPUT_FORMATS[responseFormat];
+    const endpoint = `https://api.elevenlabs.io/v1/text-to-voice/design?output_format=${format.id}`;
     const response = await ensureUpstreamOk(
         await fetch(endpoint, {
             method: "POST",
@@ -123,10 +155,10 @@ export async function generateElevenLabsVoiceDesign(opts: {
         text?: string;
         previews?: { audio_base_64?: string; media_type?: string }[];
     };
-    const preview = result.previews?.[0];
-    if (!preview?.audio_base_64 || !preview.media_type || !result.text) {
+    const audio = decodePreview(result.previews?.[0], format);
+    if (!audio?.length || !result.text) {
         throw new UpstreamError(502, {
-            message: "Voice design returned no audio.",
+            message: "Voice design returned no usable audio.",
         });
     }
     // No cost header is returned. The charge is one unit per Unicode character
@@ -134,9 +166,9 @@ export async function generateElevenLabsVoiceDesign(opts: {
     const characters = [...result.text].length;
     log.info("Voice design success: {characters} characters", { characters });
 
-    return new Response(Buffer.from(preview.audio_base_64, "base64"), {
+    return new Response(audio, {
         headers: {
-            "Content-Type": preview.media_type,
+            "Content-Type": format.mediaType,
             ...buildUsageHeaders(
                 VOICE_DESIGN_MODEL,
                 createAudioTokenUsage(characters),

@@ -14,10 +14,16 @@ const VOICE = "A calm older sailor with a low, gravelly voice.";
 // 100 characters, 101 UTF-16 units: the provider bills characters.
 const TEXT = `😀${"a".repeat(99)}`;
 
+const FORMATS: Record<string, { type: string; start: string }> = {
+    mp3_44100_128: { type: "audio/mpeg", start: "ID3" },
+    opus_48000_128: { type: "audio/opus", start: "OggS" },
+    pcm_44100: { type: "audio/pcm", start: "" },
+};
+
 afterEach(() => vi.restoreAllMocks());
 
 /** Answers like ElevenLabs; each call returns different audio. */
-function mockElevenLabs(respond?: () => Response) {
+function mockElevenLabs(respond?: () => Response, redacted?: string[]) {
     const requests: Request[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
         const request = new Request(input, init);
@@ -25,12 +31,30 @@ function mockElevenLabs(respond?: () => Response) {
             requests.push(request.clone() as Request);
             if (respond) return respond();
             const { text } = (await request.json()) as { text: string };
+            const { type, start } =
+                FORMATS[
+                    new URL(request.url).searchParams.get("output_format") ?? ""
+                ];
             const previews = [requests.length, 98, 99].map((byte) => ({
-                audio_base_64: btoa(String.fromCharCode(byte)),
-                media_type: "audio/mpeg",
+                audio_base_64: btoa(start + String.fromCharCode(byte)),
+                media_type: type,
             }));
             return Response.json({ text, previews });
         }
+        if (redacted && request.url.includes("/guardrail/"))
+            return Response.json({
+                action: "GUARDRAIL_INTERVENED",
+                outputs: redacted.map((text) => ({ text })),
+                assessments: [
+                    {
+                        sensitiveInformationPolicy: {
+                            piiEntities: [
+                                { action: "ANONYMIZED", type: "NAME" },
+                            ],
+                        },
+                    },
+                ],
+            });
         if (
             request.url.startsWith(
                 "https://api.europe-west2.gcp.tinybird.co/",
@@ -57,6 +81,11 @@ async function send(path: string, key: string, body?: object) {
         withInlineGenerationCoordinator({
             ...env,
             ELEVENLABS_API_KEY: "test-eleven-key",
+            AWS_ACCESS_KEY_ID: "test-access-key",
+            AWS_SECRET_ACCESS_KEY: "test-secret-key",
+            AWS_REGION: "us-east-1",
+            BEDROCK_SENSITIVE_GUARDRAIL_ID: "test-guardrail",
+            BEDROCK_SENSITIVE_GUARDRAIL_VERSION: "1",
         } as unknown as CloudflareBindings),
         ctx,
     );
@@ -97,8 +126,12 @@ workerTest(
 
         for (const [index, { response, bytes }] of results.entries()) {
             expect(response.status).toBe(200);
-            expect(bytes).toEqual(new Uint8Array([index + 1]));
-            expect(response.headers.get("content-type")).toBe("audio/mpeg");
+            expect(bytes).toEqual(
+                new TextEncoder().encode(
+                    `OggS${String.fromCharCode(index + 1)}`,
+                ),
+            );
+            expect(response.headers.get("content-type")).toBe("audio/opus");
             expect(
                 response.headers.get("x-usage-completion-audio-tokens"),
             ).toBe("100");
@@ -160,11 +193,85 @@ workerTest.for([
 );
 
 workerTest.for([
-    ["a provider error", () => new Response("{}", { status: 500 })],
-    ["no audio", () => Response.json({ text: TEXT, previews: [] })],
-] as const)("does not bill %s", async ([, respond], { paidApiKey }) => {
-    mockElevenLabs(respond);
-    const { response } = await speech(paidApiKey, { seed: 7 });
-    expect(response.status).toBeGreaterThanOrEqual(500);
-    expect(response.headers.get("x-usage-completion-audio-tokens")).toBeNull();
-});
+    ["a short description", [TEXT, "{NAME}"], "instructions must be 20"],
+    ["a long description", [TEXT, "a".repeat(1001)], "instructions must be 20"],
+    ["a short text", ["{NAME}", VOICE], "input must be 100"],
+    ["a long text", ["a".repeat(1001), VOICE], "input must be 100"],
+] as const)(
+    "rejects %s left by safety redaction",
+    async ([, redacted, message], { paidApiKey }) => {
+        const requests = mockElevenLabs(undefined, [...redacted]);
+        const { response, text } = await speech(paidApiKey, {
+            safe: "privacy",
+        });
+        expect(response.status).toBe(400);
+        expect(text).toContain(message);
+        expect(text).toContain("after safety redaction");
+        expect(requests).toHaveLength(0);
+    },
+);
+
+workerTest(
+    "sends the redacted text and description",
+    async ({ paidApiKey }) => {
+        const redacted = [`{NAME} ${TEXT}`, `${VOICE} {NAME}`];
+        const requests = mockElevenLabs(undefined, redacted);
+        const { response } = await speech(paidApiKey, { safe: "privacy" });
+        expect(response.status).toBe(200);
+        expect(response.headers.get("x-usage-completion-audio-tokens")).toBe(
+            "107",
+        );
+        await expect(requests[0].json()).resolves.toMatchObject({
+            text: redacted[0],
+            voice_description: redacted[1],
+        });
+    },
+);
+
+const preview = (audio_base_64: string, media_type: string) => () =>
+    Response.json({ text: TEXT, previews: [{ audio_base_64, media_type }] });
+
+workerTest.for([
+    ["mp3", "a provider error", () => new Response("{}", { status: 500 })],
+    ["mp3", "no audio", () => Response.json({ text: TEXT, previews: [] })],
+    ["pcm", "Base64 with no bytes", preview("!!!!", "audio/pcm")],
+    ["pcm", "partly invalid Base64", preview("AAAA!!!!", "audio/pcm")],
+    ["opus", "an mp3 label", preview(btoa("OggS1"), "audio/mpeg")],
+    ["opus", "mp3 bytes", preview(btoa("ID31"), "audio/opus")],
+    ["mp3", "bytes that are not audio", preview(btoa("oops"), "audio/mpeg")],
+] as const)(
+    "does not bill %s with %s",
+    async ([response_format, , respond], { paidApiKey }) => {
+        mockElevenLabs(respond);
+        const { response } = await speech(paidApiKey, { response_format });
+        expect(response.status).toBeGreaterThanOrEqual(500);
+        expect(
+            response.headers.get("x-usage-completion-audio-tokens"),
+        ).toBeNull();
+    },
+);
+
+workerTest.for(["/v1/chat/completions", "/v1/responses"])(
+    "is not offered on %s, which cannot carry a voice description",
+    async (path, { paidApiKey }) => {
+        const requests = mockElevenLabs();
+        const { text: catalog } = await send("/v1/models", paidApiKey);
+        const model = JSON.parse(catalog).data.find(
+            ({ id }: { id: string }) => id === MODEL,
+        );
+        expect(model.supported_endpoints).toEqual([
+            "/audio/{text}",
+            "/v1/audio/speech",
+        ]);
+
+        const body = path.endsWith("responses")
+            ? { input: TEXT }
+            : { messages: [{ role: "user", content: TEXT }] };
+        const { response } = await send(path, paidApiKey, {
+            model: MODEL,
+            ...body,
+        });
+        expect(response.status).toBe(400);
+        expect(requests).toHaveLength(0);
+    },
+);

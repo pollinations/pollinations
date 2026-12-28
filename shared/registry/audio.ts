@@ -563,6 +563,7 @@ const AUDIO_BASE_SERVICES = {
         },
         title: "Voice Design v4",
         description: "Describe a voice and hear it read your text.",
+        requiresInstructions: true,
         inputModalities: ["text"],
         outputModalities: ["audio"],
         supportedEndpoints: ["/audio/{text}", "/v1/audio/speech"],

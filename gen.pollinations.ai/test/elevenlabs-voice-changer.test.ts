@@ -380,11 +380,12 @@ workerTest.for([
 });
 
 workerTest.for([
-    ["voice-changer", V1, "eleven_multilingual_sts_v2", null],
-    [V2, V2, "eleven_voice_changer_v2", "singing"],
+    ["voice-changer,voice-changer", V1, V1, null],
+    [`${V2},${V2}`, V2, V2, "singing"],
+    [`${V2},${V1}`, V2, V1, null],
 ] as const)(
-    "retries a repeated %s list and bills only the successful attempt",
-    async ([model, modelUsed, upstreamModel, mode]) => {
+    "retries a %s list and bills only the successful attempt",
+    async ([list, firstModel, modelUsed, mode]) => {
         const tinybird = createMockTinybird();
         let calls = 0;
         const mocks = createFetchMock({
@@ -397,9 +398,13 @@ workerTest.for([
                         expect(request.url).toContain("/v1/speech-to-speech/");
                         const sent = await request.formData();
                         expect(sent.get("audio")).toBeInstanceOf(File);
-                        expect(sent.get("model_id")).toBe(upstreamModel);
                         expect(sent.get("voice_changer_mode")).toBe(mode);
                         calls++;
+                        expect(sent.get("model_id")).toBe(
+                            (calls === 1 ? firstModel : modelUsed) === V2
+                                ? "eleven_voice_changer_v2"
+                                : "eleven_multilingual_sts_v2",
+                        );
                         if (calls === 1)
                             return new Response("unavailable", { status: 503 });
                         return new Response(new Uint8Array([1, 2, 3]), {
@@ -415,11 +420,11 @@ workerTest.for([
         await mocks.enable("elevenlabs", "tinybird");
         const { key, id, userId } = await createTestApiKey({
             user: { packBalance: 1 },
-            allowedModels: [modelUsed],
+            allowedModels: [V1, V2],
             pollenBudget: 1,
         });
         const form = new FormData();
-        form.set("model", `${model},${model}`);
+        form.set("model", list);
         if (mode) form.set("mode", mode);
         form.set("file", createOneSecondWav());
         const ctx = createExecutionContext();
@@ -446,7 +451,7 @@ workerTest.for([
         expect(tinybird.state.events).toEqual(
             expect.arrayContaining([
                 expect.objectContaining({
-                    modelUsed,
+                    modelUsed: firstModel,
                     responseStatus: 503,
                     isBilledUsage: false,
                     isFinal: false,

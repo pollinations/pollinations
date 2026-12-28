@@ -921,6 +921,7 @@ for (const modern of [false, true]) {
                 "crossref_work",
                 "pubchem_compound",
                 "gbif_species",
+                "gbif_occurrences",
                 "uniprot_search",
                 "clinicaltrials_search",
                 "openlibrary_search",
@@ -1481,6 +1482,144 @@ test("GBIF resolves synonyms to the accepted taxon with classification, English 
         miss.content[0].text,
         /No GBIF backbone match.*scientific name/,
     );
+});
+
+test("GBIF occurrence search filters, maps fields and requires a filter", async (t) => {
+    const urls = [];
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(input);
+        urls.push(url);
+        assert.equal(new Headers(init.headers).get("authorization"), null);
+        return Response.json({
+            count: 32480,
+            offset: 0,
+            limit: 2,
+            endOfRecords: false,
+            results: [
+                {
+                    key: 5938145577,
+                    species: "Puma concolor",
+                    scientificName: "Puma concolor (Linnaeus, 1771)",
+                    acceptedScientificName: "Puma concolor (Linnaeus, 1771)",
+                    country: "United States of America",
+                    countryCode: "US",
+                    decimalLatitude: 44.59237,
+                    decimalLongitude: -121.27005,
+                    coordinateUncertaintyInMeters: 10,
+                    eventDate: "2024-05-06T12:30:25",
+                    year: 2024,
+                    basisOfRecord: "HUMAN_OBSERVATION",
+                    datasetKey: "50c9509d-22c7-4a22-a47d-8c48425ef4a7",
+                    datasetName: "iNaturalist Research-grade Observations",
+                    institutionCode: "iNaturalist",
+                    collectionCode: "Observations",
+                    catalogNumber: "333239671",
+                    occurrenceStatus: "PRESENT",
+                    recordedBy: "private-user",
+                },
+                { key: 777, species: "Puma concolor" },
+            ],
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "gbif_occurrences", {
+        species_key: 2435099,
+        country: "us",
+        year: 2024,
+        limit: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(urls.length, 1);
+    assert.equal(
+        `${urls[0].origin}${urls[0].pathname}`,
+        "https://api.gbif.org/v1/occurrence/search",
+    );
+    assert.deepEqual(Object.fromEntries(urls[0].searchParams), {
+        limit: "2",
+        offset: "0",
+        taxonKey: "2435099",
+        country: "US",
+        year: "2024",
+        hasCoordinate: "true",
+    });
+    const output = value(result);
+    assert.equal(output.count, 32480);
+    assert.equal(output.offset, 0);
+    assert.equal(output.limit, 2);
+    assert.equal(output.endOfRecords, false);
+    assert.deepEqual(output.occurrences, [
+        {
+            key: 5938145577,
+            species: "Puma concolor",
+            scientificName: "Puma concolor (Linnaeus, 1771)",
+            acceptedScientificName: "Puma concolor (Linnaeus, 1771)",
+            country: "United States of America",
+            countryCode: "US",
+            decimalLatitude: 44.59237,
+            decimalLongitude: -121.27005,
+            coordinateUncertaintyInMeters: 10,
+            eventDate: "2024-05-06T12:30:25",
+            year: 2024,
+            basisOfRecord: "HUMAN_OBSERVATION",
+            datasetKey: "50c9509d-22c7-4a22-a47d-8c48425ef4a7",
+            datasetName: "iNaturalist Research-grade Observations",
+            institutionCode: "iNaturalist",
+            collectionCode: "Observations",
+            catalogNumber: "333239671",
+            occurrenceStatus: "PRESENT",
+            url: "https://www.gbif.org/occurrence/5938145577",
+        },
+        {
+            key: 777,
+            species: "Puma concolor",
+            scientificName: null,
+            acceptedScientificName: null,
+            country: null,
+            countryCode: null,
+            decimalLatitude: null,
+            decimalLongitude: null,
+            coordinateUncertaintyInMeters: null,
+            eventDate: null,
+            year: null,
+            basisOfRecord: null,
+            datasetKey: null,
+            datasetName: null,
+            institutionCode: null,
+            collectionCode: null,
+            catalogNumber: null,
+            occurrenceStatus: null,
+            url: "https://www.gbif.org/occurrence/777",
+        },
+    ]);
+    assert.equal("recordedBy" in output.occurrences[0], false);
+
+    urls.length = 0;
+    const byName = await call(c, "gbif_occurrences", {
+        scientific_name: "Puma concolor",
+        with_coordinates: false,
+        limit: 5,
+        offset: 25,
+    });
+    assert.notEqual(byName.isError, true, JSON.stringify(byName));
+    assert.equal(urls.length, 1);
+    assert.deepEqual(Object.fromEntries(urls[0].searchParams), {
+        limit: "5",
+        offset: "25",
+        scientificName: "Puma concolor",
+    });
+
+    const both = await call(c, "gbif_occurrences", {
+        scientific_name: "Puma concolor",
+        species_key: 2435099,
+    });
+    assert.equal(both.isError, true);
+    assert.match(both.content[0].text, /not both/);
+    const missing = await call(c, "gbif_occurrences", { year: 2024 });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /at least one/);
+    const badCountry = await call(c, "gbif_occurrences", { country: "USA" });
+    assert.equal(badCountry.isError, true);
+    assert.equal(urls.length, 1);
 });
 
 test("UniProt search scopes organism and review status and keeps curated function text", async (t) => {

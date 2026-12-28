@@ -1,0 +1,356 @@
+{
+  "date": "2026-12-27",
+  "period_start": "2026-12-27",
+  "period_end": "2026-12-27",
+  "title": "Thirty community apps join the catalog",
+  "summary": "Thirty community apps joined the catalog, while Claude connection, seven agent tools, CLI completion, and media expiry timestamps gave builders more to try.\n\nThe catalog added 30 apps across games, learning, image, audio, and chat. New ways to play include word puzzles judged with embeddings, town simulations shaped by player-written rules, and drawing games scored by vision models. Learning apps range from Socratic tutors to guided toaster teardowns. These are catalog additions, not removals of older apps from the catalog.\n\nAn Add to Claude button fills in the Pollinations MCP connector details, while supported MCP clients can sign in instead of copying an API key. Community contributors added tools for CVE records, F-Droid and Maven versions, Tor relays, decoded JWT claims, Unicode normalization, and ISO weeks. Fixes also tightened recurrence validation, corrected research and weather-alert results, kept Computer MCP Git authors separate between requests, and routed its outbound requests over the public internet.\n\n`polli completion` now suggests commands, options, and relevant model names in bash, zsh, and fish. `polli models --quest-credit` filters out `paid_only` models. Media uploads now return an `expiresAt` timestamp, also shown in several MCP outputs. Smaller developer-tool fixes corrected Node transcription examples and made malformed audio-stems ZIP responses produce a CLI error.",
+  "pr_count": 63,
+  "prs": [
+    {
+      "number": 23111,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23263,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23290,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23740,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23756,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23757,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23771,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23776,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23813,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23826,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23836,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23865,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23867,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23921,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23922,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23923,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23927,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23929,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23931,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 23989,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24075,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24109,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24112,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24230,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24254,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24256,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24269,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24284,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24294,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24320,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24331,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24347,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24348,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24354,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24359,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24362,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24364,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24366,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24368,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24370,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24371,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24373,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24374,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24377,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24378,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24379,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24380,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24381,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24382,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24383,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24385,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24387,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24388,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24389,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24390,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24391,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24401,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24403,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24407,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24409,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24411,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24417,
+      "date": "2026-12-27"
+    },
+    {
+      "number": 24425,
+      "date": "2026-12-27"
+    }
+  ],
+  "generated_at": "2026-12-28T06:15:23.048663+00:00",
+  "daily": [
+    {
+      "emoji": "🔗",
+      "title": "Add Pollinations to Claude",
+      "text": "The Agents page now has an Add to Claude button that fills in the Pollinations MCP connector details. MCP clients that support sign-in can use your credits without a copied API key; API-key access remains available. [Read the MCP docs](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24256
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "💡",
+      "title": "Look up CVE records",
+      "text": "The `cve_record` research MCP tool fetches a CVE Program record by ID without an API key. It returns affected products and version ranges, references, and a CVSS score only when the CNA published one.",
+      "prs": [
+        23921
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Check F-Droid versions",
+      "text": "Give `fdroid_versions` an exact Android package ID to get its suggested version and published version names and codes. It searches F-Droid package records, not app names, and needs no API key.",
+      "prs": [
+        23922
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Search Tor relays",
+      "text": "The `tor_relays` network MCP tool searches Tor's public relay directory by nickname, fingerprint, or address. Results include running status and fingerprints, which help distinguish relays with the same nickname.",
+      "prs": [
+        23923
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "💡",
+      "title": "Inspect decoded JWT claims",
+      "text": "`jwt_inspect` formats dates and checks expiry and validity in decoded JWT header and claims objects. It does **not** accept a raw token or verify its signature; results are marked `verified: false`.",
+      "prs": [
+        23931
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Look up Maven artifacts",
+      "text": "`package_lookup` now accepts Maven Central `groupId:artifactId` coordinates and an optional exact version. It reads repository metadata for release, latest, and recent version details.",
+      "prs": [
+        23989
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "💡",
+      "title": "Normalize Unicode text",
+      "text": "The `unicode_normalize` calculator accepts NFC, NFD, NFKC, or NFKD and reports whether the text changed. Input is limited to 8,000 characters and 4,000 code points.",
+      "prs": [
+        24075
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "💡",
+      "title": "Calculate ISO weeks",
+      "text": "Give `iso_week` a `YYYY-MM-DD` date to get its ISO week date, week-year, week number, and weekday. It handles the year boundaries where a January date belongs to the previous week-year.",
+      "prs": [
+        24109
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "✨",
+      "title": "Complete CLI commands",
+      "text": "`polli completion` adds command, option, and relevant model-name suggestions for bash, zsh, and fish. `polli models --quest-credit` lists models without `paid_only` entries. [See the CLI package](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        23927
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "See when uploads expire",
+      "text": "Media upload responses now include `expiresAt`, an ISO-8601 timestamp based on the file's 30-day retention period unless renewed. The timestamp also appears in `assets publish`, `runFfmpeg`, and Visuals tool results. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        23929
+      ],
+      "kind": "api"
+    }
+  ],
+  "changelog": []
+}

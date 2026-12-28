@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-27",
+  "period_start": "2026-12-27",
+  "period_end": "2026-12-27",
+  "generated_at": "2026-12-28T06:15:23.048663+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/5d85188424e6c7daedca60beee9bf75b539efd01781e782d269532fe7f8d76c6"
+    }
+  ],
+  "text": "Added 30 community apps to the catalog. Word puzzles use embeddings to judge answers. Towns follow player-written rules. Drawing games let vision models score your work. There's also a guided toaster teardown, for when the toaster gets ideas."
+}

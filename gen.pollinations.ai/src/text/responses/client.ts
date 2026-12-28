@@ -22,6 +22,7 @@ import { outputItemValidator } from "./stream.js";
 import {
     RESPONSE_TERMINAL_EVENT_TYPES,
     responsesErrorEnvelope,
+    responsesRefusal,
 } from "./tracking.js";
 import { fetchVercelSonar } from "./vercelSonar.js";
 
@@ -166,14 +167,18 @@ function errorMessage(details: unknown, response: Response): string {
     return `${response.status} ${response.statusText}`;
 }
 
-export function invalidFunctionOutput(requestUrl: URL, unbilledUsage: unknown) {
+export function invalidFunctionOutput(
+    requestUrl: URL,
+    response: Record<string, unknown>,
+) {
     return Object.assign(
         new Error("Responses provider returned malformed function items"),
         {
             status: 502,
             requestUrl,
-            unbilledUsage,
+            unbilledUsage: response.usage,
         },
+        responsesRefusal(response),
     );
 }
 
@@ -210,7 +215,7 @@ async function finalStreamResponse(
         final.status !== "failed" &&
         !final.error
     ) {
-        throw invalidFunctionOutput(requestUrl, final.usage);
+        throw invalidFunctionOutput(requestUrl, final);
     }
     if (final !== undefined) return final;
     const error = new Error(

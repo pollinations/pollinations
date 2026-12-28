@@ -722,7 +722,7 @@ export function providerErrorText(
  * `error_type` on Responses (`response.error_type` when streamed) and
  * `error.error_type` on Messages.
  */
-function providerErrorType(body: unknown): string | undefined {
+export function providerErrorType(body: unknown): string | undefined {
     if (typeof body === "string") {
         try {
             body = JSON.parse(body);

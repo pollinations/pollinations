@@ -37,7 +37,7 @@ import {
     limitCommunityBody,
 } from "../communityEndpoint.js";
 import { syncTextEnvironment } from "../environment.js";
-import { throwTextError } from "../errors.js";
+import { textProviderRejection, throwTextError } from "../errors.js";
 import {
     supportsTextRouteRequest,
     textCapabilityError,
@@ -65,6 +65,7 @@ import {
 } from "./request.js";
 import { applySafetyToResponseRequest } from "./safety.js";
 import { requireResponsesStreamUsage, validFunctionOutput } from "./stream.js";
+import { responsesRefusal } from "./tracking.js";
 
 type ResponsesContext = Context<Env>;
 
@@ -370,11 +371,15 @@ async function handleDirectResponse(
                 }
                 const parsed = CreateResponseResponseSchema.safeParse(data);
                 if (!parsed.success) {
-                    throw new UpstreamError(502, {
-                        message:
-                            "Responses provider returned an invalid response or omitted usage",
-                        requestUrl: result.requestUrl,
-                    });
+                    throw Object.assign(
+                        new UpstreamError(502, {
+                            message:
+                                "Responses provider returned an invalid response or omitted usage",
+                            requestUrl: result.requestUrl,
+                        }),
+                        // An incomplete envelope can still name the reason.
+                        responsesRefusal(data) ?? textProviderRejection(data),
+                    );
                 }
                 if (
                     parsed.data.status !== "completed" &&
@@ -391,10 +396,7 @@ async function handleDirectResponse(
                     parsed.data.status !== "failed" &&
                     !validFunctionOutput(parsed.data.output)
                 ) {
-                    throw invalidFunctionOutput(
-                        result.requestUrl,
-                        parsed.data.usage,
-                    );
+                    throw invalidFunctionOutput(result.requestUrl, parsed.data);
                 }
                 if (buffered) {
                     // Billing reads usage from the replayed terminal event.

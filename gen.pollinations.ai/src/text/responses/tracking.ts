@@ -4,6 +4,7 @@ import {
     responsesUsageToUsage,
 } from "@shared/registry/usage-headers.ts";
 import { ResponseTerminalEventSchema } from "@shared/schemas/openai.ts";
+import { textProviderRejection } from "../errors.js";
 import { isPlainObject } from "../utils/objectCleaners.js";
 
 export const RESPONSE_TERMINAL_EVENT_TYPES = new Set([
@@ -61,6 +62,29 @@ export function getResponsesEventUsage(event: unknown): {
             parsed.data.response.usage,
         ),
     };
+}
+
+/**
+ * Error fields for an unusable answer whose model declined the request. A
+ * refusal must not reach another provider, whatever else is wrong with it.
+ */
+export function responsesRefusal(response: unknown) {
+    if (!isPlainObject(response)) return;
+    const { incomplete_details: details, output } = response;
+    const refused =
+        (isPlainObject(details) && details.reason === "content_filter") ||
+        (Array.isArray(output) &&
+            output.some(
+                (item) =>
+                    Array.isArray(item?.content) &&
+                    item.content.some(
+                        (part: { type?: unknown } | null) =>
+                            part?.type === "refusal",
+                    ),
+            ));
+    return refused
+        ? textProviderRejection({ code: "content_filter" })
+        : undefined;
 }
 
 export function isResponsesFailure(value: unknown): boolean {

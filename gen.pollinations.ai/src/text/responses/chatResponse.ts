@@ -1,3 +1,4 @@
+import { providerErrorType } from "@shared/error.ts";
 import {
     type ResponseUsage,
     ResponseUsageSchema,
@@ -23,6 +24,7 @@ import { createResponsesStreamUsageValidator } from "./stream.js";
 import {
     RESPONSE_TERMINAL_EVENT_TYPES,
     responsesErrorEnvelope,
+    responsesRefusal,
 } from "./tracking.js";
 
 type JsonObject = Record<string, unknown>;
@@ -286,9 +288,12 @@ export function responsesToChatCompletion(
     }
     const usage = ResponseUsageSchema.nullish().safeParse(data.usage);
     if (!usage.success || (options.requireUsage !== false && !usage.data)) {
-        throw serviceError(
-            "Responses provider returned an invalid response or omitted usage",
-            requestUrl,
+        throw Object.assign(
+            serviceError(
+                "Responses provider returned an invalid response or omitted usage",
+                requestUrl,
+            ),
+            responsesRefusal(data),
         );
     }
 
@@ -297,7 +302,11 @@ export function responsesToChatCompletion(
         message = responseMessage(data.output, requestUrl);
     } catch (error) {
         if (error instanceof Error)
-            Object.assign(error, { unbilledUsage: usage.data });
+            Object.assign(
+                error,
+                { unbilledUsage: usage.data },
+                responsesRefusal(data),
+            );
         throw error;
     }
     return withUpstreamRequestUrl(
@@ -362,6 +371,7 @@ export function responsesToChatStream(
     let terminal = false;
     let processingItem = false;
     let rejectedItem: string | undefined;
+    let refused = false;
     // A terminal answer may still fail validation while converting its tools.
     let terminalUsage: ResponseUsage | null | undefined;
     const functionCalls = new Map<string, ResponseFunctionCall>();
@@ -397,6 +407,7 @@ export function responsesToChatStream(
         code = "upstream_error",
         status?: number,
         reportedUsage: unknown = terminalUsage,
+        errorType?: string,
     ) => {
         if (terminal) return;
         // An output item can fail before the provider reports its usage.
@@ -405,10 +416,21 @@ export function responsesToChatStream(
             return;
         }
         clearTimeout(opening);
+        // Nothing was sent yet, so this error decides whether to fall back.
+        if (refused && !roleSent) {
+            message = "The model declined this request";
+            code = "content_filter";
+        }
         const usage = ResponseUsageSchema.safeParse(reportedUsage);
         controller.enqueue(
             dataEvent({
-                error: { message, type: "upstream_error", code, status },
+                error: {
+                    message,
+                    type: "upstream_error",
+                    code,
+                    status,
+                    error_type: errorType,
+                },
                 ...(usage.success && { unbilledUsage: chatUsage(usage.data) }),
             }),
         );
@@ -544,11 +566,15 @@ export function responsesToChatStream(
                             ? payload.type
                             : event.event;
 
-                    if (rejectedItem) {
-                        if (
-                            type === "error" ||
-                            (type && RESPONSE_TERMINAL_EVENT_TYPES.has(type))
-                        ) {
+                    refused ||=
+                        type?.startsWith("response.refusal.") ||
+                        !!responsesRefusal(payload.response) ||
+                        !!responsesRefusal({ output: [payload.item] });
+                    // The provider's own failure outranks a malformed item.
+                    const failed =
+                        type === "response.failed" || type === "error";
+                    if (rejectedItem && !failed) {
+                        if (type && RESPONSE_TERMINAL_EVENT_TYPES.has(type)) {
                             fail(
                                 controller,
                                 rejectedItem,
@@ -668,7 +694,7 @@ export function responsesToChatStream(
                         processingItem = false;
                         return;
                     }
-                    if (type === "response.failed" || type === "error") {
+                    if (failed) {
                         const response = (payload.response ??
                             payload) as ResponsesData;
                         fail(
@@ -685,6 +711,8 @@ export function responsesToChatStream(
                                 ? payload.status
                                 : undefined,
                             responsesErrorEnvelope(payload).usage,
+                            providerErrorType(response) ??
+                                providerErrorType(payload),
                         );
                         return;
                     }

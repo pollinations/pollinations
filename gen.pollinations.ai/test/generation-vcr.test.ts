@@ -153,6 +153,8 @@ function createGenerationMocks() {
             | "malformed_tool"
             | "nested_error"
             | "unavailable";
+        /** Answers the first request with exactly these stream events. */
+        firstEvents?: Record<string, unknown>[];
         reportMedia?: boolean;
         wrongStreamContentType: boolean;
         terminalTypeInEventOnly: boolean;
@@ -190,6 +192,13 @@ function createGenerationMocks() {
                 { status: responsesState.failStatus },
             );
         }
+        if (responsesState.firstEvents && responsesState.requests.length === 1)
+            return new Response(
+                responsesState.firstEvents
+                    .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+                    .join(""),
+                { headers: { "content-type": "text/event-stream" } },
+            );
         const perplexity = body.model === "perplexity/sonar";
         const response = {
             id: "resp_direct_test",
@@ -526,6 +535,7 @@ function createGenerationMocks() {
                 responsesState.requests = [];
                 responsesState.omitUsage = false;
                 responsesState.failStatus = null;
+                responsesState.firstEvents = undefined;
                 responsesState.failResponse = false;
                 responsesState.reportMedia = false;
                 responsesState.wrongStreamContentType = false;
@@ -3061,6 +3071,113 @@ test("Chat-over-Responses stream that fails before output is served by the fallb
         isBilledUsage: true,
     });
 });
+
+const malformedTool = {
+    type: "response.output_item.done",
+    item: { type: "function_call", call_id: "broken", name: "", arguments: "" },
+};
+const refusalMessage = {
+    type: "message",
+    id: "msg_refused",
+    role: "assistant",
+    status: "completed",
+    content: [{ type: "refusal", refusal: "I can't help with that." }],
+};
+const refusedUsage = { input_tokens: 9, output_tokens: 3, total_tokens: 12 };
+const filtered = {
+    status: "incomplete",
+    incomplete_details: { reason: "content_filter" },
+    output: [],
+};
+const failed = (error: object, extra = {}) => ({
+    type: "response.failed",
+    response: { status: "failed", output: [], error, ...extra },
+});
+const refusals: [string, Record<string, unknown>[]][] = [
+    [
+        "a policy failure after a malformed tool",
+        [malformedTool, failed({ code: "cyber_policy", message: "Declined" })],
+    ],
+    [
+        "a refusal message after a malformed tool",
+        [
+            malformedTool,
+            {
+                type: "response.completed",
+                response: {
+                    status: "completed",
+                    output: [refusalMessage],
+                    usage: refusedUsage,
+                },
+            },
+        ],
+    ],
+    [
+        "a content filter stop after a malformed tool",
+        [
+            malformedTool,
+            {
+                type: "response.incomplete",
+                response: { ...filtered, usage: refusedUsage },
+            },
+        ],
+    ],
+    [
+        "a typed refusal with a generic message",
+        [
+            failed(
+                { code: "server_error", message: "Provider returned error" },
+                { error_type: "refusal" },
+            ),
+        ],
+    ],
+    [
+        "a content filter stop without usage",
+        [{ type: "response.incomplete", response: filtered }],
+    ],
+];
+
+test.for(
+    refusals.flatMap(([name, events]) => [
+        { name, events, chat: true, stream: true },
+        { name, events, chat: true, stream: false },
+        // A native stream opens at once, so only its JSON form can fall back.
+        { name, events, chat: false, stream: false },
+    ]),
+)(
+    "a refusal never reaches the fallback: $name (chat=$chat, stream=$stream)",
+    async ({ events, chat, stream }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.firstEvents = events;
+        const content = crypto.randomUUID();
+        const { response, wait } = await fetchWorker(
+            chat ? "/v1/chat/completions" : "/v1/responses",
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${paidApiKey}`,
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-5.6-sol",
+                    stream,
+                    ...(chat
+                        ? { messages: [{ role: "user", content }] }
+                        : { input: content }),
+                }),
+            },
+        );
+        const body = await response.text();
+        await wait();
+        expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+        expect(response.status, body).toBe(422);
+        expect(mocks.tinybird.state.events).toHaveLength(1);
+        expect(mocks.tinybird.state.events[0]).toMatchObject({
+            isFinal: true,
+            isBilledUsage: false,
+        });
+    },
+);
 
 test("Chat-over-Responses stream failure after output is tracked as an upstream error and remains unbilled", async ({
     mocks,

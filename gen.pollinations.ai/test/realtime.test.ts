@@ -2757,11 +2757,12 @@ async function openElevenSession(
     lookup: () => Response,
     model = "elevenlabs/eleven-realtime-v1-max",
     remove = () => new Response(null, { status: 204 }),
+    bindings = scribeTestEnv,
 ) {
     const calls: string[] = [];
     const session = await openPaidRealtimeSession({
         name,
-        bindings: scribeTestEnv,
+        bindings,
         model,
         elevenRecord: (request) => {
             calls.push(`${request.method} ${new URL(request.url).pathname}`);
@@ -2803,9 +2804,41 @@ async function closeElevenSession(
     ) as Record<string, unknown>;
 }
 
-const startElevenTurn = async (client: WebSocket) => {
-    client.send(JSON.stringify({ type: "response.create" }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+/** Closes the session while ElevenLabs has no final record of it. */
+async function leaveElevenSession(
+    session: Awaited<ReturnType<typeof openElevenSession>>,
+) {
+    await closeRealtimeSession(session);
+    await vi.waitFor(() => expect(session.calls).not.toEqual([]), 5000);
+    await waitOnExecutionContext(session.ctx);
+    expect(session.upstream.tinybirdRequests).toHaveLength(0);
+    expect(await walletHoldAmounts(session.userId)).toHaveLength(1);
+    expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
+}
+
+/** The one billing event the coordinator sent; only it can read the body. */
+async function coordinatorTelemetry(
+    session: Awaited<ReturnType<typeof openElevenSession>>,
+) {
+    expect(session.upstream.tinybirdRequests).toHaveLength(1);
+    return JSON.parse(
+        await runInDurableObject(elevenCoordinator(), () =>
+            session.upstream.tinybirdRequests[0].text(),
+        ),
+    ) as Record<string, unknown>;
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Resolves once ElevenLabs received the event that starts paid time. */
+const startElevenTurn = async (
+    session: Awaited<ReturnType<typeof openElevenSession>>,
+) => {
+    session.client.send(JSON.stringify({ type: "response.create" }));
+    await vi.waitFor(
+        () => expect(session.sent.at(-1)?.type).toBe("response.create"),
+        5000,
+    );
 };
 
 test.each([
@@ -2834,7 +2867,7 @@ test.each([
                 session: { type: "realtime", model, instructions: "Be brief." },
             }),
         );
-        await startElevenTurn(session.client);
+        await startElevenTurn(session);
         const upstreamModel = `eleven_realtime_v1_${size}`;
         expect(session.sent).toMatchObject([
             { type: "session.update", session: { model: upstreamModel } },
@@ -2872,14 +2905,14 @@ test.each([
     ["is unavailable", () => new Response("down", { status: 503 })],
     ["never becomes final", () => Response.json({ status: "processing" })],
 ])(
-    "bills measured time and tokens when the ElevenLabs record %s",
+    "bills measured time and tokens after a day when the ElevenLabs record %s",
     async (reason, respond) => {
         const advance = mockClock();
         const session = await openElevenSession(`eleven-${reason}`, () => {
             advance(15_000);
             return respond();
         });
-        await startElevenTurn(session.client);
+        await startElevenTurn(session);
         session.upstream.server.send(
             JSON.stringify({
                 type: "response.done",
@@ -2895,7 +2928,14 @@ test.each([
         await new Promise((resolve) => setTimeout(resolve, 20));
         advance(60_000);
 
-        const telemetry = await closeElevenSession(session);
+        await leaveElevenSession(session);
+        advance(DAY_MS - 5 * 60_000);
+        await runDurableObjectAlarm(elevenCoordinator());
+        expect(session.upstream.tinybirdRequests).toHaveLength(0);
+        advance(5 * 60_000);
+        await runDurableObjectAlarm(elevenCoordinator());
+
+        const telemetry = await coordinatorTelemetry(session);
         const user = await getUserBalances(session.userId);
         const expected = 0.08 + 1000 * 0.0000018 + 100 * 0.000009;
         expect(telemetry.tokenCountPromptAudioSeconds).toBeCloseTo(60, 0);
@@ -2905,8 +2945,11 @@ test.each([
             8,
         );
         // Deleted while it is still processing, the session would come back.
-        expect(session.calls).toEqual([`GET ${ELEVEN_RECORD_PATH}`]);
-        expect(await savedElevenSession()).toBeDefined();
+        expect(session.calls).toEqual([
+            ...Array(3).fill(`GET ${ELEVEN_RECORD_PATH}`),
+            `DELETE ${ELEVEN_RECORD_PATH}`,
+        ]);
+        expect(await savedElevenSession()).toBeUndefined();
     },
 );
 
@@ -2927,7 +2970,7 @@ test.each([
                 session: { id: ELEVEN_SESSION_ID, output_modalities: ["text"] },
             }),
         );
-        await startElevenTurn(session.client);
+        await startElevenTurn(session);
         session.upstream.server.send(
             JSON.stringify({
                 type: "response.done",
@@ -2937,7 +2980,10 @@ test.each([
         await new Promise((resolve) => setTimeout(resolve, 20));
         advance(60_000);
 
-        const telemetry = await closeElevenSession(session);
+        await leaveElevenSession(session);
+        advance(DAY_MS);
+        await runDurableObjectAlarm(elevenCoordinator());
+        const telemetry = await coordinatorTelemetry(session);
         expect(telemetry.totalPrice).toBeCloseTo(expected, 8);
         expect(
             (await getUserBalances(session.userId))?.packBalance,
@@ -2967,7 +3013,7 @@ test.each([
         const session = await openElevenSession(`eleven-peak-${isBurst}`, () =>
             Response.json(record),
         );
-        await startElevenTurn(session.client);
+        await startElevenTurn(session);
         advance(60_000);
         tick?.();
         await vi.waitFor(async () =>
@@ -3035,36 +3081,170 @@ test("bills the ElevenLabs record that follows two 404s", async () => {
             ? new Response("not found", { status: 404 })
             : Response.json(elevenSessionRecord()),
     );
-    await startElevenTurn(session.client);
+    await startElevenTurn(session);
     const telemetry = await closeElevenSession(session);
     expect(telemetry.totalPrice).toBeCloseTo(0.0509, 8);
     expect(session.calls.at(-1)).toBe(`DELETE ${ELEVEN_RECORD_PATH}`);
     expect(await savedElevenSession()).toBeUndefined();
 });
 
-test("bills an Eleven Realtime session once and deletes it when its record comes late", async () => {
-    const advance = mockClock();
-    let ready = false;
-    const session = await openElevenSession("eleven-late", () => {
-        if (ready) return Response.json(elevenSessionRecord());
-        advance(15_000);
-        return new Response("not found", { status: 404 });
-    });
-    await startElevenTurn(session.client);
-    advance(60_000);
-    const telemetry = await closeElevenSession(session);
-    expect(telemetry.totalPrice).toBeCloseTo(0.08, 3);
-    const { packBalance } = (await getUserBalances(session.userId)) ?? {};
+// A minute was measured: $0.08 at the base rate. The record says otherwise.
+test.each([
+    ["more, for a peak minute", true, 0.1709],
+    ["less, for half a minute", false, 0.0509],
+])(
+    "bills a late ElevenLabs record exactly when it is %s",
+    async (name, isBurst, total) => {
+        const advance = mockClock();
+        const record = elevenSessionRecord(isBurst);
+        if (isBurst) record.metadata.charging.platform_price = 0.16;
+        let ready = false;
+        const session = await openElevenSession(`eleven-late ${name}`, () => {
+            if (ready) return Response.json(record);
+            advance(15_000);
+            return new Response("not found", { status: 404 });
+        });
+        await startElevenTurn(session);
+        advance(60_000);
+        await leaveElevenSession(session);
 
-    ready = true;
+        ready = true;
+        await runDurableObjectAlarm(elevenCoordinator());
+        const telemetry = await coordinatorTelemetry(session);
+        expect(telemetry.totalPrice).toBeCloseTo(total, 8);
+        expect(
+            (await getUserBalances(session.userId))?.packBalance,
+        ).toBeCloseTo(1 - total, 8);
+        expect(await getApiKeyBalance(session.apiKeyId)).toBeCloseTo(
+            1 - total,
+            8,
+        );
+        expect(await walletHoldAmounts(session.userId)).toEqual([]);
+        expect(session.calls.at(-1)).toBe(`DELETE ${ELEVEN_RECORD_PATH}`);
+        expect(await savedElevenSession()).toBeUndefined();
+    },
+);
+
+test("keeps deleting a billed ElevenLabs session for a week, then logs it", async () => {
+    const advance = mockClock();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const session = await openElevenSession(
+        "eleven-never-deleted",
+        () => Response.json(elevenSessionRecord()),
+        undefined,
+        () => new Response(null, { status: 500 }),
+    );
+    await startElevenTurn(session);
+    await closeElevenSession(session);
     await runDurableObjectAlarm(elevenCoordinator());
-    expect(session.calls.at(-1)).toBe(`DELETE ${ELEVEN_RECORD_PATH}`);
-    expect(session.upstream.tinybirdRequests).toHaveLength(1);
-    expect((await getUserBalances(session.userId))?.packBalance).toBe(
-        packBalance,
+    expect(await savedElevenSession()).toMatchObject({ billed: true });
+
+    advance(6 * DAY_MS);
+    await runDurableObjectAlarm(elevenCoordinator());
+    // Once billed, only the deletion is tried again.
+    expect(session.calls.slice(-2)).toEqual([
+        `DELETE ${ELEVEN_RECORD_PATH}`,
+        `DELETE ${ELEVEN_RECORD_PATH}`,
+    ]);
+    expect(await savedElevenSession()).toBeDefined();
+    error.mockClear();
+
+    advance(DAY_MS + 60_000);
+    await runDurableObjectAlarm(elevenCoordinator());
+    expect(error).toHaveBeenCalledWith(
+        `ElevenLabs session given up after 7 days: session=${ELEVEN_SESSION_ID} billed=true deleted=false`,
     );
     expect(await savedElevenSession()).toBeUndefined();
+    expect(session.upstream.tinybirdRequests).toHaveLength(1);
+    expect((await getUserBalances(session.userId))?.packBalance).toBeCloseTo(
+        1 - 0.0509,
+        8,
+    );
 });
+
+/** Bindings whose coordinator saves only when told to. */
+function gatedCoordinator() {
+    const gate = Promise.withResolvers<void>();
+    const watchRealtime = vi.fn(() => gate.promise);
+    const bindings = {
+        ...scribeTestEnv,
+        GENERATION_COORDINATOR: {
+            getByName: () => ({
+                watchRealtime,
+                forgetRealtime: async () => {},
+            }),
+        },
+    } as unknown as typeof scribeTestEnv;
+    return { bindings, gate, watchRealtime };
+}
+
+test("saves an Eleven Realtime session before ElevenLabs gets paid input", async () => {
+    const { bindings, gate, watchRealtime } = gatedCoordinator();
+    const session = await openElevenSession(
+        "eleven-save-first",
+        () => Response.json(elevenSessionRecord()),
+        undefined,
+        undefined,
+        bindings,
+    );
+    for (const type of ["response.create", "input_audio_buffer.commit"])
+        session.client.send(JSON.stringify({ type }));
+    await vi.waitFor(() => expect(watchRealtime).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(session.sent.map(({ type }) => type)).toEqual(["session.update"]);
+
+    gate.resolve();
+    await vi.waitFor(() =>
+        expect(session.sent.map(({ type }) => type)).toEqual([
+            "session.update",
+            "response.create",
+            "input_audio_buffer.commit",
+        ]),
+    );
+    await closeElevenSession(session);
+});
+
+test.each(["fails", "is still running when the client leaves"])(
+    "sends ElevenLabs no paid input when the save %s",
+    async (reason) => {
+        const { bindings, gate, watchRealtime } = gatedCoordinator();
+        const session = await openElevenSession(
+            `eleven-save-${reason}`,
+            () => Response.json(elevenSessionRecord()),
+            undefined,
+            undefined,
+            bindings,
+        );
+        const closed = nextClose(session.client);
+        const event = nextJsonMessage(session.client);
+        session.client.send(JSON.stringify({ type: "response.create" }));
+        await vi.waitFor(() => expect(watchRealtime).toHaveBeenCalledOnce());
+        if (reason === "fails") {
+            gate.reject(new Error("unavailable"));
+            await expect(event).resolves.toMatchObject({
+                type: "error",
+                error: { type: "server_error" },
+            });
+            await expect(closed).resolves.toMatchObject({ code: 1011 });
+            await closeRealtimeSession(session);
+        } else {
+            const left = nextClose(session.upstream.server);
+            session.client.close();
+            await left;
+            gate.resolve();
+        }
+        await vi.waitFor(
+            async () =>
+                expect(await walletHoldAmounts(session.userId)).toEqual([]),
+            5000,
+        );
+        expect(session.sent.map(({ type }) => type)).toEqual([
+            "session.update",
+        ]);
+        expect(session.calls).toEqual([]);
+        expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
+    },
+);
 
 test("retries a failed ElevenLabs deletion without billing again", async () => {
     let deletions = 0;
@@ -3074,7 +3254,7 @@ test("retries a failed ElevenLabs deletion without billing again", async () => {
         undefined,
         () => new Response(null, { status: deletions++ < 2 ? 500 : 204 }),
     );
-    await startElevenTurn(session.client);
+    await startElevenTurn(session);
     const telemetry = await closeElevenSession(session);
     expect(telemetry.totalPrice).toBeCloseTo(0.0509, 8);
     expect(await savedElevenSession()).toBeDefined();
@@ -3096,7 +3276,7 @@ test("bills and deletes an Eleven Realtime session its Worker never settled", as
     const session = await openElevenSession("eleven-restart", () =>
         Response.json(elevenSessionRecord(true, status)),
     );
-    await startElevenTurn(session.client);
+    await startElevenTurn(session);
     await vi.waitFor(async () =>
         expect(await savedElevenSession()).toBeDefined(),
     );
@@ -3118,12 +3298,7 @@ test("bills and deletes an Eleven Realtime session its Worker never settled", as
     await vi.waitFor(() => expect(session.calls).toHaveLength(5), 5000);
     await waitOnExecutionContext(session.ctx);
     expect(session.upstream.tinybirdRequests).toHaveLength(1);
-    // The object that sent the event is the one that can read it.
-    const telemetry = JSON.parse(
-        await runInDurableObject(elevenCoordinator(), () =>
-            session.upstream.tinybirdRequests[0].text(),
-        ),
-    );
+    const telemetry = await coordinatorTelemetry(session);
     expect(telemetry).toMatchObject({
         resolvedModelRequested: "elevenlabs/eleven-realtime-v1-max",
         apiKeyId: session.apiKeyId,
@@ -3142,7 +3317,7 @@ test("bills an Eleven Realtime session later when its debit fails", async () => 
     const session = await openElevenSession("eleven-debit-fails", () =>
         Response.json(elevenSessionRecord()),
     );
-    await startElevenTurn(session.client);
+    await startElevenTurn(session);
     await vi.waitFor(async () =>
         expect(await savedElevenSession()).toBeDefined(),
     );
@@ -3168,10 +3343,18 @@ test("hides ElevenLabs' own error when it refuses an Eleven Realtime session", a
         name: "eleven-refused",
         user: { tierBalance: 0, packBalance: 1 },
     });
+    const error = vi.spyOn(getLogger(["hono", "realtime"]), "error");
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
         new URL(new Request(input, init).url).hostname === "api.elevenlabs.io"
             ? Response.json(
-                  { detail: { message: "workspace secret-name is unpaid" } },
+                  {
+                      detail: {
+                          code: "unauthorized",
+                          message: "workspace secret-name is unpaid",
+                          request_id: "7e1ea0b1",
+                          status: "workspace secret-name",
+                      },
+                  },
                   { status: 401 },
               )
             : Response.json({ data: [] }),
@@ -3185,6 +3368,10 @@ test("hides ElevenLabs' own error when it refuses an Eleven Realtime session", a
     const body = await response.text();
     expect(body).toContain("The realtime provider refused the connection.");
     expect(body).not.toContain("secret-name");
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("ElevenLabs refused a realtime session"),
+        { status: 401, code: "unauthorized", request: "7e1ea0b1" },
+    );
     expect(await walletHoldAmounts(userId)).toEqual([]);
 });
 

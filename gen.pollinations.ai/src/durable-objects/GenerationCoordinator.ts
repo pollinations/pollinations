@@ -13,8 +13,9 @@ import {
     GENERATION_HANDOFF_PATH,
     readHandoffResponse,
 } from "@/utils/execute-generation.ts";
+import { deleteSession } from "../routes/elevenRealtimeSession.ts";
 import {
-    recoverElevenSession,
+    billElevenSession,
     type SavedElevenSession,
 } from "../routes/realtime.ts";
 
@@ -25,8 +26,14 @@ const ASYNC_KEY = "async";
 const ASYNC_TTL_MS = 24 * 60 * 60 * 1_000;
 const REALTIME_KEY = "realtime";
 const REALTIME_CHECK_MS = 5 * 60_000;
+// Without a final record, a session is billed as measured after this long.
+const REALTIME_ESTIMATE_MS = 24 * 60 * 60_000;
+const REALTIME_DELETE_RETRY_MS = 60 * 60_000;
+const REALTIME_TTL_MS = 7 * 24 * 60 * 60_000;
 const BODY_KEY_PREFIX = "body:";
 const BODY_CHUNK_BYTES = 1_000_000;
+
+type WatchedSession = SavedElevenSession & { billed?: boolean };
 
 type PersistedJob = GenerationJob & {
     bodyChunks: number;
@@ -270,8 +277,9 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     }
 
     /**
-     * Keeps a running ElevenLabs session, so it is still billed and deleted
-     * when the Worker that serves it restarts. Such an object holds no job.
+     * Keeps an ElevenLabs session until it is billed and deleted. Its Worker
+     * saves it again while it runs, so the alarm waits until that stops. Such
+     * an object holds no job.
      */
     async watchRealtime(session: SavedElevenSession): Promise<void> {
         await this.ctx.storage.put(REALTIME_KEY, session);
@@ -283,29 +291,47 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         await this.ctx.storage.deleteAll();
     }
 
-    private async checkRealtime(session: SavedElevenSession): Promise<void> {
+    private async checkRealtime(session: WatchedSession): Promise<void> {
+        const id = session.upstreamRequestId ?? "";
+        const age = Date.now() - session.sessionStartTime.getTime();
         // Armed first, so any failure below is tried again.
-        await this.ctx.storage.setAlarm(Date.now() + REALTIME_CHECK_MS);
-        const done = await withD1Calls(
-            "gen",
-            this.env,
-            this.ctx,
-            rpcCaller("realtime.recover"),
-            () => recoverElevenSession(this.env, session),
-        ).catch(() => false);
-        const expired =
-            Date.now() - session.sessionStartTime.getTime() > ASYNC_TTL_MS;
-        if (!done && !expired) return;
-        if (!done)
+        await this.ctx.storage.setAlarm(
+            Date.now() +
+                (session.billed ? REALTIME_DELETE_RETRY_MS : REALTIME_CHECK_MS),
+        );
+        const billed =
+            session.billed ||
+            (await withD1Calls(
+                "gen",
+                this.env,
+                this.ctx,
+                rpcCaller("realtime.recover"),
+                () =>
+                    billElevenSession(
+                        this.env,
+                        session,
+                        age > REALTIME_ESTIMATE_MS,
+                    ),
+            ).catch(() => false));
+        if (billed && !session.billed)
+            await this.ctx.storage.put(REALTIME_KEY, {
+                ...session,
+                billed,
+            });
+        // Deleted before it is billed, a session could still be processing.
+        const deleted =
+            billed && (await deleteSession(this.env.ELEVENLABS_API_KEY, id));
+        if (!deleted && age <= REALTIME_TTL_MS) return;
+        if (!deleted)
             console.error(
-                `ElevenLabs session not billed and deleted within a day: ${session.upstreamRequestId}`,
+                `ElevenLabs session given up after 7 days: session=${id} billed=${billed} deleted=false`,
             );
         await this.forgetRealtime();
     }
 
     async alarm(): Promise<void> {
         const realtime =
-            await this.ctx.storage.get<SavedElevenSession>(REALTIME_KEY);
+            await this.ctx.storage.get<WatchedSession>(REALTIME_KEY);
         if (realtime) return this.checkRealtime(realtime);
 
         let stored: PersistedJob | undefined;

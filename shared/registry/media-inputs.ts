@@ -27,6 +27,7 @@ export const MEDIA_INPUTS = {
     "prunaai/p-video-2-pro-replace": { duration: "input" },
     "prunaai/p-video-edit": { duration: "input" },
     "prunaai/p-video-2-pro-lipsync": { duration: "input" },
+    "elevenlabs/eleven-lipsync-v1": { duration: "input" },
     "prunaai/p-video-upscale": { duration: "input" },
     "google/lyria-3.5": { duration: "prompt" },
     "sonilo/sonilo-1.1-sfx": { duration: "input" },

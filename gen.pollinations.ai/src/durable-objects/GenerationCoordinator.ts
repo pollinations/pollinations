@@ -125,7 +125,9 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         await this.ctx.blockConcurrencyWhile(async () => {
             const stored = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
 
-            if (cachePresent) {
+            // A saved provider job is not billed yet, even once its file is
+            // stored, so callers wait for the run that settles it.
+            if (cachePresent && !stored?.providerJob) {
                 await body?.cancel();
                 if (stored) {
                     await this.clear(stored.bodyChunks, true);
@@ -178,9 +180,10 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         body?: ReadableStream<Uint8Array>,
     ): Promise<AsyncJobRecord["status"]> {
         let status: AsyncJobRecord["status"] = "pending";
-        const cachePresent = await cacheExists(this.env, job.cache);
+        const cached = await cacheExists(this.env, job.cache);
         await this.ctx.blockConcurrencyWhile(async () => {
             const stored = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
+            const cachePresent = cached && !stored?.providerJob;
             const previous = await this.readRecord();
             const sameRun = stored && previous?.status === "pending";
             // Every account that submitted this identical request keeps
@@ -284,7 +287,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
 
         let settlement: Promise<void> | undefined;
         try {
-            if (await cacheExists(this.env, job.cache)) {
+            if (!job.providerJob && (await cacheExists(this.env, job.cache))) {
                 await this.finish({ status: "cached" }, bodyChunks);
                 return;
             }

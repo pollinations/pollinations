@@ -1018,6 +1018,7 @@ test("lists and retrieves the same aspect ratio and size limits", async () => {
         ],
         ["prunaai/p-video-2-pro-replace", { aspect_ratios: [] }],
         ["prunaai/p-video-2-pro-lipsync", { aspect_ratios: [] }],
+        ["elevenlabs/eleven-lipsync-v1", { aspect_ratios: [] }],
         ["prunaai/p-video-upscale", { aspect_ratios: [] }],
         ["minimax/minimax-h3", { aspect_ratios: ["16:9"] }],
         ["google/gemini-omni-1.2-flash", { aspect_ratios: ["16:9", "9:16"] }],

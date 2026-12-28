@@ -166,6 +166,7 @@ describe("video controls", () => {
         for (const id of [
             "prunaai/p-video-2-pro-replace",
             "prunaai/p-video-2-pro-lipsync",
+            "elevenlabs/eleven-lipsync-v1",
             "prunaai/p-video-upscale",
         ]) {
             expect(videoDurationMode(id, false), id).toBe("input");

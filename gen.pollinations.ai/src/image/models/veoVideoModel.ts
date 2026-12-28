@@ -69,6 +69,11 @@ export type StreamedVideoGenerationResult = Omit<
 > & {
     stream: ReadableStream<Uint8Array>;
     length?: number;
+    /** Downloads the video again from a job the provider already charged for. */
+    reopen?: () => Promise<{
+        stream: ReadableStream<Uint8Array>;
+        length?: number;
+    }>;
 };
 
 interface VeoOperationResponse {

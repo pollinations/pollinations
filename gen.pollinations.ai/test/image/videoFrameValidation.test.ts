@@ -73,6 +73,7 @@ const VIDEO_FRAME_LIMITS = [
     ["prunaai/p-video-2-pro-replace", 0],
     ["prunaai/p-video-edit", 0],
     ["prunaai/p-video-2-pro-lipsync", 0],
+    ["elevenlabs/eleven-lipsync-v1", 0],
     ["prunaai/p-video-upscale", 0],
     ["mirelo/sfx-2.0", 0],
 ] as const satisfies readonly (readonly [ImageModelName, number])[];
@@ -228,6 +229,7 @@ describe("video frame capabilities", () => {
         ["prunaai/p-video-2-pro-replace", []],
         ["prunaai/p-video-edit", []],
         ["prunaai/p-video-2-pro-lipsync", []],
+        ["elevenlabs/eleven-lipsync-v1", []],
         ["prunaai/p-video-upscale", []],
         ["minimax/minimax-h3", ["16:9"]],
         ["minimax/minimax-h3-max", WIDESCREEN],

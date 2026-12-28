@@ -336,10 +336,7 @@ describe("ElevenLabs Music for a video", () => {
         apiKey: "test-eleven-key",
     } as const;
 
-    function mockVideo(
-        output: Uint8Array<ArrayBuffer>,
-        headers: Record<string, string> = {},
-    ) {
+    function mockVideo(output: BodyInit, headers: Record<string, string> = {}) {
         const uploads: FormData[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
             async (input, init) => {
@@ -397,6 +394,44 @@ describe("ElevenLabs Music for a video", () => {
         expect(
             Number(response.headers.get("x-usage-completion-audio-seconds")),
         ).toBeCloseTo(30, 6);
+    });
+
+    it("charges once when the finished music fails to download", async () => {
+        mockVideo(
+            new ReadableStream({
+                start: (controller) =>
+                    controller.error(new Error("Network connection lost.")),
+            }),
+        );
+        await expect(generateVideoMusic(options)).rejects.toMatchObject({
+            status: 502,
+            billedUsage: { completionAudioSeconds: 10 },
+        });
+    });
+
+    it("sends no complete upload when the URL breaks off", async () => {
+        const uploads = mockVideo(new Uint8Array(1), {
+            "content-length": String(video.length + 1),
+        });
+        await expect(generateVideoMusic(options)).rejects.toMatchObject({
+            status: 502,
+            message: expect.stringContaining("serves the complete file"),
+        });
+        expect(uploads).toHaveLength(0);
+    });
+
+    it.each([
+        ["", "Content-Length header"],
+        [String(50 * 1024 * 1024 + 1), "50 MB or smaller"],
+    ])("refuses a video with Content-Length %j", async (length, message) => {
+        const uploads = mockVideo(new Uint8Array(1), {
+            "content-length": length,
+        });
+        await expect(generateVideoMusic(options)).rejects.toMatchObject({
+            status: 400,
+            message: expect.stringContaining(message),
+        });
+        expect(uploads).toHaveLength(0);
     });
 });
 

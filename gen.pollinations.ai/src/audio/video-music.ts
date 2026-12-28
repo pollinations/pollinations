@@ -57,12 +57,13 @@ async function openVideo(
         return { body: response.body, size };
     }
     await response?.body?.cancel();
-    throw new UpstreamError(400, {
-        message:
-            size > MAX_VIDEO_BYTES
-                ? "reference_video must be 50 MB or smaller"
-                : `Failed to fetch reference_video from ${source.url.hostname}`,
-    });
+    let message = `Failed to fetch reference_video from ${source.url.hostname}`;
+    if (response?.ok) {
+        message = size
+            ? "reference_video must be 50 MB or smaller."
+            : "The server of reference_video must send its size in a Content-Length header.";
+    }
+    throw new UpstreamError(400, { message });
 }
 
 /** Composes a soundtrack as long as `videoUrl` with an ElevenLabs Music model. */
@@ -130,7 +131,15 @@ export async function generateVideoMusic(opts: {
         });
     });
     const response = await ensureUpstreamOk(upstream, url);
-    const audio = await response.arrayBuffer();
+    // ElevenLabs bills a finished song even when its download breaks off.
+    const audio = await response.arrayBuffer().catch((cause) => {
+        throw UpstreamError.fromProvider(502, {
+            message:
+                "The music's download broke off. The music was generated, so this request was charged.",
+            cause,
+            billedUsage: createCompletionAudioSecondsUsage(videoSeconds),
+        });
+    });
     // ElevenLabs bills the file's seconds but does not report them. The source
     // is read twice, so a server that swaps in a longer video the second time
     // is billed by the output instead.

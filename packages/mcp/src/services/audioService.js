@@ -227,7 +227,7 @@ export const audioTools = [
                 .url()
                 .optional()
                 .describe(
-                    "Public HTTP(S) video URL for sound effects where supported",
+                    "Public HTTP(S) video URL to create sound effects or music for, where supported",
                 ),
             duration: z
                 .number()

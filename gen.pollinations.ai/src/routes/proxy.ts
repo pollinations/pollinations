@@ -1376,7 +1376,7 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "**Sound effects for a video:** Set `model=sonilo/sonilo-1.1-sfx` and pass the video's public URL as `reference_video`; describe the sound in the prompt. Returns one MP3 track timed to the whole video, billed per second of video.",
                 "",
-                "**Music for a video:** Set `model=elevenlabs/music-v2` or `elevenlabs/music-v2.5` and pass a public MP4, MOV, or WebM URL as `reference_video` (up to 300 seconds and 50 MB); describe the music in the prompt, up to 4,100 characters. Returns one MP3 as long as the video, billed per second of video. `duration` and `instrumental` cannot be combined with it, and `seed` does not change the result.",
+                "**Music for a video:** Set `model=elevenlabs/music-v2` or `elevenlabs/music-v2.5` and pass a public MP4, MOV, or WebM URL as `reference_video` (up to 300 seconds and 50 MB); describe the music in the prompt, up to 4,100 characters. Returns one MP3 as long as the video, billed per second of video. `duration` and `instrumental` cannot be combined with it, and `seed` is not sent to the model: a new value generates and bills again.",
             ].join("\n"),
             responses: {
                 200: {

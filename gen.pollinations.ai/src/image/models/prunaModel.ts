@@ -440,7 +440,10 @@ export const callPrunaVideoAPI = (
         safeParams,
     );
 
-/** `wholeFile` also counts an audio track that outlasts the video. */
+/**
+ * `wholeFile` also counts an audio track that outlasts the video, and starts
+ * at the first timestamp, which is not 0 in every trimmed clip.
+ */
 export async function readSourceVideoDuration(
     url: string,
     wholeFile = false,
@@ -475,9 +478,11 @@ export async function readSourceVideoDuration(
     try {
         const track = await input.getPrimaryVideoTrack();
         const options = { skipLiveWait: true };
-        const duration = await (track && wholeFile
-            ? input.computeDuration(undefined, options)
-            : track?.computeDuration(options));
+        const duration =
+            track && wholeFile
+                ? (await input.computeDuration(undefined, options)) -
+                  Math.max(0, await input.getFirstTimestamp())
+                : await track?.computeDuration(options);
         if (duration && Number.isFinite(duration) && duration > 0) {
             return duration;
         }

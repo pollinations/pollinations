@@ -1,6 +1,10 @@
 import type { Logger } from "@logtape/logtape";
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import {
+    billedCharacters,
+    getRegistryModelDefinition,
+} from "@shared/registry/registry.ts";
+import {
     buildUsageHeaders,
     createAudioTokenUsage,
 } from "@shared/registry/usage-headers.ts";
@@ -161,9 +165,12 @@ export async function generateElevenLabsVoiceDesign(opts: {
             message: "Voice design returned no usable audio.",
         });
     }
-    // No cost header is returned. The charge is one unit per Unicode character
-    // of the spoken text, once for all previews; matched workspace analytics.
-    const characters = [...result.text].length;
+    // No cost header is returned. The charge covers the spoken text once for
+    // all previews; matched workspace analytics.
+    const characters = billedCharacters(
+        getRegistryModelDefinition(VOICE_DESIGN_MODEL),
+        result.text,
+    );
     log.info("Voice design success: {characters} characters", { characters });
 
     return new Response(audio, {

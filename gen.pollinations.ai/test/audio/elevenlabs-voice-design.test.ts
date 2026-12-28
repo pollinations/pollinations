@@ -3,7 +3,13 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
-import { test as workerTest } from "@shared/test/fixtures/index.ts";
+import { getUserBalance } from "@shared/billing/balance.ts";
+import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
+import {
+    createTestApiKey,
+    test as workerTest,
+} from "@shared/test/fixtures/index.ts";
+import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, vi } from "vitest";
 import worker from "../../src/index.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
@@ -146,6 +152,65 @@ workerTest(
             });
         }
         expect(requests).toHaveLength(2);
+    },
+);
+
+// 100 characters with 64 emoji: 164 UTF-16 units.
+const emojiText = () => crypto.randomUUID() + "😀".repeat(64);
+const priceOf = (characters: number) =>
+    roundPollenLedgerAmount((characters * 0.1661) / 1000);
+
+async function accountWith(limited: "wallet" | "key", amount: number) {
+    const { key, id, userId } = await createTestApiKey({
+        expiresIn: 600,
+        user: {
+            tierBalance: 0,
+            packBalance: limited === "wallet" ? amount : 1,
+        },
+        pollenBudget: limited === "key" ? amount : 1,
+    });
+    const left = async () => {
+        const { packBalance } = await getUserBalance(drizzle(env.DB), userId);
+        const row = await env.DB.prepare(
+            `SELECT pollen_balance AS budget,
+                (SELECT COUNT(*) FROM wallet_hold WHERE user_id = ?1) AS holds
+             FROM apikey WHERE id = ?2`,
+        )
+            .bind(userId, id)
+            .first<{ budget: number; holds: number }>();
+        return { wallet: packBalance, key: row?.budget, holds: row?.holds };
+    };
+    return { key, left };
+}
+
+workerTest.for(["wallet", "key"] as const)(
+    "spends an exact %s budget on emoji",
+    async (limited) => {
+        const requests = mockElevenLabs();
+        const { key, left } = await accountWith(limited, priceOf(100));
+        const { response } = await speech(key, { input: emojiText() });
+        expect(response.status).toBe(200);
+        expect(response.headers.get("x-usage-completion-audio-tokens")).toBe(
+            "100",
+        );
+        expect(requests).toHaveLength(1);
+        const after = await left();
+        const other = limited === "wallet" ? "key" : "wallet";
+        expect(after[limited]).toBeCloseTo(0, 8);
+        expect(after[other]).toBeCloseTo(1 - priceOf(100), 8);
+        expect(after.holds).toBe(0);
+    },
+);
+
+workerTest.for(["wallet", "key"] as const)(
+    "refuses a %s budget one character short",
+    async (limited) => {
+        const requests = mockElevenLabs();
+        const { key, left } = await accountWith(limited, priceOf(99));
+        const { response } = await speech(key, { input: emojiText() });
+        expect(response.status).toBe(402);
+        expect(requests).toHaveLength(0);
+        expect((await left())[limited]).toBeCloseTo(priceOf(99), 8);
     },
 );
 

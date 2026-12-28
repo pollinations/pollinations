@@ -57,6 +57,12 @@ for (const path of enterPages) {
     const page = await check(enter + path);
     assert.match(page.headers.get("content-type") ?? "", /text\/html/);
     assert.match(page.headers.get("cache-control") ?? "", /no-store/);
+    if (path === "/account")
+        assert.match(
+            page.headers.get("content-security-policy") ?? "",
+            /(?:^|;)\s*img-src\b[^;]*\shttps:\/\/logos\.composio\.dev\/api\/(?=[\s;]|$)/,
+            "Connected apps must be able to load Composio logos",
+        );
 }
 const login = `${enter}/api/auth/sign-in/social`;
 await check(login, 403, { method: "POST", headers: { Origin: gen } });
@@ -116,6 +122,35 @@ if (process.argv.includes("--login")) {
     const session = await check(`${enter}/api/auth/get-session`, 200, browser);
     assert.equal(await session.json(), null);
     await check(`${enter}/api/account/media`, 401, browser);
+    // The preview forwards only same-origin account changes for Enter sessions.
+    for (const [path, body] of [
+        ["link-social", { provider: "google" }],
+        ["link-social", { provider: "github" }],
+        ["unlink-account", { accountId: "unlinked" }],
+    ]) {
+        const url = `${enter}/api/auth/${path}`;
+        const headers = {
+            Origin: enter,
+            "Content-Type": "application/json",
+            Cookie: "test=1",
+        };
+        const request = { method: "POST", headers, body: JSON.stringify(body) };
+        await check(url, 401, request);
+        await check(url, 403, {
+            ...request,
+            headers: { ...headers, Origin: gen },
+        });
+        await check(`${url}?other=1`, 403, request);
+    }
+    await check(`${enter}/api/auth/link-social`, 403, {
+        method: "POST",
+        headers: {
+            Origin: enter,
+            "Content-Type": "application/json",
+            Cookie: "test=1",
+        },
+        body: JSON.stringify({ provider: "discord" }),
+    });
     await check(
         `${enter}/authorize?user_code=ABCDEFGH&scope=profile&redirect_url=`,
     );
@@ -272,6 +307,8 @@ const playHeaders = {
 for (const url of [
     `${gen}/models`,
     `${gen}/image/test?model=flux`,
+    `${gen}/audio/test`,
+    `${gen}/video/test`,
     `${enter}/api/account/key`,
 ]) {
     const cors = await check(url, 204, {
@@ -288,6 +325,9 @@ for (const path of [
     "/image/test?key=invalid",
     "/image/test?image=invalid",
     "/image/test?reference_images=invalid",
+    "/video/test?image=invalid",
+    "/video/test?reference_videos=invalid",
+    "/audio/test?reference_audio=invalid",
     "/account/usage?key=invalid",
 ]) {
     await check(gen + path, 403, {
@@ -305,7 +345,46 @@ assert.ok(
     ["*", enter].includes(catalog.headers.get("access-control-allow-origin")),
 );
 assert.ok((await catalog.json()).some((model) => model.name || model.id));
+// Exercise ordinary catalog and account filters without hard-coding
+// a query-string allowlist in the staging router.
+await check(`${gen}/models?community=false&reliability=all`, 200, {
+    headers: { Origin: enter },
+});
+await check(`${gen}/models?api_key=invalid`, 404);
+await check(`${gen}/models`, 403, { headers: { "X-API-Key": "sk_invalid" } });
+await check(`${gen}/account/keys?limit=1`, 401);
+await check(`${gen}/account/keys?api_key=invalid`, 404);
+for (const path of ["/v1/images/edits", "/v1/audio/transcriptions"]) {
+    await check(gen + path, 403, {
+        method: "POST",
+        headers: {
+            Authorization: "Bearer sk_invalid",
+            "Content-Type": "multipart/form-data",
+        },
+    });
+}
+for (const path of [
+    "/image/test",
+    "/text/test",
+    "/audio/test",
+    "/video/test",
+    "/v1/jobs/test/result",
+]) {
+    await check(`${gen}${path}`, 404);
+    if (checkGeneration)
+        await check(`${gen}${path}`, generation ? 401 : 403, {
+            headers: { Authorization: "Bearer sk_invalid" },
+        });
+}
 await check(`${gen}/models?reliability=all&key=invalid`, 404);
+await check(`${enter}/api/auth/sign-out`, 403, {
+    method: "POST",
+    headers: { Origin: "https://example.org" },
+});
+await check(`${enter}/api/stripe/auto-top-up/trigger`, 403, {
+    method: "POST",
+    headers: { Origin: enter, Cookie: "test=1" },
+});
 
 const models = await check(`${gen}/v1/models`);
 assert.ok((await models.json()).data.length > 0);
@@ -339,28 +418,35 @@ for (const path of [
         headers: { Origin: enter },
     });
 }
-for (const path of [
-    "/v1/embeddings",
-    "/v1/audio/speech",
-    "/mcp",
-    "/sandboxes",
-]) {
+for (const path of ["/v1/audio/speech", "/mcp", "/sandboxes"]) {
     await check(gen + path, 403, { method: "POST" });
 }
 
-for (const path of ["/v1/chat/completions", "/v1/images/generations"]) {
+for (const path of [
+    "/v1/chat/completions",
+    "/v1/images/generations",
+    "/v1/responses",
+    "/v1/embeddings",
+]) {
     await check(gen + path, 404);
     for (const headers of [
         {},
         { Authorization: "Bearer pk_invalid" },
         { Authorization: "Bearer sess_invalid" },
         { "X-API-Key": "sk_invalid" },
+        { Authorization: "Bearer sk_invalid", Origin: "https://example.org" },
     ]) {
-        await check(gen + path, 403, { method: "POST", headers });
+        await check(gen + path, 403, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...headers },
+        });
     }
     const options = {
         method: "POST",
-        headers: { Authorization: "Bearer sk_invalid" },
+        headers: {
+            Authorization: "Bearer sk_invalid",
+            "Content-Type": "application/json",
+        },
     };
     if (checkGeneration)
         await check(gen + path, generation ? 401 : 403, options);

@@ -1,0 +1,15 @@
+DESCRIPTION >
+    Latest complete app catalog. A partial upload must not hide the previous snapshot.
+
+NODE current_catalog
+SQL >
+    SELECT *
+    FROM app_directory
+    WHERE snapshot_id IN (
+        SELECT snapshot_id
+        FROM app_directory
+        GROUP BY snapshot_id
+        HAVING count() = max(snapshot_rows)
+        ORDER BY snapshot_id DESC
+        LIMIT 1
+    )

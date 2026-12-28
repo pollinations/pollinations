@@ -150,7 +150,17 @@ export async function generateCacheKey(
     if (usesSafety) {
         parts.push(SAFETY_CACHE_VERSION);
     }
-    if (streams) parts.push(STREAM_CACHE_VERSION);
+    if (streams) {
+        parts.push(STREAM_CACHE_VERSION);
+        // Earlier Chat streams could cache an empty length finish as a success.
+        if (
+            url.pathname === "/v1/chat/completions" ||
+            url.pathname === "/text" ||
+            url.pathname.startsWith("/text/")
+        ) {
+            parts.push("empty-length-v1");
+        }
+    }
     if (url.pathname === "/v1/chat/completions")
         parts.push(CHAT_COMPLETION_CACHE_VERSION);
     if (partition) parts.push(`partition:${partition}`);

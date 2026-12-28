@@ -1,8 +1,9 @@
 import { PolliProvider, useAuthActions } from "@pollinations/sdk/react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
-import { Reply, useAgentChat } from "./AgentChat";
+import { Reply } from "./AgentChat";
 import type { AgentTurn } from "./agent-turn";
+import { useAgentChat } from "./use-agent-chat";
 
 type Chat = ReturnType<typeof useAgentChat>;
 type Auth = ReturnType<typeof useAuthActions>;

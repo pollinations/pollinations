@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
     ACCOUNTS,
     enterIdentityEvent,
     mergeTransactions,
+    missingEnterEvents,
     normalize,
     totals,
 } from "./stripe-sync.mjs";
@@ -249,4 +252,38 @@ test("Enter staging mirror retains charge identity without customer payloads", (
             "ch_test",
         );
     }
+});
+
+test("Pollen writes refuse the old shared reader before contacting Stripe", () => {
+    const script = fileURLToPath(new URL("./stripe-sync.mjs", import.meta.url));
+    const run = spawnSync(
+        process.execPath,
+        [script, "pollen", "2026-09-01", "2026-10-01", "--write"],
+        {
+            env: { TINYBIRD_PROD_READ_TOKEN: "old-reader" },
+            encoding: "utf8",
+        },
+    );
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /Missing TINYBIRD_STRIPE_IDENTITY_READ_TOKEN/);
+});
+
+test("Enter mirror checks completeness before dropping known and duplicate events", () => {
+    const event = {
+        timestamp: "2026-09-01 00:00:00",
+        event_type: "charge.succeeded",
+        event_id: "evt_new",
+        charge_id: "ch_new",
+        livemode: 1,
+        expected: "3",
+    };
+    const known = { ...event, event_id: "evt_known" };
+    assert.throws(
+        () => missingEnterEvents([known, event], [known]),
+        /Incomplete/,
+    );
+    assert.deepEqual(missingEnterEvents([known, event, event], [known]), [
+        enterIdentityEvent(event),
+    ]);
+    assert.deepEqual(missingEnterEvents([], []), []);
 });

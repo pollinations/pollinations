@@ -169,10 +169,6 @@ function fetchTinybirdPipe(pipeName) {
                         console.log(
                             `${colors.yellow}⚠ Tinybird pipe ${pipeName} failed: status ${res.statusCode}${colors.reset}`,
                         );
-                        if (data)
-                            console.log(
-                                `  Response: ${data.substring(0, 200)}`,
-                            );
                     }
                     resolve(null);
                 }
@@ -197,8 +193,15 @@ function fetchTinybirdPipe(pipeName) {
     });
 }
 
+function metricRows(pipeName, result) {
+    if (!Array.isArray(result?.data) || result.error) {
+        throw new Error(`Could not load Tinybird metrics from ${pipeName}`);
+    }
+    return result.data;
+}
+
 async function fetchTinybirdRows(pipeName) {
-    return (await fetchTinybirdPipe(pipeName))?.data ?? [];
+    return metricRows(pipeName, await fetchTinybirdPipe(pipeName));
 }
 
 /**
@@ -222,7 +225,7 @@ function byopLookup(byopRows, countRows) {
 }
 
 async function fetchTinybirdCounts(pipeName, keyField) {
-    const rows = (await fetchTinybirdPipe(pipeName))?.data ?? [];
+    const rows = await fetchTinybirdRows(pipeName);
     return new Map(
         rows
             .filter((row) => row[keyField])
@@ -441,7 +444,7 @@ async function main() {
     return 0;
 }
 
-module.exports = { byopLookup };
+module.exports = { byopLookup, metricRows };
 
 if (require.main === module) {
     main()

@@ -5,15 +5,132 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { z } from "zod";
 
 const token = "test-mcp-code-client";
 const gen = "https://gen.example";
 const endpoint = "https://mcp.internal/";
+// Tool calls that reached a fake hosted MCP server behind Gen.
 const seen = [];
 let mf;
 let client;
+
+const text = (value) => ({
+    content: [{ type: "text", text: JSON.stringify(value) }],
+});
+
+// Two hosted servers as Gen would proxy them. exa's dashed tool name checks
+// that sandbox calls by sanitized name reach the real tool.
+const fakeServers = {
+    pollinations: (server) => {
+        server.registerTool(
+            "listModels",
+            {
+                description: "List models",
+                inputSchema: z.object({
+                    type: z.string().optional(),
+                    query: z.string().optional(),
+                }),
+            },
+            ({ type, query }) =>
+                text([{ name: type ? `test-${type}` : "test-model", query }]),
+        );
+        server.registerTool(
+            "generateImage",
+            {
+                description: "Generate an image",
+                inputSchema: z.object({
+                    prompt: z.string().min(1),
+                    model: z.string().optional(),
+                }),
+            },
+            ({ prompt }) => {
+                if (prompt === "denied") throw new Error("model unavailable");
+                const url = `https://media.example/${prompt}.png`;
+                return {
+                    content: [
+                        { type: "resource_link", uri: url, name: "image" },
+                        {
+                            type: "text",
+                            text: JSON.stringify({ data: [{ url }] }),
+                        },
+                    ],
+                };
+            },
+        );
+        // A finished job's public URL is only in its resource link.
+        server.registerTool(
+            "getGenerationJob",
+            {
+                description: "Read a generation job",
+                inputSchema: z.object({ id: z.string() }),
+            },
+            ({ id }) => ({
+                content: [
+                    {
+                        type: "resource_link",
+                        uri: `https://media.example/${id}.mp4`,
+                        name: "media",
+                        mimeType: "video/mp4",
+                    },
+                    {
+                        type: "text",
+                        text: JSON.stringify({ result_url: `${gen}/${id}` }),
+                    },
+                ],
+            }),
+        );
+    },
+    exa: (server) => {
+        server.registerTool(
+            "web-search",
+            {
+                description: "Search the web",
+                inputSchema: z.object({ query: z.string() }),
+            },
+            ({ query }) => ({
+                content: [{ type: "text", text: `found ${query}` }],
+            }),
+        );
+    },
+};
+
+async function fakeGen(req) {
+    const url = new URL(req.url);
+    assert.equal(url.origin, gen);
+    const id = url.pathname.match(/^\/mcp\/([\w-]+)$/)?.[1];
+    // Gen refuses a paid server for a caller without credit.
+    if (id === "machines")
+        return Response.json(
+            { error: "Insufficient balance" },
+            { status: 402 },
+        );
+    if (!fakeServers[id]) return new Response(null, { status: 404 });
+    const auth = req.headers.get("authorization");
+    if (req.method === "POST") {
+        const message = await req.clone().json();
+        if (message.method === "tools/call")
+            seen.push({
+                server: id,
+                tool: message.params.name,
+                query: message.params.arguments?.query,
+                auth,
+            });
+    }
+    return createMcpHandler(
+        () => {
+            const server = new McpServer({ name: id, version: "1" });
+            fakeServers[id](server);
+            return server;
+        },
+        { legacy: "stateless" },
+    ).fetch(req, {
+        authInfo: { token: auth, clientId: "test", scopes: [] },
+    });
+}
 
 before(async () => {
     const bundle = await build({
@@ -37,33 +154,7 @@ before(async () => {
             compatibilityFlags: ["nodejs_compat"],
             workerLoaders: { LOADER: {} },
             bindings: { POLLINATIONS_BASE_URL: gen },
-            outboundService: async (req) => {
-                const url = new URL(req.url);
-                seen.push({
-                    query: url.searchParams.get("query"),
-                    auth: req.headers.get("authorization"),
-                    ...(req.headers.has("prefer") && {
-                        prefer: req.headers.get("prefer"),
-                    }),
-                });
-                assert.equal(url.origin, gen);
-                if (url.pathname === "/image/models")
-                    return Response.json([{ name: "test-image" }]);
-                if (url.pathname === "/models")
-                    return Response.json([{ name: "test-model" }]);
-                if (url.pathname === "/v1/images/generations") {
-                    const { prompt } = await req.json();
-                    if (prompt === "denied")
-                        return Response.json(
-                            { error: "model unavailable" },
-                            { status: 403 },
-                        );
-                    return Response.json({
-                        data: [{ url: `https://media.example/${prompt}.png` }],
-                    });
-                }
-                return new Response(null, { status: 404 });
-            },
+            outboundService: fakeGen,
         }),
     );
     client = await connect(token);
@@ -102,73 +193,110 @@ function value(result) {
     return JSON.parse(result.content[0].text);
 }
 
-test("discovers a single code tool and composes real handlers in an isolated Worker", async () => {
+test("offers one code tool naming every hosted server but itself", async () => {
     const { tools } = await client.listTools();
     assert.deepEqual(
         tools.map((tool) => tool.name),
         ["code"],
     );
+    assert.match(tools[0].description, /^- pollinations: /m);
+    assert.match(tools[0].description, /^- exa: /m);
+    assert.match(tools[0].description, /^- ask_jev: /m);
+    assert.doesNotMatch(tools[0].description, /pollinations_code/);
+});
+
+test("describes a server's live tools, then one tool as TypeScript, without calling them", async () => {
+    const start = seen.length;
+    const listed = value(await run(`async () => codemode.describe("exa")`));
+    assert.deepEqual(listed.tools, { web_search: "Search the web" });
+    const types = value(
+        await run(`async () => codemode.describe("exa.web_search")`),
+    );
+    assert.match(types, /declare const exa/);
+    assert.match(types, /web_search: \(input: WebSearchInput\)/);
+    assert.equal(seen.length, start);
+});
+
+test("composes tools of several servers through Gen with the caller's key", async () => {
     const start = seen.length;
     const result = await run(`async () => {
         const [model] = await pollinations.listModels({type: 'image'});
-        return Promise.all(['one', 'two', 'three'].map(async prompt => {
+        const images = await Promise.all(['one', 'two'].map(async prompt => {
             const image = await pollinations.generateImage({model: model.name, prompt});
-            return {model: model.name, url: image.data[0].url};
+            return image.data[0].url;
         }));
+        return {model: model.name, images, search: await exa.web_search({query: 'bees'})};
     }`);
-    assert.deepEqual(
-        value(result),
-        ["one", "two", "three"].map((id) => ({
-            model: "test-image",
-            url: `https://media.example/${id}.png`,
-        })),
-    );
-    assert.ok(
-        seen.slice(start).every((call) => call.auth === `Bearer ${token}`),
-    );
+    assert.deepEqual(value(result), {
+        model: "test-image",
+        images: ["one", "two"].map((id) => `https://media.example/${id}.png`),
+        search: "found bees",
+    });
+    const calls = seen.slice(start);
+    assert.deepEqual(calls.map((call) => call.tool).sort(), [
+        "generateImage",
+        "generateImage",
+        "listModels",
+        "web-search",
+    ]);
+    assert.ok(calls.every((call) => call.auth === `Bearer ${token}`));
 });
 
-test("counts parallel attempts before dispatch and rejects the fifth", async () => {
+test("keeps a resource link whose URL is not in the tool's text", async () => {
+    const result = await run(
+        `async () => (await pollinations.getGenerationJob({id: 'job'})).content[0].uri`,
+    );
+    assert.equal(value(result), "https://media.example/job.mp4");
+});
+
+test("counts parallel attempts before dispatch and rejects the 21st", async () => {
     const start = seen.length;
     const result = await run(`async () => {
-        const calls = await Promise.allSettled(Array.from({length: 5}, () => pollinations.listModels({type: 'image'})));
+        const calls = await Promise.allSettled(Array.from({length: 21}, () => pollinations.listModels({})));
         return calls.map(call => call.status);
     }`);
-    assert.deepEqual(value(result).sort(), [
-        "fulfilled",
-        "fulfilled",
-        "fulfilled",
-        "fulfilled",
-        "rejected",
-    ]);
-    assert.equal(seen.length - start, 4);
+    const statuses = value(result);
+    assert.equal(statuses.filter((s) => s === "fulfilled").length, 20);
+    assert.equal(statuses.filter((s) => s === "rejected").length, 1);
+    assert.equal(seen.length - start, 20);
 });
 
-test("preserves successful siblings and prevents invalid inputs reaching Gen", async () => {
+test("throws failed tool calls in the script and keeps successful siblings", async () => {
     const start = seen.length;
     const result = await run(`async () => {
         const outcomes = await Promise.allSettled([{prompt:'ok'}, {prompt:'denied'}, {prompt:''}].map(params => pollinations.generateImage(params)));
-        return outcomes.map(outcome => outcome.status === 'fulfilled' ? outcome.value.data[0].url : 'failed');
+        return outcomes.map(outcome => outcome.status === 'fulfilled' ? 'ok' : outcome.reason.message);
     }`);
-    assert.deepEqual(value(result), [
-        "https://media.example/ok.png",
-        "failed",
-        "failed",
-    ]);
-    assert.equal(seen.length - start, 2);
+    const [ok, denied, invalid] = value(result);
+    assert.equal(ok, "ok");
+    assert.match(denied, /model unavailable/);
+    assert.match(invalid, /prompt/);
+    assert.equal(seen.length - start, 3);
 });
 
-test("sandbox cannot use direct fetch or account tools", async () => {
+test("refuses unknown servers and tools before any tool call, and direct fetch", async () => {
     const start = seen.length;
     const result = await run(`async () => {
-        let blocked = false;
-        try { await fetch('${gen}/image/models'); } catch (error) { blocked = error.message.includes('not permitted to access the internet'); }
-        let denied = false;
-        try { await pollinations.getBalance({}); } catch { denied = true; }
-        return [blocked, denied];
+        const failures = [];
+        for (const call of [() => exa.nope({}), () => codemode.describe('nope'), () => fetch('${gen}/mcp/exa')])
+            try { await call(); } catch (error) { failures.push(error.message); }
+        return failures;
     }`);
-    assert.deepEqual(value(result), [true, true]);
+    const [tool, server, network] = value(result);
+    assert.match(tool, /Tool "nope" not found on exa/);
+    assert.match(server, /Unknown MCP server: nope/);
+    assert.match(network, /not permitted to access the internet/);
     assert.equal(seen.length, start);
+});
+
+test("fails only the calls Gen refuses", async () => {
+    const result = await run(`async () => {
+        const [machine, models] = await Promise.allSettled([machines.list({}), pollinations.listModels({})]);
+        return [machine.reason?.message, models.value?.[0].name];
+    }`);
+    const [refused, model] = value(result);
+    assert.match(refused, /402|Insufficient balance/);
+    assert.equal(model, "test-model");
 });
 
 test("refuses oversized scripts and JSON results", async () => {
@@ -201,42 +329,34 @@ test("caps huge results, errors and logs inside the sandbox, then keeps serving"
     assert.equal(value(await run("async () => 1; // done")), 1);
 });
 
-test("generates synchronously even when a script asks for async", async () => {
-    const { tools } = await client.listTools();
-    assert.doesNotMatch(tools[0].description, /\basync\?:/);
-    const start = seen.length;
-    const result = await run(
-        "async () => (await pollinations.generateImage({prompt: 'sync', async: true})).data[0].url",
-    );
-    assert.equal(value(result), "https://media.example/sync.png");
-    assert.equal(seen[start].prefer, undefined);
-});
-
 test("isolates keys across concurrent external clients", async (t) => {
     const second = await connect("second-test-client", {
         versionNegotiation: { mode: "auto" },
     });
     t.after(() => second.close());
     const start = seen.length;
-    await Promise.all(
+    const results = await Promise.all(
         [
             [client, "first"],
             [second, "second"],
-        ].map(async ([caller, query]) => {
-            const result = await caller.callTool({
+        ].map(([caller, query]) =>
+            caller.callTool({
                 name: "code",
                 arguments: {
-                    code: `async () => pollinations.listModels({type: 'image', query: '${query}'})`,
+                    code: `async () => (await pollinations.listModels({query: '${query}'}))[0].query`,
                 },
-            });
-            assert.ok(!result.isError, result.content[0]?.text);
-        }),
+            }),
+        ),
     );
+    assert.deepEqual(results.map(value), ["first", "second"]);
     assert.deepEqual(
-        seen.slice(start).sort((a, b) => a.query.localeCompare(b.query)),
+        seen
+            .slice(start)
+            .map(({ query, auth }) => [query, auth])
+            .sort(),
         [
-            { query: "first", auth: `Bearer ${token}` },
-            { query: "second", auth: "Bearer second-test-client" },
+            ["first", `Bearer ${token}`],
+            ["second", "Bearer second-test-client"],
         ],
     );
 });

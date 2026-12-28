@@ -1,7 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { StaticHelp } from "../frontend/src/components/help/help-layout.tsx";
+import {
+    HelpContacts,
+    StaticHelp,
+} from "../frontend/src/components/help/help-layout.tsx";
 import {
     findHelpQuestion,
     helpQuestions,
@@ -48,9 +51,27 @@ it("renders closed, readable answers and working links before JavaScript loads",
     expect(html.match(/<details\b/g)).toHaveLength(helpQuestions.length);
     expect(html).not.toMatch(/<details\b[^>]*\sopen\b/);
     expect(html).toContain('href="#start-here"');
+    expect(html).toContain('href="#contact"');
+    expect(html.match(/id="contact"/g)).toHaveLength(1);
     expect(html).toContain('id="what-is-pollen"');
     expect(html).toContain('href="https://pollinations.ai/play"');
     expect(html).not.toContain("<!-- search:");
+});
+
+it("offers copy controls for both support addresses without opening a mail app", () => {
+    const html = renderToStaticMarkup(createElement(HelpContacts));
+    expect(html).not.toContain("mailto:");
+    expect(html).toContain(">hello@pollinations.ai<");
+    expect(html).toContain(">billing@pollinations.ai<");
+    expect(html).toContain(
+        'aria-label="Copy general support email address, hello@pollinations.ai"',
+    );
+    expect(html).toContain(
+        'aria-label="Copy billing email address, billing@pollinations.ai"',
+    );
+    expect(html).toContain(
+        'href="https://github.com/pollinations/pollinations/issues"',
+    );
 });
 
 it("links inside answers point at a question", () => {

@@ -15,7 +15,7 @@ import {
     XIcon,
 } from "@pollinations/ui";
 import { type FC, type ReactNode, useMemo, useState } from "react";
-import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
+import { CardLoading, LoadError } from "../layout/dashboard-loading.tsx";
 import {
     ActivityEmptyState,
     CsvDownloadButton,
@@ -248,65 +248,75 @@ export const ActivityOverview: FC<{
                         />
                     </div>
                 </div>
-                <SectionContent loading={data.loading} className="h-[180px]">
-                    {data.error && (
-                        <LoadError
-                            onRetry={data.retry}
-                            paths={[ACTIVITY_SOURCES[tab].path]}
-                        >
-                            {data.error}
-                        </LoadError>
-                    )}
-                    {data.hasData ? (
-                        <>
-                            <Chart
-                                key={`${tab}:${granularity}:${periodName}`}
-                                period={period}
-                                label={tab === "usage" ? "Usage" : "Earnings"}
-                                onSelect={(point) =>
-                                    setPeriod(
-                                        toggleActivityBucket(
-                                            period,
-                                            point.timestamp,
-                                        ),
-                                    )
-                                }
-                                data={data.chartData}
-                                metric={metric}
-                            />
-                            <BreakdownTable
-                                entries={data.entries}
-                                totals={data.totals}
-                                metric={metric}
-                                header={
-                                    tab === "earnings"
-                                        ? "Source"
-                                        : group === "key"
-                                          ? "Key"
-                                          : "Model"
-                                }
-                                selecting={data.selecting}
-                                icon={
-                                    tab === "earnings"
-                                        ? (entry) =>
-                                              entry.list === "keys" ? (
-                                                  <AppIcon aria-label="App" />
-                                              ) : (
-                                                  <BeakerIcon aria-label="Model" />
-                                              )
-                                        : undefined
-                                }
-                                onToggle={toggle}
-                            />
-                        </>
-                    ) : (
-                        !data.error && (
-                            <ActivityEmptyState>
-                                {EMPTY_STATES[tab]}
-                            </ActivityEmptyState>
-                        )
-                    )}
-                </SectionContent>
+                {data.loading ? (
+                    // The chart, then the table under it.
+                    <>
+                        <CardLoading className="h-[180px]" />
+                        <CardLoading className="h-56" />
+                    </>
+                ) : (
+                    <>
+                        {data.error && (
+                            <LoadError
+                                onRetry={data.retry}
+                                paths={[ACTIVITY_SOURCES[tab].path]}
+                            >
+                                {data.error}
+                            </LoadError>
+                        )}
+                        {data.hasData ? (
+                            <>
+                                <Chart
+                                    key={`${tab}:${granularity}:${periodName}`}
+                                    period={period}
+                                    label={
+                                        tab === "usage" ? "Usage" : "Earnings"
+                                    }
+                                    onSelect={(point) =>
+                                        setPeriod(
+                                            toggleActivityBucket(
+                                                period,
+                                                point.timestamp,
+                                            ),
+                                        )
+                                    }
+                                    data={data.chartData}
+                                    metric={metric}
+                                />
+                                <BreakdownTable
+                                    entries={data.entries}
+                                    totals={data.totals}
+                                    metric={metric}
+                                    header={
+                                        tab === "earnings"
+                                            ? "Source"
+                                            : group === "key"
+                                              ? "Key"
+                                              : "Model"
+                                    }
+                                    selecting={data.selecting}
+                                    icon={
+                                        tab === "earnings"
+                                            ? (entry) =>
+                                                  entry.list === "keys" ? (
+                                                      <AppIcon aria-label="App" />
+                                                  ) : (
+                                                      <BeakerIcon aria-label="Model" />
+                                                  )
+                                            : undefined
+                                    }
+                                    onToggle={toggle}
+                                />
+                            </>
+                        ) : (
+                            !data.error && (
+                                <ActivityEmptyState>
+                                    {EMPTY_STATES[tab]}
+                                </ActivityEmptyState>
+                            )
+                        )}
+                    </>
+                )}
             </Surface>
         </div>
     );
@@ -394,7 +404,7 @@ export const BreakdownTable: FC<BreakdownTableProps> = ({
                                     <button
                                         type="button"
                                         aria-pressed={entry.selected}
-                                        className="inline-flex items-center gap-2 text-left [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0"
+                                        className="polli-control inline-flex min-h-6 items-center gap-2 rounded-sm text-left [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0"
                                     >
                                         {icon?.(entry)}
                                         {entry.label}

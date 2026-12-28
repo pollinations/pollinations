@@ -32,8 +32,8 @@ query($q: String!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       ... on PullRequest {
-        number title url body mergedAt baseRefName headRefName
-        author { login }
+        number title url body mergedAt baseRefName headRefName authorAssociation
+        author { login ... on User { databaseId } }
         labels(first: 30) { nodes { name } }
         mergeCommit { oid parents(first: 1) { nodes { oid } } }
         projectItems(first: 10) { nodes {
@@ -149,6 +149,17 @@ def api_changes_for_pr(pr: Dict, repository: str) -> List[Dict]:
 RETIRE_ROW = re.compile(r"^\|\s*`?([\w./:-]+)`?\s*\|\s*RETIRE\s*\|(?:[^|\n]*\|){3}\s*([^|\n]*?)\s*\|\s*$",
                         re.MULTILINE | re.IGNORECASE)
 WHEN = re.compile(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?\s*(UTC|Z|[+-]\d{2}:\d{2})?")
+# Only the team's model registry PRs announce retirements. GitHub lists some of the team as
+# Contributor; same as TEAM_IDS in apps/agents/weaver/organizer.py.
+TEAM = {"OWNER", "MEMBER", "COLLABORATOR"}
+TEAM_IDS = {5099901, 36901823, 34513273}
+REGISTRY = "shared/registry/"
+
+
+def announces_retirements(node: Dict, files: List[str]) -> bool:
+    """A merged PR by the team that changes the model registry."""
+    team = node.get("authorAssociation") in TEAM or (node.get("author") or {}).get("databaseId") in TEAM_IDS
+    return team and any(name.startswith(REGISTRY) for name in files)
 
 
 def announced_retirements(pr, catalog):
@@ -335,7 +346,7 @@ def note(node: Dict, token: str, github_token: str, repository: str, catalog: Li
     }
     if API_DOCS in files[1]:
         result["api_changes"] = api_changes_for_pr({**pr, "mergeCommit": node["mergeCommit"]}, repository)
-    if announcements := announced_retirements(pr, catalog):
+    if announces_retirements(node, files[1]) and (announcements := announced_retirements(pr, catalog)):
         result["announcements"] = announcements
     return result
 

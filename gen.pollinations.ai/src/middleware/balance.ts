@@ -19,6 +19,8 @@ export type BalanceVariables = {
     attemptCost?: (candidate: FallbackCandidate) => AttemptCost;
     balance: {
         getBalance: (userId: string) => Promise<UserBalance>;
+        /** Records what a charge during the request left in the wallet. */
+        setBalance?: (userId: string, left: UserBalance) => void;
         balanceCheckResult?: BalanceCheckResult;
     };
 };
@@ -60,6 +62,10 @@ export const balance = createMiddleware<BalanceEnv>(async (c, next) => {
 
     const balanceState: BalanceVariables["balance"] = {
         getBalance: fetchBalanceWithErrorHandling,
+        setBalance: (userId, left) => {
+            const cached = balanceCache.get(userId);
+            if (cached) balanceCache.set(userId, { ...cached, ...left });
+        },
     };
 
     c.set("balance", balanceState);

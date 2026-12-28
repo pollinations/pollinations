@@ -1,5 +1,5 @@
 import { formatCount } from "@pollinations/ui";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
     type ApiModelInfo,
     getModelPricesFromCatalog,
@@ -7,7 +7,7 @@ import {
 import type { BalanceAccess } from "../models/model-status-chips.tsx";
 import { formatPriceLine } from "../models/price-badge.tsx";
 
-const NEWS_INDEX_URL =
+export const NEWS_INDEX_URL =
     "https://raw.githubusercontent.com/pollinations/pollinations/refs/heads/news/operations/social/news/data/index.json";
 
 type Change = { before: unknown; after: unknown };
@@ -117,19 +117,28 @@ export type CardDetail = {
 let request: Promise<NewsIndex> | undefined;
 
 /** Fetches index.json once per page load; both news sections share it. */
-export function useNewsIndex(): NewsIndex | undefined {
+export function useNewsIndex() {
     const [index, setIndex] = useState<NewsIndex>();
-    useEffect(() => {
+    const [failed, setFailed] = useState(false);
+    const load = useCallback(() => {
         request ??= fetch(NEWS_INDEX_URL).then((res) => {
             if (!res.ok) throw new Error(`News index: HTTP ${res.status}`);
             return res.json() as Promise<NewsIndex>;
         });
-        request.then(setIndex).catch((error) => {
-            request = undefined;
-            console.error("Failed to fetch news index:", error);
-        });
+        return request.then(
+            (loaded) => {
+                setIndex(loaded);
+                setFailed(false);
+            },
+            (error) => {
+                request = undefined;
+                setFailed(true);
+                console.error("Failed to fetch news index:", error);
+            },
+        );
     }, []);
-    return index;
+    useEffect(() => void load(), [load]);
+    return { index, failed, retry: load };
 }
 
 function priceLines(

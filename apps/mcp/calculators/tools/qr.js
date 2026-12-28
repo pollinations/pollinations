@@ -14,14 +14,15 @@ export const qrTools = [
         "create_qr",
         "Generate a scannable QR code as SVG markup, locally. Returns the SVG text to save as a .svg file; no network or model calls.",
         {
-            text: z.string().min(1).max(2953),
+            // Digits pack tighter than bytes: up to 7089 fit at level low.
+            text: z.string().min(1).max(7089),
             error_correction: z
                 .enum(["low", "medium", "quartile", "high"])
                 .default("medium"),
         },
         ({ text, error_correction }) => {
-            if (new TextEncoder().encode(text).length > 2953)
-                throw new Error("QR input exceeds 2953 UTF-8 bytes");
+            if (new TextEncoder().encode(text).length > 7089)
+                throw new Error("QR input exceeds 7089 UTF-8 bytes");
             // Force UTF-8 rather than Latin-1 ECI, which common QR readers misdecode.
             let code;
             try {

@@ -47,7 +47,12 @@ const files = (ctx: HarnessContext) => [
 const loadJson = (path: string): Record<string, unknown> => {
     const text = readTextIfExists(path);
     if (!text?.trim()) return {};
-    return JSON.parse(text) as Record<string, unknown>;
+    try {
+        return JSON.parse(text) as Record<string, unknown>;
+    } catch {
+        // Parser errors quote the file, which can hold an API key.
+        throw new Error(`Cannot parse ${path}; leaving it unchanged.`);
+    }
 };
 
 const saveJson = (path: string, data: Record<string, unknown>) => {

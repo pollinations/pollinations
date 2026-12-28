@@ -5,7 +5,10 @@ import {
 } from "@shared/auth/api-key-metadata.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
-import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
+import {
+    handleBalanceDeduction,
+    paidBalanceBeforeCharge,
+} from "@shared/billing/track-helpers.ts";
 import { getErrorCode } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
@@ -49,7 +52,6 @@ import {
 import {
     releaseFunds,
     settleAfterDisconnect,
-    takeKeyReservation,
     type WalletHold,
 } from "../utils/wallet-hold.ts";
 
@@ -148,7 +150,6 @@ async function settleUsage(
             userId: user.id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
-            apiKeyReservedAmount: takeKeyReservation(hold),
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
@@ -160,6 +161,7 @@ async function settleUsage(
         });
     }
     const endedAt = new Date();
+    const paidBefore = deduction ? paidBalanceBeforeCharge(deduction) : null;
     const event: TinybirdEvent = {
         id: crypto.randomUUID(),
         requestId: c.get("requestId"),
@@ -174,6 +176,9 @@ async function settleUsage(
         ...(deduction?.payerBucket
             ? payerBucketToMeter(deduction.payerBucket)
             : {}),
+        ...(paidBefore != null && {
+            balances: { "v1:meter:pack": paidBefore },
+        }),
         modelRequested: server.id,
         resolvedModelRequested: server.id,
         modelUsed: server.id,
@@ -295,7 +300,12 @@ export const mcpRoutes = new Hono<Env>()
         }),
     )
     .use("/mcp/:serverId", auth())
-    .post("/mcp/:serverId", async (c, next) => {
+    // The cap must cover every method that can carry a body, not only POST:
+    // the proxy handler below forwards request.body for PUT/PATCH/DELETE too
+    // (requestForMcp drops bodies only for GET/HEAD), so a .post-only cap
+    // left non-POST requests unbounded. bodyLimit is a no-op for bodyless
+    // GET/HEAD, so mounting it here is safe for every method.
+    .use("/mcp/:serverId", async (c, next) => {
         c.var.auth.requireUser();
         return limitMcpBody(c, next);
     })
@@ -325,11 +335,6 @@ export const mcpRoutes = new Hono<Env>()
         const server = getMcpServerDefinition(serverId);
         if (!server) {
             throw new HTTPException(404, { message: "MCP server not found" });
-        }
-        if (server.agents === false && c.var.auth.agentRun) {
-            throw new HTTPException(403, {
-                message: `Agents can't use ${server.name}`,
-            });
         }
         // Code Mode runs a sandbox per call: an API key (not a session) and a
         // per-account limit, then a spendable balance like any paid call.
@@ -369,6 +374,11 @@ export const mcpRoutes = new Hono<Env>()
                     60,
                 );
             }
+            // Each FFmpeg call starts its own container from a pool of 100,
+            // so one account may not keep the whole pool busy.
+            if (server.id === "ffmpeg") {
+                await limit(c, "FFMPEG_RATE_LIMITER", `user:${user.id}`, 60);
+            }
             if (price !== 0) hold = await requireAccountFunds(c, price);
         }
         const binding = c.env[server.binding] as Fetcher;
@@ -379,7 +389,7 @@ export const mcpRoutes = new Hono<Env>()
             const mcpUser = mcpUserId(
                 user.id,
                 c.var.auth.apiKey,
-                c.var.auth.agentRun?.agentModelId,
+                c.var.auth.agentRun?.managedAgentId,
             );
             const response = await binding.fetch(
                 requestForMcp(c.req.raw, server, user, mcpUser),

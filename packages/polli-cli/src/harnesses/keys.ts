@@ -90,8 +90,9 @@ export const revokeHarnessKeys = async (
  * Key the harness will call gen with: the one already in its config if still
  * valid, otherwise a child key named after the harness, minted from the polli
  * login (logging in first if needed). A login that can't create keys, like the
- * one gen writes into a sandbox, is the harness's key itself, and so is one
- * with a credit budget, which a key it creates would have to split.
+ * default `polli auth login` one or the one gen writes into a sandbox, is the
+ * harness's key itself, and so is one with a credit budget, which a key it
+ * creates would have to split.
  *
  * `--expires-in`, `--budget` and `--models` always mint a new key with those
  * limits; a login that can't make one is refused rather than handed to the
@@ -134,7 +135,7 @@ export const resolveHarnessKey = async (
     if (!login.permissions.account?.includes("keys")) {
         if (limited) {
             throw new Error(
-                "--expires-in, --budget and --models need a polli login that can create keys. Run `polli auth login`, or drop them.",
+                "--expires-in, --budget and --models need a login that can create keys (account:keys), which `polli auth login` does not grant. Use `polli auth login --with-token` with such a key, or drop them.",
             );
         }
         printInfo(

@@ -1,10 +1,13 @@
+import { matchesSearch } from "@pollinations/ui";
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
+import type { ModelHealth } from "@shared/registry/model-info.ts";
 import { getModelCapabilities, getModelDisplayName } from "./model-info.ts";
+import type { ModelCategory } from "./model-search.ts";
 import type { ModelPrice } from "./types.ts";
 
 export type ModelAccess = "paid" | "quest" | "free";
 export type ModelSource = "official" | "community";
-export type ModelStatus = "all" | "healthy" | "reliable";
+export type ModelStatus = "all" | "reliable" | ModelHealth["status"];
 
 export type ModelQueryFilter =
     | { key: "access"; value: ModelAccess }
@@ -35,7 +38,18 @@ export type ModelQueryDraftFilter = {
 
 const ACCESS_VALUES: readonly ModelAccess[] = ["paid", "quest", "free"];
 const SOURCE_VALUES: readonly ModelSource[] = ["official", "community"];
-const STATUS_VALUES: readonly ModelStatus[] = ["all", "reliable", "healthy"];
+const STATUS_VALUES: readonly ModelStatus[] = [
+    "all",
+    "healthy",
+    "degraded",
+    "down",
+    "unknown",
+];
+export const MODEL_SCOPE_VALUES = {
+    source: SOURCE_VALUES,
+    status: STATUS_VALUES,
+};
+export const NO_DATA_LABEL = "No data";
 export const MODEL_QUERY_FILTER_KEYS = [
     "access",
     "source",
@@ -83,10 +97,9 @@ function parseModelQueryFilter(
         case "source":
             return isModelSource(value) ? { key, value } : undefined;
         case "status":
-            return value === "all" ||
-                value === "healthy" ||
-                value === "reliable"
-                ? { key, value }
+            return value === "reliable" ||
+                STATUS_VALUES.includes(value as ModelStatus)
+                ? { key, value: value as ModelStatus }
                 : undefined;
         case "success": {
             const minimum = Number(value);
@@ -135,6 +148,20 @@ export function getExplicitModelQuerySource(
     query: ParsedModelQuery,
 ): ModelSource | undefined {
     return query.filters.find((filter) => filter.key === "source")?.value;
+}
+
+/** A typed source or status replaces the corresponding dropdown value. */
+export function commitCatalogScope(query: string) {
+    const seen = new Set<string>();
+    return getModelQueryFilterTokens(query, ["source", "status"]).reduceRight(
+        (text, { filter, index }) => {
+            if (seen.has(filter.key))
+                return removeModelQueryFilterToken(text, index);
+            seen.add(filter.key);
+            return text;
+        },
+        query,
+    );
 }
 
 /** Make default catalog filters visible and editable in the search bar. */
@@ -244,11 +271,40 @@ export function getModelQueryDraftSuggestionValue(
     const prefix = visibleSearch
         .slice(0, visibleSearch.length - draftValue.length)
         .trim();
-    return (
-        [prefix, token.slice(token.indexOf(":") + 1)]
-            .filter(Boolean)
-            .join(" ") + trailingSpace
+    const separator = token.indexOf(":");
+    const value = suggestionValue(
+        token.slice(0, separator),
+        token.slice(separator + 1),
+        draftValue,
     );
+    return [prefix, value].filter(Boolean).join(" ") + trailingSpace;
+}
+
+// Keep literal "unknown" completions for people typing the saved-query value.
+function suggestionValue(key: string, value: string, partial: string) {
+    if (
+        key === "status" &&
+        value === "unknown" &&
+        NO_DATA_LABEL.toLowerCase().startsWith(partial.toLowerCase())
+    )
+        return NO_DATA_LABEL;
+    return value;
+}
+
+/** The combobox returns the visible suggestion, including any preceding text. */
+export function updateModelQueryInput(
+    tokens: ModelQueryFilterToken[],
+    draft: ModelQueryDraftFilter | undefined,
+    text: string,
+) {
+    const parts = tokens.map(({ token }) => token);
+    if (!draft) return [...parts, text.trimStart()].filter(Boolean).join(" ");
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    if (draft.key === "status" && words.slice(-2).join(" ") === NO_DATA_LABEL) {
+        words.splice(-2, 2, "unknown");
+    }
+    const value = words.pop() ?? "";
+    return [...parts, ...words, `${draft.key}:${value}`].join(" ");
 }
 
 function getModelAccess(model: ModelPrice): ModelAccess {
@@ -273,7 +329,51 @@ function getModelPublisher(model: ModelPrice): string | null {
     return model.publisher?.trim().toLowerCase().replace(/\s+/g, "-") ?? null;
 }
 
-function getFilterValues(key: string, models: ModelPrice[]): string[] {
+/** Scope dropdowns replace their own token. All other constraints still apply. */
+export function catalogScopeOptions(
+    key: "source" | "status",
+    models: ModelPrice[],
+    query: ParsedModelQuery,
+) {
+    const remaining = {
+        ...query,
+        filters: query.filters.filter((filter) => filter.key !== key),
+    };
+    const matching = models.filter((model) =>
+        matchesModelQuery(model, remaining),
+    );
+    const choices: ModelQueryFilter[] =
+        key === "source"
+            ? SOURCE_VALUES.map((value) => ({ key, value }))
+            : STATUS_VALUES.map((value) => ({ key, value }));
+    return choices.map((choice) => ({
+        value: choice.value,
+        disabled:
+            choice.value !== "all" &&
+            !matching.some((model) => matchesFilter(model, choice)),
+    }));
+}
+
+function getHealthStatus(model: ModelPrice) {
+    return model.health?.success_rate == null ? "unknown" : model.health.status;
+}
+
+function getFilterValues(
+    key: string,
+    models: ModelPrice[],
+    catalogQuery?: ParsedModelQuery,
+): string[] {
+    if (catalogQuery) {
+        if (key === "source" || key === "status") {
+            return catalogScopeOptions(key, models, catalogQuery)
+                .filter((option) => !option.disabled)
+                .map((option) => option.value);
+        }
+        models = models.filter((model) =>
+            matchesModelQuery(model, catalogQuery),
+        );
+        if (key === "access") return models.map(getModelAccess);
+    }
     switch (key) {
         case "access":
             return [...ACCESS_VALUES];
@@ -305,25 +405,28 @@ export function getModelQuerySuggestions(
     query: string,
     models: ModelPrice[],
     supportedKeys: readonly ModelQueryFilterKey[] = MODEL_QUERY_FILTER_KEYS,
+    catalogQuery?: ParsedModelQuery,
 ): string[] {
     const tokenStart = query.lastIndexOf(" ") + 1;
     const prefix = query.slice(0, tokenStart);
     const token = query.slice(tokenStart).toLowerCase();
     const separator = token.indexOf(":");
+    const key = token.slice(0, separator) as ModelQueryFilterKey;
+    const partial = token.slice(separator + 1);
 
     const suggestions =
         separator === -1
             ? supportedKeys
                   .filter((key) => key.startsWith(token))
                   .map((key) => `${key}:`)
-            : supportedKeys.includes(
-                    token.slice(0, separator) as ModelQueryFilterKey,
-                )
-              ? getFilterValues(token.slice(0, separator), models)
+            : supportedKeys.includes(key)
+              ? getFilterValues(key, models, catalogQuery)
                     .filter((value) =>
-                        value.startsWith(token.slice(separator + 1)),
+                        suggestionValue(key, value, partial)
+                            .toLowerCase()
+                            .startsWith(partial),
                     )
-                    .map((value) => `${token.slice(0, separator)}:${value} `)
+                    .map((value) => `${key}:${value} `)
               : [];
 
     return [...new Set(suggestions)]
@@ -340,9 +443,12 @@ function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
             return Boolean(model.community) === (filter.value === "community");
         case "status":
             if (filter.value === "all") return true;
-            if (filter.value === "reliable" && model.community)
-                return model.health?.listed !== false;
-            return model.health?.status === "healthy";
+            // Preserve the listing rule in existing status:reliable links.
+            if (filter.value === "reliable")
+                return model.community
+                    ? model.health?.listed !== false
+                    : model.health?.status === "healthy";
+            return getHealthStatus(model) === filter.value;
         case "success": {
             // Match the API: the cutoff applies to community models and
             // agents; official models stay visible.
@@ -374,7 +480,7 @@ function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
     }
 }
 
-function getSearchableText(model: ModelPrice): string {
+function getSearchableFields(model: ModelPrice) {
     return [
         model.name,
         ...(model.aliases ?? []),
@@ -385,10 +491,7 @@ function getSearchableText(model: ModelPrice): string {
         ...(model.inputModalities ?? []),
         ...(model.outputModalities ?? []),
         ...getSearchableCapabilities(model),
-    ]
-        .filter((value): value is string => Boolean(value))
-        .join(" ")
-        .toLowerCase();
+    ];
 }
 
 /** Match only when every free-text term and every filter applies. */
@@ -399,8 +502,53 @@ export function matchesModelQuery(
     if (!query.filters.every((filter) => matchesFilter(model, filter))) {
         return false;
     }
-    if (query.terms.length === 0) return true;
+    return matchesSearch(query.terms.join(" "), getSearchableFields(model));
+}
 
-    const searchableText = getSearchableText(model);
-    return query.terms.every((term) => searchableText.includes(term));
+/** For an empty tab, prefer keeping the source, then keeping the category. */
+export function suggestModelSearch(
+    models: ModelPrice[],
+    query: string,
+    category: ModelCategory,
+) {
+    const [sourceToken, extraSource] = getModelQueryFilterTokens(query, [
+        "source",
+    ]);
+    if (extraSource) return;
+    const source = sourceToken?.filter.value;
+    const remaining = parseModelQuery(
+        sourceToken
+            ? removeModelQueryFilterToken(query, sourceToken.index)
+            : query,
+        MODEL_PAGE_QUERY_FILTER_KEYS,
+    );
+    let sameSource = 0;
+    let otherSource = 0;
+    let sameCategory = 0;
+    for (const model of models) {
+        if (model.agent || !matchesModelQuery(model, remaining)) continue;
+        if (!source || Boolean(model.community) === (source === "community")) {
+            sameSource++;
+        } else {
+            otherSource++;
+            if (model.type === category) sameCategory++;
+        }
+    }
+
+    if (sameSource && category !== "all")
+        return { count: sameSource, category: "all" as const, q: query };
+    if (!otherSource || !sourceToken) return;
+
+    const target = source === "official" ? "community" : "official";
+    const q = replaceModelQueryFilterToken(
+        query,
+        sourceToken.index,
+        `source:${target}`,
+    );
+    return {
+        count: sameCategory || otherSource,
+        category: sameCategory ? category : ("all" as const),
+        source: target,
+        q,
+    };
 }

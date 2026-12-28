@@ -39,6 +39,7 @@ interface CreateKeyResponse {
     expiresAt: string | null;
     permissions: { models?: string[]; account?: string[] } | null;
     pollenBudget: number | null;
+    questPollenOnly: boolean;
     metadata?: Record<string, unknown> | null;
 }
 
@@ -53,10 +54,10 @@ interface SingleKeyInfo {
 }
 
 const MODELS_HELP =
-    "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
+    "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision, safety) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
 
 const QUEST_ONLY_HELP =
-    "Never spend the paid balance; requests stop when the Quest balance runs out";
+    "This key only spends Quest credit. Paid-only models are unavailable. This key skips paid-only backups when the shared daily Quest budget cannot cover them. Realtime backups always charge your paid balance, so this key skips them too.";
 
 /** Key limits shared by `keys create`, `keys update` and `harness <id> on`. */
 export const addKeyLimitOptions = (command: Command) =>
@@ -189,11 +190,12 @@ const info = new Command("info")
                 expires: keyInfo.expiresAt ?? "never",
                 budget: keyInfo.pollenBudget ?? "unlimited",
                 quest_pollen_only: keyInfo.questPollenOnly ?? false,
-                model_restrictions:
-                    keyInfo.permissions?.models?.join(", ") ??
-                    "none (all models)",
+                // An empty model list blocks generation (as in `keys list`).
+                model_restrictions: !keyInfo.permissions?.models
+                    ? "none (all models)"
+                    : keyInfo.permissions.models.join(", ") || "no models",
                 account_permissions:
-                    keyInfo.permissions?.account?.join(", ") ?? "none",
+                    keyInfo.permissions?.account?.join(", ") || "none",
             });
         } catch (err) {
             fail("Failed to fetch key info", err);
@@ -259,6 +261,7 @@ Examples:
 
             if (getOutputMode() === "human") {
                 printSuccess(`Key created: ${created.name}`);
+                if (created.questPollenOnly) printInfo(QUEST_ONLY_HELP);
                 printInfo("Save this key — it won't be shown again:\n");
                 process.stdout.write(`  ${created.key}\n\n`);
             }
@@ -368,6 +371,7 @@ Examples:
             });
 
             printSuccess(`Key ${id} updated.`);
+            if (opts.questPollenOnly) printInfo(QUEST_ONLY_HELP);
             printResult({
                 id: updated.id,
                 name: updated.name,

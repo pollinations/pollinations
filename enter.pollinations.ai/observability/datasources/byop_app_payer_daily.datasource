@@ -8,7 +8,6 @@ DESCRIPTION >
     lookup; generation_event_v2 sorts by start_time, which makes the equivalent
     raw-table scan read the whole history per request.
 
-TOKEN "tinybird_read" READ
 
 SCHEMA >
     `day` Date,

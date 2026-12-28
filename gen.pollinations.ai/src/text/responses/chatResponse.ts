@@ -19,6 +19,11 @@ import {
 } from "../agents/mcp.ts";
 import { textProviderRejection } from "../errors.js";
 import type { ChatCompletion, ChatMessage, ServiceError } from "../types.js";
+import { createResponsesStreamUsageValidator } from "./stream.js";
+import {
+    RESPONSE_TERMINAL_EVENT_TYPES,
+    responsesErrorEnvelope,
+} from "./tracking.js";
 
 type JsonObject = Record<string, unknown>;
 type TextDeltaKind = "content" | "refusal" | "reasoning_content";
@@ -73,6 +78,9 @@ function chatUsage(usage: ResponseUsage): JsonObject {
                 .invocation,
     );
     return {
+        ...(isObject(usage.cost) && typeof usage.cost.total_cost === "number"
+            ? { cost: usage.cost.total_cost }
+            : {}),
         prompt_tokens: usage.input_tokens,
         completion_tokens: usage.output_tokens,
         total_tokens: usage.total_tokens,
@@ -257,9 +265,13 @@ export function responsesToChatCompletion(
             serviceError(
                 data.error?.message ?? "Responses provider failed the request",
                 requestUrl,
-                data.error ?? data,
+                data.error
+                    ? { error: data.error, error_type: data.error_type }
+                    : data,
             ),
-            textProviderRejection(data.error),
+            // Error bodies can be returned to callers. Keep accounting private.
+            { unbilledUsage: data.usage },
+            textProviderRejection(data),
         );
     }
     if (
@@ -280,7 +292,14 @@ export function responsesToChatCompletion(
         );
     }
 
-    const message = responseMessage(data.output, requestUrl);
+    let message: ChatMessage;
+    try {
+        message = responseMessage(data.output, requestUrl);
+    } catch (error) {
+        if (error instanceof Error)
+            Object.assign(error, { unbilledUsage: usage.data });
+        throw error;
+    }
     return withUpstreamRequestUrl(
         {
             id: data.id ?? `chatcmpl-${crypto.randomUUID()}`,
@@ -333,6 +352,10 @@ export function responsesToChatStream(
     let model = requestedModel;
     let roleSent = false;
     let terminal = false;
+    let processingItem = false;
+    let rejectedItem: string | undefined;
+    // A terminal answer may still fail validation while converting its tools.
+    let terminalUsage: ResponseUsage | null | undefined;
     const functionCalls = new Map<string, ResponseFunctionCall>();
     const functionResultsSent = new Set<string>();
     const mcpCallsSent = new Set<string>();
@@ -364,11 +387,19 @@ export function responsesToChatStream(
         message: string,
         code = "upstream_error",
         status?: number,
+        reportedUsage: unknown = terminalUsage,
     ) => {
         if (terminal) return;
+        // An output item can fail before the provider reports its usage.
+        if (processingItem) {
+            rejectedItem = message;
+            return;
+        }
+        const usage = ResponseUsageSchema.safeParse(reportedUsage);
         controller.enqueue(
             dataEvent({
                 error: { message, type: "upstream_error", code, status },
+                ...(usage.success && { unbilledUsage: chatUsage(usage.data) }),
             }),
         );
         terminal = true;
@@ -401,7 +432,7 @@ export function responsesToChatStream(
         item: ResponseItem,
     ) => {
         const call = ResponseFunctionCallSchema.safeParse(item);
-        if (!call.success) {
+        if (!call.success || functionCalls.has(call.data.call_id)) {
             fail(
                 controller,
                 "Responses provider returned a malformed function call",
@@ -494,6 +525,21 @@ export function responsesToChatStream(
                             ? payload.type
                             : event.event;
 
+                    if (rejectedItem) {
+                        if (
+                            type === "error" ||
+                            (type && RESPONSE_TERMINAL_EVENT_TYPES.has(type))
+                        ) {
+                            fail(
+                                controller,
+                                rejectedItem,
+                                "upstream_error",
+                                undefined,
+                                responsesErrorEnvelope(payload).usage,
+                            );
+                        }
+                        return;
+                    }
                     if (type === "response.created") {
                         const response = (payload.response ??
                             {}) as ResponsesData;
@@ -572,6 +618,7 @@ export function responsesToChatStream(
                         return;
                     }
                     if (type === "response.output_item.done") {
+                        processingItem = true;
                         const item = (payload.item ?? {}) as ResponseItem;
                         if (item.type === "mcp_call") {
                             emitMcpCall(controller, item);
@@ -600,6 +647,7 @@ export function responsesToChatStream(
                                 }
                             }
                         }
+                        processingItem = false;
                         return;
                     }
                     if (type === "response.failed" || type === "error") {
@@ -618,6 +666,7 @@ export function responsesToChatStream(
                             typeof payload.status === "number"
                                 ? payload.status
                                 : undefined,
+                            responsesErrorEnvelope(payload).usage,
                         );
                         return;
                     }
@@ -644,6 +693,7 @@ export function responsesToChatStream(
                         );
                         return;
                     }
+                    terminalUsage = usage.data;
                     id = response.id ?? id;
                     created = response.created_at ?? created;
                     model = response.model ?? model;
@@ -778,12 +828,60 @@ export function responsesToChatStream(
                     if (!terminal) {
                         fail(
                             controller,
-                            "Responses provider ended unexpectedly before completion",
+                            rejectedItem ??
+                                "Responses provider ended unexpectedly before completion",
                         );
                     }
                 },
             }),
         );
+}
+
+/**
+ * Close instead of erroring when the provider resets after its terminal
+ * event: an error would discard converted events not yet read, [DONE] among
+ * them. Bytes pass through unchanged; the converter still judges every event
+ * and reports its own errors.
+ */
+function endAfterTerminal(
+    source: ReadableStream<Uint8Array<ArrayBuffer>>,
+): ReadableStream<Uint8Array<ArrayBuffer>> {
+    const validator = createResponsesStreamUsageValidator();
+    const reader = source.getReader();
+    const observe = (chunk: Uint8Array) => {
+        try {
+            validator.feed(chunk);
+        } catch {}
+    };
+    let endsWithCR = false;
+    return new ReadableStream({
+        async pull(controller) {
+            try {
+                const { done, value } = await reader.read();
+                if (!done) {
+                    observe(value);
+                    endsWithCR = value.at(-1) === 13;
+                    controller.enqueue(value);
+                    return;
+                }
+                reader.releaseLock();
+                controller.close();
+            } catch (error) {
+                reader.releaseLock();
+                // The input has ended, so a final CR is a whole line end.
+                if (endsWithCR) observe(new Uint8Array([10]));
+                if (!validator.ended && !validator.suppressOutput) throw error;
+                controller.close();
+            }
+        },
+        async cancel(reason) {
+            try {
+                await reader.cancel(reason);
+            } finally {
+                reader.releaseLock();
+            }
+        },
+    });
 }
 
 export function streamingChatCompletion(
@@ -798,7 +896,10 @@ export function streamingChatCompletion(
             created: Math.floor(Date.now() / 1000),
             model,
             stream: true,
-            responseStream: responsesToChatStream(source, model),
+            responseStream: responsesToChatStream(
+                endAfterTerminal(source),
+                model,
+            ),
             choices: [{ index: 0, delta: {}, finish_reason: null }],
         },
         requestUrl,

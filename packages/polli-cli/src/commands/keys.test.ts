@@ -33,7 +33,9 @@ function prepare(permissions: unknown) {
     const stdout = vi
         .spyOn(process.stdout, "write")
         .mockImplementation(() => true);
-    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const stderr = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
     const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
         Response.json({
             id: "test-id",
@@ -47,8 +49,42 @@ function prepare(permissions: unknown) {
         }),
     );
     vi.stubGlobal("fetch", fetch);
-    return { fetch, stdout };
+    return { fetch, stdout, stderr };
 }
+
+describe("Quest balance only notice", () => {
+    it.each([
+        ["create", "--name", "test", "--quest-pollen-only"],
+        ["create", "--name", "inherited"],
+        ["update", "key-1", "--quest-pollen-only"],
+    ])("explains skipped backups on %s %s %s", async (...args) => {
+        const { fetch, stderr } = prepare(null);
+        fetch.mockResolvedValue(
+            Response.json({ id: "key-1", questPollenOnly: true }),
+        );
+        await keysCommand.parseAsync(args, { from: "user" });
+        expect(stderr).toHaveBeenCalledWith(
+            expect.stringContaining(
+                "skips paid-only backups when the shared daily Quest budget cannot cover them. Realtime backups always charge your paid balance",
+            ),
+        );
+    });
+
+    it("keeps the notice out of JSON mode", async () => {
+        const { stdout, stderr } = prepare(null);
+        setOutputMode("json");
+        await keysCommand.parseAsync(
+            ["update", "key-1", "--quest-pollen-only"],
+            { from: "user" },
+        );
+        expect(stderr).not.toHaveBeenCalled();
+        expect(
+            JSON.parse(
+                stdout.mock.calls.map(([chunk]) => String(chunk)).join(""),
+            ),
+        ).toMatchObject({ id: "test-id" });
+    });
+});
 
 describe("keys create permissions output", () => {
     it.each(cases)(
@@ -119,7 +155,7 @@ describe("keys list permissions output", () => {
         expect(output).not.toContain("[object Object]");
     });
 
-    it("says which consent box to tick when the login lacks account:keys", async () => {
+    it("explains how to get account:keys when the login lacks it", async () => {
         const { fetch } = prepare(null);
         let stderr = "";
         vi.spyOn(process.stderr, "write").mockImplementation((value) => {
@@ -146,7 +182,7 @@ describe("keys list permissions output", () => {
         ).rejects.toMatchObject({ code: 1 });
 
         expect(stderr).toContain(
-            'Run `polli auth login` again and tick "Manage keys, agents and models".',
+            "Use a key with account:keys, for example via `polli auth login --with-token`, or manage keys in the dashboard.",
         );
         expect(stderr).not.toContain("403");
     });
@@ -164,6 +200,30 @@ describe("keys list permissions output", () => {
         expect(
             stdout.mock.calls.map(([chunk]) => String(chunk)).join(""),
         ).toContain(id);
+    });
+});
+
+describe("keys info permissions", () => {
+    it("names empty permission lists instead of printing blanks", async () => {
+        setKeyOverride("sk_test");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () =>
+                Response.json({
+                    valid: true,
+                    type: "secret",
+                    permissions: { models: [], account: [] },
+                }),
+            ),
+        );
+        setOutputMode("json");
+        await keysCommand.parseAsync(["info"], { from: "user" });
+        const out = JSON.parse(String(stdout.mock.calls.at(-1)?.[0]));
+        expect(out.model_restrictions).toBe("no models");
+        expect(out.account_permissions).toBe("none");
     });
 });
 

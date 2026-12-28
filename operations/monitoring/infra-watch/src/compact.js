@@ -181,7 +181,8 @@ export function compactCard(key, incident, options) {
         if (impact.length) details.push(impact.join(" · "));
         if (timeline.length)
             details.push("", "**5-minute history**", modelHistory(incident));
-        else details.push("Waiting for the first sample");
+        else if (!incident.retired)
+            details.push("Waiting for the first sample");
     } else if (kind === "D1_PRESSURE" || kind === "EARLY_ERRORS") {
         const burst = kind === "EARLY_ERRORS" ? info : info.burst;
         const database =
@@ -235,9 +236,11 @@ export function compactCard(key, incident, options) {
                 `Mean latency ≥${D1_SLOW_MS} ms for consecutive minutes`,
             );
     } else if (kind === "MEMORY_EXCEEDED") {
-        const worker = MEMORY_WORKERS[data.worker].replace(/^./, (c) =>
-            c.toUpperCase(),
-        );
+        const worker = (
+            data.script
+                ? `${MEMORY_WORKERS[data.script]} Durable Object`
+                : MEMORY_WORKERS[data.worker]
+        ).replace(/^./, (c) => c.toUpperCase());
         title = `${worker} · Memory limit exceeded`;
         details.push(
             `**${closed ? "Peak · " : ""}${count(data.kills, "invocation")} killed in 30 min**`,
@@ -246,6 +249,7 @@ export function compactCard(key, incident, options) {
             `${inline("1102")} Worker exceeded resource limits`,
             `128 MB limit · Last failure ${time(info.lastAt)}`,
         );
+        if (data.script) details.push(`Namespace · ${inline(data.worker)}`);
         const versions = data.versions.slice(0, 3);
         if (versions.length)
             details.push(`Version · ${versions.map(inline).join(" · ")}`);
@@ -259,7 +263,12 @@ export function compactCard(key, incident, options) {
         }
     } else if (kind === "LOCKOUT") {
         title = "Paid requests · Concurrency limit";
-        const { accounts } = data;
+        // The most refused first, steady while the D1 checks take turns.
+        const accounts = data.accounts.toSorted(
+            (a, b) =>
+                (b.refusals ?? -1) - (a.refusals ?? -1) ||
+                a.user_id.localeCompare(b.user_id),
+        );
         // Only the ten most refused accounts are returned. Others can still
         // have old holds. Keep the known counts and mark partial totals.
         const measured = accounts.filter((a) => a.refusals != null);
@@ -309,14 +318,16 @@ export function compactCard(key, incident, options) {
         );
     } else return renderCard(key, incident, options);
     const label = closed
-        ? "Recovered"
+        ? (incident.retired ?? "Recovered")
         : modelStatus === "⚪"
           ? "Awaiting data"
           : severe
             ? "Failing"
             : "Degraded";
     const color = closed
-        ? 0x639922
+        ? incident.retired
+            ? NEUTRAL
+            : 0x639922
         : severe
           ? COLOR.EARLY_ERRORS
           : modelStatus === "⚪"

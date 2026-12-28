@@ -20,6 +20,7 @@ import {
     ImageIcon,
     InlineLink,
     LinkIcon,
+    NoMatches,
     SearchIcon,
     Section,
     Surface,
@@ -194,7 +195,7 @@ function describeFile(item: MediaLibraryItem) {
     };
 }
 
-function MediaResults() {
+export function MediaResults() {
     const [source, setSource] = useState<Source>("generated");
     const [type, setType] = useState<TypeFilter>("");
     const [search, setSearch] = useState("");
@@ -217,6 +218,7 @@ function MediaResults() {
                             key={value}
                             active={source === value}
                             onClick={() => {
+                                if (value === source) return;
                                 setSource(value);
                                 setSearch("");
                                 setQuery("");
@@ -229,8 +231,9 @@ function MediaResults() {
                     ))}
                 </div>
                 {/* Type sits in the search box, like Status on Models. */}
-                <div className="catalog-search w-full">
+                <div className="w-full">
                     <EditableCombobox
+                        search
                         value={search}
                         options={[]}
                         onChange={setSearch}
@@ -251,7 +254,6 @@ function MediaResults() {
                                         <EditableComboboxToken
                                             label="Type"
                                             value={typeLabel}
-                                            className="catalog-filter-trigger"
                                             aria-label={`Change Type filter: ${typeLabel}`}
                                         />
                                     )}
@@ -296,6 +298,11 @@ function MediaResults() {
                 source={source}
                 type={type}
                 query={query}
+                onClear={() => {
+                    setSearch("");
+                    setQuery("");
+                    setType("");
+                }}
             />
         </>
     );
@@ -305,10 +312,12 @@ function MediaList({
     source,
     type,
     query,
+    onClear,
 }: {
     source: Source;
     type: TypeFilter;
     query: string;
+    onClear: () => void;
 }) {
     const columns = columnsFor(source);
     const [catalog, setCatalog] = useState<MediaLibraryPage | null>(null);
@@ -532,11 +541,16 @@ function MediaList({
                                             {loadError}
                                         </LoadError>
                                     ) : needPage ? (
-                                        <CardLoading />
+                                        <CardLoading className="h-120" />
                                     ) : paused ? (
                                         "No matches in the files searched so far."
                                     ) : query || type ? (
-                                        "No files match your filters."
+                                        <NoMatches
+                                            things="files"
+                                            query={query}
+                                            clearLabel="Clear search and filters"
+                                            onClear={onClear}
+                                        />
                                     ) : source === "uploaded" ? (
                                         "No uploads yet."
                                     ) : (
@@ -580,8 +594,7 @@ function MediaList({
                                   ? "Deleting…"
                                   : "Delete upload",
                           })}
-                    confirmDisabled={deleting}
-                    cancelDisabled={deleting}
+                    loading={deleting}
                     onCancel={() => setDeleteTarget(null)}
                     onConfirm={confirmDelete}
                 >
@@ -600,7 +613,6 @@ function MediaList({
             {(rows.length > 0 || paused) && showMore && !failure && (
                 <div data-theme="neutral" className="flex justify-center">
                     <Button
-                        disabled={needPage}
                         loading={needPage}
                         onClick={() => {
                             setFetched(0);
@@ -644,6 +656,8 @@ function MediaRow({
             : canExtend
               ? "Extend available now."
               : `Extend available in ${wait} ${wait === 1 ? "day" : "days"}.`;
+    // Row actions repeat on every row, so name the file in each label.
+    const fileLabel = item.name ?? `${file.format} file`;
     const downloadUrl = new URL(item.url);
     downloadUrl.searchParams.set("download", "1");
     return (
@@ -739,7 +753,7 @@ function MediaRow({
                     <span className="inline-flex shrink-0">
                         <CopyButton
                             value={item.id}
-                            aria-label="Copy ID"
+                            aria-label={`Copy ID for ${fileLabel}`}
                             tooltip="Copy ID"
                             variant="button"
                             intent="neutral"
@@ -758,7 +772,7 @@ function MediaRow({
                         </CopyButton>
                         <CopyButton
                             value={item.url}
-                            aria-label="Copy link"
+                            aria-label={`Copy link for ${fileLabel}`}
                             tooltip="Copy link"
                             variant="button"
                             intent="neutral"
@@ -783,7 +797,7 @@ function MediaRow({
                             <Button
                                 as="a"
                                 href={downloadUrl.href}
-                                aria-label="Download file"
+                                aria-label={`Download ${fileLabel}`}
                                 intent="neutral"
                                 size="sm"
                                 className="h-7 w-8 rounded-none border-l-theme-text-muted/25 p-0"
@@ -804,7 +818,7 @@ function MediaRow({
                                 href={item.url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                aria-label="Open in new tab"
+                                aria-label={`Open ${fileLabel} in new tab`}
                                 intent="neutral"
                                 size="sm"
                                 className="h-7 w-8 rounded-l-none border-l-theme-text-muted/25 p-0"
@@ -819,6 +833,7 @@ function MediaRow({
                     {item.canDelete ? (
                         <IconButton
                             title="Delete upload"
+                            aria-label={`Delete upload ${fileLabel}`}
                             variant="ghost"
                             onClick={() => onDelete(item)}
                         >
@@ -828,6 +843,7 @@ function MediaRow({
                         item.source === "generated" && (
                             <IconButton
                                 title="Remove from library"
+                                aria-label={`Remove ${fileLabel} from library`}
                                 variant="ghost"
                                 onClick={() => onDelete(item)}
                             >

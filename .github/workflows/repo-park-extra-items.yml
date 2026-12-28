@@ -1,0 +1,48 @@
+name: Repo / Park extra items
+
+# Reviews one open issue or PR per person at a time: the active one has the
+# REVIEW label and newer ones wait unlabelled. A daily run checks every open
+# item, labels the next one once the active one is merged or closed, and closes
+# items that have waited 30 days.
+on:
+  issues:
+    types: [opened, reopened]
+  pull_request_target:
+    types: [opened, reopened]
+  schedule:
+    - cron: "0 5 * * *"
+  # Preview or settle one person's queue, or everyone's without an author.
+  workflow_dispatch:
+    inputs:
+      author:
+        description: "GitHub login (empty: everyone with an open item)"
+        required: false
+      dry_run:
+        description: "Log the plan without labelling"
+        type: boolean
+        default: true
+
+# Runs take turns, so two quick openings can't both count as active.
+concurrency:
+  group: park-extra-items
+  queue: max
+
+jobs:
+  park:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+      contents: read
+    steps:
+      # Base-branch code only; pull_request_target never checks out the PR head.
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Park or move up
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          AUTHOR: ${{ inputs.author }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node .github/scripts/park-extra-items.mjs

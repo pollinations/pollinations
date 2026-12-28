@@ -24,6 +24,8 @@ export interface MediaModel {
         unit: string;
     }[];
     flat_rate?: boolean;
+    // Prompt checks the model runs on every request, billed by prompt length.
+    required_safety?: string[];
     default_duration?: number;
     // Video and audio: the duration values the model accepts, which the API
     // rejects anything outside of.
@@ -40,6 +42,8 @@ export interface MediaRequest {
     resolution?: string;
     duration?: number;
     audio?: boolean;
+    /** `--safe`: the caller turns on prompt checks. */
+    safe?: boolean;
 }
 
 export interface EstimateLine {
@@ -118,6 +122,9 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
         });
     }
 
+    if (model.required_safety?.length || req.safe)
+        unpriced.push("safety checks");
+
     const total =
         unpriced.length || !lines.length
             ? null
@@ -192,9 +199,7 @@ export async function printEstimate(modelName: string, req: MediaRequest) {
 
     const notes = ["The final charge uses the usage the provider reports."];
     if (unpriced.length)
-        notes.unshift(
-            `Billed by usage known only after generation (${unpriced.join(", ")}).`,
-        );
+        notes.unshift(`Not included in the estimate (${unpriced.join(", ")}).`);
     if (!lines.length && !unpriced.length)
         notes.unshift("This model lists no price.");
     const others = model?.pricing_variants?.filter((v) => v !== variant) ?? [];

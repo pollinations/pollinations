@@ -118,3 +118,80 @@ test("generateVideo forwards separate reference media lists", async (t) => {
         assert.equal(requestUrl.searchParams.has(key), false);
     }
 });
+
+test("generateVideo forwards task_type", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    let requestUrl;
+    globalThis.fetch = async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/video/models")
+            return Response.json([{ name: "veo" }]);
+        requestUrl = url;
+        return Response.json({ id: "job_1" }, { status: 202 });
+    };
+    const [, , , run] = imageTools.find(([name]) => name === "generateVideo");
+    await run(
+        videoSchema.parse({
+            prompt: "keep going",
+            async: true,
+            reference_videos: ["https://example.com/clip.mp4"],
+            task_type: "extend",
+        }),
+        { http: { authInfo: { token: "sk_test" } } },
+    );
+    assert.equal(requestUrl.searchParams.get("task_type"), "extend");
+    assert.equal(
+        videoSchema.safeParse({ prompt: "x", task_type: "remix" }).success,
+        false,
+    );
+});
+
+test("generateVideo accepts Gen width and height and forwards them", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    let requestUrl;
+    globalThis.fetch = async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/video/models")
+            return Response.json([{ name: "veo" }]);
+        requestUrl = url;
+        return Response.json({ id: "job_1" }, { status: 202 });
+    };
+
+    const omitted = videoSchema.safeParse({ prompt: "a bee" });
+    assert.equal(omitted.success, true);
+    assert.equal(omitted.data.width, undefined);
+    assert.equal(omitted.data.height, undefined);
+
+    const parsed = videoSchema.parse({
+        prompt: "a bee",
+        width: 1280,
+        height: 720,
+        async: true,
+    });
+    assert.equal(parsed.width, 1280);
+    assert.equal(parsed.height, 720);
+
+    for (const bad of [0, -1, 1.5, "1280", null, true]) {
+        assert.equal(
+            videoSchema.safeParse({ prompt: "a bee", width: bad }).success,
+            false,
+            `expected reject width ${String(bad)}`,
+        );
+        assert.equal(
+            videoSchema.safeParse({ prompt: "a bee", height: bad }).success,
+            false,
+            `expected reject height ${String(bad)}`,
+        );
+    }
+
+    const [, , , run] = imageTools.find(([name]) => name === "generateVideo");
+    await run(parsed, { http: { authInfo: { token: "sk_test" } } });
+    assert.equal(requestUrl.searchParams.get("width"), "1280");
+    assert.equal(requestUrl.searchParams.get("height"), "720");
+});

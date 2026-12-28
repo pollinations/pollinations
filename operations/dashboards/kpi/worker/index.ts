@@ -1,7 +1,17 @@
+import { DurableObject } from "cloudflare:workers";
 import { createPollinationsAuth } from "@pollinations/auth/server";
 import { Hono } from "hono";
 import type { Env } from "./env.ts";
 import { kpiRoutes } from "./kpi.ts";
+import { createTinybirdQueue } from "./tinybird-queue.ts";
+
+export class KpiTinybirdQueue extends DurableObject<Env["Bindings"]> {
+    private readonly queue = createTinybirdQueue(this.env);
+
+    async query(path: string) {
+        return this.queue.query(path);
+    }
+}
 
 const app = new Hono<Env>()
     .use("*", async (c, next) => {

@@ -3,6 +3,7 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { disconnectedAt } from "@shared/caller-disconnect.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
 import { afterEach, expect, vi } from "vitest";
 import worker from "../src/index.ts";
@@ -95,19 +96,16 @@ test.each(["fallback", "missing-usage", "disconnect", "spoken"])(
             },
         );
         const ctx = createExecutionContext();
-        const response = await worker.fetch(
-            new Request(
-                `https://gen.pollinations.ai/v1/realtime?model=${model}`,
-                {
-                    headers: {
-                        Authorization: `Bearer ${key}`,
-                        Upgrade: "websocket",
-                    },
+        const request = new Request(
+            `https://gen.pollinations.ai/v1/realtime?model=${model}`,
+            {
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    Upgrade: "websocket",
                 },
-            ),
-            env,
-            ctx,
+            },
         );
+        const response = await worker.fetch(request, env, ctx);
         expect(response.status).toBe(101);
         const client = response.webSocket;
         if (!client) throw new Error("Missing downstream socket");
@@ -153,6 +151,8 @@ test.each(["fallback", "missing-usage", "disconnect", "spoken"])(
         client.send(JSON.stringify({ type: "response.create" }));
         await closed;
         await waitOnExecutionContext(ctx);
+        // The missing-usage error closes the session from the server side.
+        expect(disconnectedAt(request.signal)).toBeTypeOf("number");
         expect(received).toContain("response.output_audio.delta");
         if (scenario !== "missing-usage") {
             const fallback = scenario === "fallback";

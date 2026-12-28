@@ -20,6 +20,10 @@ export type ModelHealth = {
 // Diagnostic colors are independent of the >80% community discovery cutoff.
 const DEGRADED_5XX_PERCENT = 5;
 const DOWN_5XX_PERCENT = 20;
+// Below this a status is noise, so it stays "unknown" ("No data"). At 10, one
+// failure can never read as down. Same cutoff as the Model Monitor's "Low
+// sample" chip.
+const MIN_STATUS_REQUESTS = 10;
 
 export const MIN_RELIABILITY_REQUESTS = 5;
 export const LISTING_PERCENT = 80;
@@ -67,10 +71,12 @@ export function modelHealthFromRow(
     }
     const percent5xx = (errors5xx / requests) * 100;
     const status =
-        percent5xx >= DOWN_5XX_PERCENT
-            ? "down"
-            : percent5xx >= DEGRADED_5XX_PERCENT
-              ? "degraded"
-              : "healthy";
+        requests < MIN_STATUS_REQUESTS
+            ? "unknown"
+            : percent5xx >= DOWN_5XX_PERCENT
+              ? "down"
+              : percent5xx >= DEGRADED_5XX_PERCENT
+                ? "degraded"
+                : "healthy";
     return { status, requests, successRate: (success / requests) * 100 };
 }

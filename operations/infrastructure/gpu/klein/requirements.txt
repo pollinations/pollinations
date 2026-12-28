@@ -1,11 +1,10 @@
-torch>=2.5.0
-git+https://github.com/huggingface/diffusers.git@01969142b55379991fee07608c9e7e8f80afced0
-# Vast uses PyTorch 2.5.1. Transformers 5.20+ requires PyTorch 2.6.
-transformers>=5.13.0,<5.20
+torch==2.14.1
+diffusers==0.43.0
+transformers>=5.15.0
 huggingface-hub>=1.32.0
-accelerate>=0.33.0
+accelerate>=1.15.0
 safetensors>=0.4.4
-sentencepiece>=0.2.0
+sentencepiece>=0.2.3
 invisible_watermark==0.2.0
 numpy<2
 Pillow

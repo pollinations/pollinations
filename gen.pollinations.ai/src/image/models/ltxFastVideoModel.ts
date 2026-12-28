@@ -1,6 +1,7 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES, LTX_ASPECT_RATIOS } from "@shared/registry/image.ts";
 import { runFalJobResponse } from "../../model3d/models/falClient.ts";
+import { toUpstreamError } from "../../model3d/modelUtils.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
@@ -74,7 +75,9 @@ export async function callLtxFastVideo(
                 },
             },
             apiKey,
-        );
+        ).catch((error) => {
+            throw toUpstreamError(error, "LTX Fast generation failed");
+        });
         const units = falBillableUnits(response);
         const result = (await response.json()) as { video?: { url?: string } };
         const definition = IMAGE_SERVICES[FAL];

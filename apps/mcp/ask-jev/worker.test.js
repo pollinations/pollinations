@@ -194,13 +194,13 @@ test("forwards a chosen decision model", async (t) => {
     const result = await client.callTool({
         name: "jev_decide",
         arguments: {
-            model: "vllm-sr/d3",
+            model: "respan/span-01-lite",
             state: "Please fix this before noon.",
             questions: { is_urgent: QUESTIONS.is_urgent },
         },
     });
     assert.notEqual(result.isError, true);
-    assert.equal(model, "vllm-sr/d3");
+    assert.equal(model, "respan/span-01-lite");
 });
 
 test("preserves optional noul criteria in the decision request", async (t) => {

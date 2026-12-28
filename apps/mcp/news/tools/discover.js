@@ -37,13 +37,30 @@ function attributes(tag) {
     return found;
 }
 
+// Quoted attribute values may contain ">", so find the end of a tag only
+// outside quotes. Returns the index after ">", or -1 when the tag never closes.
+function tagEnd(html, start) {
+    let quote = "";
+    for (let index = start; index < html.length; index++) {
+        const char = html[index];
+        if (quote) {
+            if (char === quote) quote = "";
+        } else if (char === '"' || char === "'") quote = char;
+        else if (char === ">") return index + 1;
+    }
+    return -1;
+}
+
 function declaredFeeds(html, base) {
     const feeds = [];
     // An unclosed "<link" runs to the end of the page and ends the scan, so a
     // page of unclosed markers is read once instead of once per marker.
-    for (const match of html.matchAll(/<link\b[^>]*(>|$)/gi)) {
-        if (!match[1]) break;
-        const found = attributes(match[0]);
+    const opening = /<link\b/gi;
+    for (let match = opening.exec(html); match; match = opening.exec(html)) {
+        const end = tagEnd(html, opening.lastIndex);
+        if (end < 0) break;
+        opening.lastIndex = end;
+        const found = attributes(html.slice(match.index, end));
         const rel = (found.rel ?? "").toLowerCase().split(/\s+/);
         // A media type can carry parameters; only the type itself decides.
         const type = (found.type ?? "").toLowerCase().split(";")[0].trim();
@@ -183,8 +200,8 @@ export const discoverTools = [
 // linear.
 function documentBase(html, fallback) {
     const start = html.search(/<base\b/i);
-    const end = start < 0 ? -1 : html.indexOf(">", start);
-    const href = end < 0 ? null : attributes(html.slice(start, end + 1)).href;
+    const end = start < 0 ? -1 : tagEnd(html, start + 5);
+    const href = end < 0 ? null : attributes(html.slice(start, end)).href;
     if (!href) return fallback;
     try {
         const url = new URL(href.replaceAll("&amp;", "&"), fallback);

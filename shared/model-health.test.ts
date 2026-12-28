@@ -79,15 +79,39 @@ describe("modelHealthLookup", () => {
                 model: "community/Saauf/test",
                 event_type: "generate.text",
                 is_rollup: 1,
-                status_2xx: 4,
-                errors_5xx: 1,
+                status_2xx: 8,
+                errors_5xx: 2,
             },
         ]);
 
         const health = lookup("community/Saauf/test", "text");
-        expect(health.requests).toBe(5);
+        expect(health.requests).toBe(10);
         expect(health.successRate).toBe(80);
-        expect(health.status).toBe("down"); // 1/5 = 20% errors >= DOWN_5XX_PERCENT
+        expect(health.status).toBe("down"); // 2/10 = 20% errors >= DOWN_5XX_PERCENT
+    });
+
+    it("keeps the status unknown below 10 requests", () => {
+        const health = (status_2xx: number, errors_5xx: number) =>
+            modelHealthLookup([
+                {
+                    model: "m",
+                    event_type: "generate.image",
+                    is_rollup: 1,
+                    status_2xx,
+                    errors_5xx,
+                },
+            ])("m", "image");
+
+        // The counts stay visible; only the verdict waits.
+        expect(health(3, 1)).toEqual({
+            status: "unknown",
+            requests: 4,
+            successRate: 75,
+        });
+        expect(health(0, 9).status).toBe("unknown");
+        expect(health(9, 0).status).toBe("unknown");
+        expect(health(9, 1).status).toBe("degraded");
+        expect(health(10, 0).status).toBe("healthy");
     });
 
     it("returns unknown for unobserved models", () => {

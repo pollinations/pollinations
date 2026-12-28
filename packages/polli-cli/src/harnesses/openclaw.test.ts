@@ -66,6 +66,17 @@ writeFileSync(config, JSON.stringify({ workspace: join(state, "workspace") }));
 };
 
 describe("openclaw harness", () => {
+    it("names a config file it cannot parse and leaves it alone", () => {
+        mkdirSync(stateDir(), { recursive: true });
+        const original = '{ apiKey: "sk_secret_value", broken: }\n';
+        writeFileSync(configFile(), original);
+        expect(() =>
+            configureOpenClaw(ctx, models, "sk_test_key", "kimi"),
+        ).toThrow(`Cannot parse ${configFile()}`);
+        expect(() => openclaw.status(ctx)).toThrow("Cannot parse");
+        expect(read(configFile())).toBe(original);
+    });
+
     it("writes the provider, key, default model, and skill from scratch", () => {
         const result = configureOpenClaw(ctx, models, "sk_test_key", "kimi");
         expect(result).toMatchObject({

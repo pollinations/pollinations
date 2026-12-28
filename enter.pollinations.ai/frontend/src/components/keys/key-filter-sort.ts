@@ -1,12 +1,7 @@
+import { matchesSearch } from "@pollinations/ui";
 import type { ApiKey } from "./types.ts";
 
-export const KEY_SORT_LABELS = {
-    "recently-used": "Recently used",
-    budget: "Budget left",
-    created: "Date created",
-    name: "Name",
-};
-export type KeySort = keyof typeof KEY_SORT_LABELS;
+export type KeySort = "created" | "recently-used" | "budget" | "name";
 
 const time = (date?: string | null) => (date ? new Date(date).getTime() : 0);
 
@@ -29,13 +24,9 @@ export function sortKeys(keys: ApiKey[], sort: KeySort): ApiKey[] {
     return [...keys].sort(compare[sort]);
 }
 
-/** Keys whose name or key prefix contains the query, ignoring case. */
+/** Keys whose name or key prefix contains every word of the query. */
 export function filterKeys(keys: ApiKey[], query: string): ApiKey[] {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return keys;
     return keys.filter((apiKey) =>
-        [apiKey.name, apiKey.start].some((value) =>
-            value?.toLowerCase().includes(needle),
-        ),
+        matchesSearch(query, [apiKey.name, apiKey.start]),
     );
 }

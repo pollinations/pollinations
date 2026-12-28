@@ -1,26 +1,34 @@
 TOKEN infra_watch_read READ
+TOKEN tinybird_leaderboards_read READ
 
 DESCRIPTION >
-    infra-watch monitor: the daily community text leaderboard. One row per
-    community text model over the last 24 hours: requests that reached
-    the model (gateway refusals such as 402 and 429 excluded), tokens
-    served, median completion tokens per second and success without caller
-    4xx. Every model is returned so the leaderboard can count totals; it
-    ranks only the busy ones. Read by operations/infra-watch/leaderboard.
+    Community text leaderboard for the last 24 hours.
+    Success is the share of counted requests returning 2xx. Exclude gateway
+    refusals before counting. operations/monitoring/community-leaderboards
+    checks current public listings and applies the ranking minimum.
 
 NODE infra_watch_text_leaderboard_node
 SQL >
+    WITH
+        now('UTC') AS cutoff,
+        response_status >= 200 AND response_status < 300 AS ok,
+        token_count_completion_text + token_count_completion_reasoning AS completion_tokens
     SELECT
-        replaceRegexpOne(model_requested, '^community/', '') AS model,
-        countIf(NOT (response_status >= 400 AND response_status < 500 AND error_source = 'undefined')) AS requests,
-        sum(token_count_prompt_text + token_count_prompt_cached + token_count_completion_text + token_count_completion_reasoning) AS total_tokens,
-        round(medianIf((token_count_completion_text + token_count_completion_reasoning) / (response_time / 1000), response_status < 300 AND response_time > 0 AND token_count_completion_text + token_count_completion_reasoning >= 20), 1) AS median_tps,
-        round(100 * countIf(response_status >= 200 AND response_status < 300) / greatest(countIf(response_status < 400 OR response_status >= 500), 1), 2) AS success
+        formatDateTime(cutoff, '%Y-%m-%d %H:%i') AS as_of,
+        replaceRegexpOne(resolved_model_requested, '^community/', '') AS model,
+        count() AS requests,
+        sumIf(token_count_prompt_text + token_count_prompt_cached + completion_tokens, ok) AS total_tokens,
+        round(medianIf(completion_tokens / (response_time / 1000), ok AND response_time > 0 AND completion_tokens >= 20), 1) AS median_tps,
+        100.0 * countIf(ok) / requests AS success
     FROM generation_event_v2
-    WHERE start_time > now() - INTERVAL 24 HOUR
+    WHERE environment = 'production'
+        AND start_time > cutoff - INTERVAL 24 HOUR
+        AND start_time <= cutoff
         AND event_type = 'generate.text'
         AND model_provider_used = 'community'
         AND is_final
+        AND NOT private_model
+        AND NOT (response_status >= 400 AND response_status < 500 AND error_source = 'undefined')
     GROUP BY model
     ORDER BY total_tokens DESC
 

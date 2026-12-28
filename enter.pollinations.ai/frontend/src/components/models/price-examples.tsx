@@ -1,12 +1,10 @@
 import { ChatIcon, ImageIcon, InlineLink, VideoIcon } from "@pollinations/ui";
-import { type FC, type ReactNode, useEffect, useMemo, useState } from "react";
+import { type FC, type ReactNode, useMemo } from "react";
+import { CardLoading } from "../layout/dashboard-loading.tsx";
 import { calculatePerPollen } from "./calculations.ts";
-import {
-    type ApiModelInfo,
-    fetchModelCatalog,
-    getModelPricesFromCatalog,
-} from "./model-catalog.ts";
+import { getModelPricesFromCatalog } from "./model-catalog.ts";
 import type { ModelPrice } from "./types.ts";
+import { useModelCatalog } from "./use-model-catalog.ts";
 import { useModelStats } from "./use-model-stats.ts";
 
 type ExampleModel = {
@@ -107,29 +105,15 @@ const CategorySection: FC<{
 };
 
 export const PriceExamples: FC = () => {
-    const [catalogModels, setCatalogModels] = useState<ApiModelInfo[]>([]);
-    const { stats } = useModelStats();
-
-    useEffect(() => {
-        let cancelled = false;
-
-        fetchModelCatalog()
-            .then((models) => {
-                if (!cancelled) setCatalogModels(models);
-            })
-            .catch(() => {
-                if (!cancelled) setCatalogModels([]);
-            });
-
-        return () => {
-            cancelled = true;
-        };
-    }, []);
+    const catalog = useModelCatalog();
+    const { stats, loading: statsLoading } = useModelStats();
 
     const examples = useMemo(() => {
-        const allModels = getModelPricesFromCatalog(catalogModels, stats);
+        const allModels = getModelPricesFromCatalog(catalog ?? [], stats);
         return getExamples(allModels);
-    }, [catalogModels, stats]);
+    }, [catalog, stats]);
+
+    if (!catalog || statsLoading) return <CardLoading className="h-56" />;
 
     if (
         examples.video.length === 0 &&

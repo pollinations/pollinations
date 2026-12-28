@@ -10,6 +10,7 @@ import {
     test as workerTest,
 } from "@shared/test/fixtures/index.ts";
 import { afterEach, describe, expect, vi } from "vitest";
+import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -189,10 +190,7 @@ describe.each(["elevenlabs/eleven-v4", "elevenlabs/eleven-v4-turbo"] as const)(
                     | undefined;
                 await vi.waitFor(
                     async () => {
-                        const ids = await listDurableObjectIds(
-                            env.GENERATION_COORDINATOR,
-                        );
-                        const id = ids.find((id) => !previous.has(String(id)));
+                        const [id] = await newJobCoordinatorIds(previous);
                         if (!id)
                             throw new Error("Generation job has not started");
                         job = await runInDurableObject(

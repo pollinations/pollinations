@@ -39,6 +39,27 @@ async function events(stream: ReadableStream<Uint8Array>) {
 }
 
 describe("Responses to Chat request", () => {
+    it.each([{ enabled: false }, { max_tokens: 64 }])(
+        "forwards the OpenRouter-style reasoning control %j",
+        (reasoning) => {
+            expect(
+                responsesToChatRequest(request({ input: "Hello", reasoning }))
+                    .reasoning,
+            ).toEqual(reasoning);
+        },
+    );
+
+    it("keeps standard reasoning settings out of the Chat request", () => {
+        expect(
+            responsesToChatRequest(
+                request({
+                    input: "Hello",
+                    reasoning: { effort: "low", summary: "auto" },
+                }),
+            ),
+        ).not.toHaveProperty("reasoning");
+    });
+
     it("translates instructions, items, tools, format and settings", () => {
         const chat = responsesToChatRequest(
             request({

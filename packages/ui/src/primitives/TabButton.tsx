@@ -177,9 +177,10 @@ export function TabButton<T extends ElementType = "button">({
             )}
             {children}
             {detail != null && (
-                <span className="polli:ml-1 polli:font-normal polli:opacity-70">
-                    {detail}
-                </span>
+                // Keep the detail at the tab's own text colour: the lighter
+                // weight already sets it apart, while fading it pushed the
+                // light-mode counts below 4.5:1 contrast.
+                <span className="polli:ml-1 polli:font-normal">{detail}</span>
             )}
         </Component>
     );

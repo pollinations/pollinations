@@ -16,7 +16,7 @@ export function Deployments({
     onProfileRetry,
     appsTab,
 }: {
-    canPublish: boolean | null;
+    canPublish: boolean | null | undefined;
     onProfileRetry: () => unknown;
     appsTab: { action: ReactNode; content: ReactNode };
 }) {

@@ -1,6 +1,7 @@
 import {
     collectUpstreamHeaders,
     remapUpstreamStatus,
+    UpstreamError,
     upstreamRequestId,
 } from "@shared/error.ts";
 import type { CreateResponseRequest } from "@shared/schemas/openai.ts";
@@ -17,7 +18,12 @@ import type { ChatMessage, ServiceError, TransformOptions } from "../types.js";
 import { resolveModelConfig } from "../utils/modelResolver.js";
 import { isPlainObject } from "../utils/objectCleaners.js";
 import { buildDirectResponsesRequestBody } from "./request.js";
-import { RESPONSE_TERMINAL_EVENT_TYPES } from "./tracking.js";
+import { outputItemValidator } from "./stream.js";
+import {
+    RESPONSE_TERMINAL_EVENT_TYPES,
+    responsesErrorEnvelope,
+} from "./tracking.js";
+import { fetchVercelSonar } from "./vercelSonar.js";
 
 type JsonObject = Record<string, unknown>;
 
@@ -31,6 +37,8 @@ export type DirectResponsesTarget = {
     aws?: BedrockCredentials;
     model: string;
     defaults: JsonObject;
+    minOutputTokens?: number;
+    outputTokenFloor?: number;
     serviceTier?: string;
     imageConversionModel?: string;
     reasoningEffortOverride?: string;
@@ -40,6 +48,7 @@ export type DirectResponsesTarget = {
      * long JSON answer only sends them at the end.
      */
     streamUpstream?: true;
+    vercelSonar?: true;
 };
 
 /** Build a Responses target from an already-resolved model configuration. */
@@ -70,10 +79,17 @@ export function responsesTargetFromConfig(
             ? { disableReasoningForForcedTools: true as const }
             : {}),
         endpoint,
+        ...(typeof config.outputTokenFloor === "number"
+            ? { outputTokenFloor: config.outputTokenFloor }
+            : {}),
+        ...(typeof config.minOutputTokens === "number"
+            ? { minOutputTokens: config.minOutputTokens }
+            : {}),
         ...(typeof config.serviceTier === "string"
             ? { serviceTier: config.serviceTier }
             : {}),
         headers: authHeader,
+        ...(config.vercelSonar === true ? { vercelSonar: true } : {}),
         model,
         ...(config.requiresBase64ImageUrls === true
             ? { imageConversionModel: model }
@@ -150,11 +166,24 @@ function errorMessage(details: unknown, response: Response): string {
     return `${response.status} ${response.statusText}`;
 }
 
+export function invalidFunctionOutput(requestUrl: URL, unbilledUsage: unknown) {
+    return Object.assign(
+        new Error("Responses provider returned malformed function items"),
+        {
+            status: 502,
+            requestUrl,
+            unbilledUsage,
+        },
+    );
+}
+
 /** The response object carried by a Responses stream's terminal event. */
 async function finalStreamResponse(
     response: Response,
     requestUrl: URL,
 ): Promise<unknown> {
+    const validItem = outputItemValidator();
+    let rejectedItem = false;
     let final: unknown;
     let failure: Record<string, unknown> | undefined;
     const parser = createParser({
@@ -162,6 +191,8 @@ async function finalStreamResponse(
             const event = parseJson(message.data);
             if (!isPlainObject(event)) return;
             const type = event.type ?? message.event;
+            if (type === "response.output_item.done" && !rejectedItem)
+                rejectedItem = !validItem(event.item);
             if (type === "error") failure = event;
             if (RESPONSE_TERMINAL_EVENT_TYPES.has(String(type))) {
                 final = event.response;
@@ -171,6 +202,16 @@ async function finalStreamResponse(
     // Match the streaming adapter: accept a final event closed by EOF.
     parser.feed(`${await response.text()}\n\n`);
     parser.reset({ consume: true });
+    // Keep an explicit provider refusal authoritative. Reclassifying it as
+    // malformed output would turn an unbilled policy failure into a retry.
+    if (
+        rejectedItem &&
+        isPlainObject(final) &&
+        final.status !== "failed" &&
+        !final.error
+    ) {
+        throw invalidFunctionOutput(requestUrl, final.usage);
+    }
     if (final !== undefined) return final;
     const error = new Error(
         failure
@@ -181,19 +222,52 @@ async function finalStreamResponse(
     error.requestUrl = requestUrl;
     error.details = failure;
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
-    throw Object.assign(error, textProviderRejection(failure));
+    throw Object.assign(
+        error,
+        { unbilledUsage: failure && responsesErrorEnvelope(failure).usage },
+        textProviderRejection(failure),
+    );
 }
 
 export async function callDirectResponses(
     request: CreateResponseRequest,
     target: DirectResponsesTarget,
     fetcher: typeof fetch = fetch,
+    inlineFileBytes?: number,
 ): Promise<{ response: Response; requestUrl: URL; requestId?: string }> {
+    const floor = target.outputTokenFloor;
+    const limit = request.max_output_tokens;
+    if (
+        floor !== undefined &&
+        limit != null &&
+        Number.isInteger(limit) &&
+        limit > 0 &&
+        limit < floor
+    ) {
+        console.info("Raised output token limit", {
+            model: target.model,
+            limit,
+            minimum: floor,
+        });
+        request = { ...request, max_output_tokens: floor };
+    }
+    const minimum = target.minOutputTokens ?? floor;
+    if (
+        minimum !== undefined &&
+        request.max_output_tokens != null &&
+        request.max_output_tokens < minimum
+    ) {
+        throw new UpstreamError(400, {
+            message: `This route requires an output token limit of at least ${minimum}`,
+            errorCode: "output_token_limit_exceeded",
+        });
+    }
     if (target.streamUpstream && !request.stream) {
         const result = await callDirectResponses(
             { ...request, stream: true },
             target,
             fetcher,
+            inlineFileBytes,
         );
         const final = await finalStreamResponse(
             result.response,
@@ -218,6 +292,7 @@ export async function callDirectResponses(
                 requestedModel: target.imageConversionModel,
                 modelConfig: { requiresBase64ImageUrls: true },
             },
+            inlineFileBytes,
         );
         let index = 0;
         request = {
@@ -228,11 +303,10 @@ export async function callDirectResponses(
         };
     }
 
+    const requestBody = buildDirectResponsesRequestBody(request, target);
     let response: Response;
     try {
-        const body = JSON.stringify(
-            buildDirectResponsesRequestBody(request, target),
-        );
+        const body = JSON.stringify(requestBody);
         let headers: Record<string, string> = {
             "Content-Type": "application/json",
             ...target.headers,
@@ -245,12 +319,14 @@ export async function callDirectResponses(
                 target.aws,
             );
         }
-        response = await fetcher(target.endpoint, {
-            method: "POST",
-            redirect: "manual",
-            headers,
-            body,
-        });
+        response = target.vercelSonar
+            ? await fetchVercelSonar(request, requestBody, target, fetcher)
+            : await fetcher(target.endpoint, {
+                  method: "POST",
+                  redirect: "manual",
+                  headers,
+                  body,
+              });
     } catch (thrown) {
         const error =
             thrown instanceof Error
@@ -276,7 +352,10 @@ export async function callDirectResponses(
         error.requestUrl = requestUrl;
         error.upstreamHeaders = collectUpstreamHeaders(response.headers);
         if (!target.callerFacingStatus)
-            Object.assign(error, textProviderRejection(details));
+            Object.assign(
+                error,
+                textProviderRejection(details, response.status),
+            );
         throw error;
     }
     if (request.stream && !response.body) {

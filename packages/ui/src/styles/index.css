@@ -88,6 +88,14 @@
     );
 }
 
+/* Browsers count a control behind the pinned footer as visible, so reserve the
+   footer's space while the keyboard focus is in the body. The 3.5rem covers the
+   2rem fade and a checkbox, whose focused input is a pixel above its box. Mouse
+   clicks on buttons and checkboxes never match, so they do not scroll. */
+.polli-dialog-scroller:has(> :first-child :focus-visible) {
+    scroll-padding-bottom: calc(var(--polli-dialog-footer-height) + 3.5rem);
+}
+
 /* Side padding shared by every dialog part. */
 :root {
     --polli-dialog-gutter: 1.5rem;
@@ -146,6 +154,22 @@
     border-color: var(--polli-color-divider);
     outline: none;
     box-shadow: none;
+}
+
+/* Cap the radius so wrapped filters keep the same ends as a single row. */
+.polli-search {
+    min-height: 2.5rem;
+    border-radius: var(--polli-radius-card);
+    background-color: var(--polli-color-bg-subtle);
+    border-color: transparent;
+}
+
+.polli-input.polli-search {
+    padding-block: 0.375rem;
+}
+
+.polli-search > .polli-input {
+    padding-block: 0.125rem;
 }
 
 .polli-input-shell:focus-within {
@@ -375,6 +399,25 @@
     100% {
         opacity: 0;
         transform: translate(var(--dx), var(--dy)) scale(1);
+    }
+}
+
+/* Loading blocks. The base opacity is what reduced motion shows. Skeleton.tsx
+   starts every block on one clock, so they pulse together. */
+.polli-skeleton {
+    display: block;
+    opacity: 0.6;
+    background: color-mix(in oklab, var(--polli-color-text-muted) 20%, transparent);
+    animation: polli-skeleton 2s ease-in-out infinite;
+}
+
+@keyframes polli-skeleton {
+    0%,
+    100% {
+        opacity: 0.4;
+    }
+    50% {
+        opacity: 1;
     }
 }
 

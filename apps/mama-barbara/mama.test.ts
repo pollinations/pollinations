@@ -1,6 +1,11 @@
 // Run with: node --test mama.test.ts
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, truncateSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { receivePhoto, saveInboxFile } from "./barbara/telegram/inbox.ts";
+import { permissionReply } from "./barbara/telegram/permission.ts";
 
 process.env.TELEGRAM_BOT_TOKEN = "test-token";
 const {
@@ -284,4 +289,70 @@ test("a new Barbara gets what the sign-in has left after a day of rent", async (
         calls.some((call) => call.startsWith("POST /alpha/e2b/sandboxes")),
     );
     assert.ok(calls.includes('PATCH /account/keys/k1 {"pollenBudget":10}'));
+});
+
+test("only an authorized private chat can inspect and answer a pending request once", () => {
+    const access = { dmPolicy: "allowlist", allowFrom: ["7"] };
+    const dm = { type: "private", id: 7 };
+    const pending = new Map([["abcde", "details"]]);
+    const group = { type: "group", id: -1 };
+    const stranger = { type: "private", id: 8 };
+    const disabled = { ...access, dmPolicy: "disabled" };
+    for (const action of ["more", "allow", "deny"]) {
+        assert.equal(
+            permissionReply(pending, "abcde", access, group, 7, action),
+            undefined,
+        );
+        assert.equal(
+            permissionReply(pending, "abcde", access, stranger, 8, action),
+            undefined,
+        );
+        assert.equal(
+            permissionReply(pending, "abcde", disabled, dm, 7, action),
+            undefined,
+        );
+    }
+    assert.equal(
+        permissionReply(pending, "abcde", access, dm, 7, "more"),
+        "details",
+    );
+    assert.equal(
+        permissionReply(pending, "abcde", access, dm, 7, "deny"),
+        "details",
+    );
+    assert.equal(
+        permissionReply(pending, "abcde", access, dm, 7, "allow"),
+        undefined,
+    );
+});
+
+test("inbox refuses more files until the user frees space", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "barbara-inbox-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const bytes = new Uint8Array([1]);
+    const photo = saveInboxFile(dir, "first.jpg", bytes);
+    truncateSync(photo, 256 * 1024 * 1024);
+    assert.throws(() => saveInboxFile(dir, "next.jpg", bytes), /inbox is full/);
+    const replies: string[] = [];
+    const download = async () => saveInboxFile(dir, "next.jpg", bytes);
+    const reply = async (message: string) => replies.push(message);
+    assert.equal(await receivePhoto(download, reply), undefined);
+    assert.match(replies[0], /inbox is full.*free up space.*resend/);
+    truncateSync(photo, 1);
+    assert.equal(await receivePhoto(download, reply), join(dir, "next.jpg"));
+    assert.equal(replies.length, 1);
+});
+
+test("photo download errors do not reveal Telegram URLs", async () => {
+    const replies: string[] = [];
+    const path = await receivePhoto(
+        async () => {
+            throw new Error("failed to fetch private URL");
+        },
+        async (message) => replies.push(message),
+    );
+    assert.equal(path, undefined);
+    assert.equal(replies.length, 1);
+    assert.match(replies[0], /resend/);
+    assert.doesNotMatch(replies[0], /private URL/);
 });

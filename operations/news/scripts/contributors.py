@@ -106,10 +106,10 @@ def github_account(path: str, token: str) -> Optional[Dict]:
 def coauthor(user_id: str, login: str, merged_at: str, token: str) -> Optional[Dict]:
     """The person behind a noreply co-author trailer, or None. Agent-written trailers sometimes
     pair a login with someone else's id, so the id counts only if it belongs to that login, or
-    to a renamed account whose old login is gone. A trailer without an id (app submissions
-    name the submitter that way) credits the account holding that login, if it already
-    existed when the PR merged; a name taken later belongs to someone else. Bots get credit
-    as PR authors only, so a trailer naming an app's own bot (by its id, with or without
+    to a renamed account whose old login is gone or was taken later. A trailer without an id
+    (app submissions name the submitter that way) credits the account holding that login, if it
+    already existed when the PR merged; a name taken later belongs to someone else. Bots get
+    credit as PR authors only, so a trailer naming an app's own bot (by its id, with or without
     "[bot]") is skipped; organisations, placeholders and deleted accounts get no credit."""
     if not user_id:
         person = github_account(f"users/{GIT_ALIASES.get(login.lower(), login)}", token)
@@ -132,10 +132,12 @@ def coauthor(user_id: str, login: str, merged_at: str, token: str) -> Optional[D
         return person
     by_login = github_account(f"users/{login}", token)
     if (
-        by_login and by_login.get("type") == "User"
+        by_login
+        and by_login.get("type") == "User"
+        and by_login["created_at"] <= merged_at
     ):  # the trailer's id was wrong: credit the login
         return by_login
-    return person  # renamed since (the old login is gone or now an organisation): the id is right
+    return person  # renamed since (the old login is gone, taken later, or now an organisation): the id is right
 
 
 def rank_contributors(prs: List[Dict], token: str) -> List[Dict]:

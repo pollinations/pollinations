@@ -4,6 +4,8 @@ import {
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { QUEST_BACKUP_DAILY_CAP } from "@shared/billing/hold-limits.ts";
+import { recordQuestBackupSpend } from "@shared/billing/quest-backup-budget.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
@@ -11,6 +13,52 @@ import { afterEach, expect, it, vi } from "vitest";
 import worker from "../src/index.ts";
 
 afterEach(() => vi.restoreAllMocks());
+
+it("keeps the key settings link out of a persisted paid backup failure", async () => {
+    // Today's Quest backup budget is spent.
+    await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
+    const tinybird = createMockTinybird();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        if (url.pathname === "/v0/pipes/public_model_stats.json")
+            return Response.json({ data: [] });
+        const handler = tinybird.handlerMap[url.host];
+        if (handler) return handler(request);
+        throw new Error(`Unexpected outbound request: ${url.host}`);
+    });
+    const owner = await createTestApiKey({
+        questPollenOnly: true,
+        user: { tierBalance: 100, packBalance: 1 },
+    });
+    const headers = { authorization: `Bearer ${owner.key}` };
+    const submitted = await worker.fetch(
+        new Request(
+            `https://gen.pollinations.ai/image/async-quest-${crypto.randomUUID()}?model=flux&safe=false`,
+            { headers: { ...headers, Prefer: "respond-async" } },
+        ),
+        env,
+        createExecutionContext(),
+    );
+    expect(submitted.status).toBe(202);
+    const { id } = await submitted.json<{ id: string }>();
+    await vi.waitFor(async () => {
+        const result = await worker.fetch(
+            new Request(`https://gen.pollinations.ai/v1/jobs/${id}`, {
+                headers,
+            }),
+            env,
+            createExecutionContext(),
+        );
+        const job = await result.json<{
+            status: string;
+            error?: { message: string };
+        }>();
+        expect(job.status).toBe("failed");
+        expect(job.error?.message).toContain("backup route needs paid credit");
+        expect(job.error?.message).not.toContain("/edit-key");
+    });
+});
 
 it("submits, survives a disconnect, isolates accounts, caches the result, and charges once", async () => {
     const owner = await createTestApiKey({ user: { packBalance: 100 } });
@@ -145,33 +193,6 @@ it("submits, survives a disconnect, isolates accounts, caches the result, and ch
     );
     expect(again.status).toBe(202);
     expect((await again.json<{ id: string }>()).id).toBe(id);
-    // A second account can submit the identical request, but cannot take away
-    // the original account's access or trigger another upstream execution.
-    const joined = await worker.fetch(
-        request(other.key),
-        env,
-        createExecutionContext(),
-    );
-    expect(joined.status).toBe(202);
-    expect((await joined.json<{ id: string }>()).id).toBe(id);
-    expect(
-        (
-            await worker.fetch(
-                statusRequest(path, other.key),
-                env,
-                createExecutionContext(),
-            )
-        ).status,
-    ).toBe(200);
-    expect(
-        (
-            await worker.fetch(
-                statusRequest(path, owner.key),
-                env,
-                createExecutionContext(),
-            )
-        ).status,
-    ).toBe(200);
     release();
 
     let completed!: Response;
@@ -360,9 +381,9 @@ it("submits POST /v1/images/generations with Prefer: wait=10, respond-async", as
     expect(executions).toBe(1);
 }, 30_000);
 
-// A retry of a failed job must not take the record away from the accounts
-// that submitted the identical request; they keep reading it for 24 hours.
-it("keeps a failed job readable by its owner when another account retries the identical request", async () => {
+// Running generations are shared only within one key: another account's
+// identical request is its own job, and the owner's failed record stays.
+it("runs another account's identical request as its own job and keeps the owner's failed job", async () => {
     const owner = await createTestApiKey({ user: { packBalance: 100 } });
     const retrying = await createTestApiKey({ user: { packBalance: 100 } });
     env.REPLICATE_API_TOKEN = "workers-test-only";
@@ -440,31 +461,32 @@ it("keeps a failed job readable by its owner when another account retries the id
     });
     providerShouldFail = false;
 
-    // Another account retries the identical request: a new run is expected,
-    // executed and billed once for the retrying account.
+    // Another account sends the identical request: its own run, executed
+    // and billed once for the retrying account.
     const retry = await worker.fetch(
         request(retrying.key),
         env,
         createExecutionContext(),
     );
     expect(retry.status, await retry.clone().text()).toBe(202);
-    expect((await retry.json<{ id: string }>()).id).toBe(id);
+    const retryId = (await retry.json<{ id: string }>()).id;
+    expect(retryId).not.toBe(id);
     await vi.waitFor(async () => {
-        const succeeded = await statusRequest(retrying.key, id);
+        const succeeded = await statusRequest(retrying.key, retryId);
         expect((await succeeded.json<{ status: string }>()).status).toBe(
             "succeeded",
         );
     });
+    expect((await statusRequest(retrying.key, id)).status).toBe(404);
 
-    // The original account submitted this identical request, so its job
-    // record must stay readable for the promised 24 hours.
+    // The owner's job record keeps its own outcome for the promised 24 hours.
     const ownerStatus = await statusRequest(owner.key, id);
     expect(
         ownerStatus.status,
         (await ownerStatus.clone().text()) || undefined,
     ).toBe(200);
     expect((await ownerStatus.json<{ status: string }>()).status).toBe(
-        "succeeded",
+        "failed",
     );
 
     expect(executions).toBeGreaterThanOrEqual(2);

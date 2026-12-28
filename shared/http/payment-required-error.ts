@@ -21,6 +21,8 @@ export class PaymentRequiredError extends HTTPException {
         /** Quest earnings alone cannot resolve this refusal. */
         readonly paidOnly = false,
         status: 402 | 429 = 402,
+        /** Seconds a client should wait before asking again, sent as Retry-After. */
+        readonly retryAfter?: number,
     ) {
         super(status, {
             message:

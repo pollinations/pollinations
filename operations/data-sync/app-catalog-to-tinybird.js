@@ -1,33 +1,11 @@
 #!/usr/bin/env node
 
-/**
- * Sync operations/app-management/app.json → Tinybird app_directory datasource.
- *
- * Atomically replaces the full table in one operation (mode=replace).
- * Runs daily via .github/workflows/data-sync-app-catalog-tinybird.yml.
- *
- * Uses a single atomic replace instead of delete-all + append: the old
- * delete endpoint is an async job that returned 200 before completing, so it
- * raced the re-insert and wiped the rows it had just added — leaving the table
- * empty. mode=replace swaps the data in one step with no window of emptiness.
- *
- * Usage: node operations/data-sync/app-catalog-to-tinybird.js
- *
- * Env vars:
- *   TINYBIRD_SYNC_TOKEN  Required — Tinybird token with DATASOURCES:CREATE on app_directory
- */
-
+// Append a full app.json snapshot. Both readers select the latest complete one.
 const { readApps } = require("../app-management/app.js");
 
 const TINYBIRD_BASE = "https://api.europe-west2.gcp.tinybird.co";
 const DATASOURCE = "app_directory";
 const MAX_RETRIES = 3;
-
-const TOKEN = process.env.TINYBIRD_SYNC_TOKEN;
-if (!TOKEN) {
-    console.error("Error: TINYBIRD_SYNC_TOKEN env var is required");
-    process.exit(1);
-}
 
 function catalogRows() {
     const rows = [];
@@ -63,59 +41,64 @@ function catalogRows() {
     return rows;
 }
 
-async function fetchWithRetry(url, options) {
+function catalogSnapshot(rows, snapshotId) {
+    return rows
+        .map((row) =>
+            JSON.stringify({
+                ...row,
+                snapshot_id: snapshotId,
+                snapshot_rows: rows.length,
+            }),
+        )
+        .join("\n");
+}
+
+async function appendCatalog(rows, token) {
+    if (!token) throw new Error("TINYBIRD_CATALOG_APPEND_TOKEN is required");
+    if (!rows.length) throw new Error("Refusing to sync an empty catalog");
+
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-        const res = await fetch(url, options);
-        if (res.ok) return res;
-
-        const body = await res.text();
-        const retryable = res.status >= 500 || res.status === 429;
-
-        if (!retryable || attempt === MAX_RETRIES) {
-            throw new Error(`HTTP ${res.status}: ${body}`);
+        // A retry must never complete an earlier partial batch with duplicate rows.
+        const body = catalogSnapshot(rows, Date.now());
+        const res = await fetch(
+            `${TINYBIRD_BASE}/v0/events?name=${DATASOURCE}&wait=true`,
+            {
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}` },
+                body,
+            },
+        );
+        if (res.ok) {
+            const { successful_rows, quarantined_rows } = await res.json();
+            if (successful_rows !== rows.length || quarantined_rows !== 0) {
+                throw new Error(
+                    `${successful_rows}/${rows.length} rows ingested, ${quarantined_rows} quarantined`,
+                );
+            }
+            console.log(
+                `Synced ${successful_rows} apps to Tinybird ${DATASOURCE}`,
+            );
+            return;
         }
 
+        const retryable = res.status >= 500 || res.status === 429;
+        if (!retryable || attempt === MAX_RETRIES) {
+            throw new Error(`Tinybird HTTP ${res.status}`);
+        }
         const delay = 200 * 2 ** (attempt - 1);
-        console.log(`  Retry ${attempt}/${MAX_RETRIES} after ${delay}ms...`);
-        await new Promise((r) => setTimeout(r, delay));
+        console.log(`Retry ${attempt}/${MAX_RETRIES} after ${delay}ms`);
+        await new Promise((resolve) => setTimeout(resolve, delay));
     }
 }
 
-async function replaceAllRows(rows) {
-    const ndjson = rows.map((r) => JSON.stringify(r)).join("\n");
-    console.log(`Replacing table with ${rows.length} rows (mode=replace)...`);
-
-    const form = new FormData();
-    form.append("ndjson", new Blob([ndjson]), `${DATASOURCE}.ndjson`);
-
-    const url = `${TINYBIRD_BASE}/v0/datasources?name=${DATASOURCE}&mode=replace&format=ndjson`;
-    const res = await fetchWithRetry(url, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${TOKEN}` },
-        body: form,
+if (require.main === module) {
+    appendCatalog(
+        catalogRows(),
+        process.env.TINYBIRD_CATALOG_APPEND_TOKEN,
+    ).catch((err) => {
+        console.error("Sync failed:", err.message);
+        process.exitCode = 1;
     });
-    // mode=replace is a job; surface its outcome rather than trusting the 200.
-    const result = await res.json().catch(() => ({}));
-    console.log(
-        `  Accepted: ${JSON.stringify(result.error ?? result.id ?? "ok")}`,
-    );
 }
 
-async function main() {
-    const rows = catalogRows();
-    console.log(`Parsed ${rows.length} apps from app.json`);
-
-    if (rows.length === 0) {
-        console.error("Error: No apps found — refusing to sync empty table");
-        process.exit(1);
-    }
-
-    await replaceAllRows(rows);
-
-    console.log(`Synced ${rows.length} apps to Tinybird ${DATASOURCE}`);
-}
-
-main().catch((err) => {
-    console.error("Sync failed:", err.message);
-    process.exit(1);
-});
+module.exports = { catalogSnapshot };

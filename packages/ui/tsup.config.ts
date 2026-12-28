@@ -10,6 +10,8 @@ export default defineConfig([
             "gen/index": "src/modules/gen/index.ts",
             "wallet/index": "src/modules/wallet/index.ts",
             markdown: "src/markdown.ts",
+            "hooks/index": "src/hooks/index.ts",
+            "hooks/sdk": "src/hooks/sdk.ts",
         },
         format: ["esm"],
         dts: true,

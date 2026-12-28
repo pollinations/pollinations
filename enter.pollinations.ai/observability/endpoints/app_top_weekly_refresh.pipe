@@ -7,8 +7,8 @@ DESCRIPTION >
 NODE banned_users
 SQL >
     SELECT id AS user_id
-    FROM d1_user
-    WHERE synced_at = (SELECT max(synced_at) FROM d1_user) AND banned = 1
+    FROM current_d1_user
+    WHERE banned = 1
     GROUP BY id
 
 NODE app_top_weekly_refresh_node
@@ -24,6 +24,7 @@ SQL >
         requests.start_time > now() - INTERVAL 7 DAY
         AND requests.api_key_created_via = 'redirect-auth'
         AND requests.is_final
+        AND requests.event_type != 'safety.scan'
         AND requests.response_status >= 200
         AND requests.response_status < 300
         AND requests.total_price > 0
@@ -32,5 +33,5 @@ SQL >
 
 TYPE COPY
 TARGET_DATASOURCE app_top_weekly_snapshot
-COPY_SCHEDULE 0 * * * *
+COPY_SCHEDULE 5 * * * *
 COPY_MODE replace

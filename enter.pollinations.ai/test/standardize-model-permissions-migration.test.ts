@@ -201,9 +201,14 @@ const retiredPublicIds = [
 // Preserve the migration's historical mappings for models removed from the live registry.
 const retiredModelAliases: Record<string, string> = {
     "grok-imagine-pro": "x-ai/grok-imagine-image-quality",
+    laguna: "poolside/laguna-s-2.1",
+    longcat: "meituan/longcat-2.0",
+    "mimo-v2.5": "xiaomi/mimo-v2.5",
     "mimo-v2.5-pro": "xiaomi/mimo-v2.5-pro",
     "nova-canvas": "amazon/nova-canvas-v1",
     "nova-reel": "amazon/nova-reel-v1",
+    "qwen-vision-pro": "qwen/qwen3-vl-235b-a22b-thinking",
+    "step-3.5-flash": "stepfun/step-3.5-flash",
 };
 const retiredCanonicalIds = new Set(Object.values(retiredModelAliases));
 const historicalModelName = (id: string): string =>

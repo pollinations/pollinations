@@ -68,6 +68,28 @@ describe("consumeOAuthCallback", () => {
         expect(result.cleanedUrl).toBe("/callback?view=models#/details");
     });
 
+    it("leaves a page's own ?code= alone when no login is pending", () => {
+        const result = consumeOAuthCallback(
+            { ...baseLocation, pathname: "/shop", search: "?code=SUMMER25" },
+            makeStorage(),
+            STATE_KEY,
+        );
+
+        expect(result.cleanedUrl).toBeNull();
+        expect(result.invalidState).toBe(false);
+    });
+
+    it("still rejects a callback without state while a login is pending", () => {
+        const result = consumeOAuthCallback(
+            { ...baseLocation, search: "?code=single-use" },
+            makeStorage({ [STATE_KEY]: "abc" }),
+            STATE_KEY,
+        );
+
+        expect(result.invalidState).toBe(true);
+        expect(result.cleanedUrl).toBe("/");
+    });
+
     it("returns a valid OAuth error and clears matched state", () => {
         const storage = makeStorage({ [STATE_KEY]: "abc" });
         const result = consumeOAuthCallback(

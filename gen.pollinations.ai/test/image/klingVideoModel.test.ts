@@ -1,3 +1,5 @@
+import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { calculateUsageBilling } from "@shared/registry/registry.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 import { callKlingVideoAPI } from "../../src/image/models/klingVideoModel.ts";
@@ -12,6 +14,10 @@ const FLASH_TEXT_ENDPOINT =
     "https://queue.fal.run/fal-ai/kling-video/v4/flash/text-to-video";
 const FLASH_IMAGE_ENDPOINT =
     "https://queue.fal.run/fal-ai/kling-video/v4/flash/image-to-video";
+const FLASH_EDIT_ENDPOINT =
+    "https://queue.fal.run/kling/v4/flash/video-to-video";
+const FLASH_REFERENCE_ENDPOINT =
+    "https://queue.fal.run/kling/v4/flash/reference-to-video";
 const STATUS_URL =
     "https://queue.fal.run/fal-ai/kling-video/requests/test/status";
 const RESULT_URL = "https://queue.fal.run/fal-ai/kling-video/requests/test";
@@ -57,11 +63,26 @@ function mockKlingFetch(
                       >)
                     : undefined,
             });
+            if (href.startsWith("https://api.fal.ai/v1/models/pricing?")) {
+                return Response.json({
+                    prices: [
+                        {
+                            endpoint_id: new URL(href).searchParams.get(
+                                "endpoint_id",
+                            ),
+                            unit_price: 0.094,
+                            currency: "USD",
+                        },
+                    ],
+                });
+            }
             if (
                 href === TEXT_ENDPOINT ||
                 href === IMAGE_ENDPOINT ||
                 href === FLASH_TEXT_ENDPOINT ||
-                href === FLASH_IMAGE_ENDPOINT
+                href === FLASH_IMAGE_ENDPOINT ||
+                href === FLASH_EDIT_ENDPOINT ||
+                href === FLASH_REFERENCE_ENDPOINT
             ) {
                 return Response.json({
                     status_url: STATUS_URL,
@@ -167,6 +188,102 @@ describe("callKlingVideoAPI", () => {
         });
     });
 
+    it("edits a Kling 4.0 Flash source video at its own length and bills input seconds", async () => {
+        const requests: ProviderRequest[] = [];
+        // Live fal receipt for a 3 s 720p edit (2026-12-18): 4.0213 units
+        // at $0.094 = $0.378 = 6 s x $0.063 (3 s out + 3 s in).
+        mockKlingFetch(requests, "COMPLETED", "4.0213");
+        const source = "https://media.pollinations.ai/source.mp4";
+        const style = "https://media.pollinations.ai/style.png";
+
+        const result = await callKlingVideoAPI(
+            "turn the square into a red ball",
+            {
+                ...baseParams,
+                model: "kwaivgi/kling-v4.0-flash",
+                duration: undefined,
+                task_type: "edit",
+                reference_videos: [source],
+                reference_images: [style],
+            },
+            "kwaivgi/kling-v4.0-flash",
+        );
+
+        expect(new URL(requests[0].url).searchParams.get("endpoint_id")).toBe(
+            "kling/v4/flash/video-to-video",
+        );
+        expect(requests[1]).toEqual({
+            url: FLASH_EDIT_ENDPOINT,
+            body: {
+                prompt: "turn the square into a red ball",
+                video_url: source,
+                image_urls: [style],
+            },
+        });
+        const { usage } = result.trackingData;
+        expect(usage.completionVideoSeconds).toBeCloseTo(6, 3);
+        const billing = calculateUsageBilling({
+            model: "kwaivgi/kling-v4.0-flash",
+            usage,
+            servedBy: IMAGE_SERVICES["kwaivgi/kling-v4.0-flash"],
+            input: { hasReferenceVideo: true },
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(4.0213 * 0.094, 6);
+    });
+
+    it("sends Kling 4.0 Flash reference media to reference-to-video", async () => {
+        const requests: ProviderRequest[] = [];
+        mockKlingFetch(requests, "COMPLETED", "5");
+        const start = "https://media.pollinations.ai/start.png";
+        const ref = "https://media.pollinations.ai/ref.png";
+
+        const result = await callKlingVideoAPI(
+            "@Image1 walks in",
+            {
+                ...baseParams,
+                model: "kwaivgi/kling-v4.0-flash",
+                aspectRatio: "9:16",
+                image: [start],
+                reference_images: [ref],
+            },
+            "kwaivgi/kling-v4.0-flash",
+        );
+
+        expect(requests[1]).toEqual({
+            url: FLASH_REFERENCE_ENDPOINT,
+            body: {
+                prompt: "@Image1 walks in",
+                duration: 5,
+                aspect_ratio: "9:16",
+                image_urls: [ref],
+                start_image_url: start,
+            },
+        });
+        // Without a video input the base $0.094/s sheet applies.
+        expect(result.trackingData.usage.completionVideoSeconds).toBe(5);
+    });
+
+    it("refuses a start frame plus 10 reference images before calling fal", async () => {
+        const requests: ProviderRequest[] = [];
+        mockKlingFetch(requests, "COMPLETED", "5");
+        await expect(
+            callKlingVideoAPI(
+                "a crowd",
+                {
+                    ...baseParams,
+                    model: "kwaivgi/kling-v4.0-flash",
+                    image: ["https://media.pollinations.ai/start.png"],
+                    reference_images: Array.from(
+                        { length: 10 },
+                        (_, i) => `https://media.pollinations.ai/${i}.png`,
+                    ),
+                },
+                "kwaivgi/kling-v4.0-flash",
+            ),
+        ).rejects.toThrow(/at most 10 images/);
+        expect(requests).toHaveLength(0);
+    });
+
     it("routes Kling 4.0 Flash image-to-video without end frame", async () => {
         const requests: ProviderRequest[] = [];
         mockKlingFetch(requests, "COMPLETED", "4");
@@ -201,7 +318,7 @@ describe("callKlingVideoAPI", () => {
 
     it.each([
         [
-            "kwaivgi/kling-v3.0-pro:azure",
+            "kwaivgi/kling-v3.0-pro",
             "Fal-Kling-V3-Pro",
             "kling/v3/pro",
             "image-to-video",
@@ -224,7 +341,7 @@ describe("callKlingVideoAPI", () => {
             const origin =
                 "https://myceli-prod-img-2-eastus2.services.ai.azure.com";
             const base = `${origin}/providers/falai/v1/${queue}`;
-            const kling = model === "kwaivgi/kling-v3.0-pro:azure";
+            const kling = model === "kwaivgi/kling-v3.0-pro";
             const output = kling ? VIDEO_URL : `${origin}/file/test.mp4`;
             const inference = vi
                 .spyOn(globalThis, "fetch")

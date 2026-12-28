@@ -26,6 +26,8 @@ The `temp` plans are ignored operational state, not repository truth. When worki
   it; state that in the PR.
 - Models served at `/alpha/decisions` use `category: "decision"`. Keys need
   `decision` on that route; on chat endpoints, `text` also allows them.
+- Models served at `/v1/moderations` use `category: "safety"`. `text` also
+  allows them everywhere.
 - Audit every modality registry and every model change merged to `main` since
   the current production revision; production can lag behind `main`.
 - If a model or provider is missing from the registry, check `git log --all -- <path>`

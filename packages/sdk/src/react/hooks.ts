@@ -49,7 +49,8 @@ export interface AccountResourceValue<T> {
     refresh: () => Promise<void>;
 }
 
-export interface UseAccountKeyUsageOptions extends KeyUsageOptions {
+export interface UseAccountKeyUsageOptions
+    extends Omit<KeyUsageOptions, "format"> {
     enabled?: boolean;
 }
 

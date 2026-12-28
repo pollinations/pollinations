@@ -4,6 +4,18 @@ import { fetchJson } from "../fetch.js";
 
 const API_ROOT = "https://www.wikidata.org";
 const MAX_RESOLVED_LABELS = 40;
+
+// Wikidata entities live in different namespaces on the site: items under
+// /wiki/Q..., properties under /wiki/Property:P..., and lexemes under
+// /wiki/Lexeme:L.... A bare /wiki/P31 or /wiki/L123 returns 404.
+export function wikidataPageUrl(id) {
+    const prefix = /^P\d+$/.test(id)
+        ? "Property:"
+        : /^L\d+$/.test(id)
+          ? "Lexeme:"
+          : "";
+    return `${API_ROOT}/wiki/${prefix}${id}`;
+}
 // The caller's Pollinations key authenticates the proxy. Wikidata is public,
 // so the key is never forwarded upstream.
 
@@ -161,7 +173,9 @@ export const wikidataTools = [
                     label: item.label ?? null,
                     description: item.description ?? null,
                     aliases: item.aliases ?? [],
-                    url: item.concepturi ?? `${API_ROOT}/wiki/${item.id}`,
+                    // concepturi is the http:// entity URI; link the page as
+                    // get_entity does.
+                    url: wikidataPageUrl(item.id),
                 })),
             };
         },
@@ -310,7 +324,7 @@ export const wikidataTools = [
                         // An empty variant list must not hide the base language.
                         .find((list) => list?.length) ?? []
                 ).map((alias) => alias.value),
-                url: `${API_ROOT}/wiki/${canonicalId}`,
+                url: wikidataPageUrl(canonicalId),
                 wikipedia: sitelink
                     ? {
                           title: sitelink.title,

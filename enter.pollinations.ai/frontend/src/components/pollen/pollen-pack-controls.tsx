@@ -56,9 +56,9 @@ export const PollenPackButtons: FC<{
                         {pollen}
                     </span>
                     {/* What you pay, in parentheses under what you get; the
-                        footnote below the packs explains the fee. Faded, not
-                        grey: readable on both fills. */}
-                    <span className="mt-1.5 text-sm font-semibold opacity-70">
+                        footnote below the packs explains the fee. Keep the
+                        button's text colour: any fade drops it below 4.5:1. */}
+                    <span className="mt-1.5 text-sm font-semibold">
                         ({price})
                     </span>
                 </button>

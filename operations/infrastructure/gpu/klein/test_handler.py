@@ -7,7 +7,9 @@ This folder: python3 -m unittest test_handler
 import base64
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -22,7 +24,7 @@ from PIL import Image
 pipeline = Mock(image_processor=Flux2ImageProcessor())
 pipeline.to.return_value = pipeline
 with (
-    patch.dict(os.environ, {"PLN_GPU_TOKEN": "local-test-token"}),
+    patch.dict(os.environ, {"PLN_GPU_TOKEN": "local-test-token", "GPU_DIRECT_URL": "https://backup.test"}),
     patch.object(Flux2KleinPipeline, "from_pretrained", return_value=pipeline),
 ):
     if __package__:
@@ -57,6 +59,42 @@ class KleinInputTest(unittest.TestCase):
         self.generator = self.generator_patch.start()
         self.addCleanup(self.generator_patch.stop)
         self.addCleanup(self.client.close)
+
+    def test_backup_probe_skips_pipeline(self):
+        path = "/generate/health"
+        self.assertEqual(self.client.post(path).status_code, 403)
+        response = self.client.post(path, headers={"x-backend-token": "local-test-token"})
+        self.assertEqual(response.status_code, 204)
+        pipeline.assert_not_called()
+
+    def test_health_responds_while_inference_is_busy(self):
+        started = Event()
+        release = Event()
+        inference = pipeline.side_effect
+
+        def busy(**kwargs):
+            started.set()
+            if not release.wait(5):
+                raise TimeoutError("Health checks blocked behind inference")
+            return inference(**kwargs)
+
+        pipeline.side_effect = busy
+        # Enter the client so all requests share one event loop, as in production.
+        with self.client, ThreadPoolExecutor(max_workers=2) as callers:
+            first = callers.submit(self.generate, [])
+            try:
+                self.assertTrue(started.wait(5))
+                second = callers.submit(self.generate, [])
+                self.assertEqual(self.client.get("/health").status_code, 200)
+                probe = self.client.post(
+                    "/generate/health", headers={"x-backend-token": "local-test-token"}
+                )
+                self.assertEqual(probe.status_code, 204)
+                self.assertEqual(pipeline.call_count, 1)
+            finally:
+                release.set()
+            self.assertEqual(first.result().status_code, 200)
+            self.assertEqual(second.result().status_code, 200)
 
     def generate(self, images):
         return self.client.post(

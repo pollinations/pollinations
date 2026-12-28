@@ -3,7 +3,6 @@ DESCRIPTION >
     Quest cost, retained price, request, BYOP, and community-model payout
     aggregates materialized directly from generation_event_v2.
 
-TOKEN "tinybird_read" READ
 
 SCHEMA >
     `month` LowCardinality(String),

@@ -1,0 +1,32 @@
+DESCRIPTION >
+    Compare the serving route's cost with the original quote on automatic
+    fallbacks. Caller-supplied model lists are repriced at the serving model.
+    The 92-day window bounds the initial populate and covers 90 full UTC days.
+
+NODE model_fallback_daily_mv_node
+SQL >
+    WITH response_status >= 200 AND response_status < 300 AS ok
+    SELECT
+        toDate(start_time) AS day,
+        environment,
+        resolved_model_requested AS model,
+        if(selected_meter_slug IN ('v1:meter:tier', 'local:tier'), 'quest', 'paid') AS funding_source,
+        if(fallback_used, model_provider_used, '') AS backup,
+        sumState(toUInt64(ok)) AS billed_successes,
+        sumState(toUInt64(ok AND fallback_used)) AS fallback_successes,
+        sumState(if(ok AND fallback_used, total_cost, 0.)) AS fallback_cost,
+        sumState(if(ok AND fallback_used, dev_price, 0.)) AS fallback_base,
+        sumState(if(NOT ok, total_cost, 0.)) AS failed_cost
+    FROM generation_events_classified
+    WHERE environment IN ('production', 'debug-prod-copy')
+        AND traffic_group = 'regular'
+        AND start_time >= toStartOfDay(now()) - INTERVAL 92 DAY
+        AND is_final
+        AND position(model_requested, ',') = 0
+        AND model_provider_used != 'community'
+        AND selected_meter_slug IN ('v1:meter:tier', 'local:tier', 'v1:meter:pack', 'local:pack')
+        AND ((ok AND is_billed_usage) OR (NOT ok AND fallback_used AND total_cost > 0))
+    GROUP BY day, environment, model, funding_source, backup
+
+TYPE MATERIALIZED
+DATASOURCE model_fallback_daily

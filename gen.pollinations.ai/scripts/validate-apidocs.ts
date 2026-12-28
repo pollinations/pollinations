@@ -45,6 +45,11 @@ const BODYLESS_POSTS = [
         origin: "https://gen.pollinations.ai",
         path: /^\/account\/my-models\/[^/]+\/test$/,
     },
+    // Rotate replaces the key's secret in place.
+    {
+        origin: "https://gen.pollinations.ai",
+        path: /^\/account\/keys\/[^/]+\/rotate$/,
+    },
     // Pause only stops the sandbox's lease renewal.
     {
         origin: "https://gen.pollinations.ai",

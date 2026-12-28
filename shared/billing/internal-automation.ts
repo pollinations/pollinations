@@ -19,7 +19,7 @@ const LEGACY_KEY_MODELS: Record<string, string> = {
     // Legacy Image API, which asks for "sana"
     lIa3Q9Wdq2jAw1mkdI38g5zpsaZr45qz: "lykon/dreamshaper-8-lcm",
     // Legacy Text API
-    "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps": "openai/gpt-6-luna:classic",
+    "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps": "nvidia/nemotron-3.5-lightning:classic",
 };
 
 /** A request through one of the legacy APIs, which serve anonymous callers. */

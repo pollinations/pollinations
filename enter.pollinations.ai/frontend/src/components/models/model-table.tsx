@@ -17,6 +17,7 @@ type UnifiedModelTableProps = {
     realtimeModels: ModelPrice[];
     embeddingModels: ModelPrice[];
     agentModels: ModelPrice[];
+    safetyModels: ModelPrice[];
     activeTab: SectionType;
 };
 
@@ -33,6 +34,7 @@ export const sectionLabels: Record<SectionType, string> = {
     agent: "Agents",
     mcp: "MCPs",
     sandbox: "Sandboxes",
+    safety: "Safety",
 };
 
 // --- Tab content ---
@@ -109,6 +111,7 @@ export const UnifiedModelTable: FC<UnifiedModelTableProps> = ({
     realtimeModels,
     embeddingModels,
     agentModels,
+    safetyModels,
     activeTab,
 }) => {
     const sections: { type: SectionType; models: ModelPrice[] }[] = [
@@ -122,6 +125,7 @@ export const UnifiedModelTable: FC<UnifiedModelTableProps> = ({
         { type: "decision", models: decisionModels },
         { type: "embedding", models: embeddingModels },
         { type: "agent", models: agentModels },
+        { type: "safety", models: safetyModels },
     ];
 
     const activeSection = sections.find((s) => s.type === activeTab);

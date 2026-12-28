@@ -5,30 +5,13 @@ import {
     useRef,
     useSyncExternalStore,
 } from "react";
+import { useOnline } from "../hooks/use-online.ts";
 import { InlineLink } from "../primitives/InlineLink.tsx";
 import { Alert } from "./Alert.tsx";
 
 /** The one outage message, wherever account data can't load. */
 export const OUTAGE_MESSAGE =
     "Pollinations is having a temporary outage. Some services are down for now. Your account, keys and balance are safe, and nothing is lost.";
-
-function subscribeOnline(listener: () => void): () => void {
-    window.addEventListener("online", listener);
-    window.addEventListener("offline", listener);
-    return () => {
-        window.removeEventListener("online", listener);
-        window.removeEventListener("offline", listener);
-    };
-}
-
-/** False while the browser reports no connection: then the failure is not ours. */
-export function useOnline(): boolean {
-    return useSyncExternalStore(
-        subscribeOnline,
-        () => navigator.onLine,
-        () => true,
-    );
-}
 
 // Notices on the page: the topmost gives the full message, the rest stay short.
 const notices = new Set<HTMLElement>();

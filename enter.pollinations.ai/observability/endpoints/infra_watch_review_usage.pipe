@@ -15,6 +15,7 @@ SQL >
         toUnixTimestamp(max(start_time)) AS last_request
     FROM generation_events_classified
     WHERE start_time >= now() - INTERVAL 30 DAY
+        AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
         AND is_final
         AND user_id IN {{Array(user_ids, 'String', required=True)}}
     GROUP BY user_id

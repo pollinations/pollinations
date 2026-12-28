@@ -27,6 +27,7 @@ SQL >
             SELECT countIf(is_final AND response_status < 400)
             FROM generation_event_v2
             WHERE environment = 'production'
+                AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
                 AND start_time >= toStartOfMinute(now()) - INTERVAL 30 MINUTE
         ) AS window_ok
     FROM (
@@ -50,7 +51,8 @@ SQL >
                     'put: R2 error (10001)', 'put: R2 error (10043)',
                     'Failed to create checkout session', 'Generation coordination is unavailable',
                     'Generation cache is temporarily unavailable', 'rate_limited', 'quota_or_billing',
-                    'content_filtered', 'authentication', 'timeout', 'overloaded', 'network', 'config', 'upstream_error'
+                    'content_filtered', 'authentication', 'timeout', 'overloaded', 'network', 'config', 'upstream_error',
+                    'output_limit_too_low', 'unsupported_parameter'
                 ), message,
                 d1, 'D1_ERROR',
                 r2_write, if(endsWith(message, '(10001)'), 'R2 error (10001)', 'R2 error (10043)'),
@@ -68,6 +70,7 @@ SQL >
             countIf(is_final AND response_status < 400) AS ok
         FROM generation_event_v2
         WHERE environment = 'production'
+            AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
             AND start_time >= toStartOfMinute(now()) - INTERVAL 30 MINUTE
         GROUP BY served_minute
     ) AS served ON served.served_minute = toStartOfMinute(errors.timestamp)

@@ -8,8 +8,8 @@ DESCRIPTION >
 NODE latest_users
 SQL >
     SELECT id AS user_id, toString(github_id) AS github_user_id
-    FROM d1_user
-    WHERE synced_at = (SELECT max(synced_at) FROM d1_user) AND banned = 0
+    FROM current_d1_user
+    WHERE banned = 0
 
 NODE registered_apps
 SQL >
@@ -19,17 +19,15 @@ SQL >
         arrayJoin(
             JSONExtract(coalesce(metadata, '{}'), 'redirectUris', 'Array(String)')
         ) AS redirect_uri
-    FROM d1_apikey
-    WHERE
-        synced_at = (SELECT max(synced_at) FROM d1_apikey)
-        AND prefix = 'pk'
+    FROM current_d1_apikey
+    WHERE prefix = 'pk'
         AND JSONExtractString(metadata, 'keyType') = 'publishable'
 
 NODE catalog_apps
 SQL >
     SELECT
         name, web_url, github_user_id, github_username, replaceRegexpOne(web_url, '/+$', '') AS base_url
-    FROM app_directory
+    FROM current_app_directory
     WHERE
         github_user_id != ''
         AND name != ''

@@ -7,6 +7,10 @@ import { fetchUpstream } from "../utils/fetchUpstream.ts";
 
 const ZIMAGE_FAL_ENDPOINT = "https://fal.run/fal-ai/z-image/turbo";
 const ZIMAGE_FAL_TIMEOUT_MS = 120_000;
+// The documented Z-Image cap, enforced by the primary GPU server
+// (MAX_FINAL_PIXELS in operations/infrastructure/gpu/zimage/server.py). Fal
+// bills per output megapixel while the caller pays the flat Z-Image price.
+const ZIMAGE_MAX_PIXELS = 1536 * 1536;
 
 type FalZImageResponse = {
     images?: Array<{
@@ -29,6 +33,12 @@ export async function callZImageFalAPI(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<ImageGenerationResult> {
+    const { width, height } = safeParams;
+    if (width * height > ZIMAGE_MAX_PIXELS) {
+        throw new UpstreamError(400, {
+            message: `Requested ${width}x${height} exceeds the Z-Image limit of ${ZIMAGE_MAX_PIXELS.toLocaleString("en-US")} pixels (1536x1536 or equivalent area).`,
+        });
+    }
     const apiKey = getImageEnv("FAL_KEY");
     if (!apiKey) {
         throw UpstreamError.fromProvider(500, {
@@ -44,10 +54,7 @@ export async function callZImageFalAPI(
         },
         body: JSON.stringify({
             prompt,
-            image_size: {
-                width: safeParams.width,
-                height: safeParams.height,
-            },
+            image_size: { width, height },
             num_inference_steps: 4,
             seed: safeParams.seed,
             num_images: 1,

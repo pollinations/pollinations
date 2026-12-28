@@ -3,7 +3,7 @@
  * an hourly Tinybird snapshot, cached server-side for an hour.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { config } from "../../config.ts";
 
 export type ModelStats = Record<
@@ -21,14 +21,10 @@ type TinybirdResponse = {
     }>;
 };
 
-export function useModelStats(): {
-    stats: ModelStats;
-    isLoading: boolean;
-    error: Error | null;
-} {
+/** Empty until loaded, and when the fetch fails: stats are optional. */
+export function useModelStats(): { stats: ModelStats; loading: boolean } {
     const [stats, setStats] = useState<ModelStats>({});
-    const [isLoading, setIsLoading] = useState(true);
-    const [error, setError] = useState<Error | null>(null);
+    const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         let cancelled = false;
@@ -37,6 +33,8 @@ export function useModelStats(): {
             try {
                 const response = await fetch(
                     `${config.genBaseUrl}/models/stats`,
+                    // Lists wait for these optional stats, but not for long.
+                    { signal: AbortSignal.timeout(5000) },
                 );
                 if (!response.ok) {
                     throw new Error(`API error: ${response.status}`);
@@ -57,16 +55,10 @@ export function useModelStats(): {
                 }
 
                 setStats(statsMap);
-                setError(null);
-            } catch (err) {
-                if (cancelled) return;
-                setError(
-                    err instanceof Error ? err : new Error("Unknown error"),
-                );
+            } catch (error) {
+                console.error("Model stats fetch failed:", error);
             } finally {
-                if (!cancelled) {
-                    setIsLoading(false);
-                }
+                if (!cancelled) setLoading(false);
             }
         }
 
@@ -77,8 +69,5 @@ export function useModelStats(): {
         };
     }, []);
 
-    // Memoize to prevent unnecessary re-renders when stats haven't changed
-    const memoizedStats = useMemo(() => stats, [stats]);
-
-    return { stats: memoizedStats, isLoading, error };
+    return { stats, loading };
 }

@@ -1,18 +1,20 @@
 import {
     Button,
-    ChevronIcon,
     ClockIcon,
     ContentHeader,
     cn,
-    Dropdown,
     EditableCombobox,
     EditableComboboxToken,
     EmptyState,
     ExternalLinkButton,
     LoadingStatus,
+    matchesSearch,
+    NoMatches,
     PlusIcon,
     SearchIcon,
     Skeleton,
+    SortMenu,
+    type SortOption,
     StableLabel,
     Surface,
     TabButton,
@@ -38,7 +40,6 @@ import { HeroScene, postHeroSpacingClassName } from "../ui/site/HeroScene";
 import {
     APP_CATEGORIES,
     APP_PLATFORMS,
-    APP_SORTS,
     type AppPlatform,
     type AppSearch,
     type AppSort,
@@ -53,15 +54,10 @@ export const Route = createFileRoute("/apps")({
     component: AppsPage,
 });
 
-const SORT_LABELS: Record<AppSort, string> = {
-    fresh: "New",
-    buzz: "Popular",
+const APP_SORT_OPTIONS: Record<AppSort, SortOption> = {
+    fresh: { label: "New", icon: ClockIcon },
+    buzz: { label: "Popular", icon: TrendUpIcon },
 };
-
-const SORT_ICONS = {
-    fresh: ClockIcon,
-    buzz: TrendUpIcon,
-} satisfies Record<AppSort, typeof ClockIcon>;
 
 /** Every ranking falls back to freshness, then name for a stable final order. */
 function compareApps(sort: AppSort) {
@@ -297,6 +293,7 @@ function AppSearchInput({
 
     return (
         <EditableCombobox
+            search
             value={visibleSearch}
             options={options}
             onChange={handleChange}
@@ -366,13 +363,13 @@ function AppsPage() {
     );
     const sort = search.sort ?? "fresh";
     const navigate = useNavigate({ from: Route.fullPath });
-    const { data: apps, loading, failed } = useAppDirectory();
+    const [attempt, setAttempt] = useState(0);
+    const { data: apps, loading, failed } = useAppDirectory({ key: attempt });
 
     const { data: spotlight, loading: spotlightLoading } = useWeeklyApps();
 
     /** Within an axis it's OR; across axes it's AND. An empty axis is no constraint. */
     const filtered = useMemo(() => {
-        const needle = q?.trim().toLowerCase();
         return apps
             .filter((app) => {
                 if (category) {
@@ -386,15 +383,11 @@ function AppsPage() {
                 if (pollenPay !== undefined && isPollen(app) !== pollenPay) {
                     return false;
                 }
-                if (
-                    needle &&
-                    !`${app.name} ${app.description} ${app.github_username}`
-                        .toLowerCase()
-                        .includes(needle)
-                ) {
-                    return false;
-                }
-                return true;
+                return matchesSearch(q ?? "", [
+                    app.name,
+                    app.description,
+                    app.github_username,
+                ]);
             })
             .sort(compareApps(sort));
     }, [apps, category, platform, pollenPay, q, sort]);
@@ -492,7 +485,7 @@ function AppsPage() {
 
             <section
                 className={cn(
-                    "flex flex-col gap-5",
+                    "relative flex flex-col gap-5",
                     !spotlightLoading &&
                         spotlight.length === 0 &&
                         postHeroSpacingClassName,
@@ -510,10 +503,9 @@ function AppsPage() {
                         onSelect={(value) => updateSearch({ category: value })}
                     />
 
-                    <div className="flex w-full flex-wrap items-center justify-between gap-3">
-                        {/* The count sits right by the search, as plain text:
-                            it is what the search and filters leave. */}
-                        <div className="flex min-w-0 max-w-xl flex-1 basis-[280px] items-center gap-3">
+                    {/* The sort trigger keeps its icon and accessible name on phones. */}
+                    <div className="flex w-full items-center justify-between gap-3 max-sm:[&>button]:text-[0px] max-sm:[&>button>svg]:hidden">
+                        <div className="flex min-w-0 max-w-xl flex-1 items-center gap-3">
                             <div className="min-w-0 flex-1">
                                 <AppSearchInput
                                     query={q ?? ""}
@@ -537,17 +529,15 @@ function AppsPage() {
                                     }
                                 />
                             </div>
-                            {/* One live region, mounted from the start and
-                                sized for "0000 / 0000 apps" (tabular digits),
-                                so loading and filtering never move the search
-                                and the first count is announced. */}
+                            {/* Keep the count by the heading on phones so search
+                                and sort share a row. Reserve its width on desktop. */}
                             <span
                                 aria-live="polite"
-                                className="relative shrink-0 text-sm tabular-nums text-theme-text-muted"
+                                className="absolute top-0 right-0 shrink-0 text-sm tabular-nums text-theme-text-muted sm:relative"
                             >
                                 <StableLabel
                                     text={
-                                        loading
+                                        loading || failed
                                             ? ""
                                             : filtered.length === apps.length
                                               ? `${apps.length} apps`
@@ -564,77 +554,49 @@ function AppsPage() {
                             </span>
                         </div>
 
-                        <div className="flex min-h-11 items-center gap-3">
-                            <Dropdown
-                                align="end"
-                                className="min-w-40 p-1"
-                                trigger={(open) => {
-                                    const SortIcon = SORT_ICONS[sort];
-                                    return (
-                                        <Button
-                                            type="button"
-                                            size="md"
-                                            icon={<SortIcon />}
-                                            aria-label={`Sort apps: ${SORT_LABELS[sort]}`}
-                                            className="whitespace-nowrap"
-                                        >
-                                            <StableLabel
-                                                text={SORT_LABELS[sort]}
-                                                options={Object.values(
-                                                    SORT_LABELS,
-                                                )}
-                                            />
-                                            <ChevronIcon
-                                                expanded={open}
-                                                className="ml-2"
-                                            />
-                                        </Button>
-                                    );
-                                }}
-                            >
-                                {(close) => (
-                                    <div className="flex flex-col gap-1">
-                                        {APP_SORTS.map((value) => {
-                                            const OptionIcon =
-                                                SORT_ICONS[value];
-                                            return (
-                                                <TabButton
-                                                    key={value}
-                                                    active={sort === value}
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    icon={<OptionIcon />}
-                                                    className="w-full justify-start"
-                                                    onClick={() => {
-                                                        updateSearch({
-                                                            sort:
-                                                                value ===
-                                                                "fresh"
-                                                                    ? undefined
-                                                                    : value,
-                                                        });
-                                                        close();
-                                                    }}
-                                                >
-                                                    {SORT_LABELS[value]}
-                                                </TabButton>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </Dropdown>
-                        </div>
+                        <SortMenu
+                            label="Sort apps"
+                            options={APP_SORT_OPTIONS}
+                            value={sort}
+                            onChange={(value) =>
+                                updateSearch({
+                                    sort: value === "fresh" ? undefined : value,
+                                })
+                            }
+                        />
                     </div>
                 </div>
 
                 {failed ? (
                     <EmptyState>
                         The app directory couldn’t be loaded right now.
+                        <span className="mt-4 block">
+                            <Button
+                                intent="neutral"
+                                size="md"
+                                onClick={() => setAttempt((n) => n + 1)}
+                            >
+                                Try again
+                            </Button>
+                        </span>
                     </EmptyState>
                 ) : loading ? (
                     <LoadingStatus>Loading apps…</LoadingStatus>
                 ) : filtered.length === 0 ? (
-                    <EmptyState>No apps match that combination yet.</EmptyState>
+                    <NoMatches
+                        things="apps"
+                        query={q ?? ""}
+                        clearLabel="Clear search and filters"
+                        onClear={() => {
+                            setShown(PAGE);
+                            updateSearch({
+                                q: undefined,
+                                category: undefined,
+                                platform: undefined,
+                                pollen: undefined,
+                            });
+                        }}
+                    />
                 ) : (
                     <>
                         <div className="border-t border-transparent">

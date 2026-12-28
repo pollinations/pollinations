@@ -25,29 +25,32 @@ concurrency:
 
 jobs:
   post:
-    if: github.repository == 'pollinations/pollinations'
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    environment:
+      name: community-leaderboards
+      deployment: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
         working-directory: operations/monitoring/community-leaderboards
     steps:
-      # The production script, and infra-watch's secrets (its Tinybird read
-      # token and the Community Watch webhook).
       - uses: actions/checkout@v5
         with:
           ref: production
-          sparse-checkout: |
-            operations/monitoring/community-leaderboards
-            operations/monitoring/infra-watch
+          persist-credentials: false
+          sparse-checkout: operations/monitoring/community-leaderboards
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
-      - uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
       - run: npm ci
-      # The decrypted secrets reach the script as environment variables.
       - name: Post the leaderboards
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          TINYBIRD_TOKEN: ${{ secrets.TINYBIRD_LEADERBOARDS_READ_TOKEN }}
+          COMMUNITY_WEBHOOK_URL: ${{ secrets.COMMUNITY_WEBHOOK_URL }}
           BOARDS: ${{ inputs.boards || 'text image' }}
-        run: sops exec-env ../infra-watch/secrets/secrets.vars.json "node post.mjs $BOARDS"
+        run: |
+          : "${TINYBIRD_TOKEN:?TINYBIRD_LEADERBOARDS_READ_TOKEN is required}"
+          : "${COMMUNITY_WEBHOOK_URL:?COMMUNITY_WEBHOOK_URL is required}"
+          read -ra boards <<< "$BOARDS"
+          node post.mjs "${boards[@]}"

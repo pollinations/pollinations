@@ -80,6 +80,7 @@ function buildServer(token, env) {
                     .number()
                     .int()
                     .min(0)
+                    .max(KEEP_SECONDS)
                     .optional()
                     .describe(
                         "Seconds to keep the sandbox running (0 keeps it running until paused or killed).",
@@ -162,6 +163,7 @@ function buildServer(token, env) {
                     .number()
                     .int()
                     .min(0)
+                    .max(KEEP_SECONDS)
                     .optional()
                     .describe(
                         "Seconds from now to keep the sandbox running (0 keeps it running until paused or killed).",

@@ -59,20 +59,24 @@ export function publicPriceInfo(
     };
 }
 
+type CatalogPricing = Partial<
+    Pick<
+        ModelInfo,
+        | "category"
+        | "flat_rate"
+        | "agent"
+        | "pricing"
+        | "pricing_variants"
+        | "pricing_adjustments"
+        | "capabilities"
+    >
+> & {
+    // Only its length matters; the SDK types the checks as plain strings.
+    required_safety?: readonly string[];
+};
+
 /** Agents can spend on downstream calls even when their wrapper has no price. */
-export function hasFreePricing(
-    model: Partial<
-        Pick<
-            ModelInfo,
-            | "category"
-            | "flat_rate"
-            | "agent"
-            | "pricing"
-            | "pricing_variants"
-            | "pricing_adjustments"
-        >
-    >,
-): boolean {
+export function hasFreeGeneration(model: CatalogPricing): boolean {
     const hasRate = (rates: Record<string, string>) =>
         Object.values(rates).some((value) => Number(value) > 0);
     return (
@@ -83,5 +87,14 @@ export function hasFreePricing(
         !hasRate(model.pricing) &&
         !model.pricing_variants?.some(({ pricing }) => hasRate(pricing)) &&
         !model.pricing_adjustments?.some(({ price }) => Number(price) > 0)
+    );
+}
+
+/** Required prompt checks add a safety fee to an otherwise free model. */
+export function hasFreePricing(model: CatalogPricing): boolean {
+    return (
+        hasFreeGeneration(model) &&
+        !model.capabilities?.includes("pollinations_models") &&
+        !model.required_safety?.length
     );
 }

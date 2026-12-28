@@ -147,3 +147,17 @@ describe("community endpoint price input", () => {
         ).toBe(false);
     });
 });
+
+describe("required safety checks", () => {
+    it("saves them only for models whose prompts are checked", () => {
+        const saved = (modality: "text" | "embedding" | "transcription") =>
+            toEndpointPayload({
+                ...emptyForm,
+                modality,
+                requiredSafetyFeatures: ["privacy"],
+            }).requiredSafetyFeatures;
+        expect(saved("text")).toEqual(["privacy"]);
+        expect(saved("embedding")).toEqual([]);
+        expect(saved("transcription")).toEqual([]);
+    });
+});

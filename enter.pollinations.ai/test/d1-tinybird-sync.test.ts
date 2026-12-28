@@ -33,13 +33,13 @@ test("exports large tables with keyset pagination", async () => {
         )
         INSERT INTO user (
             id, name, email, email_verified, created_at, updated_at, tier,
-            auto_top_up_enabled
+            auto_top_up_enabled, quest_pollen_restricted
         )
         SELECT
             printf('id-%05d', n),
             printf('user-%05d', n),
             printf('user-%05d@example.com', n),
-            0, 0, 0, 'spore', 0
+            0, 0, 0, 'spore', 0, 1
         FROM numbers
         WHERE n <= 5000
     `).run();
@@ -56,6 +56,7 @@ test("exports large tables with keyset pagination", async () => {
     );
     expect(second.rows).toHaveLength(1);
     expect(second.rows[0]?.id).toBe("id-05000");
+    expect(second.rows[0]?.quest_pollen_restricted).toBe(1);
     expect(second.nextCursor).toBeNull();
     expect(second.done).toBe(true);
 });

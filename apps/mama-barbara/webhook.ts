@@ -16,7 +16,7 @@ async function tg(method: string, body: object) {
 }
 
 await tg("setWebhook", {
-    url: "https://mama-barbara.myceli.ai/",
+    url: "https://mama-barbara.pollinations.app/",
     secret_token: await webhookSecret(),
     allowed_updates: ["message", "managed_bot", "callback_query"],
 });

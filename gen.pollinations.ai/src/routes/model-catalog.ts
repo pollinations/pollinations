@@ -7,16 +7,19 @@ import {
 import { isFreeModel } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
+import { getRequiredSafetyFeatures } from "@/middleware/model.ts";
 import {
     type ModelListHeaders,
     type ModelListQueryParams,
     splitList,
 } from "@/schemas/models.ts";
 import type { GenerationModelEntry } from "../model-registry.ts";
-import {
-    fetchCatalogHealthRows,
-    fetchModelHealthRows,
-} from "./model-status.ts";
+import { fetchHealthRows } from "./model-status.ts";
+
+type HealthEnv = Pick<
+    CloudflareBindings,
+    "KV" | "TINYBIRD_GEN_STATS_READ_TOKEN"
+>;
 
 type HealthLookup = (
     entry: GenerationModelEntry,
@@ -51,10 +54,13 @@ async function readHiddenModels(
 // Writes when the hidden set changes or the stored one is missing or bad. A
 // failed read throws instead of resetting the memory.
 export async function updateHiddenCommunityModels(
-    env: Pick<CloudflareBindings, "KV">,
+    env: HealthEnv,
 ): Promise<void> {
     const [rows, before] = await Promise.all([
-        fetchCatalogHealthRows(),
+        fetchHealthRows(
+            env.TINYBIRD_GEN_STATS_READ_TOKEN,
+            "model_catalog_health",
+        ),
         readHiddenModels(env),
     ]);
     const wasHidden = new Set(before);
@@ -75,31 +81,38 @@ export async function updateHiddenCommunityModels(
 }
 
 // Every request must be free. Agents are excluded: their own price is zero,
-// but the generations they delegate are billed to the caller.
-const isFreeEntry = ({ definition, info }: GenerationModelEntry) =>
-    isFreeModel(definition) && !info.paid_only && !info.agent;
+// but the generations they delegate are billed to the caller. Required prompt
+// checks add a scan fee.
+const isFreeEntry = (entry: GenerationModelEntry) =>
+    isFreeModel(entry.definition) &&
+    !entry.info.paid_only &&
+    !entry.info.agent &&
+    !getRequiredSafetyFeatures(entry).length;
 
 // A missing feed must not turn discovery into a 502 or label a model
 // healthy; an empty row set makes every lookup resolve to "unknown".
 export async function getModelHealthLookup(
-    env: Pick<CloudflareBindings, "KV">,
+    env: HealthEnv,
     entries: GenerationModelEntry[],
 ): Promise<HealthLookup> {
+    const token = env.TINYBIRD_GEN_STATS_READ_TOKEN;
     const community = entries.some(isCommunity);
     const official = entries.some((entry) => !isCommunity(entry));
     const [catalogRows, officialRows, hiddenModels] = await Promise.all([
-        (community ? fetchCatalogHealthRows() : Promise.resolve([])).catch(
-            (error) => {
-                console.warn("Community catalog health unavailable", error);
-                return [];
-            },
-        ),
-        (official ? fetchModelHealthRows() : Promise.resolve([])).catch(
-            (error) => {
-                console.warn("Official model health unavailable", error);
-                return [];
-            },
-        ),
+        (community
+            ? fetchHealthRows(token, "model_catalog_health")
+            : Promise.resolve([])
+        ).catch((error) => {
+            console.warn("Community catalog health unavailable", error);
+            return [];
+        }),
+        (official
+            ? fetchHealthRows(token, "model_health_24h")
+            : Promise.resolve([])
+        ).catch((error) => {
+            console.warn("Official model health unavailable", error);
+            return [];
+        }),
         (community ? readHiddenModels(env) : Promise.resolve(null)).catch(
             (error) => {
                 console.warn("Community listing memory unavailable", error);
@@ -117,11 +130,10 @@ export async function getModelHealthLookup(
                   entry.id,
                   entry.eventType.replace("generate.", ""),
               );
-        // Official and owner-only private models are never filtered. An agent
+        // Official and nonpublic community models are never filtered. An agent
         // whose base model is gone has no rows for the cron to judge.
         const listed =
-            !isCommunity(entry) ||
-            entry.communityEndpoint?.visibility === "private" ||
+            entry.communityEndpoint?.visibility !== "public" ||
             (hidden
                 ? !entry.baseModelMissing && !hidden.has(entry.id)
                 : isModelReliable(health.successRate, health.requests));
@@ -200,11 +212,7 @@ export async function filterCatalogEntries(
     const reliable = filtered
         .map((entry) => attachModelHealth(entry, lookup))
         .filter((entry) => {
-            if (
-                !isCommunity(entry) ||
-                entry.communityEndpoint?.visibility === "private"
-            )
-                return true;
+            if (entry.communityEndpoint?.visibility !== "public") return true;
             const health = entry.info.health;
             // An explicit cutoff replaces the default reliable threshold and
             // counts only measured traffic: an agent whose base model is gone

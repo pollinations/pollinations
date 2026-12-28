@@ -118,17 +118,13 @@ export async function runInferenceport(
                     502,
                 );
             }
+            // Each adapter checks for the output it needs, so an adapter that
+            // bills the provider's charge can still bill it without output.
             const output = job.data?.[0];
-            if (!output?.model_glb_b64_bytes && !output?.model_ply_b64_bytes) {
-                throw new InferenceportError(
-                    "InferencePort completed without output",
-                    502,
-                );
-            }
             return {
-                glbBase64: output.model_glb_b64_bytes,
-                plyBase64: output.model_ply_b64_bytes,
-                orbitVideoBase64: output.orbit_video_b64_bytes,
+                glbBase64: output?.model_glb_b64_bytes,
+                plyBase64: output?.model_ply_b64_bytes,
+                orbitVideoBase64: output?.orbit_video_b64_bytes,
                 cost,
             };
         }

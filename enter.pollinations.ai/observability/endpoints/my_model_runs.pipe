@@ -1,4 +1,4 @@
-TOKEN tinybird_read READ
+TOKEN tinybird_enter_read READ
 
 DESCRIPTION >
 One agent's runs from its owner's own calls in the last 7 days, newest first.

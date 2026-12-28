@@ -1,3 +1,4 @@
+import { signInApp } from "@shared/auth/api-key-metadata.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { inputIdKey } from "@shared/stored-input.ts";
 import type { Context } from "hono";
@@ -11,7 +12,7 @@ const idKey = (c: Context<Env>) =>
     inputIdKey(
         c.env.BETTER_AUTH_SECRET,
         c.var.auth.requireUser().id,
-        c.var.auth.apiKey?.byopClientKeyId ?? null,
+        signInApp(c.var.auth.apiKey) ?? null,
     );
 
 /**
@@ -102,7 +103,11 @@ export function ingestInputs(limits: {
     });
 }
 
-export type StoredInput = { sha256: string; contentType: string };
+export type StoredInput = {
+    sha256: string;
+    contentType: string;
+    byteLength?: number;
+};
 
 /** Raises Media's refusal of the request's inputs, if it refused them. */
 export const raiseInputError = createMiddleware<Env>(async (c, next) => {

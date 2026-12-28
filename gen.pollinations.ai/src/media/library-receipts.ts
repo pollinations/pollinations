@@ -1,3 +1,4 @@
+import { signInApp } from "@shared/auth/api-key-metadata.ts";
 import { isLegacyApiKey } from "@shared/billing/internal-automation.ts";
 import { getTinybirdDatasourceIngestUrl } from "@shared/events.ts";
 import type { Context } from "hono";
@@ -43,7 +44,7 @@ export function recordMediaDelivery(
 
     const receipt: MediaLibraryReceipt = {
         user_id: auth.user.id,
-        app_id: auth.apiKey?.byopClientKeyId ?? "",
+        app_id: signInApp(auth.apiKey) ?? "",
         id,
         stored_at: storedAt,
         received_at: Math.floor(Date.now() / 1000),

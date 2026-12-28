@@ -1,7 +1,10 @@
 // Better Auth and Pollinations tables share this schema. Preserve the custom
 // fields and indexes when regenerating Better Auth's tables.
 
-import { LISTING_TYPES } from "../community-endpoints.ts";
+import {
+    COMMUNITY_ENDPOINT_VISIBILITIES,
+    LISTING_TYPES,
+} from "../community-endpoints.ts";
 import type { SafetyFeature } from "../schemas/safety.ts";
 import { relations, sql } from "drizzle-orm";
 import {
@@ -67,6 +70,10 @@ export const user = sqliteTable("user", {
   index("idx_user_created_at").on(table.createdAt),
   // GitHub profile lookup for quest checks and account display.
   uniqueIndex("user_github_id_unique").on(table.githubId),
+  // Community model ids use the handle, so only one account may hold it.
+  uniqueIndex("user_github_username_unique").on(
+    sql`lower(${table.githubUsername})`,
+  ),
 ]);
 
 export const session = sqliteTable("session", {
@@ -85,6 +92,9 @@ export const session = sqliteTable("session", {
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   impersonatedBy: text("impersonated_by"),
+  signInProvider: text("sign_in_provider"),
+  signInName: text("sign_in_name"),
+  signInImage: text("sign_in_image"),
   googleVerified: integer("google_verified", { mode: "boolean" }).notNull().default(false),
 }, (table) => [
   index("idx_session_user_id").on(table.userId),
@@ -107,6 +117,7 @@ export const account = sqliteTable("account", {
     mode: "timestamp",
   }),
   scope: text("scope"),
+  providerProfile: text("provider_profile"),
   password: text("password"),
   createdAt: integer("created_at", { mode: "timestamp" })
     .defaultNow()
@@ -450,12 +461,13 @@ export const communityEndpoint = sqliteTable("community_endpoint", {
   // kind does not have simply have nowhere to live, which is what replaced the
   // per-field rejections the write path used to carry.
   payload: text("payload").notNull().default("{}"),
-  // Models default to private (owner-only and free). Public visibility is
-  // allowlist-gated and may be free or owner-priced.
-  visibility: text("visibility", { enum: ["private", "public"] })
+  // Models default to private (owner-only and free). Unlisted models are
+  // callable by id but not listed; public visibility is allowlist-gated and
+  // may be free or owner-priced.
+  visibility: text("visibility", { enum: COMMUNITY_ENDPOINT_VISIBILITIES })
     .default("private")
     .notNull(),
-  // A public price change or private-to-public transition becomes effective
+  // A public price change or nonpublic-to-public transition becomes effective
   // 3 hours after it is submitted. The pending payload is only meaningful
   // for proxy listings; visibility applies to every listing type.
   pendingPayload: text("pending_payload"),
@@ -646,6 +658,7 @@ export const rewards = sqliteTable("rewards", {
   claimedAt: integer("claimed_at", { mode: "timestamp" }),
 }, (table) => [
   index("idx_rewards_user_id").on(table.userId),
+  index("idx_rewards_quest_user").on(table.questId, table.userId),
   // The quest board copy reads claims in this order (migration 0095).
   index("idx_rewards_claimed_at").on(table.claimedAt, table.id),
 ]);

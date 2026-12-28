@@ -299,6 +299,25 @@ describe("ImageParamsSchema", () => {
                 }).success,
             ).toBe(false);
         }
+        // Start and end frames limit the output to 3-10 seconds.
+        const frames = [
+            "https://example.com/first.png",
+            "https://example.com/last.png",
+        ];
+        for (const [image, duration, ok] of [
+            [frames, 10, true],
+            [frames, 11, false],
+            [frames.slice(0, 1), 15, true],
+        ] as const) {
+            expect(
+                ImageParamsSchema.safeParse({
+                    model: "google/gemini-omni-1.2-flash",
+                    image,
+                    duration,
+                }).success,
+                `${image.length} frames, ${duration}s`,
+            ).toBe(ok);
+        }
     });
 
     it("rejects unsupported Grok Imagine Image 2.0 quality", () => {
@@ -385,25 +404,64 @@ describe("ImageParamsSchema", () => {
         }
     });
 
+    it("checks task_type against the model and its source video", () => {
+        const video = "https://media.example/source.mp4";
+        const ok = (params: Record<string, unknown>) =>
+            ImageParamsSchema.safeParse({
+                model: "alibaba/happywan-prime",
+                ...params,
+            }).success;
+
+        expect(ok({ task_type: "edit", reference_videos: video })).toBe(true);
+        expect(ok({ task_type: "extend", reference_videos: video })).toBe(true);
+        expect(ok({ task_type: "edit" })).toBe(false);
+        expect(ok({ task_type: "reference" })).toBe(false);
+        expect(
+            ok({
+                task_type: "reference",
+                reference_images: "https://media.example/style.png",
+            }),
+        ).toBe(true);
+        expect(
+            ok({
+                model: "bytedance/seedance-2.0",
+                task_type: "edit",
+                reference_videos: video,
+            }),
+        ).toBe(false);
+        expect(
+            CreateImageRequestSchema.safeParse({
+                model: "alibaba/happywan",
+                prompt: "a paper boat",
+                task_type: "edit",
+            }).success,
+        ).toBe(false);
+    });
+
     it("rejects reference media on unsupported models", () => {
         expect(
             ImageParamsSchema.safeParse({
-                model: "bytedance/seedance-2.0-mini",
+                model: "bytedance/seedance-1-pro-fast",
                 reference_images: "https://media.example/image.png",
             }).success,
         ).toBe(false);
     });
 
-    it("accepts reference media on minimax-h3-max and rejects on turbo", () => {
+    it("accepts reference media on minimax-h3-max and turbo, not on h3", () => {
+        for (const model of [
+            "minimax/minimax-h3-max",
+            "minimax/minimax-h3-max-turbo",
+        ]) {
+            expect(
+                ImageParamsSchema.safeParse({
+                    model,
+                    reference_videos: "https://media.example/video.mp4",
+                }).success,
+            ).toBe(true);
+        }
         expect(
             ImageParamsSchema.safeParse({
-                model: "minimax/minimax-h3-max",
-                reference_videos: "https://media.example/video.mp4",
-            }).success,
-        ).toBe(true);
-        expect(
-            ImageParamsSchema.safeParse({
-                model: "minimax/minimax-h3-max-turbo",
+                model: "minimax/minimax-h3",
                 reference_videos: "https://media.example/video.mp4",
             }).success,
         ).toBe(false);

@@ -1136,6 +1136,7 @@ export class Pollinations {
             repetition_penalty: options.repetitionPenalty,
             stop: options.stop,
             seed: options.seed,
+            safe: options.safe,
             stream,
             stream_options: options.streamOptions,
             response_format: options.responseFormat,
@@ -1388,8 +1389,8 @@ export class Pollinations {
      * for await (const event of pollinations.responsesStream({ input: 'Hi' })) {
      *   if (event.type === 'response.output_text.delta')
      *     process.stdout.write(event.delta);
-     *   if (event.type === 'response.completed')
-     *     console.log(event.response.usage);
+     *   if (event.type === 'response.completed' || event.type === 'response.incomplete')
+     *     console.log(event.response.status, event.response.usage);
      * }
      * ```
      */
@@ -1437,6 +1438,7 @@ export class Pollinations {
             model: options.model,
             duration: options.duration,
             seed: options.seed,
+            safe: options.safe,
             response_format: options.responseFormat,
             instrumental: options.instrumental,
             instructions: options.instructions,
@@ -1507,6 +1509,7 @@ export class Pollinations {
             model: options.model,
             duration: options.duration,
             seed: options.seed,
+            safe: options.safe,
             instrumental: options.instrumental,
             instructions: options.instructions,
             speed: options.speed,
@@ -1721,7 +1724,8 @@ export class Pollinations {
      * ```ts
      * // From a file (Node.js)
      * import fs from 'fs';
-     * const audioBuffer = fs.readFileSync('speech.mp3');
+     * const file = fs.readFileSync('speech.mp3');
+     * const audioBuffer = Uint8Array.from(file).buffer;
      * const result = await pollinations.transcribe(audioBuffer, { model: 'openai/whisper-large-v3' });
      * console.log(result.text);
      *
@@ -2350,12 +2354,20 @@ export class Pollinations {
      * ```ts
      * const { usage } = await pollinations.accountKeyUsage({ limit: 50 });
      * usage.forEach(r => console.log(r.model, r.cost_usd));
+     *
+     * // CSV export as text
+     * const csv = await pollinations.accountKeyUsage({ format: 'csv' });
      * ```
      */
     async accountKeyUsage(
+        options: KeyUsageOptions & { format: "csv" },
+    ): Promise<string>;
+    async accountKeyUsage(options?: KeyUsageOptions): Promise<UsageResponse>;
+    async accountKeyUsage(
         options: KeyUsageOptions = {},
-    ): Promise<UsageResponse> {
+    ): Promise<UsageResponse | string> {
         const params = new URLSearchParams();
+        if (options.format) params.set("format", options.format);
         if (options.days) params.set("days", String(options.days));
         if (options.limit) params.set("limit", String(options.limit));
         if (options.before) params.set("before", options.before);
@@ -2367,6 +2379,8 @@ export class Pollinations {
         const qs = params.toString();
         const url = `${this.baseUrl}/account/key/usage${qs ? `?${qs}` : ""}`;
 
+        if (options.format === "csv")
+            return this.getJson(url, undefined, (response) => response.text());
         return this.getJson<UsageResponse>(url);
     }
 
@@ -2377,12 +2391,22 @@ export class Pollinations {
      * ```ts
      * const { daily, perEntity } = await pollinations.accountEarnings({ days: 30 });
      * perEntity.forEach(e => console.log(e.entity_name, e.pollen_earned));
+     *
+     * // CSV export as text
+     * const csv = await pollinations.accountEarnings({ format: 'csv' });
      * ```
      */
     async accountEarnings(
+        options: EarningsOptions & { format: "csv" },
+    ): Promise<string>;
+    async accountEarnings(
+        options?: EarningsOptions,
+    ): Promise<DeveloperEarningsResponse>;
+    async accountEarnings(
         options: EarningsOptions = {},
-    ): Promise<DeveloperEarningsResponse> {
+    ): Promise<DeveloperEarningsResponse | string> {
         const params = new URLSearchParams();
+        if (options.format) params.set("format", options.format);
         if (options.days !== undefined)
             params.set("days", String(options.days));
         if (options.granularity) params.set("granularity", options.granularity);
@@ -2391,6 +2415,8 @@ export class Pollinations {
         const qs = params.toString();
         const url = `${this.baseUrl}/account/earnings${qs ? `?${qs}` : ""}`;
 
+        if (options.format === "csv")
+            return this.getJson(url, undefined, (response) => response.text());
         return this.getJson<DeveloperEarningsResponse>(url);
     }
 

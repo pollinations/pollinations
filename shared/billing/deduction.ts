@@ -3,6 +3,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { apikey as apiKeyTable, user as userTable } from "../db/better-auth.ts";
 import type { BalanceBucket, UserBalance } from "./bucket-selection.ts";
 import { POLLEN_BILLING_PRECISION } from "./precision.ts";
+import { heldFromKey } from "./wallet-holds.ts";
 
 export type Bucket = BalanceBucket;
 
@@ -112,7 +113,10 @@ export async function atomicDeductUserBalance(
     };
 }
 
-/** Reserve an estimated charge from a finite API-key budget. */
+/**
+ * Takes `amount` from a finite API-key budget for good, such as a budget a
+ * key grants to a key it creates, leaving what running requests set aside.
+ */
 export async function atomicReserveApiKeyBalance(
     db: DrizzleD1Database,
     apiKeyId: string,
@@ -125,7 +129,7 @@ export async function atomicReserveApiKeyBalance(
 			SET pollen_balance = ROUND(pollen_balance - ${amount}, ${POLLEN_BILLING_PRECISION})
 			WHERE id = ${apiKeyId}
 			AND pollen_balance IS NOT NULL
-			AND pollen_balance >= ${amount}
+			AND ROUND(pollen_balance - ${heldFromKey(apiKeyId)}, ${POLLEN_BILLING_PRECISION}) >= ${amount}
 		`);
 
     const ok = (result.meta.changes ?? 0) > 0;

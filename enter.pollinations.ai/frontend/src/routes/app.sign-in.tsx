@@ -128,7 +128,7 @@ function AppSignIn() {
         setContinuation("error");
     }
 
-    if (user && session.session.googleVerified) {
+    if (user) {
         return (
             <AuthFlowScreen
                 title="Continue"
@@ -155,10 +155,9 @@ function AppSignIn() {
 
     return (
         <SignInScreen
-            googleOnly
             title={title}
             // No full stop: after a host it reads as part of the address.
-            description={`Use the Google account that matches your Pollinations email to continue to ${redirectHost}`}
+            description={`to continue to ${redirectHost}`}
             callbackURL={callbackURL}
         />
     );

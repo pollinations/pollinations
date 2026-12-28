@@ -6,6 +6,7 @@
  * the key a user approves through BYOP sign-in with the app key in src/config.ts.
  */
 
+import { acceptsMarkdown } from "../../shared/http/accepts-markdown";
 import { getJsonLd, knownPage, ROUTE_META } from "./routeMeta";
 
 /**
@@ -40,16 +41,6 @@ const GEN_DISCOVERY_PREFIXES = ["/.well-known/agent-skills/"];
 
 // Only the homepage has a summary; other pages need their full HTML content.
 const HOME_MARKDOWN = `# ${ROUTE_META["/"].title}\n\n${ROUTE_META["/"].description}\n\nAgent entry point: https://gen.pollinations.ai/llms.txt\n`;
-
-function acceptsMarkdown(accept: string): boolean {
-    return accept.split(",").some((range) => {
-        const [type, ...params] = range.trim().toLowerCase().split(";");
-        if (type.trim() !== "text/markdown") return false;
-        const q = params.find((param) => param.trim().startsWith("q="));
-        const quality = q === undefined ? 1 : Number(q.split("=")[1]);
-        return quality > 0 && quality <= 1;
-    });
-}
 
 // Cloudflare Workers types (minimal, avoids conflicts with DOM types)
 interface CfElement {
@@ -93,9 +84,6 @@ export default {
             return Response.redirect(url.toString(), 301);
         }
 
-        const genOrigin = url.hostname.startsWith("staging.")
-            ? "https://staging.gen.pollinations.ai"
-            : "https://gen.pollinations.ai";
         if (
             (GEN_DISCOVERY_PATHS.has(url.pathname) ||
                 GEN_DISCOVERY_PREFIXES.some((prefix) =>
@@ -103,7 +91,10 @@ export default {
                 )) &&
             (request.method === "GET" || request.method === "HEAD")
         ) {
-            return Response.redirect(`${genOrigin}${url.pathname}`, 308);
+            return Response.redirect(
+                `https://gen.pollinations.ai${url.pathname}`,
+                308,
+            );
         }
 
         if (

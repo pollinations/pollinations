@@ -72,6 +72,15 @@ describe("prepareOutputPath", () => {
         expect(errors.join("")).toContain("it is a directory, not a file");
     });
 
+    it("rejects a missing directory path ending in a slash", () => {
+        const errors = captureErrors();
+        const directory = `${join(tempFolder(), "missing-directory")}/`;
+
+        expect(() => prepareOutputPath(directory)).toThrow();
+
+        expect(errors.join("")).toContain("it is a directory, not a file");
+    });
+
     it("rejects an empty output path before a request can be paid for", () => {
         const errors = captureErrors();
 

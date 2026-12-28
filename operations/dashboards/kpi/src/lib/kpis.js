@@ -368,13 +368,13 @@ export const KPIS = [
             {
                 name: "Discord · net new members",
                 tooltip:
-                    "Net change in Discord server members between daily Monday snapshots (UTC), so leavers are subtracted. Current week compares Monday with the latest daily snapshot. Missing boundaries stay blank; history starts with the first snapshot (Dec 2026). Source: Discord's public invite counts, collected daily near 00:17 UTC.",
+                    "Net change in Discord server members between daily Monday snapshots (UTC), so leavers are subtracted. Current week compares Monday with the latest daily snapshot. Missing boundaries stay blank. Source: Discord's public invite counts, collected daily near 00:17 UTC since 10 Dec 2026. Earlier weeks (from Sep 2024) are estimates: current members' join dates, corrected for members who left since, calibrated to 26 archived invite-page totals (Wayback Machine).",
             },
             {
                 key: "discordMembers",
                 name: "Discord · members",
                 tooltip:
-                    "Approximate member count at the next Monday snapshot; current week uses the latest daily snapshot.",
+                    "Approximate member count at the next Monday snapshot; current week uses the latest daily snapshot. Before 10 Dec 2026 the count is estimated (see net new members).",
             },
             {
                 key: "discordOnline",

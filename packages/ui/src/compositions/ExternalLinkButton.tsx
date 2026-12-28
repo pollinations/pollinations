@@ -16,6 +16,8 @@ type ExternalLinkButtonBaseProps = NoRawBusyProps & {
     /** Set false for another Pollinations property that should behave as product navigation. */
     external?: boolean;
     showIcon?: boolean;
+    /** Opening the page: same as Button's `loading`. */
+    loading?: boolean;
     /** Leading icon, rendered before the label. */
     icon?: ReactNode;
     className?: string;

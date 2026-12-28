@@ -74,8 +74,8 @@ describe("Alibaba media adapters", () => {
                     },
                 ],
             },
-            // No requested shape: the edit keeps the input clip's shape.
-            parameters: { ratio: "adaptive" },
+            // No requested shape or length: the edit keeps the input clip's.
+            parameters: { ratio: "adaptive", duration: -1 },
         });
         expect(result.trackingData?.usage).toEqual({
             promptVideoSeconds: 3,

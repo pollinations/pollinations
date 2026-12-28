@@ -38,10 +38,10 @@ export const requireKey = (): string => {
     return key;
 };
 
-// The consent screen leaves these unticked, so a login approved as-is gets a
-// 403 from every route that needs one. Name the box to tick instead.
+// A login without these gets a 403 from every route that needs one. Say how
+// to get the permission instead.
 const PERMISSION_HINTS: Record<string, string> = {
-    keys: 'Your login didn\'t allow managing keys, agents and models. Run `polli auth login` again and tick "Manage keys, agents and models".',
+    keys: "Your login didn't allow managing keys, agents and models. Use a key with account:keys, for example via `polli auth login --with-token`, or manage keys in the dashboard.",
     machines:
         'Your login didn\'t allow sandboxes or sites. Run `polli auth login` again and tick "Run hosted sandboxes".',
 };

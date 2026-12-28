@@ -10,6 +10,7 @@ import {
     REALTIME_MODEL_NAMES,
 } from "@shared/registry/realtime.ts";
 import {
+    getRegistryModelDefinition,
     getVisibleAudioModels,
     getVisibleImageModels,
     getVisibleTextModels,
@@ -305,7 +306,12 @@ const videoModelDisplayNames = getVideoModelIds()
     .filter((id) => visibleImageIds.has(id))
     .join(", ");
 
-const textModelDisplayNames = getVisibleTextModels().join(", ");
+const textModelDisplayNames = getVisibleTextModels()
+    .filter((id) => {
+        const endpoints = getRegistryModelDefinition(id).supportedEndpoints;
+        return !endpoints || endpoints.includes("/v1/chat/completions");
+    })
+    .join(", ");
 const audioModelDisplayNames = getVisibleAudioModels().join(", ");
 const embeddingModelDisplayNames = Object.keys(EMBEDDING_SERVICES).join(", ");
 const realtimeModelDisplayNames = REALTIME_MODEL_NAMES.join(", ");
@@ -360,6 +366,8 @@ const REALTIME_DOCS = [
     "With `google/gemini-3.5-transcribe-live`, append mono PCM16 audio (24 kHz by default, or configure 16 kHz before streaming) and commit each utterance. The default language is en-US. Set `session.audio.input.transcription.languages` before the first append for other languages. Read interim transcription deltas and use the completed transcript as authoritative. Wait for the completed or failed event before starting the next utterance. Disconnecting after audio reaches the provider finalizes the pending utterance and settles reported usage. Only manual turn detection is supported.",
     "",
     "With `google/gemini-3.8-live`, send text, base64 JPEG frames, or mono 24 kHz PCM16 audio. Responses stream audio and a transcript. Manual audio turns use `input_audio_buffer.commit` followed by `response.create`. Only manual turn detection is supported. Configure instructions and function tools with `session.update` before the first `response.create`. Later changes return a client error and the socket stays open. Send `response.cancel` to interrupt generation. Cancelling before input reaches Vertex incurs no charge for that turn. After dispatch, the response includes usage incurred through the interruption. A response that finished first reports completion. Output arriving after cancellation is suppressed, so the client may receive only part of a completed response. Continue on the same socket. A text or camera turn immediately following an interruption includes 20 ms of silence in the provider input.",
+    "",
+    'With `elevenlabs/eleven-realtime-v1-mini` and `elevenlabs/eleven-realtime-v1-max`, send text or mono 24 kHz PCM16 audio. Image input closes the session. Billing covers connected time from the first input until the session closes, including silence, plus tokens. Sessions whose `output_modalities` is `["text"]` are billed per reply plus tokens instead. Sessions close after 10 minutes; set `session.max_duration_seconds` (60 to 7200) before the first input to change this. Set `session.audio.output.voice` to a voice listed for the model.',
     "",
     "Events sent and received over both routes use the OpenAI Realtime protocol. See OpenAI's [Realtime conversations guide](https://developers.openai.com/api/docs/guides/realtime-conversations).",
     "",

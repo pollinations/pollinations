@@ -103,6 +103,7 @@ export const Tooltip: FC<TooltipProps> = ({
     const tapPinnedRef = useRef(false);
     const closeTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
     const tooltipId = useId();
+    const isVisible = showTooltip && Boolean(content);
 
     const openTooltip = () => {
         clearTimeout(closeTimeoutRef.current);
@@ -132,7 +133,7 @@ export const Tooltip: FC<TooltipProps> = ({
     useEffect(() => () => clearTimeout(closeTimeoutRef.current), []);
 
     useEffect(() => {
-        if (!showTooltip) return;
+        if (!isVisible) return;
 
         const dismissOnOutsideTap = (event: PointerEvent) => {
             if (
@@ -146,6 +147,9 @@ export const Tooltip: FC<TooltipProps> = ({
         };
         const dismissOnEscape = (event: globalThis.KeyboardEvent) => {
             if (event.key !== "Escape") return;
+            // Dialogs close on Escape from a capture listener on document, so
+            // stop it at window: the first Escape only closes the tooltip.
+            event.stopPropagation();
             tapPinnedRef.current = false;
             setShowTooltip(false);
         };
@@ -155,7 +159,7 @@ export const Tooltip: FC<TooltipProps> = ({
         };
 
         document.addEventListener("pointerdown", dismissOnOutsideTap);
-        document.addEventListener("keydown", dismissOnEscape);
+        window.addEventListener("keydown", dismissOnEscape, true);
         window.addEventListener("scroll", dismissOnViewportChange, {
             capture: true,
             passive: true,
@@ -163,11 +167,11 @@ export const Tooltip: FC<TooltipProps> = ({
         window.addEventListener("resize", dismissOnViewportChange);
         return () => {
             document.removeEventListener("pointerdown", dismissOnOutsideTap);
-            document.removeEventListener("keydown", dismissOnEscape);
+            window.removeEventListener("keydown", dismissOnEscape, true);
             window.removeEventListener("scroll", dismissOnViewportChange, true);
             window.removeEventListener("resize", dismissOnViewportChange);
         };
-    }, [showTooltip]);
+    }, [isVisible]);
 
     useLayoutEffect(() => {
         if (showTooltip && triggerRef.current && popupRef.current) {

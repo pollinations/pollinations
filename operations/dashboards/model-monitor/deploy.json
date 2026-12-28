@@ -1,6 +1,6 @@
 {
   "target": "script",
-  "credentials": "apps",
+  "credentials": "pages",
   "install": "npm ci --prefix ../../.. && npm ci",
   "build": "npm run build",
   "deploy": "npx wrangler pages deploy dist --project-name=apps-model-monitor --branch=production --commit-dirty=true",

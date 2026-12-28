@@ -191,6 +191,32 @@ describe("Vercel search then JSON formatting", () => {
             expect(requests).toHaveLength(1);
         },
     );
+    it("refuses a filtered search with 422 and bills the search step", async () => {
+        const { config, requests } = upstream([
+            Response.json({
+                ...completion(firstUsage, ""),
+                choices: [
+                    {
+                        index: 0,
+                        message: { role: "assistant", content: "" },
+                        finish_reason: "content-filter",
+                    },
+                ],
+            }),
+        ]);
+        await expect(
+            callVercelSearch(
+                messages,
+                { ...options, modelConfig: { aiSdkFinishReasons: true } },
+                config,
+            ),
+        ).rejects.toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+            ...searchCharge,
+        });
+        expect(requests).toHaveLength(1);
+    });
     it.each([
         [
             "the formatting call fails",

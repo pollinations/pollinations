@@ -15,10 +15,10 @@ export function normalizeCatalogModel(model) {
         community: model.community === true,
         type,
         // Endpoints are coarser than categories: video and 3D record image
-        // events, and decision models record text events.
+        // events, and decision and safety models record text events.
         endpointType: ["video", "3d"].includes(type)
             ? "image"
-            : type === "decision"
+            : ["decision", "safety"].includes(type)
               ? "text"
               : type,
         catalogStatus: "visible",

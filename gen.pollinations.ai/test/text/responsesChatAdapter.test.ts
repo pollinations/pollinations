@@ -420,6 +420,36 @@ describe("Chat Completions over Responses", () => {
         ).rejects.toMatchObject({ status: 502 });
     });
 
+    it("retains usage privately when a terminal tool call invalidates the stream", async () => {
+        mockStream([
+            `data: ${JSON.stringify({
+                type: "response.completed",
+                response: {
+                    status: "completed",
+                    usage: usage(),
+                    output: [
+                        {
+                            type: "function_call",
+                            call_id: "call_1",
+                            name: "",
+                            arguments: "{}",
+                        },
+                    ],
+                },
+            })}\n\n`,
+        ]);
+        const completion = await callChatViaResponses(
+            [{ role: "user", content: "Call it" }],
+            { model: "provider-model", modelConfig, stream: true },
+        );
+        const events = await streamEvents(completion);
+        expect(events.at(-1)).toMatchObject({
+            error: { code: "upstream_error" },
+            unbilledUsage: { prompt_tokens: 10, completion_tokens: 5 },
+        });
+        expect(events.some((event) => event?.usage)).toBe(false);
+    });
+
     it("fails a stream when a completed function call is malformed", async () => {
         mockStream([
             'data: {"type":"response.output_item.added","item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"weather"}}\n\n',
@@ -1219,5 +1249,79 @@ describe("Chat Completions over Responses", () => {
             },
         });
         expect(events).not.toContain("[DONE]");
+    });
+});
+
+it("keeps Vercel Sonar citation IDs in order and bills its gateway receipt", async () => {
+    const endpoint = "https://ai-gateway.vercel.sh/v4/ai/language-model";
+    const response = {
+        status: "completed",
+        output: [
+            {
+                type: "search_results",
+                results: [
+                    { id: 2, url: "https://second.example" },
+                    { id: 1, url: "https://first.example" },
+                ],
+            },
+            {
+                type: "message",
+                content: [{ type: "output_text", text: "A [1] and B [2]." }],
+            },
+        ],
+        usage: {
+            ...usage(),
+            cost: { currency: "USD", total_cost: 0.01 },
+            tool_calls_details: { search_web: { invocation: 1 } },
+        },
+    };
+    const config = {
+        ...modelConfig,
+        responsesEndpoint: endpoint,
+        vercelSonar: true,
+        responsesStreamUpstream: true,
+        responsesDefaults: {
+            tools: [
+                {
+                    type: "web_search",
+                    filters: { search_domain_filter: ["example.org"] },
+                },
+            ],
+            tool_choice: "required",
+        },
+    };
+    const fetcher: typeof fetch = async (_url, init) => {
+        const wire = JSON.parse(String(init?.body));
+        expect(wire).toMatchObject({
+            includeRawChunks: true,
+            providerOptions: {
+                gateway: { only: ["perplexity"] },
+                perplexity: config.responsesDefaults,
+            },
+        });
+        const parts = [
+            { type: "raw", rawValue: { type: "response.completed", response } },
+            {
+                type: "finish",
+                providerMetadata: { gateway: { cost: "0.007" } },
+            },
+        ];
+        return new Response(
+            parts.map((part) => `data: ${JSON.stringify(part)}\n\n`).join(""),
+            { headers: { "Content-Type": "text/event-stream" } },
+        );
+    };
+    const result = await callChatViaResponses(
+        [{ role: "user", content: "Search" }],
+        { model: "perplexity/sonar", modelConfig: config },
+        fetcher,
+    );
+    expect(result.citations).toEqual([
+        "https://first.example",
+        "https://second.example",
+    ]);
+    expect(result.usage).toMatchObject({
+        cost: 0.007,
+        server_tool_use_details: { web_search_requests: 1 },
     });
 });

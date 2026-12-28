@@ -1,0 +1,13 @@
+DESCRIPTION >
+    Eligible requests for the rolling 12-week health report, with one day
+    of margin. Raw timings preserve exact percentiles across partial weeks.
+
+SCHEMA >
+    `start_time` DateTime,
+    `response_status` UInt32,
+    `response_time` Float32
+
+ENGINE MergeTree
+ENGINE_PARTITION_KEY toYYYYMM(start_time)
+ENGINE_SORTING_KEY start_time
+ENGINE_TTL start_time + toIntervalDay(85)

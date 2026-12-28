@@ -1,7 +1,12 @@
 import { isCommunityProviderIconUrl } from "@shared/community-provider-icon.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
-import { hasFreePricing } from "@shared/registry/public-pricing.ts";
+import {
+    hasFreeGeneration,
+    hasFreePricing,
+} from "@shared/registry/public-pricing.ts";
+import { GUARDRAILS_MODEL } from "@shared/registry/safety-pricing.ts";
 import { trackedFetch } from "../../lib/outage.ts";
+import { SAFETY_GROUPS, safetyPrice } from "../../lib/safety-options.ts";
 import { formatPriceFlat, formatPricePer1M } from "./formatters.ts";
 import type { ModelCategory, ModelPrice, ModelPriceLine } from "./types.ts";
 import type { ModelStats } from "./use-model-stats.ts";
@@ -168,6 +173,17 @@ export function getCatalogCategory(model: ApiModelInfo): ModelCategory {
     return "text";
 }
 
+/** The API lists its direct call; the card lists each check `safe` can add. */
+const GUARDRAILS_PRICES = SAFETY_GROUPS.map(({ title, features }) => ({
+    name: title,
+    kind: "content_filter",
+    price: String(safetyPrice(features) / 1000),
+    currency: "pollen" as const,
+    label: title,
+    quantity: 1,
+    unit: "1,000 characters",
+}));
+
 function baseModelPrice(model: ApiModelInfo): ModelPrice | null {
     const name = getCatalogModelId(model);
     if (!name) return null;
@@ -197,12 +213,17 @@ function baseModelPrice(model: ApiModelInfo): ModelPrice | null {
         capabilities: model.capabilities ?? [],
         paidOnly: model.paid_only,
         free: hasFreePricing(model),
+        freeGeneration: hasFreeGeneration(model),
         alpha: model.alpha,
         addedDate: model.added_date,
         inputSortPrice,
         outputSortPrice,
         prices: [],
-        priceAdjustments: model.pricing_adjustments,
+        priceAdjustments:
+            name === GUARDRAILS_MODEL
+                ? GUARDRAILS_PRICES
+                : model.pricing_adjustments,
+        requiredSafety: model.required_safety,
         contextLength: model.context_length,
         minDuration: model.min_duration,
         maxDuration: model.max_duration,

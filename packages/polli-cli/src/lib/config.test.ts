@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+    chmodSync,
+    mkdirSync,
+    mkdtempSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -52,6 +59,31 @@ it("ignores invalid credential file shapes without throwing", async () => {
         vi.resetModules();
     }
 });
+
+it.skipIf(process.platform === "win32")(
+    "tightens credentials.json permissions on re-login",
+    async () => {
+        const home = mkdtempSync(join(tmpdir(), "polli-config-mode-"));
+        try {
+            vi.stubEnv("HOME", home);
+            vi.stubEnv("USERPROFILE", home);
+            vi.stubEnv("POLLINATIONS_ENV", "");
+            vi.stubEnv("POLLINATIONS_API_KEY", "");
+            vi.resetModules();
+            const { saveCredentials } = await import("./config.js");
+            const dir = join(home, ".pollinations");
+            mkdirSync(dir);
+            const file = join(dir, "credentials.json");
+            writeFileSync(file, '{"apiKey":"sk_old"}');
+            chmodSync(file, 0o644);
+            saveCredentials({ apiKey: "sk_new" });
+            expect(statSync(file).mode & 0o777).toBe(0o600);
+        } finally {
+            rmSync(home, { recursive: true, force: true });
+            vi.resetModules();
+        }
+    },
+);
 
 it("reports custom hosts without echoing URL credentials or failing on a bad override", async () => {
     vi.stubEnv("POLLINATIONS_ENV", "");

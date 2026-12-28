@@ -1,5 +1,5 @@
+import { useColorMode } from "../../hooks/use-color-mode.ts";
 import { Button } from "../../primitives/Button.tsx";
-import { useColorMode } from "../../primitives/ColorModeToggle.tsx";
 import { InlineLink } from "../../primitives/InlineLink.tsx";
 import { RefreshIcon } from "../../primitives/icons/index.tsx";
 import { AuthFlowLayout } from "./AuthModal.tsx";

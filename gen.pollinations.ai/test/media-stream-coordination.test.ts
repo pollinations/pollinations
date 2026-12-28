@@ -179,13 +179,14 @@ it("coordinates identical media requests that carry a stray stream flag", async 
     const send = vi.spyOn(env.MEDIA_LIBRARY_RECEIPTS, "send");
     const prompt = `wave5-join-${crypto.randomUUID()}`;
 
-    // Two identical ?stream=true requests racing while the provider is slow:
-    // the coordinator must collapse them into one upstream generation.
+    // Two identical ?stream=true requests from one key racing while the
+    // provider is slow: the coordinator must collapse them into one upstream
+    // generation. Another account then gets the file from the cache.
     const ctxA = createExecutionContext();
     const ctxB = createExecutionContext();
     const pending = [
         worker.fetch(imageRequest(owner.key, prompt, true), env, ctxA),
-        worker.fetch(imageRequest(joiner.key, prompt, true), env, ctxB),
+        worker.fetch(imageRequest(owner.key, prompt, true), env, ctxB),
     ];
     try {
         await vi.waitFor(() => expect(provider.executions).toBe(1));
@@ -198,7 +199,7 @@ it("coordinates identical media requests that carry a stray stream flag", async 
 
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    // One identical generation: the joiner must not have started its own.
+    // One identical generation: the second request must not start its own.
     expect(provider.executions).toBe(1);
     // Consume the R2-backed bodies so no storage handle outlives the test.
     expect((await a.clone().arrayBuffer()).byteLength).toBeGreaterThan(0);
@@ -239,7 +240,7 @@ it("coordinates identical media requests that carry a stray stream flag", async 
     expect(receipts.map((row) => row.user_id).sort()).toEqual(
         [
             owner.userId,
-            joiner.userId,
+            owner.userId,
             joiner.userId,
             INTERNAL_AUTOMATION_USER_ID,
         ].sort(),

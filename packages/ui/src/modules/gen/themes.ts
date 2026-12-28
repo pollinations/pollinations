@@ -12,6 +12,7 @@ const MODALITIES: readonly ModelCategory[] = [
     "image",
     "video",
     "audio",
+    "3d",
     "realtime",
     "embedding",
 ];

@@ -101,6 +101,24 @@ function requestsJsonMode(format: unknown): boolean {
     );
 }
 
+function requestsGoogleSearch(request: Record<string, unknown>): boolean {
+    return (
+        Array.isArray(request.tools) && request.tools.some(isGoogleSearchTool)
+    );
+}
+
+/** Apply route availability after validating the public model contract. */
+export function supportsTextRouteRequest(
+    definition: ModelDefinition | undefined,
+    request: Record<string, unknown>,
+    isPrimary: boolean,
+): boolean {
+    return isPrimary
+        ? definition?.primarySupportsSearch !== false ||
+              !requestsGoogleSearch(request)
+        : supportsTextFallbackRequest(definition, request);
+}
+
 /** Validate declared text capabilities before any provider attempt. */
 export function textCapabilityError(
     definition: ModelDefinition | undefined,
@@ -113,11 +131,7 @@ export function textCapabilityError(
         !definition.outputModalities?.includes("audio")
     )
         return "This model does not support audio output";
-    if (
-        definition.search === false &&
-        Array.isArray(request.tools) &&
-        request.tools.some(isGoogleSearchTool)
-    )
+    if (definition.search === false && requestsGoogleSearch(request))
         return "This model does not support web search; choose a model with web_search capability";
     if (
         definition.tools === false &&
@@ -219,6 +233,12 @@ export function supportsTextFallbackRequest(
             request.top_logprobs != null ||
             (Array.isArray(include) &&
                 include.includes("message.output_text.logprobs")))
+    )
+        return false;
+    if (
+        definition?.supportsMultipleChoices === false &&
+        typeof request.n === "number" &&
+        request.n > 1
     )
         return false;
     if (

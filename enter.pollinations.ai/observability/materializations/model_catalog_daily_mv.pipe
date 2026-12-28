@@ -1,0 +1,26 @@
+DESCRIPTION >
+    Reuse the hourly samples and their full request ID tie-breaker. A request
+    outside its day's latest 50 cannot be in the latest 50 for the window.
+
+NODE model_catalog_daily_mv_node
+SQL >
+    SELECT
+        toStartOfDay(hour) AS day,
+        model,
+        event_type,
+        -- A single string sorts like the hourly tuple. Invert the timestamp
+        -- for newest first. Both outcome markers sort before hex digits,
+        -- so a shorter ID still wins a prefix tie and success beats failure.
+        groupArraySortedState(50)(concat(
+            leftPad(hex(bitNot(toUInt32(-sample.1))), 8, '0'),
+            hex(sample.2),
+            if(sample.3 >= 500, '-', '+')
+        )) AS samples
+    FROM model_health_hourly
+    ARRAY JOIN finalizeAggregation(recent) AS sample
+    WHERE startsWith(model, 'community/')
+        AND hour >= toStartOfDay(now() - INTERVAL 7 DAY)
+    GROUP BY day, model, event_type
+
+TYPE MATERIALIZED
+DATASOURCE model_catalog_daily

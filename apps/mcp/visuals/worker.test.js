@@ -75,7 +75,10 @@ function createHarness({
                     input,
                 });
                 if (uploadError) throw new Error(uploadError);
-                return { url: `https://media.pollinations.ai/${input.id}` };
+                return {
+                    url: `https://media.pollinations.ai/${input.id}`,
+                    expiresAt: "2027-01-20T12:00:00.000Z",
+                };
             },
         },
     };
@@ -142,6 +145,10 @@ test("a chart renders offline, is hosted, and bills its browser time", async () 
         name: "renderChart",
         mimeType: "image/png",
     });
+    assert.equal(
+        JSON.parse(result.content[1].text).expiresAt,
+        "2027-01-20T12:00:00.000Z",
+    );
     const usage = lastUsage(calls);
     assert.equal(
         usage.get(MCP_USAGE_HEADERS.adjustmentId),
@@ -186,6 +193,38 @@ test("a chart that loads data from a URL is refused before a browser starts", as
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /data\.values/);
     assert.equal(harness.calls.launches, 0);
+});
+
+test("nested data.url in layer and facet specs is refused before a browser starts", async () => {
+    for (const spec of [
+        {
+            layer: [
+                {
+                    data: { url: "https://example.com/data.csv" },
+                    mark: "bar",
+                },
+            ],
+        },
+        {
+            facet: { field: "a" },
+            spec: {
+                data: { url: "https://example.com/data.csv" },
+                mark: "bar",
+                encoding: { x: { field: "a", type: "nominal" } },
+            },
+        },
+    ]) {
+        const harness = createHarness();
+        const client = await connect(harness);
+        const result = await client.callTool({
+            name: "renderChart",
+            arguments: { spec },
+        });
+
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /data\.values/);
+        assert.equal(harness.calls.launches, 0);
+    }
 });
 
 test("a table renders from plain strings with no libraries loaded", async () => {

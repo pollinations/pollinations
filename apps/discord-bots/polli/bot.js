@@ -14,6 +14,7 @@ import {
     chatMessages,
     HISTORY_LIMIT,
     hourlyLimit,
+    isReply,
     splitImages,
     splitReply,
     threadName,
@@ -30,6 +31,8 @@ const ANSWERS_PER_HOUR = 10;
 const allowed = hourlyLimit(ANSWERS_PER_HOUR);
 // Never ping anyone, whatever the agent writes.
 const NO_PINGS = { parse: [] };
+const BLOCKED =
+    "Polli's safety filter blocked something in this thread. Mention Polli in a channel to start a new one, without the flagged text.";
 
 async function ask(messages) {
     const response = await fetch(`${BASE_URL}/v1/chat/completions`, {
@@ -42,10 +45,13 @@ async function ask(messages) {
         // Tool calls (code and web search) can take a while.
         signal: AbortSignal.timeout(180_000),
     });
-    if (!response.ok)
-        throw new Error(
-            `HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`,
-        );
+    if (!response.ok) {
+        const error = await response.text();
+        // The safety check reads the thread's recent messages, so one flagged
+        // message also blocks the next answers here.
+        if (error.includes('"content_blocked"')) return BLOCKED;
+        throw new Error(`HTTP ${response.status}: ${error.slice(0, 200)}`);
+    }
     const body = await response.json();
     return (
         withoutToolCalls(body.choices?.[0]?.message?.content ?? "") ||
@@ -65,6 +71,14 @@ async function answerIn(thread, client, trigger) {
     ]);
     const upToTrigger = (m) =>
         m.author.id === client.user.id || BigInt(m.id) <= BigInt(trigger.id);
+    // Replies are resolved from the thread already fetched; the trigger's own
+    // target may sit outside it, so that one is fetched.
+    const known = new Map([...history.values()].map((m) => [m.id, m]));
+    if (starter) known.set(starter.id, starter);
+    const target = isReply(trigger)
+        ? await trigger.fetchReference().catch(() => null)
+        : null;
+    if (target) known.set(target.id, target);
     const botRoleId = thread.guild?.roles.botRoleFor(client.user)?.id;
     const messages = chatMessages({
         threadName: thread.name,
@@ -78,6 +92,7 @@ async function answerIn(thread, client, trigger) {
             starter,
         ),
         botId: client.user.id,
+        repliedTo: (message) => known.get(message.reference.messageId),
         botRoleId,
     });
     let reply;
@@ -122,7 +137,7 @@ function inOrder(threadId, task) {
 }
 
 async function isReplyToMe(message, client) {
-    if (!message.reference?.messageId) return false;
+    if (!isReply(message)) return false;
     const replied = await message.fetchReference().catch(() => null);
     return replied?.author.id === client.user.id;
 }

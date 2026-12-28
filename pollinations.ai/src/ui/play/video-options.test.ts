@@ -78,14 +78,9 @@ describe("video controls", () => {
         expect(
             videoOptions("kwaivgi/kling-v3.0-std", ["audio_output"]),
         ).toMatchObject({ sound: "optional", defaultSound: false });
-        for (const id of [
-            "black-forest-labs/flux-3-max",
-            "kandinskylab/kandinsky-6.0-lite",
-        ])
-            expect(videoOptions(id, ["audio_output"])).toMatchObject({
-                sound: "optional",
-                defaultSound: true,
-            });
+        expect(
+            videoOptions("black-forest-labs/flux-3-max", ["audio_output"]),
+        ).toMatchObject({ sound: "optional", defaultSound: true });
         expect(
             catalogOptions("minimax/minimax-h3", ["audio_output"]),
         ).toMatchObject({ sound: "on", ratios: ["16:9"] });

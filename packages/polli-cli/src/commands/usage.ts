@@ -24,6 +24,7 @@ interface UsageRecord {
     input_cache_write_tokens?: number | null;
     input_audio_tokens?: number | null;
     input_image_tokens?: number | null;
+    input_video_tokens?: number | null;
     output_text_tokens?: number | null;
     output_reasoning_tokens?: number | null;
     output_audio_tokens?: number | null;
@@ -110,7 +111,8 @@ export function tokensIn(r: Partial<UsageRecord>): number {
         (r.input_cached_tokens ?? 0) +
         (r.input_cache_write_tokens ?? 0) +
         (r.input_audio_tokens ?? 0) +
-        (r.input_image_tokens ?? 0)
+        (r.input_image_tokens ?? 0) +
+        (r.input_video_tokens ?? 0)
     );
 }
 
@@ -239,6 +241,18 @@ export const usageCommand = new Command("usage")
         if (opts.daily && opts.csv && models.length > 0) {
             printError(
                 "--model can't filter the raw --daily --csv export (the endpoint has no models param)",
+            );
+            throw new ExitSignal(1);
+        }
+
+        // The same holds for --limit: the daily endpoint has no limit param.
+        if (
+            opts.daily &&
+            opts.csv &&
+            command.getOptionValueSource("limit") === "cli"
+        ) {
+            printError(
+                "--limit can't trim the raw --daily --csv export (the endpoint has no limit param)",
             );
             throw new ExitSignal(1);
         }

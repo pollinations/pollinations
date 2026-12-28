@@ -9,6 +9,7 @@ import {
 import { extractApiKey } from "./auth/api-key.ts";
 import {
     bytesToHex,
+    clientBucket,
     getRealClientIp,
     hashIp,
     stripIPv4MappedPrefix,
@@ -49,6 +50,10 @@ export function actionRateLimit(action: string) {
     return edgeLimit(false, "ACTION_RATE_LIMITER", 60, action);
 }
 
+function ipBucket(c: Context) {
+    return clientBucket(c.req.raw.headers) || getRealClientIp(c);
+}
+
 function edgeLimit(
     byIp: boolean,
     binding: "EDGE_RATE_LIMITER" | "ACTION_RATE_LIMITER",
@@ -58,7 +63,7 @@ function edgeLimit(
     return createMiddleware<RateLimitEnv>(async (c, next) => {
         const prefix = action ? `${action}:` : "";
         const apiKey = extractApiKey(c.req.raw);
-        const ip = `${prefix}ip:${getRealClientIp(c)}`;
+        const ip = `${prefix}ip:${ipBucket(c)}`;
         if (apiKey) {
             const key = await rateLimitKey(apiKey, c.env.BETTER_AUTH_SECRET);
             await limit(c, binding, `${prefix}${key}`, period);

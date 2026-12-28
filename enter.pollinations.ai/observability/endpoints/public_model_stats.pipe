@@ -4,7 +4,7 @@ DESCRIPTION >
     three successful requests from two callers. Reads the shared snapshot so
     direct public callers do not rerun the raw-history aggregation.
 
-TOKEN tinybird_read_public READ
+TOKEN tinybird_gen_stats_read READ
 
 NODE endpoint
 SQL >

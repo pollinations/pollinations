@@ -53,7 +53,11 @@ const files = (ctx: HarnessContext) => [configPath(ctx), skillFile(ctx)];
 const loadJson = (path: string): Record<string, unknown> => {
     const text = readTextIfExists(path);
     if (!text?.trim()) return {};
-    return JSON5.parse(text) as Record<string, unknown>;
+    try {
+        return JSON5.parse(text) as Record<string, unknown>;
+    } catch {
+        throw new Error(`Cannot parse ${path}; leaving it unchanged.`);
+    }
 };
 
 const saveJson = (path: string, data: Record<string, unknown>) => {

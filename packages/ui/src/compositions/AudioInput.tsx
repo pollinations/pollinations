@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { acquireDocumentFileDropGuard } from "../lib/document-file-drop-guard.ts";
+import { useCallback, useRef, useState } from "react";
+import { useFileDropGuard } from "../hooks/use-file-drop-guard.ts";
+import { useFileField } from "../hooks/use-file-field.ts";
 import {
     mediaActionTileClass,
     mediaTileTint,
     type TileModality,
 } from "../lib/media-action-tile.ts";
-import { partitionFiles, type RejectedFile } from "../lib/partition-files.ts";
+import type { RejectedFile } from "../lib/partition-files.ts";
 import { MediaFileIcon } from "../primitives/icons/index.tsx";
 import { Text } from "../primitives/Typography.tsx";
 import { AudioRecorder } from "./AudioRecorder.tsx";
@@ -46,7 +47,6 @@ export function AudioInput({
 }: AudioInputProps) {
     const picker = useRef<HTMLInputElement>(null);
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState("");
     const changeBusy = useCallback(
         (active: boolean) => {
             setBusy(active);
@@ -54,29 +54,25 @@ export function AudioInput({
         },
         [onBusyChange],
     );
-    useEffect(() => acquireDocumentFileDropGuard(document), []);
-    const canAdd = value.length < maxFiles;
-    function add(files: File[]) {
-        if (disabled || !files.length) return;
-        const { accepted, rejected } = partitionFiles(files, value, {
-            accept,
-            maxFiles,
-            maxSizeBytes,
-        });
-        if (accepted.length) onChange([...value, ...accepted]);
-        setError("");
-        if (rejected.length) {
-            if (onReject) onReject(rejected);
-            else
-                setError(
-                    {
-                        size: "File exceeds the size limit.",
-                        count: "Too many clips.",
-                        type: "Choose a supported file type.",
-                    }[rejected[0].reason],
-                );
-        }
-    }
+    useFileDropGuard();
+    const { hasRoom, rejected, add, remove, dropProps } = useFileField({
+        value,
+        onChange,
+        onReject,
+        accept,
+        maxFiles,
+        maxSizeBytes,
+        disabled,
+    });
+    // A caller with its own rejection handler also words its own message.
+    const error =
+        !onReject && rejected.length
+            ? {
+                  size: "File exceeds the size limit.",
+                  count: "Too many clips.",
+                  type: "Choose a supported file type.",
+              }[rejected[0].reason]
+            : "";
     return (
         <fieldset
             aria-label="Audio clips"
@@ -85,10 +81,10 @@ export function AudioInput({
                     ? "polli:contents"
                     : "polli:m-0 polli:w-full polli:min-w-0 polli:border-0 polli:p-0"
             }
-            onDragOver={(e) => e.preventDefault()}
+            onDragOver={dropProps.onDragOver}
             onDrop={(e) => {
-                e.preventDefault();
-                if (!busy) add(Array.from(e.dataTransfer.files));
+                if (busy) e.preventDefault();
+                else dropProps.onDrop(e);
             }}
         >
             <div
@@ -106,12 +102,10 @@ export function AudioInput({
                             file={file}
                             onClipDuration={onClipDuration}
                             disabled={disabled || busy}
-                            onRemove={() =>
-                                onChange(value.filter((_, n) => n !== i))
-                            }
+                            onRemove={() => remove(i)}
                         />
                     ))}
-                {canAdd && (
+                {hasRoom && (
                     <>
                         <input
                             hidden

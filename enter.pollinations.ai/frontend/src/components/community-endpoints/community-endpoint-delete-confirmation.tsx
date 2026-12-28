@@ -4,12 +4,14 @@ import type { CommunityEndpoint } from "./types.ts";
 
 type CommunityEndpointDeleteConfirmationProps = {
     endpoint: CommunityEndpoint | null;
+    loading: boolean;
     onConfirm: () => void;
     onCancel: () => void;
 };
 
 export function CommunityEndpointDeleteConfirmation({
     endpoint,
+    loading,
     onConfirm,
     onCancel,
 }: CommunityEndpointDeleteConfirmationProps) {
@@ -18,7 +20,8 @@ export function CommunityEndpointDeleteConfirmation({
         <ConfirmationDialog
             open={!!endpoint}
             title={`Delete ${kind}?`}
-            confirmLabel="Delete"
+            confirmLabel={loading ? "Deleting…" : "Delete"}
+            loading={loading}
             onConfirm={onConfirm}
             onCancel={onCancel}
         >

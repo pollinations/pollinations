@@ -5,10 +5,10 @@ Canonical vendor: `fireworks`
 Canonical accounts:
 
 - `myceli` — inactive after August 2026; `elliot@myceli.ai`
-- `pollinations` — inactive after August 2026; `elliot@pollinations.ai`
+- `pollinations` — reconcile December 2026 usage from invoices, `elliot@pollinations.ai`
 - `et-fy` — inactive after August 2026; `elliot@pollinations.ai`
 - `neoglyph` — active; `elliot@neoglyph.ai`
-- `pixelmarket` — inactive after August 2026; `elli@pixelmarket.ai`
+- `pixelmarket` — active again in December 2026, `elli@pixelmarket.ai`
 
 ## Verified — 2026-09-04
 
@@ -40,9 +40,13 @@ Primary evidence sources:
 - Invoice/payment: Fireworks invoice, receipt, or Wise/card transaction.
 - Dashboard: Fireworks billing and account credits.
 
-Required credential for monthly collection:
+Monthly collection uses these account IDs and Economics credentials.
 
-- `FIREWORKS_API_KEY_NEO_GLYPH`
+- Neoglyph (`elliot-neoglyph`) uses `FIREWORKS_API_KEY_NEO_GLYPH`.
+- Pixelmarket (`thomas-nqdgpxxgxvk8`) uses `FIREWORKS_API_KEY_PIXELMARKET`.
+
+Collect both accounts separately. Check the Pollinations invoice for December
+2026 as well. Fireworks recorded usage on December 17 and 23.
 
 Live validation:
 
@@ -50,11 +54,11 @@ Live validation:
 
 Collection steps:
 
-1. Query the active Neoglyph account for the requested period:
+1. Set `ACCOUNT_ID` and `KEY` to the matching pair above and query the requested period:
 
    ```bash
    firectl billing get-usage \
-     --api-key "$FIREWORKS_API_KEY_NEO_GLYPH" \
+     --api-key "$KEY" -a "$ACCOUNT_ID" \
      --start-time <YYYY-MM-DD> \
      --end-time <YYYY-MM-DD> \
      --account-costs-only \
@@ -67,7 +71,7 @@ Collection steps:
 
    ```bash
    firectl billing get-usage \
-     --api-key "$FIREWORKS_API_KEY_NEO_GLYPH" \
+     --api-key "$KEY" -a "$ACCOUNT_ID" \
      --start-time <YYYY-MM-01> \
      --end-time <next-YYYY-MM-01> \
      --usage-type serverless \
@@ -81,13 +85,12 @@ Collection steps:
 2. Query invoices:
 
    ```bash
-   firectl billing list-invoices --api-key "$FIREWORKS_API_KEY_NEO_GLYPH"
+   firectl billing list-invoices --api-key "$KEY" -a "$ACCOUNT_ID"
    ```
 
    Save raw text/JSON evidence to `<collection-dir>/evidence/fireworks-<account>-invoices-<date>.txt`.
 
-3. Query the Neoglyph balance with `firectl account get`. Do not refresh the
-   four inactive accounts during normal monthly collection.
+3. Query each active balance with `firectl account get --api-key "$KEY" -a "$ACCOUNT_ID"`.
    With CLI 1.7.26, `account get -o json` prints a JSON account object followed
    by a `Balance: <currency> <amount>` line; parse both rather than treating the
    entire output as JSON. `billing list-invoices` uses its default text output
@@ -102,14 +105,14 @@ Collection steps:
 - Fireworks account IDs (pass with `-a`; `firectl account list --api-key`
   prints the ID the key can reach):
 
-  | Journal id | Fireworks account ID | Display name | Key (sops `operations/dashboards/economics/ingest/secrets/env.json`) |
-  |---|---|---|---|
-  | `myceli` | `elliot-l6mb8f24ewds` | Myceli AI | `FIREWORKS_API_KEY_MYCELI` |
-  | `pollinations` | `pollinations` | Pollinations.AI | `FIREWORKS_API_KEY` |
-  | `neoglyph` | `elliot-neoglyph` | NGLPH OÜ | `FIREWORKS_API_KEY_NEO_GLYPH` |
-  | `pixelmarket` | `thomas-nqdgpxxgxvk8` | Pixelmarket.AI | `FIREWORKS_API_KEY_PIXELMARKET` |
+  | Journal id | Fireworks account ID | Display name |
+  |---|---|---|
+  | `myceli` | `elliot-l6mb8f24ewds` | Myceli AI |
+  | `pollinations` | `pollinations` | Pollinations.AI |
+  | `neoglyph` | `elliot-neoglyph` | NGLPH OÜ |
+  | `pixelmarket` | `thomas-nqdgpxxgxvk8` | Pixelmarket.AI |
 
-  `et-fy` has no stored key. Without `-a`, `firectl` reads `~/.fireworks/auth.ini`
+  Use archived invoices for inactive accounts. Without `-a`, `firectl` reads `~/.fireworks/auth.ini`
   and returns `PermissionDenied` for every other account.
 - Complete monthly model detail = the Orb postpaid invoice, even for
   prepaid-credit accounts: `firectl billing list-invoices --api-key "$KEY" -a <id>`
@@ -185,8 +188,8 @@ Known traps:
 - `PREPAID_CREDITS` top-ups fund balance; they are not usage consumption.
 - Draft or zero-amount invoices should not anchor cash usage.
 - A missing expiry field in the balance response or billing page does not prove
-  non-expiry. Verify grant terms for the active Neoglyph account before marking
-  credits non-expiring; inactive accounts do not establish Neoglyph's terms.
+  non-expiry. Verify each active account’s grant terms before marking
+  credits non-expiring.
 - User-approved ignore-expiry planning: `resource_sku: current-balance-expiry-assumed`,
   empty `end`, approval date/scope in evidence. Applies only to that snapshot;
   never label it verified non-expiry or silently carry it into a new grant.

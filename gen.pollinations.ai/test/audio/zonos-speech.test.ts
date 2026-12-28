@@ -14,9 +14,12 @@ import { withInlineGenerationCoordinator } from "../helpers/inline-generation-co
 
 const model = "zyphra/zonos3-mini";
 
-it("limits ZONOS speech to the paid POST endpoint and meters input bytes", () => {
+it("meters ZONOS input bytes and allows Quest Pollen on the speech endpoint", () => {
     const definition = AUDIO_SERVICES[model];
-    expect(definition.paidOnly).toBe(true);
+    expect(definition.paidOnly).toBe(false);
+    expect(definition.provider).toBe("cloudflare");
+    expect(definition).not.toHaveProperty("fallbacks");
+    expect(AUDIO_SERVICES).not.toHaveProperty("zyphra/zonos3-mini:vast");
     expect(definition.supportedEndpoints).toEqual(["/v1/audio/speech"]);
     expect(definition.priceUnits.completionAudioTokens.unit).toBe("byte");
     const usage = createAudioTokenUsage(
@@ -35,9 +38,10 @@ it("rejects unsupported encodings and reports an unbound backend as unavailable"
     ).rejects.toMatchObject({ status: 503 });
 });
 
-workerTest(
-    "POST /v1/audio/speech forwards a ZONOS reference to the GPU",
-    async ({ paidApiKey }) => {
+workerTest.for(["Quest", "Paid"])(
+    "forwards ZONOS reference audio through Cloudflare with %s Pollen",
+    async (balance, { apiKey, paidApiKey }) => {
+        const key = balance === "Quest" ? apiKey : paidApiKey;
         const referenceUrl = "https://media.pollinations.ai/test-voice";
         const referenceBytes = new Uint8Array([1, 2, 3]);
         const outputBytes = new Uint8Array([4, 5, 6]);
@@ -77,7 +81,7 @@ workerTest(
                 new Request("https://gen.pollinations.ai/v1/audio/speech", {
                     method: "POST",
                     headers: {
-                        Authorization: `Bearer ${paidApiKey}`,
+                        Authorization: `Bearer ${key}`,
                         "Content-Type": "application/json",
                     },
                     body: JSON.stringify({
@@ -88,7 +92,7 @@ workerTest(
                 }),
                 withInlineGenerationCoordinator({
                     ...env,
-                    ZONOS3_VPC: binding,
+                    ZONOS3_CONTAINER: binding,
                 }),
                 ctx,
             );

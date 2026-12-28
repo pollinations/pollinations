@@ -3,7 +3,6 @@ DESCRIPTION >
     One row preserves the app and community-model attribution for one billed
     request; endpoint queries deduplicate repeated event_id versions.
 
-TOKEN "tinybird_read" READ
 TOKEN "operations_ingest" APPEND
 
 SCHEMA >

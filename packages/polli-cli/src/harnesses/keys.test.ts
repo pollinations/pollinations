@@ -85,8 +85,9 @@ beforeAll(async () => {
             );
             return;
         }
-        // The polli login on a Mac can create keys; the one gen writes into a
-        // sandbox can't, and one with a budget would have to split it.
+        // A login from a key with account:keys can create keys; the default
+        // login and the one gen writes into a sandbox can't, and one with a
+        // budget would have to split it.
         const login = {
             "Bearer sk_mac_login": ["profile", "usage", "keys", "machines"],
             "Bearer sk_sandbox_login": ["profile", "usage", "machines"],

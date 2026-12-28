@@ -1,8 +1,12 @@
 import {
+    Button,
     Chip,
+    ExternalLinkIcon,
     InlineLink,
     KeyIcon,
     McpIcon,
+    matchesSearch,
+    NoMatches,
     WalletIcon,
 } from "@pollinations/ui";
 import {
@@ -16,6 +20,16 @@ import { CatalogCard } from "../catalog-card.tsx";
 import { type ApiModelInfo, getCatalogModelId } from "./model-catalog.ts";
 import { BalanceAccessChip } from "./model-status-chips.tsx";
 import { UsagePriceRows } from "./price-badge.tsx";
+
+// Opens Claude's "add custom connector" dialog with these values filled in.
+function addToClaudeUrl(server: McpServerDefinition): string {
+    const params = new URLSearchParams({
+        modal: "add-custom-connector",
+        connectorName: server.name,
+        connectorUrl: `${config.genBaseUrl}/mcp/${server.id}`,
+    });
+    return `https://claude.ai/customize/connectors?${params}`;
+}
 
 const byModel = "The selected model determines which balance you can use.";
 
@@ -54,26 +68,24 @@ const McpBalance: FC<{
 
 export const McpServerList: FC<{
     query: string;
+    onClear: () => void;
     models: readonly ApiModelInfo[];
-}> = ({ query, models }) => {
-    const normalizedQuery = query.trim().toLowerCase();
+}> = ({ query, onClear, models }) => {
     const servers = MCP_SERVERS.filter((server: McpServerDefinition) => {
         const pricing = getMcpPricingInfo(server);
-        return [
+        return matchesSearch(query, [
             server.id,
             server.name,
             server.description,
-            server.catalogDescription ?? "",
-            pricing.description ?? "",
+            server.catalogDescription,
+            pricing.description,
             ...pricing.rates.map(({ label }) => label),
-        ].some((value) => value.toLowerCase().includes(normalizedQuery));
+        ]);
     });
 
     if (servers.length === 0) {
         return (
-            <p className="py-8 text-center text-sm text-theme-text-muted">
-                No MCP servers match “{query.trim()}”.
-            </p>
+            <NoMatches things="MCP servers" query={query} onClear={onClear} />
         );
     }
 
@@ -119,6 +131,23 @@ export const McpServerList: FC<{
                                 value: `${config.genBaseUrl}/mcp/${server.id}`,
                                 label: `Copy ${server.name} MCP endpoint`,
                             }}
+                            status={
+                                server.id === "pollinations" && (
+                                    <Button
+                                        as="a"
+                                        href={addToClaudeUrl(server)}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        intent="neutral"
+                                        size="sm"
+                                        className="shrink-0"
+                                        aria-label="Add to Claude (opens in a new tab)"
+                                    >
+                                        Add to Claude
+                                        <ExternalLinkIcon className="ml-1.5 h-3.5 w-3.5 shrink-0" />
+                                    </Button>
+                                )
+                            }
                             title={
                                 <span className="flex flex-wrap items-center gap-2 font-medium leading-tight text-theme-text-strong">
                                     {server.name} MCP
@@ -160,7 +189,10 @@ export const McpServerList: FC<{
             </div>
             <p className="flex items-start gap-1.5 px-1 text-[13px] leading-snug text-theme-text-muted">
                 <KeyIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>Connect with your Pollinations API key.</span>
+                <span>
+                    Connect with your Pollinations API key, or sign in from
+                    Claude. Calls use your own credits.
+                </span>
             </p>
         </div>
     );

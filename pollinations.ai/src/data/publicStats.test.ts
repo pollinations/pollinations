@@ -29,13 +29,13 @@ it("finds a weekly app beyond the first 1000 directory entries", async () => {
     ];
     const fetch = vi.fn(async (url: string) => {
         const { pathname, searchParams } = new URL(url);
-        if (pathname.endsWith("/app_directory_public.json")) {
+        if (pathname === "/stats/app_directory_public") {
             expect(searchParams.has("offset")).toBe(false);
             return Response.json({
                 data: rows.slice(0, Number(searchParams.get("limit"))),
             });
         }
-        expect(pathname.endsWith("/app_top_weekly.json")).toBe(true);
+        expect(pathname).toBe("/stats/app_top_weekly");
         return Response.json({
             data: [{ app_name: app.name, app_url: app.web_url, owner }],
         });

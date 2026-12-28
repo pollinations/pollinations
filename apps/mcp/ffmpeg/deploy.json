@@ -1,6 +1,6 @@
 {
   "target": "worker",
-  "credentials": "myceli",
+  "credentials": "workers",
   "docker": true,
   "install": "npm ci",
   "build": "npm test",

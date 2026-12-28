@@ -4,7 +4,7 @@ DESCRIPTION >
     company-wide, so its cost side must be too) and the legacy migration row.
     Supports start_date param for single-week queries to avoid Tinybird timeouts.
 
-TOKEN tinybird_read READ
+TOKEN tinybird_kpi_read READ
 
 NODE weekly_traffic_totals_node
 SQL >
@@ -19,8 +19,10 @@ SQL >
         ) AS request_cost
     SELECT
         formatDateTime(toStartOfWeek(start_time, 1), '%Y-%m-%d') AS week,
-        count() AS total_requests,
-        countIf(traffic_group = 'legacy') AS legacy_requests,
+        -- A safety fee's receipt adds cost, not a request.
+        countIf(event_type != 'safety.scan') AS total_requests,
+        countIf(traffic_group = 'legacy' AND event_type != 'safety.scan')
+            AS legacy_requests,
         sum(request_cost) AS total_cost_usd,
         sumIf(request_cost, traffic_group = 'legacy') AS legacy_cost_usd
     FROM generation_events_classified

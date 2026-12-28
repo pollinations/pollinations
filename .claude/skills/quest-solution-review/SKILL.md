@@ -71,5 +71,8 @@ maintainer follow-up is authorized, keep it minimal and preserve contributor
 attribution. When you pick a winner, check what the other entries bring and
 fold their best parts (a feature, a test, a fix) into it with `Co-authored-by`
 credit. Reward each author whose work lands, not only the winner; the trailer
-alone pays nothing, so record each extra reward as its own quest grant. State
-the actual reason; do not invent inspiration that did not occur.
+alone pays nothing, so record each extra reward as its own quest grant. Since
+#23643, rewards follow only GitHub-recorded closing merges or maintainer
+Development links, so link every extra winner's PR (and any hand-closed fix) to
+the quest in the issue's Development sidebar before merging it. State the
+actual reason; do not invent inspiration that did not occur.

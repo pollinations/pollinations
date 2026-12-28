@@ -1,100 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-27T06:11:43.697585+00:00",
+  "generated_at": "2026-12-28T06:16:43.657834+00:00",
   "models": [
-    {
-      "id": "2026-11-27:baseten/bison-1",
-      "model_id": "baseten/bison-1",
-      "title": "Bison 1",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "decision",
-      "date": "2026-11-27",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "context_length": {
-          "before": null,
-          "after": 32768
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "max_reference_images": {
-          "before": null,
-          "after": 16
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.0000001"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-27:openai/whisper-large-v3-turbo",
-      "model_id": "openai/whisper-large-v3-turbo",
-      "title": "Whisper Large V3 Turbo",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "audio",
-      "date": "2026-11-27",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "audio"
-          ]
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptAudioSeconds": "0.000003333333"
-          }
-        }
-      }
-    },
     {
       "id": "2026-11-28:openai/gpt-6-astra",
       "model_id": "openai/gpt-6-astra",
@@ -7447,6 +7354,106 @@
   ],
   "daily": [
     {
+      "date": "2026-12-27",
+      "emoji": "🔗",
+      "title": "Add Pollinations to Claude",
+      "text": "The Agents page now has an Add to Claude button that fills in the Pollinations MCP connector details. MCP clients that support sign-in can use your credits without a copied API key; API-key access remains available. [Read the MCP docs](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24256
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-27",
+      "emoji": "💡",
+      "title": "Look up CVE records",
+      "text": "The `cve_record` research MCP tool fetches a CVE Program record by ID without an API key. It returns affected products and version ranges, references, and a CVSS score only when the CNA published one.",
+      "prs": [
+        23921
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-27",
+      "emoji": "🤖",
+      "title": "Check F-Droid versions",
+      "text": "Give `fdroid_versions` an exact Android package ID to get its suggested version and published version names and codes. It searches F-Droid package records, not app names, and needs no API key.",
+      "prs": [
+        23922
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-27",
+      "emoji": "🤖",
+      "title": "Search Tor relays",
+      "text": "The `tor_relays` network MCP tool searches Tor's public relay directory by nickname, fingerprint, or address. Results include running status and fingerprints, which help distinguish relays with the same nickname.",
+      "prs": [
+        23923
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-27",
+      "emoji": "💡",
+      "title": "Inspect decoded JWT claims",
+      "text": "`jwt_inspect` formats dates and checks expiry and validity in decoded JWT header and claims objects. It does **not** accept a raw token or verify its signature; results are marked `verified: false`.",
+      "prs": [
+        23931
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-27",
+      "emoji": "🤖",
+      "title": "Look up Maven artifacts",
+      "text": "`package_lookup` now accepts Maven Central `groupId:artifactId` coordinates and an optional exact version. It reads repository metadata for release, latest, and recent version details.",
+      "prs": [
+        23989
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-27",
+      "emoji": "💡",
+      "title": "Normalize Unicode text",
+      "text": "The `unicode_normalize` calculator accepts NFC, NFD, NFKC, or NFKD and reports whether the text changed. Input is limited to 8,000 characters and 4,000 code points.",
+      "prs": [
+        24075
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-27",
+      "emoji": "💡",
+      "title": "Calculate ISO weeks",
+      "text": "Give `iso_week` a `YYYY-MM-DD` date to get its ISO week date, week-year, week number, and weekday. It handles the year boundaries where a January date belongs to the previous week-year.",
+      "prs": [
+        24109
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-27",
+      "emoji": "✨",
+      "title": "Complete CLI commands",
+      "text": "`polli completion` adds command, option, and relevant model-name suggestions for bash, zsh, and fish. `polli models --quest-credit` lists models without `paid_only` entries. [See the CLI package](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        23927
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-27",
+      "emoji": "🔗",
+      "title": "See when uploads expire",
+      "text": "Media upload responses now include `expiresAt`, an ISO-8601 timestamp based on the file's 30-day retention period unless renewed. The timestamp also appears in `assets publish`, `runFfmpeg`, and Visuals tool results. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        23929
+      ],
+      "kind": "api"
+    },
+    {
       "date": "2026-12-26",
       "emoji": "🎵",
       "title": "Qwen TTS Flash",
@@ -9099,37 +9106,6 @@
       "text": "Use Quest balance with `tencent/hy4-flash` instead of needing Paid balance; its advertised context window is now 524,288 tokens. [Find the model](https://enter.pollinations.ai/models?q=tencent%2Fhy4-flash).",
       "prs": [
         20597
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-27",
-      "emoji": "✨",
-      "title": "Classic gets longer replies",
-      "text": "Classic text now uses GPT-6 Luna, with replies up to 1,500 tokens. Existing caller model names still work, and reasoning tokens no longer take up the reply cap. [Try the text API](https://gen.pollinations.ai/text/{prompt}).",
-      "prs": [
-        20663,
-        20685
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-27",
-      "emoji": "🎯",
-      "title": "Bison 1 scores decisions",
-      "text": "Use paid-only `baseten/bison-1` to score predefined yes/no, choice, or ordinal questions from text, JSON, or images. It supports up to 16 reference images. [View the model](https://enter.pollinations.ai/models?q=baseten/bison-1).",
-      "prs": [
-        20437
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-27",
-      "emoji": "🎵",
-      "title": "Whisper Turbo transcription",
-      "text": "Transcribe audio with paid-only `openai/whisper-large-v3-turbo` at `/v1/audio/transcriptions`. It supports word timestamps and subtitle output. [View the model](https://enter.pollinations.ai/models?q=openai/whisper-large-v3-turbo).",
-      "prs": [
-        20690
       ],
       "kind": "model"
     }

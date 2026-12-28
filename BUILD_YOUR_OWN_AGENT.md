@@ -82,6 +82,33 @@ The callback also receives `request`, `pollinations(path, init)`, `mcp.listTools
 
 `pollinations("/v1/images/generations", init)` returns base64 by default; send `response_format: "url"` to get a media URL that later steps, such as ffmpeg on `computer`, can download. The `pollinations` MCP image tool already returns a URL. Identical image and video requests return the cached result, and `seed: -1` is a fixed seed, not a random one: pass a new seed for a new result.
 
+### Types and a local runner
+
+Install `@pollinations/cli` and `ai` in the agent repository so editors check and autocomplete the callback against the published contract (`AgentContext` / `Agent`, covering `model`, `respond`, `mcp`, `mcp.tools`, `mcp.listTools`, `pollinations`, `request`, and the `Response` you return):
+
+```ts
+import type { Agent } from "@pollinations/cli/agent";
+
+const agent: Agent = async ({ model, respond }) =>
+    respond({ model: model("openai-fast") });
+
+export default agent;
+```
+
+Check a file without deploying it:
+
+```bash
+npx @pollinations/cli agents types ./agent.ts
+```
+
+Run it on your machine against the real API with your own key (`polli auth login` first). The runner bundles the production runtime, so the 16 `mcp.tools` calls, the 8-step default, and the 64-outgoing-request cap are the same limits as production; your key is added only to Pollinations-origin requests (a fetch to any other site never sees it), calls are billed to your balance, and the production 5-second CPU limit is not enforced locally. It needs Node.js 22.18 or later; every other `polli` command works on Node 20.
+
+```bash
+npx @pollinations/cli agents run ./agent.ts "Hello"
+npx @pollinations/cli agents run ./agent.ts "Hello" --stream   # raw Responses SSE
+polli --json agents run ./agent.ts "Hello"                     # raw Responses JSON
+```
+
 Example `code-agent.json`:
 
 ```json

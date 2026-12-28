@@ -261,6 +261,8 @@ polli agents create --config agent.json --name my-agent --title "My Agent"
 polli agents create --config code-agent.json
 polli agents update <id> --config agent.json
 polli agents sync <id>
+polli agents types ./agent.ts        # type-check a code agent against @pollinations/cli/agent
+polli agents run ./agent.ts "prompt"  # run a code agent locally (Node >= 22.18, your key, production limits)
 polli agents delete <id>
 ```
 Prompt-agent config contains `systemPrompt`, `baseModel`, and optional `mcpServers` (add `composio` to act in the caller's own accounts, such as a GitHub commit; each caller connects their apps for that agent when it asks); create also requires `--name` and `--title`. Code-agent config contains `type: "code_agent"` and a public GitHub `repository` with `agent.ts` at its root; its model ID, title, and description come from GitHub. Use server IDs from the MCP catalog. Updates are partial: send only the fields to change; the rest keep their values. `sync` deploys the latest GitHub revision of a code agent.

@@ -11,5 +11,12 @@ export default defineConfig({
     splitting: false,
     loader: { ".md": "text", ".sh": "text" },
     noExternal: [],
-    external: ["@modelcontextprotocol/sdk", "zod"],
+    // The generated production-runtime bundle (a 1.2 MB string constant) is
+    // shipped as its own file and loaded lazily by `polli agents run`, so it
+    // stays out of the main CLI bundle that every command pays to parse.
+    external: [
+        "@modelcontextprotocol/sdk",
+        "zod",
+        "./agent-runtime.bundle.mjs",
+    ],
 });

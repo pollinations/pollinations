@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Claim Atlas",
+    "url": "https://30behesht.github.io/claim-atlas",
+    "description": "Trace claims in short audio, video or transcripts to searchable evidence. Pollinations transcribes and assesses claims using your own quest credit.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "30behesht",
+    "githubUserId": "105698379",
+    "repositoryUrl": "https://github.com/30behesht/claim-atlas",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-26",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24315",
+    "approvedDate": "2026-12-28",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/0e41391b-755e-40c5-9289-c4f21493393a"
+  },
+  {
     "emoji": "🎮",
     "name": "One in a Hundred",
     "url": "https://faisalshah0.github.io/one-in-a-hundred",

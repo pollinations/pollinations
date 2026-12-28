@@ -562,7 +562,7 @@ const AUDIO_BASE_SERVICES = {
         },
         title: "Voice Changer v2",
         description:
-            "Convert speech or singing to another voice while keeping the original delivery or melody.",
+            "Change the voice in a recording while keeping its delivery. For sung vocals, `mode=singing` in the API keeps the melody.",
         inputModalities: ["audio"],
         outputModalities: ["audio"],
         voices: ELEVENLABS_VOICES as string[],

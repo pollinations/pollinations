@@ -64,6 +64,9 @@ function createOneSecondWav(): File {
     return new File([buffer], "input.wav", { type: "audio/wav" });
 }
 
+const V1 = "elevenlabs/eleven-multilingual-sts-v2";
+const V2 = "elevenlabs/eleven-voice-changer-v2";
+
 describe("ElevenLabs Voice Changer", () => {
     afterEach(() => {
         vi.restoreAllMocks();
@@ -313,9 +316,12 @@ workerTest.runIf(Boolean(env.ELEVENLABS_API_KEY))(
     },
 );
 
-workerTest(
-    "retries a repeated voice-changer list and bills only the successful attempt",
-    async () => {
+workerTest.for([
+    ["voice-changer", V1, "eleven_multilingual_sts_v2", null],
+    [V2, V2, "eleven_voice_changer_v2", "singing"],
+] as const)(
+    "retries a repeated %s list and bills only the successful attempt",
+    async ([model, modelUsed, upstreamModel, mode]) => {
         const tinybird = createMockTinybird();
         let calls = 0;
         const mocks = createFetchMock({
@@ -326,9 +332,10 @@ workerTest(
                 handlerMap: {
                     "api.elevenlabs.io": async (request) => {
                         expect(request.url).toContain("/v1/speech-to-speech/");
-                        expect(
-                            (await request.formData()).get("audio"),
-                        ).toBeInstanceOf(File);
+                        const sent = await request.formData();
+                        expect(sent.get("audio")).toBeInstanceOf(File);
+                        expect(sent.get("model_id")).toBe(upstreamModel);
+                        expect(sent.get("voice_changer_mode")).toBe(mode);
                         calls++;
                         if (calls === 1)
                             return new Response("unavailable", { status: 503 });
@@ -345,11 +352,12 @@ workerTest(
         await mocks.enable("elevenlabs", "tinybird");
         const { key, id, userId } = await createTestApiKey({
             user: { packBalance: 1 },
-            allowedModels: ["elevenlabs/eleven-multilingual-sts-v2"],
+            allowedModels: [modelUsed],
             pollenBudget: 1,
         });
         const form = new FormData();
-        form.set("model", "voice-changer,voice-changer");
+        form.set("model", `${model},${model}`);
+        if (mode) form.set("mode", mode);
         form.set("file", createOneSecondWav());
         const ctx = createExecutionContext();
         const response = await worker.fetch(
@@ -375,13 +383,13 @@ workerTest(
         expect(tinybird.state.events).toEqual(
             expect.arrayContaining([
                 expect.objectContaining({
-                    modelUsed: "elevenlabs/eleven-multilingual-sts-v2",
+                    modelUsed,
                     responseStatus: 503,
                     isBilledUsage: false,
                     isFinal: false,
                 }),
                 expect.objectContaining({
-                    modelUsed: "elevenlabs/eleven-multilingual-sts-v2",
+                    modelUsed,
                     modelProviderUsed: "elevenlabs",
                     responseStatus: 200,
                     isBilledUsage: true,

@@ -3352,6 +3352,7 @@
         "eleven_multilingual_sts_v2": "eleven-voice-changer",
         "eleven_multilingual_v2": "eleven-multilingual-v2",
         "eleven_text_to_sound_v2": "eleven-sfx",
+        "eleven_ttv_v4": "elevenlabs/voice-design-v4",
         "eleven_v3": [
           "elevenlabs",
           "eleven-dialogue"

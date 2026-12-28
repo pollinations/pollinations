@@ -133,6 +133,7 @@ import {
     audioTaskForModel,
     generatePlaygroundAudio,
     isVideo,
+    needsVoiceDescription,
     supportsAudioLength,
     transcriptionControls,
     VIDEO_EXTENSIONS,
@@ -1272,6 +1273,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         language = "",
         seed = "",
         voice = "",
+        instructions = "",
         sound = "",
     } = params;
     const duration = Number(params.duration) || 0;
@@ -1611,9 +1613,11 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const audioDuration = showsAudioLength
         ? Number(audioLength) || undefined
         : undefined;
+    const describesVoice =
+        !!currentModel && needsVoiceDescription(currentModel);
     const audioRequestError =
         currentModel?.category === "audio"
-            ? audioInputError(currentModel, prompt, audioFiles[0])
+            ? audioInputError(currentModel, prompt, audioFiles[0], instructions)
             : null;
     const uploadMedia =
         currentModel?.category === "audio"
@@ -1834,6 +1838,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                       : {}),
                   ...(currentModel.voices.length
                       ? { voice: selectedVoice }
+                      : {}),
+                  ...(describesVoice
+                      ? {
+                            instructions:
+                                instructions.trim() || "your-voice-description",
+                        }
                       : {}),
                   ...(audioDuration !== undefined
                       ? { duration: audioDuration }
@@ -2169,6 +2179,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                         voice: selectedVoice || undefined,
                         duration: audioDuration,
                         language,
+                        instructions: describesVoice ? instructions : undefined,
                         stemVariationId: isStemSeparation
                             ? stemVariationId
                             : undefined,
@@ -2790,6 +2801,24 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                     ? "min-h-24"
                                                     : "min-h-44",
                                             )}
+                                        />
+                                    </FieldStack>
+                                )}
+                                {describesVoice && (
+                                    <FieldStack
+                                        label="Voice description"
+                                        orientation="inline"
+                                    >
+                                        <Input
+                                            aria-label="Voice description"
+                                            placeholder="A calm older sailor with a low, gravelly voice"
+                                            value={instructions}
+                                            onChange={(event) =>
+                                                setParam(
+                                                    "instructions",
+                                                    event.target.value,
+                                                )
+                                            }
                                         />
                                     </FieldStack>
                                 )}

@@ -528,6 +528,31 @@ describe("catalog-driven audio requests", () => {
         ).toContain("Add text");
     });
 
+    it("asks for a voice description and sends it as instructions", async () => {
+        const design = {
+            ...model("/v1/audio/speech", ["text"]),
+            id: "elevenlabs/voice-design-v4",
+        };
+        expect(audioInputError(design, "hello", undefined, " ")).toContain(
+            "Describe the voice",
+        );
+        expect(
+            audioInputError(design, "hello", undefined, "An old sailor"),
+        ).toBeNull();
+
+        const fetchRequest = vi.fn().mockResolvedValue(new Response("audio"));
+        vi.stubGlobal("fetch", fetchRequest);
+        await generatePlaygroundAudio(client, design, {
+            prompt: "hello",
+            instructions: " An old sailor ",
+        });
+        expect(JSON.parse(fetchRequest.mock.calls[0][1].body)).toEqual({
+            input: "hello",
+            model: "elevenlabs/voice-design-v4",
+            instructions: "An old sailor",
+        });
+    });
+
     it("accepts a video only where the catalog lists video input", () => {
         const sfx = model("/v1/audio/speech", ["text", "video"]);
         expect(audioInputError(sfx, "footsteps", video)).toBeNull();

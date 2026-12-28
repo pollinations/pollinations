@@ -55,6 +55,9 @@ export function supportsAudioLength(model: {
     return !mediaInputs(model.id)?.duration;
 }
 
+export const needsVoiceDescription = (model: { id: string }) =>
+    !!playgroundModelOverride(model.id)?.voiceDescription;
+
 export const VIDEO_EXTENSIONS = [".mp4", ".mov", ".webm", ".mkv"];
 
 // Some browsers leave `type` empty (e.g. .mkv), so fall back to the extension.
@@ -79,6 +82,7 @@ export function audioInputError(
     model: AudioModel,
     prompt: string,
     file?: File,
+    instructions?: string,
 ): string | null {
     const endpoint = audioEndpoint(model);
     if (!endpoint) return "This audio endpoint is not supported in Play yet.";
@@ -90,6 +94,8 @@ export function audioInputError(
             : "Upload an audio file first.";
     if (generatesAudio && !prompt.trim())
         return "Add text or a description first.";
+    if (needsVoiceDescription(model) && !instructions?.trim())
+        return "Describe the voice first.";
     if (
         generatesAudio &&
         !file &&
@@ -144,6 +150,7 @@ export async function generatePlaygroundAudio(
         duration,
         language,
         stemVariationId,
+        instructions,
     }: {
         prompt: string;
         file?: File;
@@ -152,6 +159,7 @@ export async function generatePlaygroundAudio(
         duration?: number;
         language?: string;
         stemVariationId?: StemSeparationOptions["stemVariationId"];
+        instructions?: string;
     },
 ): Promise<
     | { type: "text"; text: string }
@@ -198,6 +206,7 @@ export async function generatePlaygroundAudio(
         model: model.id,
         voice,
         duration,
+        instructions: instructions?.trim() || undefined,
         [file && isVideo(file) ? "referenceVideo" : "referenceAudio"]: file
             ? await uploadReference(client, file, referenceUrls)
             : undefined,

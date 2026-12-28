@@ -548,6 +548,26 @@ const AUDIO_BASE_SERVICES = {
         voices: ELEVENLABS_VOICES as string[],
         supportedEndpoints: ["/v1/audio/voice-changer"],
     },
+    "elevenlabs/voice-design-v4": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        paidOnly: true,
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        cost: {
+            // No price is published. Workspace analytics (2026-12-28): 1 credit
+            // per character of spoken text, $0.1661 per 1K credits.
+            completionAudioTokens: 0.1661 / 1000,
+        },
+        title: "Voice Design v4",
+        description:
+            "Describe a voice and hear it read your text. Returns one new voice per request.",
+        inputModalities: ["text"],
+        outputModalities: ["audio"],
+        supportedEndpoints: ["/audio/{text}", "/v1/audio/speech"],
+    },
     "elevenlabs/voice-isolator": {
         aliases: ["voice-isolator", "audio-cleanup", "eleven-voice-isolator"],
         provider: "elevenlabs",

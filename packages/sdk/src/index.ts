@@ -172,6 +172,7 @@ export type {
     ModelInfo,
     ModelInputModality,
     ModelKind,
+    ModelListOptions,
     ModelOutputModality,
     ModelStatusOptions,
     ModelStatusResponse,

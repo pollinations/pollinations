@@ -198,7 +198,10 @@ export function AppRow({ app }: { app: DirectoryApp }) {
     const href = appHref(app);
 
     return (
-        <article className="grid grid-cols-[6rem_minmax(0,1fr)] items-start gap-3 border-theme-text-strong/10 border-b py-3.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-5 sm:py-4">
+        <article
+            tabIndex={href ? undefined : -1}
+            className="grid grid-cols-[6rem_minmax(0,1fr)] items-start gap-3 border-theme-text-strong/10 border-b py-3.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-5 sm:py-4"
+        >
             {/* The title is the row's one link; the screenshot is a click
                 target for the mouse only. */}
             {href && ( // biome-ignore lint/a11y/useAnchorContent: hidden on purpose, duplicates the title link
@@ -223,6 +226,7 @@ export function AppRow({ app }: { app: DirectoryApp }) {
                             href={href}
                             target="_blank"
                             rel="noopener noreferrer"
+                            data-app-title=""
                             className="rounded-sm font-body text-base font-semibold text-theme-text-strong hover:text-theme-text-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-border sm:text-lg"
                         >
                             {app.name}

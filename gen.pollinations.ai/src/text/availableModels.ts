@@ -35,7 +35,13 @@ const minimalToLow = { minimal: "low" };
 const maxToXhighAndMinimalToLow = { ...maxToXhigh, ...minimalToLow };
 const noneAndMinimalToLow = { none: "low", ...minimalToLow };
 // Hy4.1 Flash only lists `high` and `none` (OpenRouter, 2026-12-28).
-const onlyHigh = { low: "high", medium: "high", ...maxToHigh, xhigh: "high" };
+const onlyHigh = {
+    minimal: "none", // As on Chat; native Responses skips the transform.
+    low: "high",
+    medium: "high",
+    xhigh: "high",
+    ...maxToHigh,
+};
 const effortMaxToXhigh = remapReasoningEffort(maxToXhigh);
 const gptOssEffort = remapReasoningEffort({
     none: "low",

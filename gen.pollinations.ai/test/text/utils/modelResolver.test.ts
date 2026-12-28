@@ -106,6 +106,12 @@ describe("resolveModelConfig", () => {
             });
             expect(result.options.model).toBe(upstream);
             expect(result.options.reasoning_effort).toBe("high");
+            expect(
+                resolveModelConfig(messages, {
+                    model: name,
+                    reasoning_effort: "minimal",
+                }).options.reasoning_effort,
+            ).toBe("none");
         }
         expect(TEXT_SERVICES["tencent/hy4.1-flash"].fallbacks).toEqual([
             "tencent/hy4.1-flash:deepinfra",

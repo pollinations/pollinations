@@ -1839,12 +1839,6 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                   ...(currentModel.voices.length
                       ? { voice: selectedVoice }
                       : {}),
-                  ...(describesVoice
-                      ? {
-                            instructions:
-                                instructions.trim() || "your-voice-description",
-                        }
-                      : {}),
                   ...(audioDuration !== undefined
                       ? { duration: audioDuration }
                       : {}),
@@ -1930,6 +1924,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                           : {
                                 voice: selectedVoice || undefined,
                                 duration: audioDuration,
+                                instructions: describesVoice
+                                    ? instructions.trim() ||
+                                      "your-voice-description"
+                                    : undefined,
                             }),
                       key: "YOUR_API_KEY",
                   }).flatMap(([name, value]) =>

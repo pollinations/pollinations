@@ -130,7 +130,7 @@ Without `--voice`, the API uses the model's default voice. Voices differ per mod
 ```bash
 polli gen audio "<100-1000 characters to read>" --model elevenlabs/voice-design-v4 --instructions "A calm older sailor with a low, gravelly voice" --output voice.mp3
 ```
-Each request returns the text read in one new voice. `--instructions` describes the voice (20-1000 characters); `--voice` is not supported. Formats: mp3, opus, pcm.
+An identical request returns the same cached audio; change `--seed` for another voice. `--instructions` describes the voice (20-1000 characters); `--voice` is not supported. Formats: mp3, opus, pcm.
 
 ### Generate music (elevenlabs/music-v2)
 ```bash

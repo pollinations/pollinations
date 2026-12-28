@@ -485,6 +485,7 @@ const ELEVENLABS_FLASH_CREDITS_PER_CHARACTER = 0.24;
 // rounded credits, not exact billable characters; verified against usage
 // analytics. Only that header tells what Flash v2 markup costs, because a
 // phoneme tag bills the sounds in its `ph` attribute, not the tagged word.
+// It is at least 1 for any speech, so markup without it cannot be billed.
 function countBilledCharacters(
     modelId: (typeof ELEVENLABS_TTS_MODEL_IDS)[ElevenLabsTtsModelName],
     text: string,
@@ -495,10 +496,15 @@ function countBilledCharacters(
         case "eleven_v4_turbo":
             return [...text].length;
         case "eleven_flash_v2": {
+            if (!text.includes("<")) return [...text].length;
             const credits = Number(providerHeaders.get("character-cost"));
-            return text.includes("<") && credits > 0
-                ? Math.round(credits / ELEVENLABS_FLASH_CREDITS_PER_CHARACTER)
-                : [...text].length;
+            if (!Number.isFinite(credits) || credits <= 0) {
+                throw new UpstreamError(502 as ContentfulStatusCode, {
+                    message:
+                        "ElevenLabs response did not include valid usage metering.",
+                });
+            }
+            return Math.round(credits / ELEVENLABS_FLASH_CREDITS_PER_CHARACTER);
         }
         default:
             return text.length;
@@ -4401,12 +4407,12 @@ export async function handleSimpleAudio(c: AudioContext): Promise<Response> {
     const query = c.req.valid("query" as never) as SimpleAudioQuery;
     return await generateAudioFromSpeechRequest(
         c,
-        {
+        parseCreateSpeechRequest({
             input: text,
             safe: query.safe,
             voice: query.voice,
             response_format: query.response_format,
-            seed: normalizeSeed(query.seed),
+            seed: query.seed,
             duration: query.duration,
             seconds: query.seconds,
             steps: query.steps,
@@ -4416,7 +4422,7 @@ export async function handleSimpleAudio(c: AudioContext): Promise<Response> {
             loop: query.loop,
             prompt_influence: query.prompt_influence,
             reference_video: query.reference_video,
-        },
+        }),
         log,
     );
 }

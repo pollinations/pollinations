@@ -5,7 +5,10 @@ import {
 } from "cloudflare:test";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
-import { test as workerTest } from "@shared/test/fixtures/index.ts";
+import {
+    createTestApiKey,
+    test as workerTest,
+} from "@shared/test/fixtures/index.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index.ts";
 import {
@@ -93,8 +96,8 @@ describe("ElevenLabs timestamped TTS", () => {
             '<phoneme alphabet="cmu-arpabet" ph="HH AH0 L OW1 HH AH0 L OW1">hi</phoneme>';
         it.each([
             ["plain text by Unicode character", "Hi 😀", "1", "4"],
+            ["unmetered plain text the same way", "Hi 😀", null, "4"],
             ["markup by the provider's credits", tagged, "12", "50"],
-            ["unmetered markup in full", tagged, null, String(tagged.length)],
         ])("counts %s", async (_case, text, credits, billed) => {
             const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
                 Response.json(providerResponse, {
@@ -122,6 +125,27 @@ describe("ElevenLabs timestamped TTS", () => {
             });
             await response.arrayBuffer();
         });
+
+        it.each([null, "0", "-1", "unknown"])(
+            "rejects markup when the provider reports %s credits",
+            async (credits) => {
+                vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                    Response.json(providerResponse, {
+                        headers: credits ? { "character-cost": credits } : {},
+                    }),
+                );
+                await expect(
+                    generate({
+                        modelName: "elevenlabs/eleven-flash-v2",
+                        text: tagged,
+                        voice: "nova",
+                        responseFormat: "mp3",
+                        apiKey: "test-eleven-key",
+                        log,
+                    }),
+                ).rejects.toMatchObject({ status: 502 });
+            },
+        );
     });
 
     describe.each([
@@ -293,6 +317,121 @@ workerTest(
         }
     },
 );
+
+describe("Flash v2 input limit and missing metering", () => {
+    const model = "elevenlabs/eleven-flash-v2";
+    const speechRequests = {
+        simple: (input: string) => ({
+            path: `/audio/${encodeURIComponent(input)}?model=${model}`,
+            body: undefined,
+        }),
+        speech: (input: string) => ({
+            path: "/v1/audio/speech",
+            body: { model, input },
+        }),
+        timestamps: (input: string) => ({
+            path: "/v1/audio/speech/with-timestamps",
+            body: { model, input },
+        }),
+        chat: (input: string) => ({
+            path: "/v1/chat/completions",
+            body: { model, messages: [{ role: "user", content: input }] },
+        }),
+        responses: (input: string) => ({
+            path: "/v1/responses",
+            body: { model, input },
+        }),
+    };
+
+    /** Runs one request against a mocked provider that reports no metering. */
+    async function send(route: keyof typeof speechRequests, input: string) {
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        let providerCalls = 0;
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (target, init) => {
+                const { hostname, pathname } = new URL(
+                    new Request(target, init).url,
+                );
+                if (hostname !== "api.elevenlabs.io") {
+                    return Response.json({ data: [] });
+                }
+                providerCalls++;
+                return pathname.endsWith("/with-timestamps")
+                    ? Response.json(providerResponse)
+                    : new Response("ID3", {
+                          headers: { "content-type": "audio/mpeg" },
+                      });
+            });
+        const ctx = createExecutionContext();
+        try {
+            const { path, body } = speechRequests[route](input);
+            const response = await worker.fetch(
+                new Request(`https://gen.pollinations.ai${path}`, {
+                    method: body ? "POST" : "GET",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: body && JSON.stringify(body),
+                }),
+                withInlineGenerationCoordinator({
+                    ...env,
+                    ELEVENLABS_API_KEY: "test-eleven-key",
+                } as unknown as CloudflareBindings),
+                ctx,
+            );
+            const text = await response.text();
+            await waitOnExecutionContext(ctx);
+            const wallet = await env.DB.prepare(
+                "SELECT pack_balance FROM user WHERE id = ?",
+            )
+                .bind(userId)
+                .first<{ pack_balance: number }>();
+            return {
+                status: response.status,
+                text,
+                providerCalls,
+                balance: wallet?.pack_balance,
+            };
+        } finally {
+            fetchMock.mockRestore();
+        }
+    }
+
+    workerTest.for(
+        Object.keys(speechRequests) as (keyof typeof speechRequests)[],
+    )("%s rejects 10,001 characters before the provider", async (route) => {
+        const result = await send(route, "a".repeat(10_001));
+        expect(result).toMatchObject({
+            status: 400,
+            providerCalls: 0,
+            balance: 100,
+        });
+        expect(result.text).toContain("10000");
+    });
+
+    workerTest("accepts 10,000 characters on the simple route", async () => {
+        const result = await send("simple", "a".repeat(10_000));
+        expect(result).toMatchObject({ status: 200, providerCalls: 1 });
+        expect(result.balance).toBeCloseTo(99.6);
+    });
+
+    workerTest.for(["simple", "speech", "timestamps", "chat"] as const)(
+        "%s returns 502 for markup without metering",
+        async (route) => {
+            const result = await send(route, "Say <b>hi</b>.");
+            expect(result).toMatchObject({
+                status: 502,
+                providerCalls: 1,
+                balance: 100,
+            });
+            expect(result.text).toContain("valid usage metering");
+        },
+    );
+});
 
 workerTest(
     "uses the shared fallback loop for audio",

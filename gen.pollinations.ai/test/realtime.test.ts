@@ -110,6 +110,7 @@ function mockRealtimeProvider(
     estimatedCost = 0,
     model = "openai/gpt-realtime-2.1",
     failAzure = false,
+    elevenRecord?: (request: Request) => Response,
 ) {
     let upstreamRequest: Request | undefined;
     let upstreamClient: WebSocket | undefined;
@@ -139,6 +140,9 @@ function mockRealtimeProvider(
                             : [],
                 });
             }
+
+            if (elevenRecord && request.url.includes("/convai/conversations/"))
+                return elevenRecord(request);
 
             if (
                 failAzure &&
@@ -269,6 +273,7 @@ async function openPaidRealtimeSession({
     initialProviderMessage,
     byopClientKeyId,
     estimatedCost = 0,
+    elevenRecord,
 }: {
     name: string;
     bindings?: typeof env;
@@ -277,6 +282,7 @@ async function openPaidRealtimeSession({
     initialProviderMessage?: string;
     byopClientKeyId?: string;
     estimatedCost?: number;
+    elevenRecord?: (request: Request) => Response;
 }) {
     const {
         key,
@@ -296,6 +302,9 @@ async function openPaidRealtimeSession({
     const upstream = mockRealtimeProvider(
         initialProviderMessage,
         estimatedCost,
+        undefined,
+        false,
+        elevenRecord,
     );
     const headers: Record<string, string> = {
         Authorization: `Bearer ${key}`,
@@ -2687,3 +2696,281 @@ test.each([
         expect(await walletHoldAmounts(userId)).toEqual([]);
     },
 );
+
+const ELEVEN_SESSION_ID = "conv_test";
+
+/** ElevenLabs' session record: 30 connected seconds and one cut-off reply. */
+function elevenSessionRecord(isBurst = false) {
+    return {
+        status: "done",
+        metadata: {
+            charging: {
+                is_burst: isBurst,
+                platform_price: isBurst ? 0.08 : 0.04,
+                llm_price: 0.0109,
+                llm_usage: {
+                    irreversible_generation: { model_usage: {} },
+                    initiated_generation: {
+                        model_usage: {
+                            eleven_realtime_v1_max: {
+                                input: { tokens: 1000 },
+                                input_cache_read: { tokens: 500 },
+                                input_cache_write: { tokens: 0 },
+                                output_total: { tokens: 1001 },
+                            },
+                        },
+                    },
+                },
+                platform_usage: {
+                    category_usage: { realtime_audio: { quantity: 0.5 } },
+                },
+            },
+        },
+    };
+}
+
+async function openElevenSession(
+    name: string,
+    lookup: () => Response,
+    model = "elevenlabs/eleven-realtime-v1-max",
+) {
+    const calls: string[] = [];
+    const session = await openPaidRealtimeSession({
+        name,
+        bindings: scribeTestEnv,
+        model,
+        elevenRecord: (request) => {
+            calls.push(`${request.method} ${new URL(request.url).pathname}`);
+            return request.method === "DELETE"
+                ? new Response(null, { status: 204 })
+                : lookup();
+        },
+    });
+    const sent: Record<string, unknown>[] = [];
+    session.upstream.server.addEventListener("message", ({ data }) => {
+        sent.push(JSON.parse(data as string));
+    });
+    const created = nextJsonMessage(session.client);
+    session.upstream.server.send(
+        JSON.stringify({
+            type: "session.created",
+            session: {
+                id: ELEVEN_SESSION_ID,
+                model: "eleven_realtime_v1_mini",
+                output_modalities: ["audio"],
+            },
+        }),
+    );
+    return { ...session, calls, sent, created: await created };
+}
+
+const ELEVEN_RECORD_PATH = `/v1/convai/conversations/${ELEVEN_SESSION_ID}`;
+
+/** Deletion is a session's last step, so nothing of it is still running after. */
+async function closeElevenSession(
+    session: Awaited<ReturnType<typeof openElevenSession>>,
+) {
+    await closeRealtimeSession(session);
+    await vi.waitFor(
+        () => expect(session.calls.at(-1)).toBe(`DELETE ${ELEVEN_RECORD_PATH}`),
+        5000,
+    );
+    expect(session.upstream.tinybirdRequests).toHaveLength(1);
+    return JSON.parse(
+        await session.upstream.tinybirdRequests[0].text(),
+    ) as Record<string, unknown>;
+}
+
+const startElevenTurn = async (client: WebSocket) => {
+    client.send(JSON.stringify({ type: "response.create" }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+};
+
+test.each([
+    ["mini", false, 0.0509],
+    ["max", false, 0.0509],
+    ["max", true, 0.0909],
+])(
+    "bills Eleven Realtime v1 %s (burst: %s) the total ElevenLabs reports, then deletes the session",
+    async (size, isBurst, total) => {
+        const model = `elevenlabs/eleven-realtime-v1-${size}`;
+        let lookups = 0;
+        const session = await openElevenSession(
+            `eleven-realtime-${size}-${isBurst}`,
+            () =>
+                Response.json(
+                    lookups++
+                        ? elevenSessionRecord(isBurst)
+                        : { status: "processing" },
+                ),
+            model,
+        );
+        expect(session.created).toMatchObject({ session: { model } });
+        session.client.send(
+            JSON.stringify({
+                type: "session.update",
+                session: { type: "realtime", model, instructions: "Be brief." },
+            }),
+        );
+        await startElevenTurn(session.client);
+        const upstreamModel = `eleven_realtime_v1_${size}`;
+        expect(session.sent).toMatchObject([
+            { type: "session.update", session: { model: upstreamModel } },
+            {
+                type: "session.update",
+                session: { model: upstreamModel, instructions: "Be brief." },
+            },
+            { type: "response.create" },
+        ]);
+
+        const telemetry = await closeElevenSession(session);
+        const user = await getUserBalances(session.userId);
+        expect(user?.packBalance).toBeCloseTo(1 - total, 8);
+        expect(telemetry).toMatchObject({
+            resolvedModelRequested: model,
+            modelProviderUsed: "elevenlabs",
+            upstreamRequestId: ELEVEN_SESSION_ID,
+            tokenCountPromptText: 1000,
+            tokenCountPromptCached: 500,
+            tokenCountPromptAudioSeconds: 30,
+            tokenCountCompletionText: 1001,
+        });
+        expect(telemetry.totalCost).toBeCloseTo(total, 8);
+        expect(telemetry.totalPrice).toBeCloseTo(total, 8);
+        // Deleting before the record is final would bring the session back.
+        expect(session.calls).toEqual([
+            `GET ${ELEVEN_RECORD_PATH}`,
+            `GET ${ELEVEN_RECORD_PATH}`,
+            `DELETE ${ELEVEN_RECORD_PATH}`,
+        ]);
+    },
+);
+
+test.each([
+    ["is unavailable", () => new Response("down", { status: 503 })],
+    ["never becomes final", () => Response.json({ status: "processing" })],
+])(
+    "bills measured time and tokens when the ElevenLabs record %s",
+    async (reason, respond) => {
+        let offset = 0;
+        const now = Date.now.bind(Date);
+        vi.spyOn(Date, "now").mockImplementation(() => now() + offset);
+        const session = await openElevenSession(`eleven-${reason}`, () => {
+            offset += 15_000;
+            return respond();
+        });
+        await startElevenTurn(session.client);
+        session.upstream.server.send(
+            JSON.stringify({
+                type: "response.done",
+                response: {
+                    usage: {
+                        input_tokens: 1000,
+                        output_tokens: 100,
+                        input_token_details: { cached_tokens: 0 },
+                    },
+                },
+            }),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        offset += 60_000;
+
+        const telemetry = await closeElevenSession(session);
+        const user = await getUserBalances(session.userId);
+        const expected = 0.08 + 1000 * 0.0000018 + 100 * 0.000009;
+        expect(telemetry.tokenCountPromptAudioSeconds).toBeCloseTo(60, 0);
+        expect(telemetry.totalPrice).toBeCloseTo(expected, 3);
+        expect(1 - (user?.packBalance ?? 0)).toBeCloseTo(
+            telemetry.totalPrice as number,
+            8,
+        );
+    },
+);
+
+test("bills text-only Eleven Realtime replies without connected time when the record is missing", async () => {
+    let offset = 0;
+    const now = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => now() + offset);
+    const session = await openElevenSession("eleven-text-only", () => {
+        offset += 15_000;
+        return new Response("down", { status: 503 });
+    });
+    session.upstream.server.send(
+        JSON.stringify({
+            type: "session.updated",
+            session: { id: ELEVEN_SESSION_ID, output_modalities: ["text"] },
+        }),
+    );
+    await startElevenTurn(session.client);
+    session.upstream.server.send(
+        JSON.stringify({
+            type: "response.done",
+            response: { usage: { input_tokens: 1000, output_tokens: 100 } },
+        }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    offset += 60_000;
+
+    const telemetry = await closeElevenSession(session);
+    expect(telemetry.totalPrice).toBeCloseTo(0.003 + 0.0018 + 0.0009, 8);
+});
+
+test("ends a silent Eleven Realtime session when connected time uses up the balance", async () => {
+    let offset = 0;
+    const now = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => now() + offset);
+    let tick: (() => void) | undefined;
+    vi.spyOn(globalThis, "setInterval").mockImplementation(((
+        handler: () => void,
+    ) => {
+        tick = handler;
+        return 1;
+    }) as typeof setInterval);
+    const session = await openElevenSession("eleven-silent", () =>
+        Response.json(elevenSessionRecord()),
+    );
+    await startElevenTurn(session.client);
+
+    const closed = nextClose(session.client);
+    offset += 11 * 60_000;
+    tick?.();
+    await expect(closed).resolves.toMatchObject({ code: 1008 });
+    await closeElevenSession(session);
+});
+
+test("charges nothing and looks nothing up for an Eleven Realtime session without input", async () => {
+    const session = await openElevenSession("eleven-no-input", () =>
+        Response.json(elevenSessionRecord()),
+    );
+    await closeRealtimeSession(session);
+    expect(session.calls).toEqual([]);
+    expect(session.upstream.tinybirdRequests).toHaveLength(0);
+    expect((await getUserBalances(session.userId))?.packBalance).toBe(1);
+});
+
+test("closes an Eleven Realtime session that sends an image", async () => {
+    const session = await openElevenSession("eleven-image", () =>
+        Response.json(elevenSessionRecord()),
+    );
+    const closed = nextClose(session.client);
+    session.client.send(
+        JSON.stringify({
+            type: "conversation.item.create",
+            item: {
+                type: "message",
+                role: "user",
+                content: [{ type: "input_image", image_url: "data:," }],
+            },
+        }),
+    );
+    await expect(closed).resolves.toMatchObject({
+        code: 1008,
+        reason: "This realtime model does not accept image input.",
+    });
+    expect(
+        session.sent.some(({ type }) => type === "conversation.item.create"),
+    ).toBe(false);
+    await closeRealtimeSession(session);
+    expect(session.calls).toEqual([]);
+    expect(session.upstream.tinybirdRequests).toHaveLength(0);
+});

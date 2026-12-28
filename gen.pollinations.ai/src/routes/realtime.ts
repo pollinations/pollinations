@@ -31,6 +31,7 @@ import {
 } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
+import type { ElevenRealtimeCharge } from "@shared/registry/realtime-billing.ts";
 import {
     type BillingAdjustment,
     type CostDefinition,
@@ -73,6 +74,11 @@ import {
     reserveKeyBudget,
     type WalletHold,
 } from "../utils/wallet-hold.ts";
+import {
+    deleteSession,
+    ELEVEN_REALTIME_MODELS,
+    readSessionRecord,
+} from "./elevenRealtimeSession.ts";
 import {
     GEMINI_LIVE,
     GEMINI_TRANSCRIBE,
@@ -160,6 +166,11 @@ type RealtimeBillingContext = {
     funded?: Promise<void>;
     /** Ends the session when its hold cannot grow; set by each adapter. */
     stop?: () => void;
+    elevenRealtime?: ElevenRealtimeCharge;
+    /** Replaces measured usage with the provider's final record; runs once. */
+    finalize?: () => Promise<void>;
+    /** Removes what the provider stored, once the session is settled. */
+    cleanup?: () => Promise<void>;
 };
 
 async function createSafetyIdentifier(
@@ -218,6 +229,27 @@ async function connectOpenAIRealtime(
         };
     }
 
+    await ensureUpstreamOk(response, endpoint);
+    throw new UpstreamError(502, {
+        message: "Realtime provider returned no WebSocket.",
+    });
+}
+
+async function connectElevenRealtime(
+    c: Context<Env>,
+    deployment: string,
+): Promise<{ socket: WebSocket; deployment: string; requestId?: string }> {
+    const apiKey = c.env.ELEVENLABS_API_KEY;
+    if (!apiKey) {
+        throw new HTTPException(503, {
+            message: "ElevenLabs realtime provider is not configured.",
+        });
+    }
+    const endpoint = new URL("https://api.elevenlabs.io/v1/convai/realtime");
+    const response = await connectRealtime(endpoint.toString(), {
+        headers: { "xi-api-key": apiKey, "Upgrade": "websocket" },
+    });
+    if (response.webSocket) return { socket: response.webSocket, deployment };
     await ensureUpstreamOk(response, endpoint);
     throw new UpstreamError(502, {
         message: "Realtime provider returned no WebSocket.",
@@ -748,6 +780,15 @@ function validateClientRealtimeEvent(
     return null;
 }
 
+/** ElevenLabs drops images silently, so the model would answer without them. */
+function validateElevenClientEvent(data: unknown): string | null {
+    const content = asRecord(asRecord(parseEventData(data)).item).content;
+    return Array.isArray(content) &&
+        content.some((part) => asRecord(part).type === "input_image")
+        ? "This realtime model does not accept image input."
+        : null;
+}
+
 function isInputAudioTranscriptionEventType(type: unknown): type is string {
     return (
         typeof type === "string" &&
@@ -770,17 +811,18 @@ function validateUpstreamRealtimeEvent(
  * The provider's session events name the deployment, not the model callers
  * request ("gpt-realtime-2-1" is an Azure deployment id, not a name in
  * /models). Rewrite the top-level session.model to the registry's public
- * identity, as every other surface does.
+ * identity, as every other surface does. Without a deployment, any model the
+ * session names is replaced.
  */
 function rewriteSessionModel(
     data: unknown,
-    deployment: string,
+    deployment: string | undefined,
     publicModel: string,
 ): unknown {
     const event = asRecord(parseEventData(data));
     const session = asRecord(event.session);
     if (typeof session.model !== "string") return data;
-    if (session.model !== deployment) return data;
+    if (deployment && session.model !== deployment) return data;
     session.model = publicModel;
     return JSON.stringify(event);
 }
@@ -875,7 +917,10 @@ function sessionBilling(tracking: RealtimeBillingContext, usage: Usage) {
         usage,
         servedBy: tracking.servingRoute?.definition ?? tracking.modelDefinition,
         quotedBy: tracking.modelDefinition,
-        output: { realtimeCache: tracking.cacheUsage },
+        output: {
+            realtimeCache: tracking.cacheUsage,
+            elevenRealtime: tracking.elevenRealtime,
+        },
     });
 }
 
@@ -884,6 +929,9 @@ async function settleRealtimeSession(
     tracking: RealtimeBillingContext,
 ): Promise<void> {
     if (tracking.settled) return;
+    const { finalize } = tracking;
+    tracking.finalize = undefined;
+    await finalize?.();
     // Settle what the session reserved, including a raise still in flight.
     await tracking.funded;
     tracking.settlementAttempts += 1;
@@ -896,6 +944,7 @@ async function settleRealtimeSession(
     if (!billing || billing.price.totalPrice <= 0) {
         await releaseSessionHold(c, tracking);
         tracking.settled = true;
+        await tracking.cleanup?.();
         return;
     }
     const { cost, price, adjustments } = billing;
@@ -950,6 +999,7 @@ async function settleRealtimeSession(
         c.get("log").getChild("realtime"),
     );
     tracking.settled = true;
+    await tracking.cleanup?.();
 }
 
 const UNFUNDED_MESSAGE = "Session ended: the balance cannot cover more usage.";
@@ -1080,6 +1130,7 @@ function collectBillingEvents(
             addSessionUsage(c, billing, responseBilling.usage);
             if (
                 responseBilling.cacheDetailsIncomplete &&
+                billing.modelPriceDefinition.promptAudioTokens !== undefined &&
                 !billing.missingCacheDetailsWarned
             ) {
                 billing.missingCacheDetailsWarned = true;
@@ -1151,6 +1202,98 @@ function scheduleRealtimeSettlement(
     );
 }
 
+const ELEVEN_METER_MS = 10_000;
+const ELEVEN_INPUT_EVENTS = [
+    "conversation.item.create",
+    "input_audio_buffer.append",
+    "input_audio_buffer.commit",
+    "response.create",
+];
+
+/**
+ * ElevenLabs bills a session's connected time from its first input, plus its
+ * tokens, and publishes the exact total after it closes. Until then the time
+ * is measured here, so the hold keeps up with a session that stays silent and
+ * a session whose record never arrives is still billed.
+ */
+function meterElevenSession(
+    c: Context<Env>,
+    upstream: WebSocket,
+    downstream: WebSocket,
+    tracking: RealtimeBillingContext,
+): void {
+    const log = c.get("log").getChild("realtime");
+    const apiKey = c.env.ELEVENLABS_API_KEY;
+    let sessionId: string | undefined;
+    let textOnly = false;
+    let measuredAt: number | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+
+    const connectedTime = (): Usage => {
+        const now = Date.now();
+        const seconds = (now - (measuredAt ?? now)) / 1000;
+        measuredAt = now;
+        return textOnly ? {} : { promptAudioSeconds: seconds };
+    };
+    downstream.addEventListener("message", ({ data }) => {
+        const { type } = asRecord(parseEventData(data));
+        if (
+            timer ||
+            !ELEVEN_INPUT_EVENTS.includes(type as string) ||
+            validateElevenClientEvent(data)
+        )
+            return;
+        measuredAt = Date.now();
+        timer = setInterval(
+            () => addSessionUsage(c, tracking, connectedTime()),
+            ELEVEN_METER_MS,
+        );
+    });
+    upstream.addEventListener("message", ({ data }) => {
+        const event = asRecord(parseEventData(data));
+        const session = asRecord(event.session);
+        if (typeof session.id === "string") {
+            sessionId = session.id;
+            tracking.upstreamRequestId = sessionId;
+        }
+        if (Array.isArray(session.output_modalities)) {
+            // Fixed once the first input is sent.
+            textOnly = !session.output_modalities.includes("audio");
+        }
+        if (textOnly && event.type === "response.done") {
+            tracking.elevenRealtime = {
+                textReplies: (tracking.elevenRealtime?.textReplies ?? 0) + 1,
+                burstMinutes: 0,
+            };
+        }
+    });
+
+    tracking.finalize = async () => {
+        clearInterval(timer);
+        // Without input ElevenLabs keeps no session and charges nothing.
+        if (!measuredAt) return;
+        addUsage(tracking.usage, connectedTime());
+        const record =
+            sessionId && (await readSessionRecord(apiKey, sessionId));
+        if (record) {
+            tracking.usage = record.usage;
+            tracking.elevenRealtime = record.charge;
+            return;
+        }
+        log.error(
+            "ElevenLabs session record missing; billing measured usage: session={session}",
+            { session: sessionId },
+        );
+    };
+    tracking.cleanup = async () => {
+        if (!measuredAt || !sessionId) return;
+        if (await deleteSession(apiKey, sessionId)) return;
+        log.error("ElevenLabs session not deleted: session={session}", {
+            session: sessionId,
+        });
+    };
+}
+
 function wireClose(
     source: WebSocket,
     end: (code?: number, reason?: string) => void,
@@ -1185,6 +1328,7 @@ function proxyRealtimeWebSockets(
     const [client, downstream] = Object.values(pair) as [WebSocket, WebSocket];
     const allowTranscription =
         tracking.resolvedModelRequested === "openai/gpt-live-transcribe";
+    const eleven = tracking.resolvedModelRequested in ELEVEN_REALTIME_MODELS;
 
     downstream.binaryType = "arraybuffer";
     tracking.stop = () => endUnfundedSession(c, tracking, downstream, upstream);
@@ -1239,7 +1383,8 @@ function proxyRealtimeWebSockets(
             closeSocket(upstream, code, reason);
             settle();
         };
-        if (!requested && !running.size) return end();
+        // ElevenLabs' session record also covers the responses this cuts off.
+        if (eleven || (!requested && !running.size)) return end();
         for (const id of running) cancel(id);
         c.executionCtx.waitUntil(
             new Promise<void>((resolve) => {
@@ -1252,6 +1397,7 @@ function proxyRealtimeWebSockets(
         );
     };
 
+    if (eleven) meterElevenSession(c, upstream, downstream, tracking);
     collectBillingEvents(c, upstream, tracking, (event) => {
         const id = idOf(event);
         if (event.type === start) {
@@ -1269,21 +1415,26 @@ function proxyRealtimeWebSockets(
     forwardMessage(
         downstream,
         upstream,
-        (data) => validateClientRealtimeEvent(data, allowTranscription),
+        eleven
+            ? validateElevenClientEvent
+            : (data) => validateClientRealtimeEvent(data, allowTranscription),
         (error) => endClient(1008, error),
-        allowTranscription
-            ? (data) =>
-                  rewriteLiveTranscriptionModel(
-                      data,
-                      ["openai/gpt-live-transcribe", "gpt-live-transcribe"],
-                      deployment,
-                  )
-            : undefined,
+        eleven
+            ? (data) => rewriteSessionModel(data, undefined, deployment)
+            : allowTranscription
+              ? (data) =>
+                    rewriteLiveTranscriptionModel(
+                        data,
+                        ["openai/gpt-live-transcribe", "gpt-live-transcribe"],
+                        deployment,
+                    )
+              : undefined,
     );
     forwardMessage(
         upstream,
         downstream,
-        (data) => validateUpstreamRealtimeEvent(data, allowTranscription),
+        (data) =>
+            validateUpstreamRealtimeEvent(data, allowTranscription || eleven),
         (error) => {
             closeSocket(downstream, 1008, error);
             settle();
@@ -1296,7 +1447,11 @@ function proxyRealtimeWebSockets(
                       "openai/gpt-live-transcribe",
                   )
             : (data) =>
-                  rewriteSessionModel(data, deployment, c.var.model.resolved),
+                  rewriteSessionModel(
+                      data,
+                      eleven ? undefined : deployment,
+                      c.var.model.resolved,
+                  ),
     );
     wireClose(downstream, endClient);
     wireClose(upstream, (code, reason) => {
@@ -1306,6 +1461,13 @@ function proxyRealtimeWebSockets(
     });
     downstream.accept({ allowHalfOpen: true });
     upstream.accept({ allowHalfOpen: true });
+    if (eleven) {
+        // Every ElevenLabs session opens as Mini; the model is a session setting.
+        sendRealtimeEvent(upstream, {
+            type: "session.update",
+            session: { type: "realtime", model: deployment },
+        });
+    }
     if (allowTranscription) {
         // The transcription deployment ships with transcription disabled by
         // default (session.created reports audio.input.transcription: null),
@@ -1825,6 +1987,8 @@ export async function handleRealtimeWebSocket(
         return startAdapter(() => proxyScribeOpenAIRealtime(c, tracking));
     }
 
+    const elevenModel: string | undefined =
+        ELEVEN_REALTIME_MODELS[c.var.model.resolved];
     const model = c.var.model.resolved as AzureRealtimeModelName;
     const directRoute = `${model}:openai`;
     const candidates = fallbackCandidates(c.var.model).filter(
@@ -1837,7 +2001,14 @@ export async function handleRealtimeWebSocket(
         const { result, candidate } = await withModelFallback(
             candidates,
             ({ id }) =>
-                connectOpenAIRealtime(c, userId, model, id === directRoute),
+                elevenModel
+                    ? connectElevenRealtime(c, elevenModel)
+                    : connectOpenAIRealtime(
+                          c,
+                          userId,
+                          model,
+                          id === directRoute,
+                      ),
             undefined,
             (candidate) =>
                 requirePaidFallbackAccess(

@@ -1554,6 +1554,38 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioTokens": 0.00008,
     },
   },
+  "elevenlabs/eleven-realtime-v1-max": {
+    "cost": {
+      "completionTextTokens": 0.000009,
+      "promptAudioSeconds": 0.00133333333333333,
+      "promptCacheWriteTokens": 0.0000018,
+      "promptCachedTokens": 0.00000018,
+      "promptTextTokens": 0.0000018,
+    },
+    "price": {
+      "completionTextTokens": 0.000009,
+      "promptAudioSeconds": 0.00133333333333333,
+      "promptCacheWriteTokens": 0.0000018,
+      "promptCachedTokens": 0.00000018,
+      "promptTextTokens": 0.0000018,
+    },
+  },
+  "elevenlabs/eleven-realtime-v1-mini": {
+    "cost": {
+      "completionTextTokens": 0.000006,
+      "promptAudioSeconds": 0.00133333333333333,
+      "promptCacheWriteTokens": 0.0000002,
+      "promptCachedTokens": 0.00000002,
+      "promptTextTokens": 0.0000002,
+    },
+    "price": {
+      "completionTextTokens": 0.000006,
+      "promptAudioSeconds": 0.00133333333333333,
+      "promptCacheWriteTokens": 0.0000002,
+      "promptCachedTokens": 0.00000002,
+      "promptTextTokens": 0.0000002,
+    },
+  },
   "elevenlabs/eleven-text-to-sound-v2": {
     "cost": {
       "completionAudioSeconds": 0.002,

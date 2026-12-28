@@ -110,6 +110,70 @@ describe("generateTextPortkey", () => {
         },
     );
 
+    it.each([
+        [{}, "none"],
+        [{ reasoning: { exclude: true } }, "none"],
+        [{ reasoning: { enabled: false } }, "none"],
+        [{ reasoning_effort: "minimal" }, "none"],
+        [{ reasoning_effort: "low" }, "high"],
+        [{ reasoning: { effort: "high" } }, "high"],
+        [{ reasoning: { enabled: true } }, "high"],
+    ])(
+        "keeps Hy4.1 Flash's thinking the same when Fireworks fails over: %j",
+        async (options, effort) => {
+            const primary = "tencent/hy4.1-flash" as const;
+            const sent: unknown[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (_input, init) => {
+                    const body = JSON.parse(String(init?.body));
+                    sent.push([body.model, body.reasoning_effort]);
+                    if (sent.length === 1)
+                        return new Response("unavailable", { status: 503 });
+                    return Response.json({
+                        choices: [
+                            {
+                                message: { role: "assistant", content: "Hi" },
+                                finish_reason: "stop",
+                            },
+                        ],
+                        usage: {
+                            prompt_tokens: 1000,
+                            completion_tokens: 1000,
+                            total_tokens: 2000,
+                            prompt_tokens_details: { cached_tokens: 400 },
+                        },
+                    });
+                },
+            );
+            const { result, candidate } = await withModelFallback(
+                [primary, ...TEXT_SERVICES[primary].fallbacks].map((id) => ({
+                    id,
+                    definition: TEXT_SERVICES[id as keyof typeof TEXT_SERVICES],
+                })),
+                ({ id }) =>
+                    generateTextPortkey([{ role: "user", content: "Hello" }], {
+                        model: id,
+                        ...options,
+                    }),
+            );
+            expect(sent).toEqual([
+                ["accounts/fireworks/models/hy4p1-flash", effort],
+                ["tencent/Hy4.1-flash", effort],
+            ]);
+            const billing = calculateUsageBilling({
+                model: primary,
+                usage: openaiUsageToUsage(
+                    result.usage as Parameters<typeof openaiUsageToUsage>[0],
+                ),
+                servedBy: candidate.definition,
+                quotedBy: TEXT_SERVICES[primary],
+            });
+            // 600 input at $0.07, 400 cached at $0.003, 1000 output at $0.281.
+            expect(billing.cost.totalCost).toBeCloseTo(0.0003242, 12);
+            expect(billing.price.totalPrice).toBeCloseTo(0.0003242, 12);
+        },
+    );
+
     it("keeps Muse Spark Open on Fireworks Standard", async () => {
         const bodies: Record<string, unknown>[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {

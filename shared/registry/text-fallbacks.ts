@@ -1081,6 +1081,21 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "tencent/hy4.1-flash": {
+        "tencent/hy4.1-flash:deepinfra": {
+            supportedParameters: CHAT_PARAMETERS.deepinfraNemotron,
+            provider: "deepinfra",
+            paidOnly: true,
+            contextLength: 1048576,
+            // List rates; DeepInfra was discounting them 20% on 2026-12-28.
+            // https://deepinfra.com/tencent/Hy4.1-flash/api
+            cost: {
+                promptTextTokens: perMillion(0.07),
+                promptCachedTokens: perMillion(0.003),
+                completionTextTokens: perMillion(0.281),
+            },
+        },
+    },
     "tencent/hy4-flash": {
         "tencent/hy4-flash:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,

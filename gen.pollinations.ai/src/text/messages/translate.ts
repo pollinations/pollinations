@@ -328,7 +328,10 @@ export function messagesToChatRequest(
             temperature: request.temperature,
         }),
         ...(request.top_p !== undefined && { top_p: request.top_p }),
-        ...(effort && { reasoning_effort: effort }),
+        ...(effort
+            ? { reasoning_effort: effort }
+            : // Leaves the level to the model that runs.
+              request.thinking && { thinking: { type: "adaptive" } }),
         ...tools(request),
         ...toolChoice(request.tool_choice),
     } as CreateChatCompletionRequest;

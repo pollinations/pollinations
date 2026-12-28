@@ -987,6 +987,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         createFireworksModelConfig({
             model: "accounts/fireworks/models/hy4-flash",
         }),
+    "accounts/fireworks/models/hy4p1-flash": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/hy4p1-flash",
+            // Native Responses skips the transform that turns thinking off.
+            responsesDefaults: { reasoning: { effort: "none" } },
+        }),
+    "tencent/Hy4.1-flash": () =>
+        createDeepInfraModelConfig({ model: "tencent/Hy4.1-flash" }),
     "tencent/Hy4-flash": () =>
         createDeepInfraModelConfig({ model: "tencent/Hy4-flash" }),
     "tencent/Hy4": () => createDeepInfraModelConfig({ model: "tencent/Hy4" }),

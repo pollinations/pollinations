@@ -3382,6 +3382,32 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "tencent/hy4.1-flash": {
+        supportedParameters: CHAT_PARAMETERS.fireworksHy41Flash,
+        aliases: [],
+        provider: "fireworks",
+        publisher: "Tencent",
+        category: "text",
+        addedDate: new Date("2026-12-28").getTime(),
+        paidOnly: false,
+        priceMultiplier: 1,
+        cost: {
+            // Fireworks list rates, checked 2026-12-28.
+            // https://fireworks.ai/models/fireworks/hy4p1-flash
+            promptTextTokens: perMillion(0.07),
+            promptCachedTokens: perMillion(0.003),
+            completionTextTokens: perMillion(0.281),
+        },
+        title: "Hy4.1 Flash",
+        description:
+            "Turn a brief into slides, documents, spreadsheets or a working frontend at low cost, with images as input.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 524288,
+        isSpecialized: false,
+    },
     "tencent/hy4-flash": {
         supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
         aliases: [],

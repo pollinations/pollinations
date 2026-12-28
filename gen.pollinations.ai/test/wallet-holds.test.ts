@@ -2698,27 +2698,22 @@ describe("priced media and tools", () => {
                     user: { tierBalance: 0, packBalance: price },
                     pollenBudget: price,
                 });
-                const fetchMock = vi
-                    .spyOn(globalThis, "fetch")
-                    .mockImplementation(async (request, init) =>
-                        new Request(request, init).url.includes(
-                            "api.elevenlabs.io",
-                        )
-                            ? path.endsWith("with-timestamps")
-                                ? Response.json({ audio_base64: "SUQz" })
-                                : new Response(new Uint8Array([1, 2, 3]), {
-                                      headers: { "content-type": "audio/mpeg" },
-                                  })
-                            : Response.json({ data: [] }),
-                    );
+                let providerCalls = 0;
+                vi.spyOn(globalThis, "fetch").mockImplementation(
+                    async (request, init) => {
+                        const { url } = new Request(request, init);
+                        if (new URL(url).hostname !== "api.elevenlabs.io")
+                            return Response.json({ data: [] });
+                        providerCalls++;
+                        return path.endsWith("with-timestamps")
+                            ? Response.json({ audio_base64: "SUQz" })
+                            : new Response(new Uint8Array([1, 2, 3]), {
+                                  headers: { "content-type": "audio/mpeg" },
+                              });
+                    },
+                );
                 expect((await speak(key, input, model, path)).status).toBe(200);
-                expect(
-                    fetchMock.mock.calls.filter(([request, init]) =>
-                        new Request(request, init).url.includes(
-                            "api.elevenlabs.io",
-                        ),
-                    ),
-                ).toHaveLength(1);
+                expect(providerCalls).toBe(1);
                 expect(await heldTotal(userId)).toBe(0);
                 expect(
                     (await getUserBalance(db, userId)).packBalance,

@@ -24,6 +24,7 @@ type VoiceDesignRequest = {
     instrumental?: boolean;
     loop?: boolean;
     prompt_influence?: number;
+    seed?: number;
 };
 
 const badRequest = (message: string) => new UpstreamError(400, { message });
@@ -65,6 +66,11 @@ export function requireVoiceDesignRequest(
     if (request.voice !== "alloy") {
         throw badRequest(
             `voice is not supported by ${VOICE_DESIGN_MODEL}; describe the voice in instructions.`,
+        );
+    }
+    if (request.seed !== undefined && request.seed > 2147483647) {
+        throw badRequest(
+            `seed must be at most 2147483647 for ${VOICE_DESIGN_MODEL}.`,
         );
     }
     for (const field of [

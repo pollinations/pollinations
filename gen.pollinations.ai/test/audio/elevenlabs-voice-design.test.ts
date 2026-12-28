@@ -143,6 +143,7 @@ workerTest.for([
     [{ input: "a".repeat(1001) }, "input must be 100 to 1000"],
     [{ response_format: "wav" }, "supports mp3, opus, and pcm"],
     [{ voice: "nova" }, "voice is not supported"],
+    [{ seed: 2147483648 }, "seed must be at most 2147483647"],
     [{ duration: 10 }, "duration is not supported"],
     [{ prompt_influence: 0 }, "prompt_influence is not supported"],
     [{ speed: 2 }, "speed parameter is only supported"],

@@ -3089,6 +3089,11 @@ const filtered = {
     incomplete_details: { reason: "content_filter" },
     output: [],
 };
+// JSON only: a stream needs no output list to end with `content_filter`.
+const filteredWithoutOutput = {
+    type: "response.incomplete",
+    response: { ...filtered, output: undefined, usage: refusedUsage },
+};
 const failed = (error: object, extra = {}) => ({
     type: "response.failed",
     response: { status: "failed", output: [], error, ...extra },
@@ -3137,14 +3142,20 @@ const refusals: [string, Record<string, unknown>[]][] = [
     ],
 ];
 
-test.for(
-    refusals.flatMap(([name, events]) => [
+test.for([
+    ...refusals.flatMap(([name, events]) => [
         { name, events, chat: true, stream: true },
         { name, events, chat: true, stream: false },
         // A native stream opens at once, so only its JSON form can fall back.
         { name, events, chat: false, stream: false },
     ]),
-)(
+    ...[true, false].map((chat) => ({
+        name: "a content filter stop without an output list",
+        events: [filteredWithoutOutput],
+        chat,
+        stream: false,
+    })),
+])(
     "a refusal never reaches the fallback: $name (chat=$chat, stream=$stream)",
     async ({ events, chat, stream }, { mocks, paidApiKey }) => {
         await mocks.enable("tinybird", "responsesDirect");
@@ -3171,6 +3182,7 @@ test.for(
         await wait();
         expect(mocks.responsesDirect.state.requests).toHaveLength(1);
         expect(response.status, body).toBe(422);
+        expect(body).not.toContain("_tokens");
         expect(mocks.tinybird.state.events).toHaveLength(1);
         expect(mocks.tinybird.state.events[0]).toMatchObject({
             isFinal: true,

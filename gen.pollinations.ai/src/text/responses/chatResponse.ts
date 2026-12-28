@@ -267,23 +267,27 @@ export function responsesToChatCompletion(
             serviceError(
                 data.error?.message ?? "Responses provider failed the request",
                 requestUrl,
-                data.error
-                    ? { error: data.error, error_type: data.error_type }
-                    : data,
+                data.error && {
+                    error: data.error,
+                    error_type: data.error_type,
+                },
             ),
             // Error bodies can be returned to callers. Keep accounting private.
             { unbilledUsage: data.usage },
-            textProviderRejection(data),
+            responsesRefusal(data) ?? textProviderRejection(data),
         );
     }
     if (
         !Array.isArray(data.output) ||
         !["completed", "incomplete"].includes(data.status ?? "")
     ) {
-        throw serviceError(
-            "Responses provider returned an invalid terminal response",
-            requestUrl,
-            data,
+        throw Object.assign(
+            serviceError(
+                "Responses provider returned an invalid terminal response",
+                requestUrl,
+            ),
+            { unbilledUsage: data.usage },
+            responsesRefusal(data),
         );
     }
     const usage = ResponseUsageSchema.nullish().safeParse(data.usage);
@@ -546,6 +550,10 @@ export function responsesToChatStream(
                             // The stream was cancelled or reset meanwhile.
                         }
                     }, OPENING_HOLD_MS);
+                },
+                // Runs on a cancelled reader and on an upstream reset.
+                cancel() {
+                    clearTimeout(opening);
                 },
                 transform(event, controller) {
                     if (terminal || event.data === "[DONE]") return;

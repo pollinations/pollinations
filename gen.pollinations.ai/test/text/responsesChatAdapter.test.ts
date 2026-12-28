@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireChatStreamUsage } from "../../src/text/chat/usage.js";
 import { callChatViaResponses } from "../../src/text/responses/chatClient.js";
 import { chatToResponsesRequest } from "../../src/text/responses/chatRequest.js";
+import { responsesToChatStream } from "../../src/text/responses/chatResponse.js";
 import type {
     ChatCompletion,
     ChatMessage,
@@ -1090,6 +1091,36 @@ describe("Chat Completions over Responses", () => {
             vi.useRealTimers();
         }
     });
+
+    it.each(["cancelled", "reset"])(
+        "stops the opening timer when a silent stream is %s",
+        async (end) => {
+            vi.useFakeTimers();
+            try {
+                let upstream!: ReadableStreamDefaultController<
+                    Uint8Array<ArrayBuffer>
+                >;
+                const reader = responsesToChatStream(
+                    new ReadableStream({
+                        start(controller) {
+                            upstream = controller;
+                        },
+                    }),
+                    "provider-model",
+                ).getReader();
+                expect(vi.getTimerCount()).toBe(1);
+                if (end === "cancelled") await reader.cancel();
+                else {
+                    const read = reader.read();
+                    upstream.error(new Error("Connection reset"));
+                    await expect(read).rejects.toThrow("Connection reset");
+                }
+                expect(vi.getTimerCount()).toBe(0);
+            } finally {
+                vi.useRealTimers();
+            }
+        },
+    );
 
     it("preserves a provider's top-level error after output and omits success markers", async () => {
         mockStream([

@@ -61,9 +61,9 @@ const UPSTREAM_DIAGNOSTICS = [
 /**
  * OpenAI's documented Responses failure codes, plus Azure's `cyber_policy`.
  * Only these exact values are recorded: any other provider code could echo the
- * request.
+ * request. The two Infra Watch endpoints list them too.
  */
-const RESPONSE_ERROR_CODES = [
+export const RESPONSE_ERROR_CODES = [
     "server_error",
     "rate_limit_exceeded",
     "invalid_prompt",

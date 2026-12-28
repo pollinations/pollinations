@@ -3357,6 +3357,7 @@
           "elevenlabs",
           "eleven-dialogue"
         ],
+        "eleven_v3_conversational": "elevenlabs/eleven-v3-conversational",
         "music_v1": "elevenmusic",
         "music_v2": "elevenmusic",
         "music_v2_5": "elevenlabs/music-v2.5",

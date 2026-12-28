@@ -155,9 +155,14 @@ describe("ElevenLabs timestamped TTS", () => {
     });
 
     describe.each([
-        ["elevenlabs/eleven-v4", "eleven_v4"],
-        ["elevenlabs/eleven-v4-turbo", "eleven_v4_turbo"],
-    ] as const)("%s", (modelName, modelId) => {
+        ["elevenlabs/eleven-v4", "eleven_v4", {}],
+        ["elevenlabs/eleven-v4-turbo", "eleven_v4_turbo", {}],
+        [
+            "elevenlabs/eleven-v3-conversational",
+            "eleven_v3_conversational",
+            { style: 0, use_speaker_boost: true },
+        ],
+    ] as const)("%s", (modelName, modelId, extraSettings) => {
         it.each([
             ["speech", generateElevenLabsSpeech],
             ["timestamps", generateElevenLabsSpeechWithTimestamps],
@@ -187,7 +192,11 @@ describe("ElevenLabs timestamped TTS", () => {
                     text: "Hi 😀",
                     model_id: modelId,
                     seed: 42,
-                    voice_settings: { stability: 0.5, similarity_boost: 0.75 },
+                    voice_settings: {
+                        stability: 0.5,
+                        similarity_boost: 0.75,
+                        ...extraSettings,
+                    },
                 });
                 await response.arrayBuffer();
             },

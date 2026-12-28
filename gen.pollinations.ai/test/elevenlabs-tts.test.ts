@@ -14,6 +14,7 @@ describe("ElevenLabs TTS model routing", () => {
 
     it.each([
         ["elevenlabs/eleven-v3", "eleven_v3"],
+        ["elevenlabs/eleven-v3-conversational", "eleven_v3_conversational"],
         ["elevenlabs/eleven-flash-v2.5", "eleven_flash_v2_5"],
         ["elevenlabs/eleven-flash-v2", "eleven_flash_v2"],
         ["elevenlabs/eleven-multilingual-v2", "eleven_multilingual_v2"],
@@ -44,6 +45,7 @@ describe("ElevenLabs TTS model routing", () => {
 
     it.each([
         "elevenlabs/eleven-v3",
+        "elevenlabs/eleven-v3-conversational",
         "elevenlabs/eleven-flash-v2.5",
         "elevenlabs/eleven-flash-v2",
         "elevenlabs/eleven-multilingual-v2",

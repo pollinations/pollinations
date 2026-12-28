@@ -17,7 +17,9 @@ import {
     resolveElevenLabsVoiceId,
 } from "@shared/registry/audio.ts";
 import {
+    billedCharacters,
     durationError,
+    getRegistryModelDefinition,
     type ModelDefinition,
     type Usage,
 } from "@shared/registry/registry.ts";
@@ -445,6 +447,7 @@ const ELEVENLABS_TTS_MODEL_IDS = {
     "elevenlabs/eleven-v4": "eleven_v4",
     "elevenlabs/eleven-v4-turbo": "eleven_v4_turbo",
     "elevenlabs/eleven-v3": "eleven_v3",
+    "elevenlabs/eleven-v3-conversational": "eleven_v3_conversational",
     "elevenlabs/eleven-flash-v2.5": "eleven_flash_v2_5",
     "elevenlabs/eleven-flash-v2": "eleven_flash_v2",
     "elevenlabs/eleven-multilingual-v2": "eleven_multilingual_v2",
@@ -484,35 +487,31 @@ const ELEVENLABS_FLASH_CREDITS_PER_CHARACTER = 0.24;
 // of tags it ignores. A bare "<", as in "1 < 23", is billed as plain text.
 const ELEVENLABS_MARKUP_TAG = /<\/?[a-z][^<>]*>/i;
 
-// v4 and Flash v2 bill Unicode characters, verified against usage analytics.
-// Only the character-cost header tells what Flash v2 markup costs, because a
-// phoneme tag bills the sounds in its `ph` attribute, not the tagged word.
+// Text bills by the shared character count, except tagged text on Flash v2. Only
+// the character-cost header tells what that costs, because a phoneme tag bills
+// the sounds in its `ph` attribute, not the tagged word.
 // The header holds whole credits, at least 1, and no exact count exists per
-// request. Markup is billed at the nearest character those credits convert to:
-// at most 3 characters ($0.00012) from the exact count, over or under.
+// request. Tagged text is billed at the nearest character those credits convert
+// to: at most 3 characters ($0.00012) from the exact count, over or under.
 function countBilledCharacters(
-    modelId: (typeof ELEVENLABS_TTS_MODEL_IDS)[ElevenLabsTtsModelName],
+    modelName: ElevenLabsTtsModelName,
     text: string,
     providerHeaders: Headers,
 ): number {
-    switch (modelId) {
-        case "eleven_v4":
-        case "eleven_v4_turbo":
-            return [...text].length;
-        case "eleven_flash_v2": {
-            if (!ELEVENLABS_MARKUP_TAG.test(text)) return [...text].length;
-            const credits = Number(providerHeaders.get("character-cost"));
-            if (!Number.isFinite(credits) || credits <= 0) {
-                throw new UpstreamError(502 as ContentfulStatusCode, {
-                    message:
-                        "ElevenLabs response did not include valid usage metering.",
-                });
-            }
-            return Math.round(credits / ELEVENLABS_FLASH_CREDITS_PER_CHARACTER);
-        }
-        default:
-            return text.length;
+    if (
+        modelName !== "elevenlabs/eleven-flash-v2" ||
+        !ELEVENLABS_MARKUP_TAG.test(text)
+    ) {
+        return billedCharacters(getRegistryModelDefinition(modelName), text);
     }
+    const credits = Number(providerHeaders.get("character-cost"));
+    if (!Number.isFinite(credits) || credits <= 0) {
+        throw new UpstreamError(502 as ContentfulStatusCode, {
+            message:
+                "ElevenLabs response did not include valid usage metering.",
+        });
+    }
+    return Math.round(credits / ELEVENLABS_FLASH_CREDITS_PER_CHARACTER);
 }
 
 export async function generateElevenLabsSpeech(opts: {
@@ -572,7 +571,7 @@ export async function generateElevenLabsSpeech(opts: {
         body: JSON.stringify(elevenLabsBody),
     });
     const response = await ensureElevenLabsVoiceOk(rawResponse, elevenLabsUrl);
-    const characters = countBilledCharacters(modelId, text, response.headers);
+    const characters = countBilledCharacters(modelName, text, response.headers);
 
     const usageHeaders = {
         ...buildUsageHeaders(modelName, createAudioTokenUsage(characters)),
@@ -643,7 +642,7 @@ export async function generateElevenLabsSpeechWithTimestamps(opts: {
             message: "ElevenLabs returned an invalid timestamp response.",
         });
     }
-    const characters = countBilledCharacters(modelId, text, response.headers);
+    const characters = countBilledCharacters(modelName, text, response.headers);
 
     log.info("Timestamped TTS success: {chars} characters", {
         chars: characters,
@@ -1034,6 +1033,11 @@ export async function transcribeWithGpt(opts: {
 }
 
 const ELEVENLABS_SCRIBE_SECONDS_PER_CREDIT = 2.5;
+const ELEVENLABS_SCRIBE_MODELS = {
+    "elevenlabs/scribe-v2": "scribe_v2",
+    "elevenlabs/scribe-v2-medical": "scribe_v2_medical",
+    "elevenlabs/scribe-v3": "scribe_v3",
+} as const;
 
 function getElevenLabsScribeMeteredInputSeconds(
     response: Response,
@@ -1543,7 +1547,7 @@ export async function transcribeWithOpenRouterGemini(opts: {
 }
 
 export async function transcribeWithElevenLabs(opts: {
-    modelName?: "elevenlabs/scribe-v2" | "elevenlabs/scribe-v3";
+    modelName?: keyof typeof ELEVENLABS_SCRIBE_MODELS;
     file: File;
     language?: string;
     responseFormat?: string;
@@ -1577,10 +1581,7 @@ export async function transcribeWithElevenLabs(opts: {
 
     const formData = new FormData();
     formData.append("file", file);
-    formData.append(
-        "model_id",
-        modelName === "elevenlabs/scribe-v3" ? "scribe_v3" : "scribe_v2",
-    );
+    formData.append("model_id", ELEVENLABS_SCRIBE_MODELS[modelName]);
     if (language) {
         formData.append("language_code", language);
     }
@@ -4036,6 +4037,7 @@ async function dispatchAudioGeneration(
         case "elevenlabs/eleven-v4":
         case "elevenlabs/eleven-v4-turbo":
         case "elevenlabs/eleven-v3":
+        case "elevenlabs/eleven-v3-conversational":
         case "elevenlabs/eleven-flash-v2.5":
         case "elevenlabs/eleven-flash-v2":
         case "elevenlabs/eleven-multilingual-v2":
@@ -4728,8 +4730,18 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
         }
         if (
             candidate.id === "elevenlabs/scribe-v2" ||
+            candidate.id === "elevenlabs/scribe-v2-medical" ||
             candidate.id === "elevenlabs/scribe-v3"
         ) {
+            // temperature=0 is the OpenAI default, so it asks for nothing.
+            if (
+                candidate.id === "elevenlabs/scribe-v2-medical" &&
+                (prompt || temperature)
+            ) {
+                throw new UpstreamError(400 as ContentfulStatusCode, {
+                    message: `${candidate.id} does not support prompt or temperature.`,
+                });
+            }
             return transcribeWithElevenLabs({
                 modelName: candidate.id,
                 file,
@@ -5187,6 +5199,7 @@ export const audioRoutes = new Hono<Env>()
                                         "elevenlabs/eleven-v4",
                                         "elevenlabs/eleven-v4-turbo",
                                         "elevenlabs/eleven-v3",
+                                        "elevenlabs/eleven-v3-conversational",
                                         "elevenlabs/eleven-flash-v2.5",
                                         "elevenlabs/eleven-flash-v2",
                                         "elevenlabs/eleven-multilingual-v2",

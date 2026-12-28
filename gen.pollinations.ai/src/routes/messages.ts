@@ -172,6 +172,7 @@ export function createMessagesRoutes(dispatch: Dispatch) {
                 chatRequest = messagesToChatRequest(
                     request,
                     entry?.definition.maxReferenceImages,
+                    entry?.id === "tencent/hy4.1-flash" ? "high" : undefined,
                 );
             } catch (error) {
                 if (error instanceof MessagesRequestError) {

@@ -284,11 +284,13 @@ function tools(request: CreateMessageRequest) {
 
 /**
  * Translate a Messages request into the Chat Completions request it runs as.
- * `maxImages` is the model's declared image limit.
+ * `maxImages` is the model's declared image limit. `adaptiveEffort` is sent for
+ * adaptive thinking without an effort, for models that don't think unasked.
  */
 export function messagesToChatRequest(
     request: CreateMessageRequest,
     maxImages = Number.POSITIVE_INFINITY,
+    adaptiveEffort?: "high",
 ): CreateChatCompletionRequest {
     const system =
         request.system === undefined
@@ -302,7 +304,9 @@ export function messagesToChatRequest(
                               : request.system.map(contentPart),
                   } as ChatMessage,
               ];
-    const effort = reasoningEffort(request);
+    const effort =
+        reasoningEffort(request) ??
+        (request.thinking ? adaptiveEffort : undefined);
     return {
         model: request.model,
         messages: [

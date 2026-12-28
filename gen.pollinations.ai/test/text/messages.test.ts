@@ -1975,6 +1975,40 @@ describe("POST /v1/messages", () => {
         });
     });
 
+    it.each([
+        ["tencent/hy4.1-flash", { type: "adaptive" }, undefined, "high"],
+        ["tencent/hy4.1-flash", { type: "adaptive" }, { effort: "low" }, "low"],
+        ["tencent/hy4.1-flash", { type: "disabled" }, undefined, "none"],
+        ["tencent/hy4.1-flash", undefined, undefined, undefined],
+        [model, { type: "adaptive" }, undefined, undefined],
+    ])(
+        "sends %s thinking %j with output_config %j as effort %s",
+        async (requested, thinking, outputConfig, effort) => {
+            let chat: Record<string, unknown> | undefined;
+            const routes = createMessagesRoutes(async (chatRequest) => {
+                chat = await chatRequest.json();
+                return new Response(null, { status: 503 });
+            });
+            await routes.request(
+                "https://gen.pollinations.ai/v1/messages",
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        model: requested,
+                        max_tokens: 32,
+                        messages: [{ role: "user", content: "hi" }],
+                        thinking,
+                        output_config: outputConfig,
+                    }),
+                },
+                env,
+            );
+            expect(chat).toBeDefined();
+            expect(chat?.reasoning_effort).toBe(effort);
+        },
+    );
+
     it("preserves rate-limit status and Retry-After", async () => {
         const routes = createMessagesRoutes(() =>
             Response.json(

@@ -195,7 +195,10 @@ export type SavedElevenSession = Omit<
     saves: number;
     /** Its hold is settled, from the final record or an estimate. */
     billed?: boolean;
-    /** ElevenLabs has finished processing it, so a deletion lasts. */
+    /**
+     * Its final record was read, so a deletion lasts. Until it is billed, the
+     * usage and charge saved here are that record's.
+     */
     final?: boolean;
 };
 type SettlementContext = Parameters<typeof releaseFunds>[0];
@@ -1311,15 +1314,17 @@ function meterElevenSession(
     let timer: ReturnType<typeof setInterval> | undefined;
     /** ElevenLabs got more than settings, so it may have a record. */
     let used = false;
-    let failedSaves = 0;
     let final = false;
     let saves = 0;
+    let lastSaved = 0;
+    /** Saves after the last good one that failed, whatever order they end in. */
+    let failedSaves: number[] = [];
     let saving: Promise<unknown> | undefined;
 
     const coordinator = () =>
         c.env.GENERATION_COORDINATOR.getByName(`realtime:${sessionId}`);
     /** Stores the session as measured so far, so its last use is never lost. */
-    const trySave = async (): Promise<boolean> => {
+    const trySave = async (number: number): Promise<boolean> => {
         const store = async () => {
             await opened.promise;
             const {
@@ -1333,7 +1338,8 @@ function meterElevenSession(
             await coordinator().watchRealtime({
                 ...session,
                 recoverable: true,
-                saves: ++saves,
+                saves: number,
+                final,
             });
         };
         let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -1348,19 +1354,22 @@ function meterElevenSession(
                 }),
             ]);
             tracking.recoverable = true;
+            lastSaved = Math.max(lastSaved, number);
             return true;
         } catch {
+            failedSaves.push(number);
             log.error("ElevenLabs session not saved: session={session}", {
                 session: sessionId,
             });
             return false;
         } finally {
             clearTimeout(timeout);
+            failedSaves = failedSaves.filter((failed) => failed > lastSaved);
         }
     };
     /** Settlement waits for every save still running, not only the last. */
     const save = (): Promise<boolean> => {
-        const saved = trySave();
+        const saved = trySave(++saves);
         saving = Promise.all([saving, saved]);
         return saved;
     };
@@ -1394,9 +1403,11 @@ function meterElevenSession(
         }
         addSessionUsage(c, tracking, connectedTime());
         c.executionCtx.waitUntil(
-            save().then((saved) => {
-                failedSaves = saved ? 0 : failedSaves + 1;
-                if (failedSaves >= ELEVEN_FAILED_SAVES && tracking.finalize)
+            save().then(() => {
+                if (
+                    failedSaves.length >= ELEVEN_FAILED_SAVES &&
+                    tracking.finalize
+                )
                     onUnsaved();
             }),
         );
@@ -1430,6 +1441,8 @@ function meterElevenSession(
             final = true;
             tracking.usage = record.final.usage;
             tracking.elevenRealtime = record.final.charge;
+            // Before the debit: if that fails, this is still what is owed.
+            await save();
             return true;
         }
         // No input started paid time, so only a record can show a charge.
@@ -1482,26 +1495,35 @@ function meterElevenSession(
  * Checks a saved session: bills it once from its final record, or with
  * `estimate` from the last measured usage at the base rate if there is none.
  * Returns what is now settled; a billed session only waits for its record.
- * With `last`, a session that still cannot be billed is written off.
+ * With `last`, a session that still cannot be billed is written off. `keep`
+ * stores the exact charge before its debit, so a retry needs no other lookup.
  */
 export async function recoverElevenSession(
     env: CloudflareBindings,
     session: SavedElevenSession,
     estimate: boolean,
     last: boolean,
+    keep: (exact: SavedElevenSession) => Promise<void>,
 ): Promise<{ billed: boolean; final: boolean }> {
     const { upstreamRequestId = "", identity, walletHold } = session;
     const billed = Boolean(session.billed);
     // First, so neither a slow lookup nor a failed debit lets the hold lapse.
     if (!billed && !last && walletHold)
         await renewWalletHold(drizzle(env.DB), identity.userId, walletHold.id);
-    const { final } = await readSessionRecord(
-        env.ELEVENLABS_API_KEY,
-        upstreamRequestId,
-        0,
-    );
+    const { final } = session.final
+        ? { final: { usage: session.usage, charge: session.elevenRealtime } }
+        : await readSessionRecord(env.ELEVENLABS_API_KEY, upstreamRequestId, 0);
     if (billed || !(final || estimate))
         return { billed, final: Boolean(final) };
+    if (final && !session.final)
+        await keep({
+            ...session,
+            usage: final.usage,
+            elevenRealtime: final.charge,
+            final: true,
+        }).catch(() => {
+            // The debit below can still work.
+        });
     const log = getLogger(["hono"]);
     const context = {
         env,
@@ -1552,7 +1574,7 @@ export async function recoverElevenSession(
     return { billed: true, final: Boolean(final) };
 }
 
-/** Gives up a charge. False when its debit turns out to have gone through. */
+/** Gives up a charge. False when its hold is gone, so nothing can be settled. */
 async function writeOffSession(
     env: CloudflareBindings,
     tracking: RealtimeBillingContext,
@@ -1563,9 +1585,20 @@ async function writeOffSession(
         identity.userId,
         walletHold?.id ?? "",
     ).catch(() => undefined);
-    // Only a settlement removes the hold.
-    if (released === false) return false;
-    getLogger(["hono"]).error(
+    const log = getLogger(["hono"]);
+    // A settlement removes the hold, but so does deleting the account.
+    if (released === false) {
+        log.error(
+            "ElevenLabs session settlement unconfirmed, its hold is already gone: session={session} request={request} hold={hold}",
+            {
+                session: tracking.upstreamRequestId,
+                request: tracking.requestId,
+                hold: walletHold?.id,
+            },
+        );
+        return false;
+    }
+    log.error(
         released
             ? "ElevenLabs session written off: session={session} request={request} hold={hold} unbilled={unbilled}"
             : "ElevenLabs session written off, debit unconfirmed and hold not released: session={session} request={request} hold={hold} unbilled={unbilled}",

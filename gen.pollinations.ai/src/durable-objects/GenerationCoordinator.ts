@@ -282,7 +282,8 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     async watchRealtime(session: SavedElevenSession): Promise<void> {
         const stored =
             await this.ctx.storage.get<SavedElevenSession>(REALTIME_KEY);
-        if (stored && stored.saves >= session.saves) return;
+        // Nor does a save replace the exact charge of a final record.
+        if (stored && (stored.final || stored.saves >= session.saves)) return;
         await this.ctx.storage.put(REALTIME_KEY, session);
         await this.ctx.storage.setAlarm(Date.now() + REALTIME_CHECK_MS);
     }
@@ -320,6 +321,10 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                         session,
                         age > REALTIME_ESTIMATE_MS,
                         expired,
+                        async (exact) => {
+                            session = exact;
+                            await this.ctx.storage.put(REALTIME_KEY, exact);
+                        },
                     ),
             ).catch(() => ({ billed, final })));
             if (billed || final)

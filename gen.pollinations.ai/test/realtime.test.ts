@@ -3212,7 +3212,7 @@ test("ends an Eleven Realtime session after three failed saves in a row", async 
         advance(10_000);
         tick();
         await vi.waitFor(() =>
-            expect(watchRealtime).toHaveBeenCalledTimes(before + 1),
+            expect(watchRealtime.mock.calls.length).toBeGreaterThan(before),
         );
         await new Promise((resolve) => setTimeout(resolve, 10));
     };
@@ -3245,6 +3245,45 @@ test("saves a closed Eleven Realtime session again when its last save fails", as
     });
     await endElevenSession(session);
     expect(watchRealtime).toHaveBeenCalledTimes(3);
+});
+
+test("counts failed Eleven Realtime saves in save order, not in the order they end", async () => {
+    const advance = mockClock();
+    const tick = mockTimer();
+    const { bindings, watchRealtime } = gatedCoordinator();
+    watchRealtime.mockImplementation(async () => {});
+    const session = await openElevenSession(
+        "eleven-saves-order",
+        () => Response.json(elevenSessionRecord()),
+        undefined,
+        undefined,
+        bindings,
+    );
+    await startElevenTurn(session);
+    const closed = nextClose(session.client);
+    const save = async (result: Promise<void>) => {
+        result.catch(() => {});
+        watchRealtime.mockImplementationOnce(() => result);
+        const before = watchRealtime.mock.calls.length;
+        advance(10_000);
+        tick();
+        await vi.waitFor(() =>
+            expect(watchRealtime.mock.calls.length).toBeGreaterThan(before),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    };
+    const down = () => Promise.reject(new Error("unavailable"));
+    const slow = Promise.withResolvers<void>();
+    await save(slow.promise);
+    await save(Promise.resolve());
+    // Older than the save that worked, so it does not count.
+    slow.reject(new Error("unavailable"));
+    await save(down());
+    await save(down());
+    expect(session.client.readyState).toBe(WebSocket.OPEN);
+    await save(down());
+    await expect(closed).resolves.toMatchObject({ code: 1011 });
+    await closeElevenSession(session);
 });
 
 // Gen stops 5 s into the first reply, so only the save before it exists.
@@ -3421,7 +3460,7 @@ test("bills an Eleven Realtime session that ElevenLabs marks failed", async () =
     );
     // Clearing the buffer already starts ElevenLabs' paid time.
     session.client.send(JSON.stringify({ type: "input_audio_buffer.clear" }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.waitFor(() => expect(session.sent).toHaveLength(2), 4000);
     const telemetry = await closeElevenSession(session);
     expect(telemetry.totalPrice).toBeCloseTo(0.0509, 8);
 });
@@ -3687,9 +3726,13 @@ test("bills and deletes an Eleven Realtime session its Worker never settled", as
     expect(await getApiKeyBalance(session.apiKeyId)).toBeCloseTo(1 - 0.0909, 8);
 });
 
-test("bills an Eleven Realtime session later when its debit fails", async () => {
+test("bills an Eleven Realtime session its exact charge later when its debit fails", async () => {
+    const advance = mockClock();
+    let lookups = 0;
     const session = await openElevenSession("eleven-debit-fails", () =>
-        Response.json(elevenSessionRecord()),
+        lookups++
+            ? new Response("down", { status: 503 })
+            : Response.json(elevenSessionRecord(true)),
     );
     await startElevenTurn(session);
     await vi.waitFor(async () =>
@@ -3698,19 +3741,105 @@ test("bills an Eleven Realtime session later when its debit fails", async () => 
     const batch = vi
         .spyOn(env.DB, "batch")
         .mockRejectedValue(new Error("D1 is down"));
-    await closeRealtimeSession(session);
+    await endElevenSession(session);
     expect(session.upstream.tinybirdRequests).toHaveLength(0);
     expect(await walletHoldAmounts(session.userId)).toEqual([0.25]);
 
     batch.mockRestore();
+    // Late enough for an estimate, which must not replace the exact charge.
+    advance(DAY_MS + 60_000);
     await runDurableObjectAlarm(elevenCoordinator());
     expect(session.upstream.tinybirdRequests).toHaveLength(1);
     expect((await getUserBalances(session.userId))?.packBalance).toBeCloseTo(
-        1 - 0.0509,
+        1 - 0.0909,
         8,
     );
-    expect(session.calls.at(-1)).toBe(`DELETE ${ELEVEN_RECORD_PATH}`);
+    expect(session.calls).toEqual([
+        `GET ${ELEVEN_RECORD_PATH}`,
+        `DELETE ${ELEVEN_RECORD_PATH}`,
+    ]);
 });
+
+test("keeps the exact charge a coordinator read when its debit fails", async () => {
+    const advance = mockClock();
+    let ready = false;
+    const session = await openElevenSession("eleven-late-debit-fails", () => {
+        if (ready) return Response.json(elevenSessionRecord(true));
+        advance(15_000);
+        return new Response("down", { status: 503 });
+    });
+    await startElevenTurn(session);
+    await leaveElevenSession(session);
+    const measured = (await savedElevenSession()) as SavedElevenSession;
+
+    ready = true;
+    const batch = vi
+        .spyOn(env.DB, "batch")
+        .mockRejectedValue(new Error("D1 is down"));
+    await runDurableObjectAlarm(elevenCoordinator());
+    batch.mockRestore();
+    ready = false;
+    const lookups = session.calls.length;
+    // Not even a newer save of its Worker replaces the exact charge.
+    await elevenCoordinator().watchRealtime({ ...measured, saves: 99 });
+    expect(await walletHoldAmounts(session.userId)).toEqual([0.25]);
+
+    advance(DAY_MS);
+    await runDurableObjectAlarm(elevenCoordinator());
+    const telemetry = await coordinatorTelemetry(session);
+    expect(telemetry.totalPrice).toBeCloseTo(0.0909, 8);
+    expect((await getUserBalances(session.userId))?.packBalance).toBeCloseTo(
+        1 - 0.0909,
+        8,
+    );
+    expect(await walletHoldAmounts(session.userId)).toEqual([]);
+    expect(session.calls.slice(lookups)).toEqual([
+        `DELETE ${ELEVEN_RECORD_PATH}`,
+    ]);
+    expect(await savedElevenSession()).toBeUndefined();
+});
+
+test.each(["Worker", "coordinator"])(
+    "still debits an exact ElevenLabs charge its %s cannot store",
+    async (path) => {
+        const advance = mockClock();
+        const { bindings, watchRealtime } = gatedCoordinator();
+        watchRealtime.mockImplementation(async () => {});
+        let ready = path === "Worker";
+        const session = await openElevenSession(
+            `eleven-unstored-${path}`,
+            () => {
+                if (ready) return Response.json(elevenSessionRecord());
+                advance(15_000);
+                return new Response("down", { status: 503 });
+            },
+            undefined,
+            undefined,
+            path === "Worker" ? bindings : undefined,
+        );
+        await startElevenTurn(session);
+        if (path === "Worker") {
+            watchRealtime.mockRejectedValue(new Error("unavailable"));
+            await closeElevenSession(session);
+        } else {
+            await leaveElevenSession(session);
+            ready = true;
+            const put = await runInDurableObject(
+                elevenCoordinator(),
+                (_, state) =>
+                    vi
+                        .spyOn(state.storage, "put")
+                        .mockRejectedValueOnce(new Error("unavailable")),
+            );
+            await runDurableObjectAlarm(elevenCoordinator());
+            expect(put).toHaveBeenCalled();
+        }
+        expect(session.upstream.tinybirdRequests).toHaveLength(1);
+        expect(
+            (await getUserBalances(session.userId))?.packBalance,
+        ).toBeCloseTo(1 - 0.0509, 8);
+    },
+);
 
 test.each([
     ["fails", true],
@@ -3772,6 +3901,21 @@ test.each([
                           },
                       ],
                   ],
+        );
+        // A hold that is gone does not prove payment, so the log says so.
+        const unconfirmed = error.mock.calls.filter(([message]) =>
+            String(message).includes("settlement unconfirmed"),
+        );
+        expect(unconfirmed.map((call: unknown[]) => call[1])).toEqual(
+            outcome === "fails after it went through"
+                ? [
+                      {
+                          session: ELEVEN_SESSION_ID,
+                          request: saved.requestId,
+                          hold: saved.walletHold?.id,
+                      },
+                  ]
+                : [],
         );
     },
 );

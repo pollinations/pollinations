@@ -5,6 +5,7 @@ import { isPlainObject } from "../utils/objectCleaners.js";
 import { validatedSSEStream } from "../validatedSSEStream.js";
 import {
     getResponsesEventUsage,
+    isRefusalEvent,
     normalizeResponsesTerminalEvent,
     RESPONSE_TERMINAL_EVENT_TYPES,
     responsesErrorEnvelope,
@@ -54,6 +55,7 @@ export function outputItemValidator() {
 export function createResponsesStreamUsageValidator() {
     const decoder = new TextDecoder();
     let terminalSeen = false;
+    let refused = false;
     let sequenceNumber = -1;
     let validationError: ResponsesStreamError | undefined;
     let rejectedItem: ResponsesStreamError | undefined;
@@ -88,6 +90,7 @@ export function createResponsesStreamUsageValidator() {
                 }
             }
             const type = eventType(event) ?? message.event;
+            refused ||= isPlainObject(event) && isRefusalEvent(event, type);
             const response =
                 isPlainObject(event) && isPlainObject(event.response)
                     ? event.response
@@ -157,6 +160,9 @@ export function createResponsesStreamUsageValidator() {
         // A terminal event without valid usage already failed validation.
         get ended() {
             return terminalSeen;
+        },
+        get refused() {
+            return refused;
         },
         feed(chunk: Uint8Array) {
             parser.feed(decoder.decode(chunk, { stream: true }));

@@ -155,6 +155,7 @@ function createGenerationMocks() {
             | "unavailable";
         /** Answers the first request with exactly these stream events. */
         firstEvents?: Record<string, unknown>[];
+        dropAfterFirstEvents?: boolean;
         reportMedia?: boolean;
         wrongStreamContentType: boolean;
         terminalTypeInEventOnly: boolean;
@@ -192,13 +193,29 @@ function createGenerationMocks() {
                 { status: responsesState.failStatus },
             );
         }
-        if (responsesState.firstEvents && responsesState.requests.length === 1)
+        if (
+            responsesState.firstEvents &&
+            responsesState.requests.length === 1
+        ) {
+            const { firstEvents, dropAfterFirstEvents } = responsesState;
+            const chunks = firstEvents.map((event) =>
+                new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`),
+            );
             return new Response(
-                responsesState.firstEvents
-                    .map((event) => `data: ${JSON.stringify(event)}\n\n`)
-                    .join(""),
+                new ReadableStream<Uint8Array>({
+                    pull(controller) {
+                        const chunk = chunks.shift();
+                        if (chunk) controller.enqueue(chunk);
+                        else if (dropAfterFirstEvents)
+                            controller.error(
+                                new Error("Network connection lost."),
+                            );
+                        else controller.close();
+                    },
+                }),
                 { headers: { "content-type": "text/event-stream" } },
             );
+        }
         const perplexity = body.model === "perplexity/sonar";
         const response = {
             id: "resp_direct_test",
@@ -536,6 +553,7 @@ function createGenerationMocks() {
                 responsesState.omitUsage = false;
                 responsesState.failStatus = null;
                 responsesState.firstEvents = undefined;
+                responsesState.dropAfterFirstEvents = undefined;
                 responsesState.failResponse = false;
                 responsesState.reportMedia = false;
                 responsesState.wrongStreamContentType = false;
@@ -3094,6 +3112,11 @@ const filteredWithoutOutput = {
     type: "response.incomplete",
     response: { ...filtered, output: undefined, usage: refusedUsage },
 };
+const announcedRefusal = {
+    type: "response.content_part.added",
+    item_id: "msg_refused",
+    part: { type: "refusal", refusal: "" },
+};
 const failed = (error: object, extra = {}) => ({
     type: "response.failed",
     response: { status: "failed", output: [], error, ...extra },
@@ -3139,12 +3162,19 @@ const refusals: [string, Record<string, unknown>[]][] = [
     [
         "a failure after a refusal is announced without text",
         [
-            {
-                type: "response.content_part.added",
-                item_id: "msg_refused",
-                part: { type: "refusal", refusal: "" },
-            },
+            announcedRefusal,
             failed({ code: "server_error", message: "Provider failed" }),
+        ],
+    ],
+    ["a dropped connection after an announced refusal", [announcedRefusal]],
+    [
+        "an announced refusal with empty usage",
+        [
+            announcedRefusal,
+            {
+                type: "response.completed",
+                response: { status: "completed", output: [], usage: {} },
+            },
         ],
     ],
     [
@@ -3171,6 +3201,9 @@ test.for([
     async ({ events, chat, stream }, { mocks, paidApiKey }) => {
         await mocks.enable("tinybird", "responsesDirect");
         mocks.responsesDirect.state.firstEvents = events;
+        // Without a final event, the provider's connection is lost.
+        mocks.responsesDirect.state.dropAfterFirstEvents =
+            events.at(-1) === announcedRefusal;
         const content = crypto.randomUUID();
         const { response, wait } = await fetchWorker(
             chat ? "/v1/chat/completions" : "/v1/responses",

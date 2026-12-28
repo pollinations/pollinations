@@ -88,10 +88,10 @@ export function responsesRefusal(response: unknown) {
 }
 
 /** Whether a stream event shows a refusal, even before any refusal text. */
-export function isRefusalEvent(event: Record<string, unknown>, type: string) {
+export function isRefusalEvent(event: Record<string, unknown>, type?: string) {
     return (
-        type.startsWith("response.refusal.") ||
-        (type.startsWith("response.content_part.") &&
+        !!type?.startsWith("response.refusal.") ||
+        (!!type?.startsWith("response.content_part.") &&
             isPlainObject(event.part) &&
             event.part.type === "refusal") ||
         !!responsesRefusal(event.response) ||

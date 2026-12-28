@@ -4,7 +4,10 @@ import {
     UpstreamError,
     upstreamRequestId,
 } from "@shared/error.ts";
-import type { CreateResponseRequest } from "@shared/schemas/openai.ts";
+import {
+    type CreateResponseRequest,
+    CreateResponseResponseSchema,
+} from "@shared/schemas/openai.ts";
 import { createParser } from "eventsource-parser";
 import {
     type BedrockCredentials,
@@ -18,7 +21,7 @@ import type { ChatMessage, ServiceError, TransformOptions } from "../types.js";
 import { resolveModelConfig } from "../utils/modelResolver.js";
 import { isPlainObject } from "../utils/objectCleaners.js";
 import { buildDirectResponsesRequestBody } from "./request.js";
-import { outputItemValidator } from "./stream.js";
+import { outputItemValidator, validFunctionOutput } from "./stream.js";
 import {
     isRefusalEvent,
     RESPONSE_TERMINAL_EVENT_TYPES,
@@ -198,7 +201,10 @@ async function finalStreamResponse(
             const event = parseJson(message.data);
             if (!isPlainObject(event)) return;
             const type = event.type ?? message.event;
-            refused ||= isRefusalEvent(event, String(type));
+            refused ||= isRefusalEvent(
+                event,
+                typeof type === "string" ? type : undefined,
+            );
             if (type === "response.output_item.done" && !rejectedItem)
                 rejectedItem = !validItem(event.item);
             if (type === "error") failure = event;
@@ -207,17 +213,30 @@ async function finalStreamResponse(
             }
         },
     });
+    const decoder = new TextDecoder();
+    let readError: unknown;
+    try {
+        const reader = response.body?.getReader();
+        while (reader) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            parser.feed(decoder.decode(value, { stream: true }));
+        }
+    } catch (error) {
+        readError = error;
+    }
     // Match the streaming adapter: accept a final event closed by EOF.
-    parser.feed(`${await response.text()}\n\n`);
+    parser.feed(`${decoder.decode()}\n\n`);
     parser.reset({ consume: true });
+    if (readError && !refused) throw readError;
     // The final event can omit a refusal that an earlier event announced.
+    const answer = CreateResponseResponseSchema.safeParse(final).data;
     const usable =
         !rejectedItem &&
-        isPlainObject(final) &&
-        (final.status === "completed" || final.status === "incomplete") &&
-        Array.isArray(final.output) &&
-        final.usage;
-    if (refused && !usable) {
+        (answer?.status === "completed" || answer?.status === "incomplete") &&
+        !answer.error &&
+        validFunctionOutput(answer.output);
+    if (refused && !usable && !responsesRefusal(final)) {
         const details = { error: { code: "content_filter" } };
         const source = isPlainObject(final) ? final : failure;
         throw Object.assign(

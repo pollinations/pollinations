@@ -575,7 +575,7 @@ export function responsesToChatStream(
                             ? payload.type
                             : event.event;
 
-                    refused ||= isRefusalEvent(payload, type ?? "");
+                    refused ||= isRefusalEvent(payload, type);
                     // The provider's own failure outranks a malformed item.
                     const failed =
                         type === "response.failed" || type === "error";
@@ -892,8 +892,10 @@ export function responsesToChatStream(
 /**
  * Close instead of erroring when the provider resets after its terminal
  * event: an error would discard converted events not yet read, [DONE] among
- * them. Bytes pass through unchanged; the converter still judges every event
- * and reports its own errors.
+ * them. A reset after a refusal also closes, so the converter reports the
+ * refusal and not a lost connection, which would try the backup. Bytes pass
+ * through unchanged; the converter still judges every event and reports its
+ * own errors.
  */
 function endAfterTerminal(
     source: ReadableStream<Uint8Array<ArrayBuffer>>,
@@ -922,7 +924,11 @@ function endAfterTerminal(
                 reader.releaseLock();
                 // The input has ended, so a final CR is a whole line end.
                 if (endsWithCR) observe(new Uint8Array([10]));
-                if (!validator.ended && !validator.suppressOutput) throw error;
+                if (!validator.ended && !validator.suppressOutput) {
+                    // The refusal can be the last line, still undelimited.
+                    observe(new TextEncoder().encode("\n\n"));
+                    if (!validator.refused) throw error;
+                }
                 controller.close();
             }
         },

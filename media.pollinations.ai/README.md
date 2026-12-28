@@ -237,7 +237,7 @@ MEDIA_URL=$(curl -s -X POST https://media.pollinations.ai/upload \
   -F "file=@reference.jpg" | jq -r '.url')
 
 # Use with Pollinations image API
-curl "https://image.pollinations.ai/prompt/transform%20to%20cyberpunk?image=$MEDIA_URL"
+curl "https://gen.pollinations.ai/image/transform%20to%20cyberpunk?image=$MEDIA_URL" -H "Authorization: Bearer YOUR_API_KEY" -o transformed.jpg
 ```
 
 ### Audio samples for voice cloning

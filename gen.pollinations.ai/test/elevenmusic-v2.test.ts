@@ -512,6 +512,12 @@ fixtureTest.for([
         "50 MB or smaller",
     ],
     ["is not a video", new Uint8Array(64), "64", "Could not read the length"],
+    [
+        "hides a second video behind the first",
+        new Uint8Array([...sourceVideo, ...sourceVideo]),
+        String(sourceVideo.length * 2),
+        "Could not read the length",
+    ],
 ] as const)(
     "refuses a source that %s before paying for it",
     async ([, bytes, length, message]) => {

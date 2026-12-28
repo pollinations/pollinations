@@ -3,7 +3,7 @@ import {
     fetchUserMedia,
     validateUserMediaUrl,
 } from "@shared/user-media-url.ts";
-import { CustomSource, Input, MP4, QTFF, WEBM } from "mediabunny";
+import { videoSeconds } from "./video-length.ts";
 
 const TRANSFER_TIMEOUT_MS = 120_000;
 const INSPECTION_TIMEOUT_MS = 20_000;
@@ -90,10 +90,6 @@ async function openVideo(name: string, url: string, maxBytes: number) {
     );
 }
 
-/**
- * Seconds from the first to the last frame or sound of any track, read from
- * the samples: the length a header states can be wrong.
- */
 async function measure(
     media: CloudflareBindings["MEDIA"],
     name: string,
@@ -101,36 +97,17 @@ async function measure(
     size: number,
 ): Promise<number> {
     const deadline = Date.now() + INSPECTION_TIMEOUT_MS;
-    const input = new Input({
-        formats: [MP4, QTFF, WEBM],
-        source: new CustomSource({
-            getSize: () => size,
-            read: async (start, end) => {
-                if (Date.now() > deadline) throw new Error("Timed out");
-                const part = await media.get(id, `bytes=${start}-${end - 1}`);
-                if (!part) throw new Error("The stored video disappeared");
-                return new Uint8Array(await part.arrayBuffer());
-            },
-            prefetchProfile: "network",
-            maxCacheSize: 1024 * 1024,
-        }),
-    });
-    let cause: unknown;
     try {
-        if (await input.getPrimaryVideoTrack()) {
-            const seconds =
-                (await input.computeDuration(undefined, {
-                    skipLiveWait: true,
-                })) - Math.max(0, await input.getFirstTimestamp());
-            if (Number.isFinite(seconds) && seconds > 0) return seconds;
-        }
-    } catch (error) {
-        cause = error;
-    } finally {
-        input.dispose();
+        return await videoSeconds(async (start, end) => {
+            if (Date.now() > deadline) throw new Error("Timed out");
+            const part = await media.get(id, `bytes=${start}-${end - 1}`);
+            if (!part) throw new Error("The stored video disappeared");
+            return new Uint8Array(await part.arrayBuffer());
+        }, size);
+    } catch (cause) {
+        throw refuse(
+            `Could not read the length of ${name}. Use a complete MP4, MOV, or WebM video.`,
+            cause,
+        );
     }
-    throw refuse(
-        `Could not read the length of ${name}. Use an MP4, MOV, or WebM video.`,
-        cause,
-    );
 }

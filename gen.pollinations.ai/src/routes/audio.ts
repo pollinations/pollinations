@@ -480,12 +480,16 @@ async function ensureElevenLabsVoiceOk(response: Response, endpoint: string) {
 type ElevenLabsTtsModelName = keyof typeof ELEVENLABS_TTS_MODEL_IDS;
 
 const ELEVENLABS_FLASH_CREDITS_PER_CHARACTER = 0.24;
+// Any tag, not only phoneme and break: ElevenLabs does not bill the characters
+// of tags it ignores. A bare "<", as in "1 < 23", is billed as plain text.
+const ELEVENLABS_MARKUP_TAG = /<\/?[a-z][^<>]*>/i;
 
-// v4 and Flash v2 bill Unicode characters. The character-cost header contains
-// rounded credits, not exact billable characters; verified against usage
-// analytics. Only that header tells what Flash v2 markup costs, because a
+// v4 and Flash v2 bill Unicode characters, verified against usage analytics.
+// Only the character-cost header tells what Flash v2 markup costs, because a
 // phoneme tag bills the sounds in its `ph` attribute, not the tagged word.
-// It is at least 1 for any speech, so markup without it cannot be billed.
+// The header holds whole credits, at least 1, and no exact count exists per
+// request. Markup is billed at the nearest character those credits convert to:
+// at most 3 characters ($0.00012) from the exact count, over or under.
 function countBilledCharacters(
     modelId: (typeof ELEVENLABS_TTS_MODEL_IDS)[ElevenLabsTtsModelName],
     text: string,
@@ -496,7 +500,7 @@ function countBilledCharacters(
         case "eleven_v4_turbo":
             return [...text].length;
         case "eleven_flash_v2": {
-            if (!text.includes("<")) return [...text].length;
+            if (!ELEVENLABS_MARKUP_TAG.test(text)) return [...text].length;
             const credits = Number(providerHeaders.get("character-cost"));
             if (!Number.isFinite(credits) || credits <= 0) {
                 throw new UpstreamError(502 as ContentfulStatusCode, {

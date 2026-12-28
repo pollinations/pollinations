@@ -92,12 +92,18 @@ describe("ElevenLabs timestamped TTS", () => {
         ["speech", generateElevenLabsSpeech],
         ["timestamps", generateElevenLabsSpeechWithTimestamps],
     ] as const)("Flash v2 %s billing", (_name, generate) => {
-        const tagged =
-            '<phoneme alphabet="cmu-arpabet" ph="HH AH0 L OW1 HH AH0 L OW1">hi</phoneme>';
+        // ElevenLabs usage analytics metered 48 characters for this text; its
+        // header reports 12 rounded credits, which convert to 50.
+        const tagged = `<phoneme alphabet="cmu-arpabet" ph="${Array(12).fill("HH AH0 L OW1").join(" ")}">hi</phoneme>`;
         it.each([
             ["plain text by Unicode character", "Hi 😀", "1", "4"],
             ["unmetered plain text the same way", "Hi 😀", null, "4"],
-            ["markup by the provider's credits", tagged, "12", "50"],
+            ["a less-than sign as plain text", "1 < 23", null, "6"],
+            ["both comparison signs", "2 < 3 and 5 > 4", null, "15"],
+            ["a comparison without spaces", "a<b", null, "3"],
+            ["metered comparison signs exactly", "1 < 23", "1", "6"],
+            ["a phoneme tag by rounded credits", tagged, "12", "50"],
+            ["a tag the model ignores by credits", "<b>a</b>", "1", "4"],
         ])("counts %s", async (_case, text, credits, billed) => {
             const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
                 Response.json(providerResponse, {
@@ -414,7 +420,8 @@ describe("Flash v2 input limit and missing metering", () => {
     });
 
     workerTest("accepts 10,000 characters on the simple route", async () => {
-        const result = await send("simple", "a".repeat(10_000));
+        // The emoji is two UTF-16 units but counts as one character.
+        const result = await send("simple", `${"a".repeat(9_999)}😀`);
         expect(result).toMatchObject({ status: 200, providerCalls: 1 });
         expect(result.balance).toBeCloseTo(99.6);
     });

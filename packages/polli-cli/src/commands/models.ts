@@ -1,6 +1,7 @@
 import chalk from "chalk";
 import { Command, Option } from "commander";
 import { gen } from "../lib/api.js";
+import { resolveApiKey } from "../lib/config.js";
 import {
     fail,
     getOutputMode,
@@ -117,13 +118,28 @@ export const modelsCommand = new Command("models")
         if (opts.source) params.set("source", opts.source);
         if (opts.reliability) params.set("reliability", opts.reliability);
 
-        const listModels = async () =>
-            (await gen<ModelEntry[]>(`/models?${params}`)).filter(
+        const listModels = async () => {
+            // A key with no paid balance gets a catalog without paid-only
+            // models (every video model, most 3D), so `--type video` looks
+            // empty and the `paid` tag never shows. Merge the public catalog
+            // back in; keyed entries win for shared names.
+            const [keyed, publicModels] = await Promise.all([
+                gen<ModelEntry[]>(`/models?${params}`),
+                resolveApiKey()
+                    ? gen<ModelEntry[]>(`/models?${params}`, { apiKey: "" })
+                    : Promise.resolve([] as ModelEntry[]),
+            ]);
+            const seen = new Set(keyed.map((m) => m.name));
+            return [
+                ...keyed,
+                ...publicModels.filter((m) => !seen.has(m.name)),
+            ].filter(
                 (m) =>
                     (opts.type === "all" || m.category === opts.type) &&
                     (!opts.voices || m.voices?.length) &&
                     (!opts.questCredit || !m.paid_only),
             );
+        };
 
         if (opts.stats) {
             try {

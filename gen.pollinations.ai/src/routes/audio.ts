@@ -752,14 +752,33 @@ export function getElevenLabsMeteredInputSeconds(
     return characterCost / ELEVENLABS_AUDIO_CREDITS_PER_SECOND;
 }
 
+const ELEVENLABS_VOICE_CHANGER_MODEL_IDS = {
+    "elevenlabs/eleven-multilingual-sts-v2": "eleven_multilingual_sts_v2",
+    "elevenlabs/eleven-voice-changer-v2": "eleven_voice_changer_v2",
+} as const;
+
+type ElevenLabsVoiceChangerModelName =
+    keyof typeof ELEVENLABS_VOICE_CHANGER_MODEL_IDS;
+
 export async function changeVoiceWithElevenLabs(opts: {
+    modelName: ElevenLabsVoiceChangerModelName;
+    mode?: "speech" | "singing";
     audio: File;
     voice: string;
     responseFormat: string;
     apiKey: string;
     log: Logger;
 }): Promise<Response> {
-    const { audio, voice, responseFormat, apiKey, log } = opts;
+    const { modelName, mode, audio, voice, responseFormat, apiKey, log } = opts;
+    if (
+        mode === "singing" &&
+        modelName !== "elevenlabs/eleven-voice-changer-v2"
+    ) {
+        throw new UpstreamError(400 as ContentfulStatusCode, {
+            message:
+                "mode=singing requires the elevenlabs/eleven-voice-changer-v2 model.",
+        });
+    }
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
             message:
@@ -783,7 +802,8 @@ export async function changeVoiceWithElevenLabs(opts: {
     const endpoint = `https://api.elevenlabs.io/v1/speech-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}`;
     const formData = new FormData();
     formData.append("audio", audio, audio.name || "audio");
-    formData.append("model_id", "eleven_multilingual_sts_v2");
+    formData.append("model_id", ELEVENLABS_VOICE_CHANGER_MODEL_IDS[modelName]);
+    if (mode === "singing") formData.append("voice_changer_mode", mode);
 
     log.info(
         "Voice Changer request: voice={voice}, format={format}, bytes={bytes}",
@@ -807,10 +827,7 @@ export async function changeVoiceWithElevenLabs(opts: {
     );
     const inputSeconds = getElevenLabsMeteredInputSeconds(response, log);
     const usageHeaders = {
-        ...buildUsageHeaders(
-            "elevenlabs/eleven-multilingual-sts-v2",
-            createAudioSecondsUsage(inputSeconds),
-        ),
+        ...buildUsageHeaders(modelName, createAudioSecondsUsage(inputSeconds)),
         "x-voice-changer-voice": voice,
     };
     log.info("Voice Changer success: inputSeconds={seconds}", {
@@ -4423,9 +4440,17 @@ export async function handleVoiceChanger(c: AudioContext): Promise<Response> {
             message: "response_format must be mp3, opus, aac, wav, or pcm.",
         });
     }
+    const mode = formData.get("mode") || "speech";
+    if (mode !== "speech" && mode !== "singing") {
+        throw new UpstreamError(400 as ContentfulStatusCode, {
+            message: "mode must be speech or singing.",
+        });
+    }
 
-    return withAudioFallback(c, () =>
+    return withAudioFallback(c, (candidate) =>
         changeVoiceWithElevenLabs({
+            modelName: candidate.id as ElevenLabsVoiceChangerModelName,
+            mode,
             audio,
             voice: typeof voice === "string" && voice !== "" ? voice : "alloy",
             responseFormat: resolvedFormat,
@@ -4852,6 +4877,13 @@ export const audioRoutes = new Hono<Env>()
                                     default: "alloy",
                                     description:
                                         "Target preset voice name or custom ElevenLabs voice ID.",
+                                },
+                                mode: {
+                                    type: "string",
+                                    enum: ["speech", "singing"],
+                                    default: "speech",
+                                    description:
+                                        "`singing` keeps the melody of a sung recording and requires `elevenlabs/eleven-voice-changer-v2`. Upload vocals without accompaniment; copyrighted music is refused with a 400 error.",
                                 },
                                 response_format: {
                                     type: "string",

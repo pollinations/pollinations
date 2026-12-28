@@ -80,6 +80,7 @@ describe("ElevenLabs Voice Changer", () => {
         );
 
         const response = await changeVoiceWithElevenLabs({
+            modelName: "elevenlabs/eleven-multilingual-sts-v2",
             audio: createOneSecondWav(),
             voice: "nova",
             responseFormat: "mp3",
@@ -100,6 +101,63 @@ describe("ElevenLabs Voice Changer", () => {
         expect(response.headers.get("x-usage-prompt-audio-seconds")).toBe("1");
     });
 
+    it("sends the v2 model, and its singing mode only when asked", async () => {
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(
+            async () =>
+                new Response(new Uint8Array([1, 2, 3]), {
+                    headers: { "character-cost": "12" },
+                }),
+        );
+        const sentForm = async (mode: "speech" | "singing") => {
+            await changeVoiceWithElevenLabs({
+                modelName: "elevenlabs/eleven-voice-changer-v2",
+                mode,
+                audio: createOneSecondWav(),
+                voice: "nova",
+                responseFormat: "mp3",
+                apiKey: "test-eleven-key",
+                log,
+            });
+            const [url, init] = fetchMock.mock.lastCall ?? [];
+            return new Request(url as string, init).formData();
+        };
+
+        const speech = await sentForm("speech");
+        expect(speech.get("model_id")).toBe("eleven_voice_changer_v2");
+        expect(speech.has("voice_changer_mode")).toBe(false);
+        const singing = await sentForm("singing");
+        expect(singing.get("model_id")).toBe("eleven_voice_changer_v2");
+        expect(singing.get("voice_changer_mode")).toBe("singing");
+    });
+
+    it("returns a refused copyrighted upload as a 400", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            Response.json(
+                {
+                    detail: {
+                        status: "copyrighted_material_detected",
+                        message: "Copyrighted material detected.",
+                    },
+                },
+                { status: 400 },
+            ),
+        );
+        await expect(
+            changeVoiceWithElevenLabs({
+                modelName: "elevenlabs/eleven-voice-changer-v2",
+                mode: "singing",
+                audio: createOneSecondWav(),
+                voice: "nova",
+                responseFormat: "mp3",
+                apiKey: "test-eleven-key",
+                log,
+            }),
+        ).rejects.toMatchObject({
+            status: 400,
+            message: expect.stringContaining("copyrighted_material_detected"),
+        });
+    });
+
     it("encodes custom voice IDs at the provider URL boundary", async () => {
         const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(new Uint8Array([1, 2, 3]), {
@@ -111,6 +169,7 @@ describe("ElevenLabs Voice Changer", () => {
         );
 
         await changeVoiceWithElevenLabs({
+            modelName: "elevenlabs/eleven-multilingual-sts-v2",
             audio: createOneSecondWav(),
             voice: "custom/voice?output_format=pcm_44100",
             responseFormat: "mp3",
@@ -136,6 +195,7 @@ describe("ElevenLabs Voice Changer", () => {
 
         await expect(
             changeVoiceWithElevenLabs({
+                modelName: "elevenlabs/eleven-multilingual-sts-v2",
                 audio: createOneSecondWav(),
                 voice: "nova",
                 responseFormat: "mp3",
@@ -194,6 +254,37 @@ workerTest(
                 message: expect.stringContaining("response_format must be"),
             },
         });
+    },
+);
+
+workerTest(
+    "refuses an unknown mode, and singing on a v1 model",
+    async ({ paidApiKey }) => {
+        for (const [model, mode, message] of [
+            ["elevenlabs/eleven-voice-changer-v2", "opera", "mode must be"],
+            [
+                "elevenlabs/eleven-multilingual-sts-v2",
+                "singing",
+                "requires the elevenlabs/eleven-voice-changer-v2 model",
+            ],
+        ]) {
+            const formData = new FormData();
+            formData.append("model", model);
+            formData.append("file", createOneSecondWav());
+            formData.append("mode", mode);
+            const response = await fetchGen(
+                "https://gen.pollinations.ai/v1/audio/voice-changer",
+                {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${paidApiKey}` },
+                    body: formData,
+                },
+            );
+            expect(response.status).toBe(400);
+            await expect(response.json()).resolves.toMatchObject({
+                error: { message: expect.stringContaining(message) },
+            });
+        }
     },
 );
 

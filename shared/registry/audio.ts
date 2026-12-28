@@ -548,6 +548,26 @@ const AUDIO_BASE_SERVICES = {
         voices: ELEVENLABS_VOICES as string[],
         supportedEndpoints: ["/v1/audio/voice-changer"],
     },
+    "elevenlabs/eleven-voice-changer-v2": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        paidOnly: true,
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        cost: {
+            // ElevenLabs Voice Changer: $0.12 per input minute.
+            promptAudioSeconds: 0.12 / 60,
+        },
+        title: "Voice Changer v2",
+        description:
+            "Convert speech or singing to another voice while keeping the original delivery or melody.",
+        inputModalities: ["audio"],
+        outputModalities: ["audio"],
+        voices: ELEVENLABS_VOICES as string[],
+        supportedEndpoints: ["/v1/audio/voice-changer"],
+    },
     "elevenlabs/voice-isolator": {
         aliases: ["voice-isolator", "audio-cleanup", "eleven-voice-isolator"],
         provider: "elevenlabs",

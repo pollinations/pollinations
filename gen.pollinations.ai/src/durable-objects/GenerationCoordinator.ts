@@ -319,6 +319,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                         this.env,
                         session,
                         age > REALTIME_ESTIMATE_MS,
+                        expired,
                     ),
             ).catch(() => ({ billed, final })));
             if (billed || final)

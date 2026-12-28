@@ -15,6 +15,7 @@ import {
 import {
     HOLD_TTL_SECONDS,
     raiseWalletHold,
+    releaseWalletHold,
     renewWalletHold,
 } from "@shared/billing/wallet-holds.ts";
 import { noteDisconnect } from "@shared/caller-disconnect.ts";
@@ -1270,6 +1271,7 @@ function scheduleRealtimeSettlement(
 
 const ELEVEN_METER_MS = 10_000;
 const ELEVEN_SAVE_TIMEOUT_MS = 5000;
+const ELEVEN_FAILED_SAVES = 3;
 
 /** Whether ElevenLabs starts a session's paid time on this client event. */
 function startsElevenCharge(event: Record<string, unknown>): boolean {
@@ -1287,7 +1289,8 @@ function startsElevenCharge(event: Record<string, unknown>): boolean {
  * is measured here, so the hold keeps up with a session that stays silent.
  * A coordinator has the session before any input that costs money, and bills
  * and deletes it when this Worker cannot. `admit` lets a client event through;
- * `measure` counts and saves the use so far.
+ * `measure` counts and saves the paid use so far. `onUnsaved` ends a session
+ * that cannot be saved.
  */
 function meterElevenSession(
     c: Context<Env>,
@@ -1303,9 +1306,12 @@ function meterElevenSession(
     const opened = Promise.withResolvers<string>();
     let sessionId: string | undefined;
     let textOnly = false;
+    /** Set once paid time runs; nothing is counted before. */
     let measuredAt: number | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
-    let charged = false;
+    /** ElevenLabs got more than settings, so it may have a record. */
+    let used = false;
+    let failedSaves = 0;
     let final = false;
     let saves = 0;
     let saving: Promise<unknown> | undefined;
@@ -1366,18 +1372,34 @@ function meterElevenSession(
         charge.burstMinutes += seconds / 60;
         return { promptAudioSeconds: seconds };
     };
+    /** Keeps the hold as it is, however little the wallet has left. */
+    const renewHold = async () => {
+        const hold = tracking.walletHold;
+        if (!hold) return;
+        const { userId } = tracking.identity;
+        try {
+            await renewWalletHold(drizzle(c.env.DB), userId, hold.id);
+            hold.renewedAt = Date.now();
+        } catch {
+            // Still due, so the next check renews it.
+        }
+    };
     const measure = () => {
         if (!tracking.finalize) return;
+        if (!measuredAt) {
+            const renewedAt = tracking.walletHold?.renewedAt ?? 0;
+            if (Date.now() - renewedAt >= HOLD_RENEW_MS)
+                c.executionCtx.waitUntil(renewHold());
+            return;
+        }
         addSessionUsage(c, tracking, connectedTime());
-        if (charged) c.executionCtx.waitUntil(save());
-    };
-    const resetUsage = () => {
-        tracking.usage = {};
-        charge.burstMinutes = 0;
-    };
-    const startClock = () => {
-        measuredAt = Date.now();
-        resetUsage();
+        c.executionCtx.waitUntil(
+            save().then((saved) => {
+                failedSaves = saved ? 0 : failedSaves + 1;
+                if (failedSaves >= ELEVEN_FAILED_SAVES && tracking.finalize)
+                    onUnsaved();
+            }),
+        );
     };
     upstream.addEventListener("message", ({ data }) => {
         const event = asRecord(parseEventData(data));
@@ -1399,8 +1421,8 @@ function meterElevenSession(
     tracking.finalize = async () => {
         clearInterval(timer);
         // Settings alone never start an ElevenLabs session.
-        if (!measuredAt) return true;
-        addUsage(tracking.usage, connectedTime());
+        if (!used) return true;
+        if (measuredAt) addUsage(tracking.usage, connectedTime());
         const record = sessionId
             ? await readSessionRecord(apiKey, sessionId)
             : undefined;
@@ -1411,14 +1433,14 @@ function meterElevenSession(
             return true;
         }
         // No input started paid time, so only a record can show a charge.
-        if (!charged) {
+        if (!measuredAt) {
             tracking.usage = {};
             tracking.elevenRealtime = undefined;
             tracking.paidSince = undefined;
             if (!record?.found) return true;
         }
         await saving;
-        await save();
+        if (!(await save())) await save();
         return !tracking.recoverable;
     };
     tracking.cleanup = async () => {
@@ -1436,10 +1458,8 @@ function meterElevenSession(
 
     const admit = async (data: unknown) => {
         const event = asRecord(parseEventData(data));
-        if (charged || event.type === "session.update") return true;
+        if (measuredAt || event.type === "session.update") return true;
         if (startsElevenCharge(event)) {
-            // The connected time before this event is free.
-            resetUsage();
             tracking.paidSince = new Date();
             const saved = await save();
             // The session can end while it is saved.
@@ -1448,9 +1468,11 @@ function meterElevenSession(
                 onUnsaved();
                 return false;
             }
-            charged = true;
-            startClock();
-        } else if (!measuredAt && tracking.finalize) startClock();
+            measuredAt = Date.now();
+            // A full term from here: raising it can ask for more than is left.
+            c.executionCtx.waitUntil(renewHold());
+        }
+        used = true;
         return true;
     };
     return { admit, measure };
@@ -1460,16 +1482,18 @@ function meterElevenSession(
  * Checks a saved session: bills it once from its final record, or with
  * `estimate` from the last measured usage at the base rate if there is none.
  * Returns what is now settled; a billed session only waits for its record.
+ * With `last`, a session that still cannot be billed is written off.
  */
 export async function recoverElevenSession(
     env: CloudflareBindings,
     session: SavedElevenSession,
     estimate: boolean,
+    last: boolean,
 ): Promise<{ billed: boolean; final: boolean }> {
     const { upstreamRequestId = "", identity, walletHold } = session;
     const billed = Boolean(session.billed);
     // First, so neither a slow lookup nor a failed debit lets the hold lapse.
-    if (!billed && walletHold)
+    if (!billed && !last && walletHold)
         await renewWalletHold(drizzle(env.DB), identity.userId, walletHold.id);
     const { final } = await readSessionRecord(
         env.ELEVENLABS_API_KEY,
@@ -1495,7 +1519,16 @@ export async function recoverElevenSession(
             burstMinutes: 0,
         },
     };
-    await settleRealtimeSession(context, tracking);
+    try {
+        await settleRealtimeSession(context, tracking);
+    } catch (error) {
+        // With a deduction, only what follows the debit failed.
+        if (!tracking.deduction) {
+            if (!last) throw error;
+            const billed = !(await writeOffSession(env, tracking));
+            return { billed, final: Boolean(final) };
+        }
+    }
     // Its Worker had already billed it and only the deletion was left.
     if (tracking.deduction && !tracking.deduction.payerBucket)
         return { billed: true, final: Boolean(final) };
@@ -1517,6 +1550,34 @@ export async function recoverElevenSession(
             details,
         );
     return { billed: true, final: Boolean(final) };
+}
+
+/** Gives up a charge. False when its debit turns out to have gone through. */
+async function writeOffSession(
+    env: CloudflareBindings,
+    tracking: RealtimeBillingContext,
+): Promise<boolean> {
+    const { identity, walletHold } = tracking;
+    const released = await releaseWalletHold(
+        drizzle(env.DB),
+        identity.userId,
+        walletHold?.id ?? "",
+    ).catch(() => undefined);
+    // Only a settlement removes the hold.
+    if (released === false) return false;
+    getLogger(["hono"]).error(
+        released
+            ? "ElevenLabs session written off: session={session} request={request} hold={hold} unbilled={unbilled}"
+            : "ElevenLabs session written off, debit unconfirmed and hold not released: session={session} request={request} hold={hold} unbilled={unbilled}",
+        {
+            session: tracking.upstreamRequestId,
+            request: tracking.requestId,
+            hold: walletHold?.id,
+            unbilled: sessionBilling(tracking, positiveEntries(tracking.usage))
+                .price.totalPrice,
+        },
+    );
+    return true;
 }
 
 function wireClose(
@@ -1624,7 +1685,7 @@ function proxyRealtimeWebSockets(
 
     const meter = eleven
         ? meterElevenSession(c, upstream, tracking, () => {
-              const message = "The session could not be started. Try again.";
+              const message = "The session could not be saved. Try again.";
               sendRealtimeError(
                   downstream,
                   message,

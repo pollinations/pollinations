@@ -3107,46 +3107,145 @@ test("keeps a pending ElevenLabs charge reserved past 20 minutes, then bills it 
     expect(await getApiKeyBalance(apiKeyId)).toBeCloseTo(0.25 - 0.0509, 8);
 });
 
-test.each([false, true])(
-    "keeps a quiet Eleven Realtime session's funds past 20 minutes (paid input: %s)",
-    async (paid) => {
+/** Runs the session's 10 s timer by hand. */
+function mockTimer() {
+    let tick: (() => void) | undefined;
+    vi.spyOn(globalThis, "setInterval").mockImplementation(((
+        handler: () => void,
+    ) => {
+        tick = handler;
+        return 1;
+    }) as typeof setInterval);
+    return () => tick?.();
+}
+
+// $0.10 pays for 37 seconds at the peak rate.
+test.each(["wallet", "key budget"])(
+    "keeps an idle Eleven Realtime session with $0.10 in its %s open and free",
+    async (short) => {
         const advance = mockClock();
-        let tick: (() => void) | undefined;
-        vi.spyOn(globalThis, "setInterval").mockImplementation(((
-            handler: () => void,
-        ) => {
-            tick = handler;
-            return 1;
-        }) as typeof setInterval);
-        const session = await openElevenSession(`eleven-quiet-${paid}`, () =>
+        const tick = mockTimer();
+        const session = await openElevenSession(`eleven-idle-${short}`, () =>
             Response.json(elevenSessionRecord()),
         );
-        // Connected time costs nothing here, so only its age renews the hold.
-        session.upstream.server.send(
-            JSON.stringify({
-                type: "session.updated",
-                session: { id: ELEVEN_SESSION_ID, output_modalities: ["text"] },
-            }),
-        );
-        if (paid) await startElevenTurn(session);
-        const age = async () =>
-            (
-                await env.DB.prepare(
-                    "SELECT unixepoch() - created_at AS age FROM wallet_hold WHERE user_id = ?",
-                )
-                    .bind(session.userId)
-                    .first<{ age: number }>()
-            )?.age;
-        for (let minutes = 0; minutes < 22; minutes += 11) {
-            await ageWalletHolds(session.userId, 11 * 60);
-            advance(11 * 60_000);
-            tick?.();
-            await vi.waitFor(async () => expect(await age()).toBeLessThan(60));
+        const { userId, apiKeyId } = session;
+        const run = (query: string, id: string) =>
+            env.DB.prepare(query).bind(id).run();
+        if (short === "wallet") {
+            await run(
+                "UPDATE user SET pack_balance = 0.1 WHERE id = ?",
+                userId,
+            );
+            await run(
+                "UPDATE wallet_hold SET amount = 0.1 WHERE user_id = ?",
+                userId,
+            );
+        } else {
+            await run(
+                "UPDATE apikey SET pollen_balance = 0.1 WHERE id = ?",
+                apiKeyId,
+            );
+            await run(
+                "UPDATE wallet_hold SET key_amount = 0.1 WHERE user_id = ?",
+                userId,
+            );
         }
-        if (paid) await endElevenSession(session);
-        else await closeRealtimeSession(session);
+        const hold = () =>
+            env.DB.prepare(
+                "SELECT amount, key_amount, unixepoch() - created_at AS age FROM wallet_hold WHERE user_id = ?",
+            )
+                .bind(userId)
+                .first<{ amount: number; key_amount: number; age: number }>();
+        const opened = await hold();
+
+        const wait = async (seconds: number) => {
+            await ageWalletHolds(userId, seconds);
+            advance(seconds * 1000);
+            tick();
+            await new Promise((resolve) => setTimeout(resolve, 5));
+        };
+        for (let i = 0; i < 18; i++) await wait(10);
+        for (let i = 0; i < 2; i++) {
+            await wait(11 * 60);
+            await vi.waitFor(async () =>
+                expect((await hold())?.age).toBeLessThan(60),
+            );
+        }
+        expect(await hold()).toMatchObject({
+            amount: opened?.amount,
+            key_amount: opened?.key_amount,
+        });
+        expect(await savedElevenSession()).toBeUndefined();
+
+        await startElevenTurn(session);
+        await wait(10);
+        await vi.waitFor(async () =>
+            expect(await savedElevenSession()).toMatchObject({ saves: 2 }),
+        );
+        const { usage } = (await savedElevenSession()) as SavedElevenSession;
+        expect(usage.promptAudioSeconds).toBeCloseTo(10, 0);
+        const telemetry = await closeElevenSession(session);
+        expect(telemetry.totalPrice).toBeCloseTo(0.0509, 8);
     },
 );
+
+test("ends an Eleven Realtime session after three failed saves in a row", async () => {
+    const advance = mockClock();
+    const tick = mockTimer();
+    const { bindings, watchRealtime } = gatedCoordinator();
+    const down = async () => {
+        throw new Error("unavailable");
+    };
+    watchRealtime.mockImplementation(async () => {});
+    const session = await openElevenSession(
+        "eleven-saves-fail",
+        () => Response.json(elevenSessionRecord()),
+        undefined,
+        undefined,
+        bindings,
+    );
+    await startElevenTurn(session);
+    const closed = nextClose(session.client);
+    const save = async (works: boolean) => {
+        if (!works) watchRealtime.mockImplementationOnce(down);
+        const before = watchRealtime.mock.calls.length;
+        advance(10_000);
+        tick();
+        await vi.waitFor(() =>
+            expect(watchRealtime).toHaveBeenCalledTimes(before + 1),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    };
+    // The save that works starts the count again.
+    for (const works of [false, false, true, false, false]) await save(works);
+    expect(session.client.readyState).toBe(WebSocket.OPEN);
+    await save(false);
+    await expect(closed).resolves.toMatchObject({ code: 1011 });
+    const telemetry = await closeElevenSession(session);
+    expect(telemetry.totalPrice).toBeCloseTo(0.0509, 8);
+});
+
+test("saves a closed Eleven Realtime session again when its last save fails", async () => {
+    const advance = mockClock();
+    const { bindings, watchRealtime } = gatedCoordinator();
+    watchRealtime.mockImplementation(async () => {});
+    const session = await openElevenSession(
+        "eleven-last-save",
+        () => {
+            advance(15_000);
+            return new Response("not found", { status: 404 });
+        },
+        undefined,
+        undefined,
+        bindings,
+    );
+    await startElevenTurn(session);
+    watchRealtime.mockImplementationOnce(async () => {
+        throw new Error("unavailable");
+    });
+    await endElevenSession(session);
+    expect(watchRealtime).toHaveBeenCalledTimes(3);
+});
 
 // Gen stops 5 s into the first reply, so only the save before it exists.
 test.each([
@@ -3611,6 +3710,97 @@ test("bills an Eleven Realtime session later when its debit fails", async () => 
         8,
     );
     expect(session.calls.at(-1)).toBe(`DELETE ${ELEVEN_RECORD_PATH}`);
+});
+
+test.each([
+    ["fails", true],
+    ["works", false],
+    ["fails after it went through", true],
+])(
+    "bills an unbilled ElevenLabs session a last time after a week: the debit %s",
+    async (outcome, rejects) => {
+        const advance = mockClock();
+        const error = vi.spyOn(getLogger(["hono"]), "error");
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        const session = await openElevenSession(`eleven-last-${outcome}`, () =>
+            Response.json(elevenSessionRecord()),
+        );
+        const { userId, apiKeyId } = session;
+        await startElevenTurn(session);
+        const saved = (await savedElevenSession()) as SavedElevenSession;
+        const debit = env.DB.batch.bind(env.DB);
+        const batch = vi
+            .spyOn(env.DB, "batch")
+            .mockRejectedValue(new Error("D1 is down"));
+        await endElevenSession(session);
+        advance(6 * DAY_MS);
+        await runDurableObjectAlarm(elevenCoordinator());
+        expect(await walletHoldAmounts(userId)).toEqual([0.25]);
+
+        advance(DAY_MS + 60_000);
+        if (!rejects) batch.mockRestore();
+        else if (outcome !== "fails")
+            batch.mockImplementation(async (statements) => {
+                await debit(statements);
+                throw new Error("connection lost");
+            });
+        await runDurableObjectAlarm(elevenCoordinator());
+
+        const charge = outcome === "fails" ? 0 : 0.0509;
+        expect(await walletHoldAmounts(userId)).toEqual([]);
+        expect((await getUserBalances(userId))?.packBalance).toBeCloseTo(
+            1 - charge,
+            8,
+        );
+        expect(await getApiKeyBalance(apiKeyId)).toBeCloseTo(1 - charge, 8);
+        expect(session.calls.at(-1)).toBe(`DELETE ${ELEVEN_RECORD_PATH}`);
+        expect(await savedElevenSession()).toBeUndefined();
+        const writeOffs = error.mock.calls.filter(([message]) =>
+            String(message).includes("written off"),
+        );
+        expect(writeOffs).toEqual(
+            charge
+                ? []
+                : [
+                      [
+                          expect.stringContaining("session written off:"),
+                          {
+                              session: ELEVEN_SESSION_ID,
+                              request: saved.requestId,
+                              hold: saved.walletHold?.id,
+                              unbilled: expect.closeTo(0.0509, 8),
+                          },
+                      ],
+                  ],
+        );
+    },
+);
+
+test("still removes a written-off ElevenLabs session when its hold cannot be released", async () => {
+    const advance = mockClock();
+    const error = vi.spyOn(getLogger(["hono"]), "error");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const session = await openElevenSession("eleven-no-release", () =>
+        Response.json(elevenSessionRecord()),
+    );
+    await startElevenTurn(session);
+    vi.spyOn(env.DB, "batch").mockRejectedValue(new Error("D1 is down"));
+    await endElevenSession(session);
+    const prepare = env.DB.prepare.bind(env.DB);
+    const release = vi.spyOn(env.DB, "prepare").mockImplementation((query) => {
+        if (/^delete from .?wallet_hold/i.test(query))
+            throw new Error("D1 is down");
+        return prepare(query);
+    });
+    advance(7 * DAY_MS + 60_000);
+    await runDurableObjectAlarm(elevenCoordinator());
+    release.mockRestore();
+    expect(error).toHaveBeenCalledWith(
+        expect.stringContaining("debit unconfirmed and hold not released"),
+        expect.objectContaining({ session: ELEVEN_SESSION_ID }),
+    );
+    expect(await walletHoldAmounts(session.userId)).toEqual([0.25]);
+    expect(await savedElevenSession()).toBeUndefined();
 });
 
 test("hides ElevenLabs' own error when it refuses an Eleven Realtime session", async () => {

@@ -230,17 +230,19 @@ export async function hasBoughtPack(
 }
 
 /**
- * Gives a hold's money and key budget back. A hold already settled or released
- * is a no-op.
+ * Gives a hold's money and key budget back. False for a hold already settled or
+ * released: there is nothing left to give back.
  */
 export async function releaseWalletHold(
     db: DrizzleD1Database,
     userId: string,
     id: string,
-): Promise<void> {
-    await db
+): Promise<boolean> {
+    const released = await db
         .delete(walletHold)
-        .where(and(eq(walletHold.id, id), eq(walletHold.userId, userId)));
+        .where(and(eq(walletHold.id, id), eq(walletHold.userId, userId)))
+        .returning({ id: walletHold.id });
+    return released.length > 0;
 }
 
 /**

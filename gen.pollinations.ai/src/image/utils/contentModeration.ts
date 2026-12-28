@@ -36,12 +36,18 @@ const MODERATION_PATTERNS = [
     "flagged", // Replicate "Content flagged for ...", "flagged as sensitive"
     "illegal material",
     "unsafe content", // Azure Content Safety "contains unsafe content"
+    "moderation_blocked", // OpenAI GPT Image error code
     "nsfw", // Replicate Qwen Image Edit "... contained NSFW content ..."
     "content_safety_violation", // Azure MAI image 400 body "code":"content_safety_violation"
     "prohibited_content", // Gemini/OpenRouter text rejection
     "i can't help with that request.", // xAI explicit refusal, not generic permission-denied
     "output audio may be related to copyright restrictions", // Seedance
 ];
+
+// Azure and OpenAI GPT Image. The sentence must end there: "... safety system
+// being unavailable" is an outage.
+const SAFETY_SYSTEM_REFUSAL =
+    /request was rejected (?:by the|as a result of our) safety system\s*(?:[.;]|$)/;
 
 /** True when an upstream error message indicates a content-policy rejection. */
 export function isContentPolicyViolation(
@@ -53,9 +59,11 @@ export function isContentPolicyViolation(
     // Azure's refusal code can arrive without a message. The metadata
     // field content_filter_results alone says nothing about refusal.
     return (
-        /(?:^|; )content_filter(?:; |$)|"code"\s*:\s*"content_filter"/.test(
+        /(?:^|; )content_?filter(?:; |$)|"code"\s*:\s*"content_?filter"/.test(
             lower,
-        ) || MODERATION_PATTERNS.some((pattern) => lower.includes(pattern))
+        ) ||
+        SAFETY_SYSTEM_REFUSAL.test(lower) ||
+        MODERATION_PATTERNS.some((pattern) => lower.includes(pattern))
     );
 }
 

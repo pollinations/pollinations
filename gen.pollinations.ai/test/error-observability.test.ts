@@ -246,6 +246,30 @@ describe("error observability", () => {
     );
 
     it.each([
+        ["moderation_blocked", "Request rejected"],
+        [null, "Your request was rejected by the safety system."],
+    ])(
+        "returns a GPT Image 400 refusal (code %s) as a content-policy 422",
+        async (code, message) => {
+            const error = await ensureUpstreamOk(
+                Response.json({ error: { code, message } }, { status: 400 }),
+                "https://provider.test",
+            ).catch((error) => error);
+            let caught: unknown;
+            try {
+                throwImageError(error);
+            } catch (thrown) {
+                caught = thrown;
+            }
+            expect(caught).toMatchObject({
+                status: 422,
+                errorCode: "content_policy_violation",
+                upstreamStatus: 400,
+            });
+        },
+    );
+
+    it.each([
         ["refusal", "Provider returned error", 422],
         ["permission_denied", "Request blocked by the content filter", 502],
     ])(
@@ -1003,6 +1027,17 @@ describe("error observability", () => {
             JSON.parse('{"diagnostic":"gemini_private-output"}'),
         );
         expect(errorCategory(error)).toBe("upstream_error");
+    });
+
+    it("labels our concurrency limit as a rate limit, not billing", () => {
+        const error = new PaymentRequiredError(
+            "CONCURRENCY_LIMIT",
+            "Wait for one to finish, or buy a credit pack.",
+            "https://enter.pollinations.ai/top-up",
+            true,
+            429,
+        );
+        expect(errorCategory(error)).toBe("rate_limited");
     });
 
     it("keeps an empty GPU pool an outage, not a full queue", () => {

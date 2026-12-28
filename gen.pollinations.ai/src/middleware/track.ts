@@ -1393,7 +1393,11 @@ function zeroUsageNote(
         reportedUsage = event?.usage ?? reportedUsage;
     }
     return {
-        errorResponseCode: "usage_zero",
+        // A provider can answer a refused prompt with its own apology, uncharged.
+        errorResponseCode:
+            finishReason === "content_filter"
+                ? CONTENT_POLICY_ERROR_CODE
+                : "usage_zero",
         errorMessage: JSON.stringify({
             streamEvents: Array.isArray(stream?.streamEvents)
                 ? stream.streamEvents.length
@@ -1453,7 +1457,7 @@ function streamError(raw: unknown): StreamError {
     }
     const classification = classifyTextApiError(raw ?? {}, 502);
     const { status } = classification;
-    if ("errorCode" in classification) {
+    if ("errorCode" in classification && status !== CONTENT_POLICY_STATUS) {
         return { status, code: classification.errorCode };
     }
     if (

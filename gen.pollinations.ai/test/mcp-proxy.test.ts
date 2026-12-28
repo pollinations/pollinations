@@ -200,7 +200,23 @@ test("accepts a case-insensitive bearer scheme and extra whitespace", async () =
 test("lists the MCP servers exposed through Gen", async () => {
     const response = await SELF.fetch("https://gen.pollinations.ai/mcp");
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    const catalog = (await response.json()) as {
+        data: { id: string; tools?: unknown }[];
+    };
+    // Every server now lists its tools in the public catalog; the exact
+    // tool definitions are covered by test/mcp-catalog.test.ts.
+    expect(catalog.data.map(({ id }) => id)).toEqual(
+        MCP_SERVERS.map(({ id }) => id),
+    );
+    for (const server of catalog.data) {
+        // The shared stubs answer every method with a generic result, so a
+        // stub that never returns a tool list legitimately has none here.
+        if (server.tools !== undefined) {
+            expect(Array.isArray(server.tools)).toBe(true);
+            expect((server.tools as unknown[]).length).toBeGreaterThan(0);
+        }
+    }
+    expect(catalog).toMatchObject({
         data: [
             {
                 id: "pollinations",

@@ -23,12 +23,14 @@ import {
     COMPOSIO_TOOL_CALL_COST,
     EXA_CONTENTS_PRICE_PER_PAGE,
     EXA_MAX_FETCH_URLS,
+    FIXED_MCP_CATALOG_TOOLS,
     getMcpPricingInfo,
     getMcpServerDefinition,
     MCP_SERVERS,
     MCP_USAGE_HEADERS,
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
+    type McpCatalogTool,
     type McpServerDefinition,
     mcpUserId,
 } from "@shared/registry/mcp.ts";
@@ -282,23 +284,119 @@ function mcpToolCallHoldPrice(
     return undefined;
 }
 
+// The public catalog lists each server's own tools, read live over its
+// binding so the list cannot drift from what the server answers. Computer
+// and Composio refuse a `tools/list` with no user, so they are listed from
+// their fixed definitions in the registry instead. A server that hangs gets
+// a short timeout; a server that fails keeps no cached list, and a catalog
+// missing any server's tools is never sent as publicly cacheable.
+const TOOL_LIST_TIMEOUT_MS = 3_000;
+const TOOL_LIST_TTL_MS = 60 * 60 * 1000;
+const toolLists = new Map<string, { at: number; tools: McpCatalogTool[] }>();
+
+function catalogTools(tools: readonly unknown[]): McpCatalogTool[] | undefined {
+    const list: McpCatalogTool[] = [];
+    for (const tool of tools) {
+        if (!tool || typeof tool !== "object") return undefined;
+        const { name, description, inputSchema } = tool as {
+            name?: unknown;
+            description?: unknown;
+            inputSchema?: unknown;
+        };
+        if (typeof name !== "string" || !name) return undefined;
+        if (!inputSchema || typeof inputSchema !== "object") return undefined;
+        list.push({
+            name,
+            ...(typeof description === "string" ? { description } : {}),
+            inputSchema: inputSchema as Record<string, unknown>,
+        });
+    }
+    return list;
+}
+
+async function listServerTools(
+    c: Context<Env>,
+    server: McpServerDefinition,
+): Promise<McpCatalogTool[] | undefined> {
+    const fixed = FIXED_MCP_CATALOG_TOOLS[server.id];
+    if (fixed) return [...fixed];
+    const cached = toolLists.get(server.id);
+    if (cached && Date.now() - cached.at < TOOL_LIST_TTL_MS) {
+        return cached.tools;
+    }
+    // An explicit timer, not AbortSignal.timeout: that signal does not fire
+    // reliably in workerd (see availableServers.ts), and a hanging server
+    // must not hold up the catalog.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TOOL_LIST_TIMEOUT_MS);
+    try {
+        const response = await (c.env[server.binding] as Fetcher).fetch(
+            "https://mcp.internal/",
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    accept: "application/json, text/event-stream",
+                },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/list",
+                }),
+                signal: controller.signal,
+            },
+        );
+        if (!response.ok) throw new Error(`status ${response.status}`);
+        const text = await response.text();
+        const payload = text.startsWith("{")
+            ? text
+            : text.match(/^data: (.*)$/m)?.[1];
+        const tools = (
+            JSON.parse(payload ?? "null") as {
+                result?: { tools?: unknown };
+            } | null
+        )?.result?.tools;
+        if (!Array.isArray(tools)) throw new Error("no tools in response");
+        const list = catalogTools(tools);
+        if (!list) throw new Error("malformed tool definition");
+        toolLists.set(server.id, { at: Date.now(), tools: list });
+        return list;
+    } catch (error) {
+        c.var.log.error("MCP tool list failed for {server}: {error}", {
+            server: server.id,
+            error: String(error),
+        });
+        return undefined;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
 
 export const mcpRoutes = new Hono<Env>()
     .use("/mcp", edgeRateLimit)
     .use("/mcp/*", edgeRateLimit)
-    .get("/mcp", (c) =>
-        c.json({
-            data: MCP_SERVERS.map((server) => ({
+    .get("/mcp", async (c) => {
+        const data = await Promise.all(
+            MCP_SERVERS.map(async (server) => ({
                 id: server.id,
                 name: server.name,
                 description: server.description,
                 alpha: server.alpha,
                 url: `${getPublicOrigin(c)}/mcp/${server.id}`,
                 pricing: getMcpPricingInfo(server),
+                tools: await listServerTools(c, server),
             })),
-        }),
-    )
+        );
+        c.header(
+            "Cache-Control",
+            data.every(({ tools }) => tools !== undefined)
+                ? "public, max-age=300"
+                : "no-store",
+        );
+        return c.json({ data });
+    })
     .use("/mcp/:serverId", auth())
     // The cap must cover every method that can carry a body, not only POST:
     // the proxy handler below forwards request.body for PUT/PATCH/DELETE too

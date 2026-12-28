@@ -59,7 +59,7 @@ export const timeTools = [
     ],
     [
         "time_overlap",
-        "Find a shared meeting time from one window per person. Use local times with from_timezone or ISO times with offsets. Unzoned times use UTC. Returns overlap with UTC and local bounds and elapsed duration. Overlap is null for disjoint or touching windows.",
+        "Find a shared meeting time from one window per person. Use local times with from_timezone or ISO times with offsets. Unzoned times use UTC. Returns UTC bounds, elapsed duration and local bounds for each supplied from_timezone. With offsets only, zones is empty. Overlap is null for disjoint or touching windows.",
         {
             windows: z
                 .array(

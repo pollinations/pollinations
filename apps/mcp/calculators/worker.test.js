@@ -213,6 +213,20 @@ test("time_overlap intersects every window and measures real elapsed time across
     assert.match(overlap.start.zones["Asia/Kathmandu"], /06:15:00\+05:45/);
     assert.match(overlap.end.zones["Europe/Berlin"], /03:15:00\+02:00/);
 });
+test("time_overlap returns empty zones for offset-only windows", async (t) => {
+    const client = await clientFor(t);
+    const { overlap } = await call(client, "time_overlap", {
+        windows: [
+            { start: "2026-12-28T14:30+05:30", end: "2026-12-28T16:00+05:30" },
+            { start: "2026-12-28T05:00-05:00", end: "2026-12-28T07:00-05:00" },
+        ],
+    });
+    assert.equal(overlap.start.utc, "2026-12-28T10:00:00Z");
+    assert.equal(overlap.end.utc, "2026-12-28T10:30:00Z");
+    assert.equal(overlap.duration, "PT30M");
+    assert.deepEqual(overlap.start.zones, {});
+    assert.deepEqual(overlap.end.zones, {});
+});
 test("time_overlap distinguishes no shared time from invalid windows", async (t) => {
     const client = await clientFor(t);
     const first = { start: "2026-10-25T00:00Z", end: "2026-10-25T01:00Z" };

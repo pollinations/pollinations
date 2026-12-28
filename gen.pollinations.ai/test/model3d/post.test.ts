@@ -557,7 +557,8 @@ test("Meshy requests an untextured GLB and bills fal's reported units", async ()
                 Authorization: `Bearer ${key}`,
                 "Content-Type": "application/json",
             },
-            body: JSON.stringify({ model: "meshy/meshy-7.5" }),
+            // Meshy has no seed; it only keys the cache, as on other models.
+            body: JSON.stringify({ model: "meshy/meshy-7.5", seed: 42 }),
         },
         withInlineGenerationCoordinator({ ...env, FAL_KEY: "fal_test_key" }),
     );

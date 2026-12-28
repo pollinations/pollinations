@@ -11,6 +11,10 @@ import {
 import type { Model3dParams } from "../params.ts";
 import { runInferenceport } from "./inferenceportClient.ts";
 
+// Reference renders plus reconstruction often pass five minutes. 14 minutes
+// leaves one minute of a 15 minute limit for storing the GLB.
+const IP3D_TIMEOUT_MS = 14 * 60 * 1_000;
+
 export async function callIp3d(
     prompt: string,
     params: Model3dParams,
@@ -32,6 +36,7 @@ export async function callIp3d(
             prompt,
             imageUrls: params.image,
             resolution: params.resolution,
+            timeoutMs: IP3D_TIMEOUT_MS,
         });
         const providerBilling =
             result.cost !== undefined

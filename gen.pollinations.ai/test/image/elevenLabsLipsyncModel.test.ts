@@ -40,7 +40,6 @@ function mockProvider(
     busy = 0,
 ) {
     const submitted: FormData[] = [];
-    const deleted: string[] = [];
     const polled: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
         const url = input instanceof Request ? input.url : String(input);
@@ -59,15 +58,11 @@ function mockProvider(
             submitted.push(init.body as FormData);
             return Response.json({ lipsync_id: "job-1" }, { status: 202 });
         }
-        if (init?.method === "DELETE") {
-            deleted.push(url);
-            return new Response(null, { status: 204 });
-        }
         polled.push(url);
         const reply = polls.shift() ?? { status: "processing" };
         return reply instanceof Response ? reply : Response.json(reply);
     });
-    return { submitted, polled, deleted };
+    return { submitted, polled };
 }
 
 const completed = {
@@ -139,28 +134,6 @@ describe("Eleven Lipsync", () => {
         expect(error).toMatchObject({ status: 503, billedUsage: undefined });
         expect(Date.now() - started).toBeLessThan(9 * 60_000);
         expect(submitted).toHaveLength(0);
-    });
-
-    it("deletes a queued job that ElevenLabs measures as too long", async () => {
-        const { deleted } = mockProvider([
-            { status: "preparing", duration_s: null },
-            { status: "queued", duration_s: 3600 },
-        ]);
-        const error = await settle(callElevenLabsLipsyncAPI(params()));
-        expect(error).toMatchObject({ status: 400, billedUsage: undefined });
-        expect(deleted).toEqual([`${JOBS}/job-1`]);
-    });
-
-    it("bills an over-long job that is already processing", async () => {
-        const { deleted } = mockProvider([
-            { status: "processing", duration_s: 90 },
-            { ...completed, duration_s: 90 },
-        ]);
-        const result = await settle(callElevenLabsLipsyncAPI(params()));
-        expect(result).toMatchObject({
-            trackingData: { usage: { completionVideoSeconds: 90 } },
-        });
-        expect(deleted).toEqual([]);
     });
 
     it("keeps the video's own soundtrack when no audio is sent", async () => {

@@ -13,8 +13,6 @@ import type { StreamedVideoGenerationResult } from "./veoVideoModel.ts";
 const MODEL = "elevenlabs/eleven-lipsync-v1";
 const ENDPOINT = "https://api.elevenlabs.io/v1/lipsync";
 const POLL_INTERVAL_MS = 5_000;
-// Until ElevenLabs reports the length, while an over-long job is still free to delete.
-const MEASURE_INTERVAL_MS = 1_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 // Includes time in ElevenLabs' queue.
 const MAX_WAIT_MS = 60 * 60_000;
@@ -22,9 +20,6 @@ const MAX_WAIT_MS = 60 * 60_000;
 // a submitted job outlives the coordinator's 14-minute step, so stop well before.
 const MAX_SLOT_WAIT_MS = 8 * 60_000;
 const SLOT_RETRY_MS = 15_000;
-// Allow container timestamp rounding at the boundary.
-const MAX_SECONDS = IMAGE_SERVICES[MODEL].maxDuration + 0.1;
-const TOO_LONG = `Source video must be ${IMAGE_SERVICES[MODEL].maxDuration} seconds or shorter.`;
 const MAX_PIXELS = 1920 * 1080;
 
 // Problems with the caller's files. Any other code is a provider failure.
@@ -114,8 +109,12 @@ async function buildRequest(params: ImageParams): Promise<FormData> {
     }
 
     const source = await readSourceVideo(video);
-    if (source.duration > MAX_SECONDS) {
-        throw new UpstreamError(400, { message: TOO_LONG });
+    const { maxDuration } = IMAGE_SERVICES[MODEL];
+    // Allow container timestamp rounding at the boundary.
+    if (source.fileDuration > maxDuration + 0.1) {
+        throw new UpstreamError(400, {
+            message: `Source video must be ${maxDuration} seconds or shorter.`,
+        });
     }
     // Larger sources cost 1.5x and failed in every live test (2026-12-28).
     if (source.width * source.height > MAX_PIXELS) {
@@ -165,9 +164,8 @@ async function waitForJob(
     headers: Record<string, string>,
     deadline: number,
 ): Promise<{ seconds: number; url: string }> {
-    let measured = false;
     while (Date.now() < deadline) {
-        await sleep(measured ? POLL_INTERVAL_MS : MEASURE_INTERVAL_MS);
+        await sleep(POLL_INTERVAL_MS);
         const job = await fetchUpstream(`${ENDPOINT}/${id}`, {
             headers,
             signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -193,21 +191,6 @@ async function waitForJob(
                 code && INPUT_ERRORS.has(code) ? 400 : 502,
                 { message: message ?? "ElevenLabs lip sync failed." },
             );
-        }
-        measured ||= !!job?.duration_s;
-        // The URL or its header may have understated the length. Deleting the
-        // job refunds it until processing starts; after that it is billed.
-        if (
-            job?.status === "queued" &&
-            job.duration_s &&
-            job.duration_s > MAX_SECONDS
-        ) {
-            const deleted = await fetchUpstream(`${ENDPOINT}/${id}`, {
-                method: "DELETE",
-                headers,
-                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-            }).catch(() => undefined);
-            if (deleted) throw new UpstreamError(400, { message: TOO_LONG });
         }
         if (job?.status === "completed") {
             const seconds = job.duration_s;

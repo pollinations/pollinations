@@ -36,6 +36,10 @@ export async function readSourceVideo(url: string) {
         if (track && duration && Number.isFinite(duration) && duration > 0) {
             return {
                 duration,
+                /** Longest track, which can be the soundtrack. */
+                fileDuration: await input.computeDuration(undefined, {
+                    skipLiveWait: true,
+                }),
                 width: track.displayWidth,
                 height: track.displayHeight,
             };

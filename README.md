@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Claim Atlas](https://30behesht.github.io/claim-atlas) | Trace claims in short audio, video or transcripts to searchable evidence. Pollinations transcribes and assesses claims using your own quest credit. | [@30behesht](https://github.com/30behesht) |
 | [🎮 One in a Hundred](https://faisalshah0.github.io/one-in-a-hundred) | Daily history game: five open questions, the same for everyone, and the rarest right answer scores most. A Pollinations model judges answers. Players sign in and pay from their own balance. | [@faisalshah0](https://github.com/faisalshah0) |
 | [💬 The Quiet Council](https://mhmdrizzzki.github.io/polli-council) | Ask one real-life question and hear three voices — practical, poetic, and skeptical — answer it together. Sign in with Pollinations and spend from your own balance. | [@mhmdrizzzki](https://github.com/mhmdrizzzki) |
 | [📚 Aletheia — a tutor that only asks](https://mhmdrizzzki.github.io/polli-socratic-tutor) | A Socratic tutor that replies with one question at a time. Pollinations text models power each question; the default path uses the free endpoint. | [@mhmdrizzzki](https://github.com/mhmdrizzzki) |
@@ -31,7 +32,6 @@
 | [📚 Never Seen One](https://patbing.github.io/never-seen-one) | Teach Bram to draw a thing without saying its name. He keeps a notebook, draws from that alone, then a model that knows neither tries to name it. Runs on Pollinations models; quest credit works. | [@patbing](https://github.com/patbing) |
 | [📚 Toaster Teardown](https://rekty.github.io/toaster-teardown) | Open an everyday toaster piece by piece: shell, carriage, heating elements, spring, crumb tray. Curated notes explain each real part, and a Pollinations guide answers questions from those notes. | [@rekty](https://github.com/rekty) |
 | [📚 Teach Milo a Word](https://rekty.github.io/teach-milo-a-word) | Teach Milo, a curious robot, one word from your dialect. Answer Milo's questions, stamp its tries in three everyday moments, and read its diary. Quest credit works. | [@rekty](https://github.com/rekty) |
-| [🎮 Patent Pending](https://dolfijn004.github.io/patent-pending) | A pass-and-play party game: players draw or pitch daft inventions, then a Pollinations AI jury scores each entry and explains why. Paid in US$ from your own balance; quest credit works. | [@Dolfijn004](https://github.com/Dolfijn004) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

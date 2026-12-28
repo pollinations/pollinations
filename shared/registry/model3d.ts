@@ -178,6 +178,57 @@ const MODEL3D_BASE_SERVICES = {
         maxReferenceImages: 1,
         resolutions: ["low", "medium", "high"],
     },
+    "inferenceport-ai/ip3d-v1.0-pro": {
+        aliases: [],
+        provider: "inferenceport",
+        publisher: "InferencePort AI",
+        category: "3d",
+        addedDate: new Date("2026-12-27").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        flatRate: true,
+        cost: {
+            // One output mesh plus $0.03 per optional reference image.
+            completionImageTokens: 1.29,
+            promptImageTokens: 0.03,
+        },
+        ...defineCostVariants(
+            {
+                medium: { completionImageTokens: 1.09 },
+                ultra: { completionImageTokens: 3.09 },
+            },
+            matchResolution("medium", "ultra"),
+            {
+                medium: {
+                    label: "Medium resolution",
+                    description: "Lower-cost output detail.",
+                },
+                ultra: {
+                    label: "Ultra resolution",
+                    description: "Higher output detail.",
+                },
+            },
+            "High resolution",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "High",
+                        "medium": "Medium",
+                        "ultra": "Ultra",
+                    },
+                },
+            ],
+        ),
+        title: "IP3D v1.0 Pro",
+        description:
+            "Create a detailed textured GLB with consistent multi-view reconstruction from text and optional reference images.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["3d"],
+        maxReferenceImages: 4,
+        resolutions: ["high", "medium", "ultra"],
+    },
     "nvidia/asset-harvester": {
         aliases: [],
         publisher: "NVIDIA",

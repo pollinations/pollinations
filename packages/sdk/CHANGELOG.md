@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.67] - 2026-12-27
+
+### Added
+
+- Support the ultra 3D resolution tier for models that list it.
+
 ## [5.1.0-alpha.66] - 2026-12-26
 
 ### Fixed

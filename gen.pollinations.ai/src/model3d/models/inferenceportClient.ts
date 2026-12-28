@@ -18,7 +18,7 @@ import { getModel3dEnv } from "../env.ts";
 const API_BASE = "https://api.inferenceport.ai/v1";
 const POLL_INTERVAL_MS = 5_000;
 const JOB_TIMEOUT_MS = 5 * 60 * 1_000;
-const TIMEOUT_MESSAGE = "InferencePort generation timed out after 300 seconds";
+const DOWNLOAD_ATTEMPTS = 3;
 
 export class InferenceportError extends Error {
     constructor(
@@ -34,6 +34,8 @@ export class InferenceportError extends Error {
 // Output payload nested under data[0] (confirmed via live API test).
 interface InferenceportJobData {
     model_glb_b64_bytes?: string;
+    /** Set in place of the base64 GLB when the job is polled without it. */
+    model_url?: string;
     model_ply_b64_bytes?: string;
     orbit_video_b64_bytes?: string;
 }
@@ -53,11 +55,17 @@ interface RunOptions {
     model: string;
     imageUrls: string[];
     prompt?: string;
-    resolution?: "low" | "medium" | "high";
+    resolution?: "low" | "medium" | "high" | "ultra";
+    /** How long to wait for the job; defaults to five minutes. */
+    timeoutMs?: number;
+    /** Fetch a GLB as a binary file: large ones do not fit in memory as base64. */
+    binaryModel?: boolean;
 }
 
 export interface InferenceportResult {
     glbBase64?: string;
+    /** Downloads the GLB when the job did not return it as base64. */
+    downloadGlb?: () => Promise<ArrayBuffer>;
     plyBase64?: string;
     orbitVideoBase64?: string;
     cost?: number;
@@ -89,7 +97,11 @@ export async function runInferenceport(
     opts: RunOptions,
 ): Promise<InferenceportResult> {
     const token = requireInferenceportToken();
-    const deadline = Date.now() + JOB_TIMEOUT_MS;
+    const timeoutMs = opts.timeoutMs ?? JOB_TIMEOUT_MS;
+    const deadline: Deadline = {
+        at: Date.now() + timeoutMs,
+        message: `InferencePort generation timed out after ${timeoutMs / 1_000} seconds`,
+    };
     const submission = await inferenceportFetch<InferenceportSubmitResponse>(
         token,
         "POST",
@@ -102,11 +114,12 @@ export async function runInferenceport(
         throw new InferenceportError("InferencePort returned no job ID", 502);
     }
 
+    const jobPath = `/3d/jobs/${submission.job_id}`;
     while (true) {
         const job = await inferenceportFetch<InferenceportJobResponse>(
             token,
             "GET",
-            `/3d/jobs/${submission.job_id}`,
+            opts.binaryModel ? `${jobPath}?include_model=false` : jobPath,
             deadline,
         );
 
@@ -123,6 +136,9 @@ export async function runInferenceport(
             const output = job.data?.[0];
             return {
                 glbBase64: output?.model_glb_b64_bytes,
+                downloadGlb: output?.model_url
+                    ? () => downloadModel(token, `${jobPath}/model`, deadline)
+                    : undefined,
                 plyBase64: output?.model_ply_b64_bytes,
                 orbitVideoBase64: output?.orbit_video_b64_bytes,
                 cost,
@@ -145,11 +161,48 @@ export async function runInferenceport(
     }
 }
 
+interface Deadline {
+    at: number;
+    message: string;
+}
+
+// The model is already generated and charged, so a dropped download is retried.
+async function downloadModel(
+    token: string,
+    path: string,
+    deadline: Deadline,
+): Promise<ArrayBuffer> {
+    for (let attempt = 1; ; attempt++) {
+        const signal = AbortSignal.timeout(remainingTime(deadline));
+        try {
+            const response = await fetch(`${API_BASE}${path}`, {
+                headers: { Authorization: `Bearer ${token}` },
+                signal,
+            });
+            if (response.ok) return await response.arrayBuffer();
+            await response.body?.cancel();
+            if (response.status < 500 && response.status !== 429) {
+                attempt = DOWNLOAD_ATTEMPTS;
+            }
+            throw new InferenceportError(
+                `InferencePort model download failed (HTTP ${response.status})`,
+                502,
+            );
+        } catch (error) {
+            if (signal.aborted || Date.now() >= deadline.at) {
+                throw new InferenceportError(deadline.message, 504);
+            }
+            if (attempt >= DOWNLOAD_ATTEMPTS) throw error;
+            await sleep(Math.min(POLL_INTERVAL_MS, remainingTime(deadline)));
+        }
+    }
+}
+
 async function inferenceportFetch<T>(
     token: string,
     method: "GET" | "POST",
     path: string,
-    deadline: number,
+    deadline: Deadline,
     body?: Record<string, unknown>,
 ): Promise<T> {
     const url = `${API_BASE}${path}`;
@@ -166,8 +219,13 @@ async function inferenceportFetch<T>(
             signal,
         });
     } catch (error) {
-        if (signal.aborted || Date.now() >= deadline) {
-            throw new InferenceportError(TIMEOUT_MESSAGE, 504);
+        if (signal.aborted || Date.now() >= deadline.at) {
+            throw new InferenceportError(deadline.message, 504);
+        }
+        // A dropped status check says nothing about the job. Ask again.
+        if (method === "GET") {
+            await sleep(Math.min(POLL_INTERVAL_MS, remainingTime(deadline)));
+            return inferenceportFetch<T>(token, method, path, deadline);
         }
         const message = error instanceof Error ? error.message : String(error);
         throw new InferenceportError(
@@ -177,7 +235,10 @@ async function inferenceportFetch<T>(
     }
 
     // A failed status check does not mean the generation failed. Never resubmit.
-    if (method === "GET" && response.status >= 500) {
+    if (
+        method === "GET" &&
+        (response.status >= 500 || response.status === 429)
+    ) {
         await response.body?.cancel();
         await sleep(Math.min(POLL_INTERVAL_MS, remainingTime(deadline)));
         return inferenceportFetch<T>(token, method, path, deadline);
@@ -194,10 +255,10 @@ async function inferenceportFetch<T>(
     return (await response.json()) as T;
 }
 
-function remainingTime(deadline: number): number {
-    const remaining = deadline - Date.now();
+function remainingTime(deadline: Deadline): number {
+    const remaining = deadline.at - Date.now();
     if (remaining <= 0) {
-        throw new InferenceportError(TIMEOUT_MESSAGE, 504);
+        throw new InferenceportError(deadline.message, 504);
     }
     return remaining;
 }

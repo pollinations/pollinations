@@ -514,18 +514,23 @@ describe("openai/gpt-image-2 Azure routing", () => {
         );
     });
 
-    it("tries the other region when a 200 response has no image payload", async () => {
-        const hosts: string[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-            hosts.push(new URL(String(input)).host);
-            return hosts.length === 1 ? Response.json(null) : successResponse();
-        });
+    it.each(["null", "", "   ", "{"])(
+        "tries the other region when a 200 response has no image payload (%j)",
+        async (body) => {
+            const hosts: string[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+                hosts.push(new URL(String(input)).host);
+                return hosts.length === 1
+                    ? new Response(body)
+                    : successResponse();
+            });
 
-        await callGPTImage("test", params, userInfo, "openai/gpt-image-2");
+            await callGPTImage("test", params, userInfo, "openai/gpt-image-2");
 
-        expect(new Set(hosts).size).toBe(2);
-        expect(hosts.every((host) => EXPECTED_HOSTS.has(host))).toBe(true);
-    });
+            expect(new Set(hosts).size).toBe(2);
+            expect(hosts.every((host) => EXPECTED_HOSTS.has(host))).toBe(true);
+        },
+    );
 
     it("fails a 200 response without an image as a typed 502 once every region failed", async () => {
         const fetchMock = vi
@@ -836,9 +841,20 @@ describe("GPT Image 2.6 fal fallback", () => {
 
             await expect(
                 callGPTImage("test", { ...params, model }, userInfo, model),
-            ).rejects.toMatchObject({ status: 502 });
+            ).rejects.toMatchObject({ status: 502, upstreamStatus: 200 });
         },
     );
+
+    it("preserves the provider status for an empty fal response without a receipt", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(""));
+        const model = "openai/gpt-image-2.6-flare:fal";
+        await expect(
+            callGPTImage("test", { ...params, model }, userInfo, model),
+        ).rejects.toMatchObject({
+            status: 502,
+            upstreamStatus: 200,
+        });
+    });
 
     it("rejects a fal response without its billing receipt", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(

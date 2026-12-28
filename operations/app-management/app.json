@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Museum of Maybe",
+    "url": "https://30behesht.github.io/museum-of-maybe",
+    "description": "Invent whimsical objects for three challenges; a Pollinations AI curator scores and explains each idea. Players use their own Quest credit. English and Persian.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "30behesht",
+    "githubUserId": "105698379",
+    "repositoryUrl": "https://github.com/30behesht/museum-of-maybe",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-26",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24323",
+    "approvedDate": "2026-12-28",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/82cc4cda-caa0-4e3b-b288-39abc27e4948"
+  },
+  {
     "emoji": "📚",
     "name": "Claim Atlas",
     "url": "https://30behesht.github.io/claim-atlas",

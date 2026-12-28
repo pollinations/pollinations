@@ -1083,7 +1083,7 @@ export const TEXT_FALLBACKS = {
     },
     "tencent/hy4.1-flash": {
         "tencent/hy4.1-flash:deepinfra": {
-            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
+            supportedParameters: CHAT_PARAMETERS.deepinfraNemotron,
             provider: "deepinfra",
             paidOnly: true,
             contextLength: 1048576,

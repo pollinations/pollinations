@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💬",
+    "name": "SWING VOTE",
+    "url": "https://armin-git.github.io/swing-vote",
+    "description": "A brass decision table where 4 AI advisors vote YES/WAIT/NO and re-vote live when you cross-examine them using Pollinations text models on quest credit.",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "armin-git",
+    "githubUserId": "8854504",
+    "repositoryUrl": "https://github.com/armin-git/swing-vote",
+    "repositoryStars": null,
+    "discordUsername": "armin2588",
+    "other": null,
+    "submittedDate": "2026-12-26",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24326",
+    "approvedDate": "2026-12-28",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/64747c5f-5e4e-4eed-96f5-77062f928e99"
+  },
+  {
     "emoji": "🎮",
     "name": "Museum of Maybe",
     "url": "https://30behesht.github.io/museum-of-maybe",

@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [💬 SWING VOTE](https://armin-git.github.io/swing-vote) | A brass decision table where 4 AI advisors vote YES/WAIT/NO and re-vote live when you cross-examine them using Pollinations text models on quest credit. | [@armin-git](https://github.com/armin-git) |
 | [🎮 Museum of Maybe](https://30behesht.github.io/museum-of-maybe) | Invent whimsical objects for three challenges; a Pollinations AI curator scores and explains each idea. Players use their own Quest credit. English and Persian. | [@30behesht](https://github.com/30behesht) |
 | [📚 Claim Atlas](https://30behesht.github.io/claim-atlas) | Trace claims in short audio, video or transcripts to searchable evidence. Pollinations transcribes and assesses claims using your own quest credit. | [@30behesht](https://github.com/30behesht) |
 | [🎮 One in a Hundred](https://faisalshah0.github.io/one-in-a-hundred) | Daily history game: five open questions, the same for everyone, and the rarest right answer scores most. A Pollinations model judges answers. Players sign in and pay from their own balance. | [@faisalshah0](https://github.com/faisalshah0) |
@@ -31,7 +32,6 @@
 | [🎮 Bellbuoy Bay](https://proplat28.github.io/bellbuoy-bay) | Write laws for a tiny fishing port. Pollinations simulates three residents, their trade-offs and the consequences of each tide. | [@ProPlat28](https://github.com/ProPlat28) |
 | [📚 Proof Petal](https://proplat28.github.io/proof-petal) | A Socratic notebook that uses Pollinations to turn each step of your reasoning into one focused question. | [@ProPlat28](https://github.com/ProPlat28) |
 | [📚 Never Seen One](https://patbing.github.io/never-seen-one) | Teach Bram to draw a thing without saying its name. He keeps a notebook, draws from that alone, then a model that knows neither tries to name it. Runs on Pollinations models; quest credit works. | [@patbing](https://github.com/patbing) |
-| [📚 Toaster Teardown](https://rekty.github.io/toaster-teardown) | Open an everyday toaster piece by piece: shell, carriage, heating elements, spring, crumb tray. Curated notes explain each real part, and a Pollinations guide answers questions from those notes. | [@rekty](https://github.com/rekty) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

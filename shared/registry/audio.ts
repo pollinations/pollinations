@@ -452,6 +452,31 @@ const AUDIO_BASE_SERVICES = {
             "/v1/audio/speech/with-timestamps",
         ],
     },
+    "elevenlabs/eleven-v3-conversational": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: {
+            // https://elevenlabs.io/pricing/api — $0.04 per 1K characters
+            // (2026-12-28); a 500-character probe metered 0.24 credits/char.
+            completionAudioTokens: 0.04 / 1000,
+        },
+        title: "Eleven v3 Conversational",
+        description:
+            "Give voice agents lively, natural speech in over 70 languages, with cues in the script to guide delivery.",
+        inputModalities: ["text"],
+        outputModalities: ["audio"],
+        voices: ELEVENLABS_VOICES as string[],
+        supportedEndpoints: [
+            "/audio/{text}",
+            "/v1/audio/speech",
+            "/v1/audio/speech/with-timestamps",
+        ],
+    },
     "elevenlabs/eleven-flash-v2.5": {
         aliases: ["tts-flash", "eleven-flash", "flash", "elevenflash"],
         provider: "elevenlabs",

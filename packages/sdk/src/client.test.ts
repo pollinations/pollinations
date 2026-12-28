@@ -3424,3 +3424,38 @@ it("forwards the video reference on synchronous and asynchronous audio GETs", as
         );
     }
 });
+
+it("forwards image edit controls in JSON and multipart requests", async () => {
+    const client = newClient();
+    fetchMock.mockImplementation(async () =>
+        makeResponse({ data: [{ b64_json: "AAAA" }] }),
+    );
+    const controls = {
+        size: "1024x1024",
+        quality: "high" as const,
+        seed: 0,
+        outputFormat: "webp" as const,
+        background: "opaque" as const,
+        responseFormat: "b64_json" as const,
+    };
+    await client.imageEdit("a bee", {
+        ...controls,
+        image: "https://example.test/bee.png",
+    });
+    await client.imageEdit("a bee", {
+        ...controls,
+        image: new File(["image"], "bee.png", { type: "image/png" }),
+    });
+    const expected = {
+        size: "1024x1024",
+        quality: "high",
+        seed: 0,
+        output_format: "webp",
+        background: "opaque",
+        response_format: "b64_json",
+    };
+    expect(bodyOf(fetchMock.mock.calls[0])).toMatchObject(expected);
+    for (const [key, value] of Object.entries(expected)) {
+        expect(fetchMock.mock.calls[1][1].body.get(key)).toBe(String(value));
+    }
+});

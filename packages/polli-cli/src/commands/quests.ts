@@ -74,6 +74,14 @@ function colorStatus(status: QuestStatus): string {
 // The icon says which balance a reward lands in; the amount is dollars.
 const bucketIcon = (bucket: string) => (bucket === "pack" ? "💳" : "🌱");
 
+// Some quests pay per severity (for example a security report), so the
+// catalog carries 0 and the range lives in the description. Show that
+// instead of a misleading $0.
+const severityQuest = (quest: DisplayQuest): boolean =>
+    quest.rewardAmount === 0 &&
+    (quest.reward?.pollenAmount ?? 0) === 0 &&
+    /\bseverit(?:y|ies)\b/i.test(quest.description ?? "");
+
 function rewardLabel(quest: DisplayQuest): string {
     if (quest.claimableRewards.length > 0) {
         const labels = new Map<string, number>();
@@ -87,6 +95,7 @@ function rewardLabel(quest: DisplayQuest): string {
     }
     const bucket = quest.reward?.balanceBucket ?? quest.balanceBucket;
     const amount = quest.reward?.pollenAmount ?? quest.rewardAmount;
+    if (severityQuest(quest)) return `${bucketIcon(bucket)} severity-based`;
     return `${bucketIcon(bucket)} $${amount}`;
 }
 

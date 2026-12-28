@@ -3424,3 +3424,24 @@ it("forwards the video reference on synchronous and asynchronous audio GETs", as
         );
     }
 });
+
+it("preserves caller metadata alongside explicit router overrides", async () => {
+    const client = newClient();
+    fetchMock.mockResolvedValue(
+        makeResponse({ choices: [{ message: { content: "ok" } }] }),
+    );
+    const messages = [{ role: "user" as const, content: "hello" }];
+    await client.chat(messages, {
+        metadata: { locale: "pt-BR", task: "summary", model: "original" },
+        routing: { text: "openai" },
+    });
+    expect(bodyOf(fetchMock.mock.calls[0]).metadata).toEqual({
+        locale: "pt-BR",
+        task: "summary",
+        model: "openai",
+    });
+    await client.chat(messages, { metadata: { task: "summary" } });
+    expect(bodyOf(fetchMock.mock.calls[1]).metadata).toEqual({
+        task: "summary",
+    });
+});

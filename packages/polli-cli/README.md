@@ -140,6 +140,22 @@ polli my-models list         # your community models: private by default, unlist
 polli my-models health <id>  # success rate, listed/hidden, 7 days, failures
 ```
 
+Manage your media library — the same uploads and generations as the dashboard's Media page, with each file's expiry:
+
+```bash
+polli media list                            # newest first: id, file, source, expiry, days left, size, URL
+polli media list --all --json               # every page as one JSON object (scripts)
+polli media list --source uploaded --type image --q cat   # filter by origin, kind or search text
+polli media list --limit 10 --cursor <nextCursor>         # page manually (25 max per page)
+polli media extend <id>                     # renew a file with 15 days or less left
+polli media extend <id> --stored-at <iso>   # renew with the storedAt from `media list --json`
+polli media delete <id>                     # delete an upload for real (asks you to type the id)
+polli media delete <id> --yes               # delete without prompting (scripts)
+polli media delete <id> --from-library      # only hide it from your library
+```
+
+Files expire 30 days after they are stored. `media extend` renews a file that has 15 days or less remaining — it looks up the file's `storedAt` for you, or takes it via `--stored-at`. Uploads you delete are gone at once (the URL 404s); generated files are shared with everyone who sent the same request, so `media delete` only removes them from your list and the file stays at its URL until it expires. A real delete asks you to type the file's id to confirm; pass `--yes` in scripts. Add `--json` to any of these commands for machine-readable output. Listing, extending and deleting share a limit of 60 requests per minute per account — `polli` waits out `Retry-After` on 429s instead of failing halfway through a long `--all` listing.
+
 Manage agents with API-shaped JSON config files:
 
 ```bash

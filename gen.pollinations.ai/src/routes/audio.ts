@@ -762,7 +762,7 @@ type ElevenLabsVoiceChangerModelName =
 
 export async function changeVoiceWithElevenLabs(opts: {
     modelName: ElevenLabsVoiceChangerModelName;
-    mode?: "speech" | "singing";
+    mode?: FormDataEntryValue | null;
     audio: File;
     voice: string;
     responseFormat: string;
@@ -770,10 +770,14 @@ export async function changeVoiceWithElevenLabs(opts: {
     log: Logger;
 }): Promise<Response> {
     const { modelName, mode, audio, voice, responseFormat, apiKey, log } = opts;
-    if (
-        mode === "singing" &&
-        modelName !== "elevenlabs/eleven-voice-changer-v2"
-    ) {
+    if (modelName === "elevenlabs/eleven-voice-changer-v2") {
+        if (mode && mode !== "speech" && mode !== "singing") {
+            throw new UpstreamError(400 as ContentfulStatusCode, {
+                message: "mode must be speech or singing.",
+            });
+        }
+    } else if (mode === "singing") {
+        // v1 predates `mode`, so any other value stays ignored there.
         throw new UpstreamError(400 as ContentfulStatusCode, {
             message:
                 "mode=singing requires the elevenlabs/eleven-voice-changer-v2 model.",
@@ -4440,17 +4444,11 @@ export async function handleVoiceChanger(c: AudioContext): Promise<Response> {
             message: "response_format must be mp3, opus, aac, wav, or pcm.",
         });
     }
-    const mode = formData.get("mode") || "speech";
-    if (mode !== "speech" && mode !== "singing") {
-        throw new UpstreamError(400 as ContentfulStatusCode, {
-            message: "mode must be speech or singing.",
-        });
-    }
 
     return withAudioFallback(c, (candidate) =>
         changeVoiceWithElevenLabs({
             modelName: candidate.id as ElevenLabsVoiceChangerModelName,
-            mode,
+            mode: formData.get("mode"),
             audio,
             voice: typeof voice === "string" && voice !== "" ? voice : "alloy",
             responseFormat: resolvedFormat,
@@ -4883,7 +4881,7 @@ export const audioRoutes = new Hono<Env>()
                                     enum: ["speech", "singing"],
                                     default: "speech",
                                     description:
-                                        "`singing` keeps the melody of a sung recording and requires `elevenlabs/eleven-voice-changer-v2`. Upload vocals without accompaniment; copyrighted music is refused with a 400 error.",
+                                        "`singing` keeps the melody of a sung recording and requires `elevenlabs/eleven-voice-changer-v2`. Upload vocals without accompaniment; copyrighted music is refused with a 400 error. `elevenlabs/eleven-multilingual-sts-v2` (the default model) returns a 400 error for `singing` and ignores any other value; `elevenlabs/eleven-voice-changer-v2` returns a 400 error for an unknown value.",
                                 },
                                 response_format: {
                                     type: "string",

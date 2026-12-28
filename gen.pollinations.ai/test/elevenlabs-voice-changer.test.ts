@@ -260,37 +260,6 @@ workerTest(
     },
 );
 
-workerTest(
-    "refuses an unknown mode, and singing on a v1 model",
-    async ({ paidApiKey }) => {
-        for (const [model, mode, message] of [
-            ["elevenlabs/eleven-voice-changer-v2", "opera", "mode must be"],
-            [
-                "elevenlabs/eleven-multilingual-sts-v2",
-                "singing",
-                "requires the elevenlabs/eleven-voice-changer-v2 model",
-            ],
-        ]) {
-            const formData = new FormData();
-            formData.append("model", model);
-            formData.append("file", createOneSecondWav());
-            formData.append("mode", mode);
-            const response = await fetchGen(
-                "https://gen.pollinations.ai/v1/audio/voice-changer",
-                {
-                    method: "POST",
-                    headers: { Authorization: `Bearer ${paidApiKey}` },
-                    body: formData,
-                },
-            );
-            expect(response.status).toBe(400);
-            await expect(response.json()).resolves.toMatchObject({
-                error: { message: expect.stringContaining(message) },
-            });
-        }
-    },
-);
-
 workerTest.runIf(Boolean(env.ELEVENLABS_API_KEY))(
     "transforms audio through the full local route",
     async ({ paidApiKey }) => {
@@ -316,12 +285,31 @@ workerTest.runIf(Boolean(env.ELEVENLABS_API_KEY))(
     },
 );
 
-workerTest.for([
+const V1_NAMES = [
     null,
     "voice-changer",
     "speech-to-speech",
     "eleven-voice-changer",
-])("runs v1 speech when model is %s and mode is absent", async (model) => {
+    V1,
+];
+const NEEDS_V2 = "mode=singing requires";
+const UNKNOWN_MODE = "mode must be speech or singing";
+
+workerTest.for([
+    // [model, mode, error message, or null when the request succeeds]
+    ...V1_NAMES.flatMap((model) => [
+        [model, null, null] as const,
+        [model, "", null] as const,
+        [model, "speech", null] as const,
+        [model, "opera", null] as const,
+        [model, "singing", NEEDS_V2] as const,
+    ]),
+    [V2, null, null] as const,
+    [V2, "", null] as const,
+    [V2, "speech", null] as const,
+    [V2, "singing", null] as const,
+    [V2, "opera", UNKNOWN_MODE] as const,
+])("model %s with mode %s gives error %s", async ([model, mode, error]) => {
     const tinybird = createMockTinybird();
     const sent: FormData[] = [];
     const mocks = createFetchMock({
@@ -340,12 +328,13 @@ workerTest.for([
         },
     });
     await mocks.enable("elevenlabs", "tinybird");
-    const { key } = await createTestApiKey({
+    const { key, userId } = await createTestApiKey({
         user: { packBalance: 1 },
-        allowedModels: [V1],
+        allowedModels: [V1, V2],
     });
     const form = new FormData();
-    if (model) form.set("model", model);
+    if (model !== null) form.set("model", model);
+    if (mode !== null) form.set("mode", mode);
     form.set("file", createOneSecondWav());
     const ctx = createExecutionContext();
     const response = await worker.fetch(
@@ -360,19 +349,34 @@ workerTest.for([
         }),
         ctx,
     );
-    expect(response.status).toBe(200);
-    await response.arrayBuffer();
+    const body = await response.text();
     await waitOnExecutionContext(ctx);
+    const { packBalance } = await getUserBalance(drizzle(env.DB), userId);
+    const billed = tinybird.state.events.filter((event) => event.isBilledUsage);
+
+    if (error) {
+        expect(response.status).toBe(400);
+        expect(body).toContain(error);
+        expect(sent).toHaveLength(0);
+        expect(billed).toHaveLength(0);
+        expect(packBalance).toBe(1);
+        return;
+    }
+    expect(response.status).toBe(200);
     expect(sent).toHaveLength(1);
-    expect(sent[0].get("model_id")).toBe("eleven_multilingual_sts_v2");
-    expect(sent[0].has("voice_changer_mode")).toBe(false);
-    expect(tinybird.state.events).toEqual([
+    expect(sent[0].get("model_id")).toBe(
+        model === V2 ? "eleven_voice_changer_v2" : "eleven_multilingual_sts_v2",
+    );
+    expect(sent[0].get("voice_changer_mode")).toBe(
+        mode === "singing" ? "singing" : null,
+    );
+    expect(billed).toEqual([
         expect.objectContaining({
-            modelUsed: V1,
-            isBilledUsage: true,
+            modelUsed: model === V2 ? V2 : V1,
             totalPrice: 0.002,
         }),
     ]);
+    expect(packBalance).toBeCloseTo(1 - 0.002, 10);
 });
 
 workerTest.for([

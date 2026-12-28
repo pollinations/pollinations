@@ -6,14 +6,13 @@ import {
 import {
     COMMUNITY_ENDPOINT_TIMEOUT_MS,
     type CommunityEndpointRuntime,
-    communityEndpointErrorDetail,
     normalizeCommunityEndpointBearerToken,
 } from "@shared/community-endpoints.ts";
 import {
+    assertCommunityImageUsage,
     communityVideoSeconds,
     firstCommunityImageBytes,
     firstCommunityVideoBytes,
-    MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
 } from "@shared/community-media.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
@@ -22,9 +21,9 @@ import {
     getOpenAIImageUsage,
     openaiImageUsageToUsage,
 } from "@shared/registry/usage-headers.ts";
-import { readResponseText } from "@shared/response-bytes.ts";
 import { decryptSecret } from "@shared/secret-encryption.ts";
 import { detectVideoMimeType } from "@shared/video-mime.ts";
+import { postUpstream, readUpstreamJson } from "../utils/upstream-response.ts";
 import type { ImageGenerationResult } from "./createAndReturnImages.ts";
 import type { VideoGenerationResult } from "./createAndReturnVideos.ts";
 import type { ImageParams } from "./params.ts";
@@ -55,7 +54,7 @@ export async function callCommunityImageEndpoint(
     const upstreamUrl = isEdit
         ? communityImageEditsUrl(endpoint.baseUrl)
         : communityImageGenerationsUrl(endpoint.baseUrl);
-    const body = await fetchCommunityMediaJson(
+    const body = await postCommunityMediaJson(
         upstreamUrl,
         bearerToken,
         isEdit
@@ -72,7 +71,7 @@ export async function callCommunityImageEndpoint(
                       ? { background: "transparent", output_format: "png" }
                       : {}),
               }),
-        "image",
+        "Community image endpoint",
     );
 
     const bytes = await firstCommunityImageBytes(body, endpoint.baseUrl);
@@ -113,7 +112,7 @@ export async function callCommunityVideoEndpoint(
         endpoint.bearerTokenCiphertext,
         secret,
     );
-    const body = await fetchCommunityMediaJson(
+    const body = await postCommunityMediaJson(
         endpoint.baseUrl,
         bearerToken,
         JSON.stringify({
@@ -130,7 +129,7 @@ export async function callCommunityVideoEndpoint(
                 ? { reference_audios: safeParams.reference_audios }
                 : {}),
         }),
-        "video",
+        "Community video endpoint",
     );
     const durationSeconds = communityVideoSeconds(body, safeParams.duration);
     const bytes = await firstCommunityVideoBytes(body, endpoint.baseUrl);
@@ -214,102 +213,35 @@ function communityImageUsage(
                 "Community image endpoint did not return billable image output tokens",
         });
     }
-    // Never bill more than a token per prompt byte plus 1,024, 65,536 per
-    // input image, and one per 8x8 output patch (counting at least 1024x1024,
-    // for endpoints that upscale, and at most 4096x4096).
-    const { text_tokens, image_tokens } = openaiUsage.input_tokens_details;
-    const outputPixels = Math.min(
-        4096 ** 2,
-        Math.max(1024 ** 2, width * height),
-    );
-    if (
-        text_tokens > Buffer.byteLength(prompt) + 1024 ||
-        image_tokens > image.length * 65_536 ||
-        openaiUsage.output_tokens > outputPixels / 64
-    ) {
-        throw UpstreamError.fromProvider(502, {
-            message:
-                "Community image endpoint reported more tokens than this request can use",
-        });
-    }
+    assertCommunityImageUsage(openaiUsage, prompt, {
+        width,
+        height,
+        imageCount: image.length,
+    });
     return usage;
 }
 
-async function fetchCommunityMediaJson(
+async function postCommunityMediaJson(
     url: string,
     bearerToken: string,
     body: string | FormData,
-    modality: "image" | "video",
+    label: string,
 ): Promise<unknown> {
-    const response = await fetchWithTimeout(url, modality, {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${normalizeCommunityEndpointBearerToken(
-                bearerToken,
-            )}`,
-            ...(typeof body === "string"
-                ? { "Content-Type": "application/json" }
-                : {}),
+    const response = await postUpstream(
+        url,
+        {
+            headers: {
+                Authorization: `Bearer ${normalizeCommunityEndpointBearerToken(
+                    bearerToken,
+                )}`,
+                ...(typeof body === "string"
+                    ? { "Content-Type": "application/json" }
+                    : {}),
+            },
+            body,
         },
-        body,
-    });
-    const text = await readResponseText(
-        response,
-        MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
-        () =>
-            UpstreamError.fromProvider(502, {
-                message: "Community endpoint response is too large",
-            }),
+        label,
+        true,
     );
-    const parsed = parseJson(text);
-
-    if (!response.ok) {
-        throw UpstreamError.fromProvider(response.status, {
-            message: endpointErrorMessage(modality, response.status, parsed),
-            responseBody: text,
-            requestUrl: new URL(url),
-        });
-    }
-    return parsed;
-}
-
-async function fetchWithTimeout(
-    input: string,
-    modality: "image" | "video",
-    init?: RequestInit,
-): Promise<Response> {
-    try {
-        return await fetch(input, {
-            ...init,
-            redirect: "manual",
-            signal: AbortSignal.timeout(COMMUNITY_ENDPOINT_TIMEOUT_MS),
-        });
-    } catch (error) {
-        throw UpstreamError.fromProvider(502, {
-            message: `Community ${modality} endpoint timed out or could not connect`,
-            responseBody: JSON.stringify({
-                error: error instanceof Error ? error.message : String(error),
-            }),
-            requestUrl: new URL(input),
-        });
-    }
-}
-
-function parseJson(text: string): unknown {
-    try {
-        return JSON.parse(text);
-    } catch {
-        return null;
-    }
-}
-
-function endpointErrorMessage(
-    modality: "image" | "video",
-    status: number,
-    body: unknown,
-): string {
-    const message = communityEndpointErrorDetail(body);
-    return message
-        ? `Community ${modality} endpoint responded ${status}: ${message}`
-        : `Community ${modality} endpoint responded ${status}`;
+    return readUpstreamJson(response, url, label);
 }

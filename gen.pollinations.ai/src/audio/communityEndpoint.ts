@@ -3,32 +3,20 @@ import {
     communityAudioTranscriptionsUrl,
 } from "@shared/community-endpoint-urls.ts";
 import {
-    COMMUNITY_ENDPOINT_TIMEOUT_MS,
     type CommunityEndpointRuntime,
-    communityTranscriptionSeconds,
     normalizeCommunityEndpointBearerToken,
 } from "@shared/community-endpoints.ts";
-import { MAX_COMMUNITY_MEDIA_RESPONSE_BYTES } from "@shared/community-media.ts";
-import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
-import {
-    buildUsageHeaders,
-    createAudioSecondsUsage,
-    createAudioTokenUsage,
-} from "@shared/registry/usage-headers.ts";
-import {
-    limitResponseBytes,
-    readResponseText,
-} from "@shared/response-bytes.ts";
+import { UpstreamError } from "@shared/error.ts";
 import { decryptSecret } from "@shared/secret-encryption.ts";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { ALL_FORMATS, BlobSource, Input } from "mediabunny";
 import {
     assertTranscriptionResponseFormat,
-    buildTranscriptionResponse,
-    type NormalizedSegment,
-    type NormalizedWord,
     UNDIARIZED_TRANSCRIPTION_RESPONSE_FORMATS,
 } from "../routes/transcription-response.ts";
+import {
+    openAICompatibleSpeech,
+    openAICompatibleTranscription,
+    transcriptionForm,
+} from "./openaiCompatible.ts";
 
 export type CommunitySpeechOptions = {
     input: string;
@@ -36,11 +24,6 @@ export type CommunitySpeechOptions = {
     responseFormat: string;
 };
 
-// Speech (TTS) forwards the standard OpenAI fields — model, input, voice,
-// response_format — and streams the upstream's binary audio back untouched,
-// preserving its content type. Billing meters the input text we sent (the
-// same character count first-party TTS stores in completionAudioTokens)
-// because a binary audio response carries no usage object to read.
 export async function callCommunitySpeechEndpoint(
     endpoint: CommunityEndpointRuntime,
     options: CommunitySpeechOptions,
@@ -48,91 +31,22 @@ export async function callCommunitySpeechEndpoint(
 ): Promise<Response> {
     // Managed agents are text-only, so a speech endpoint is always external.
     if (endpoint.type !== "proxy") {
-        throw new UpstreamError(500 as ContentfulStatusCode, {
+        throw new UpstreamError(500, {
             message: `Community speech endpoint '${endpoint.modelId}' is a managed agent`,
         });
     }
-    const bearerToken = await decryptSecret(
-        endpoint.bearerTokenCiphertext,
-        secret,
-    );
-    const upstreamUrl = communityAudioSpeechUrl(endpoint.baseUrl);
-    const inputCharacters = options.input.length;
-
-    let response: Response;
-    try {
-        response = await fetch(upstreamUrl, {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${normalizeCommunityEndpointBearerToken(
-                    bearerToken,
-                )}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                model: endpoint.upstreamModel,
-                input: options.input,
-                voice: options.voice,
-                response_format: options.responseFormat,
-            }),
-            redirect: "manual",
-            signal: AbortSignal.timeout(COMMUNITY_ENDPOINT_TIMEOUT_MS),
-        });
-    } catch (error) {
-        throw new UpstreamError(502 as ContentfulStatusCode, {
-            message: "Community speech endpoint timed out or could not connect",
-            cause: error,
-            requestUrl: new URL(upstreamUrl),
-        });
-    }
-    response = await ensureUpstreamOk(response, upstreamUrl);
-
-    const contentType =
-        response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
-    if (!contentType.startsWith("audio/")) {
-        throw new UpstreamError(502 as ContentfulStatusCode, {
-            message: `Community speech endpoint '${endpoint.modelId}' did not return binary audio (expected audio/*, got ${contentType || "no content type"})`,
-            requestUrl: new URL(upstreamUrl),
-        });
-    }
-
-    // The audio is relayed and written to the media cache, so bound it here.
-    response = limitResponseBytes(
-        response,
-        MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
-        () =>
-            new UpstreamError(502, {
-                message: "Community speech response is too large",
-                requestUrl: new URL(upstreamUrl),
-            }),
-    );
-    return new Response(response.body, {
-        status: 200,
-        headers: {
-            "Content-Type": contentType,
-            ...buildUsageHeaders(
-                endpoint.modelId,
-                createAudioTokenUsage(inputCharacters),
-            ),
+    return openAICompatibleSpeech({
+        url: communityAudioSpeechUrl(endpoint.baseUrl),
+        headers: await authorization(endpoint.bearerTokenCiphertext, secret),
+        body: {
+            model: endpoint.upstreamModel,
+            input: options.input,
+            voice: options.voice,
+            response_format: options.responseFormat,
         },
+        modelId: endpoint.modelId,
+        untrusted: true,
     });
-}
-
-const MIN_AUDIO_BYTES_PER_SECOND = 250;
-const MAX_TRANSCRIPTION_SECONDS = 86_400;
-
-async function audioSeconds(file: Blob): Promise<number> {
-    const input = new Input({
-        formats: ALL_FORMATS,
-        source: new BlobSource(file),
-    });
-    try {
-        return await input.computeDuration();
-    } catch {
-        return Number.NaN;
-    } finally {
-        input.dispose();
-    }
 }
 
 export type CommunityTranscriptionOptions = {
@@ -162,186 +76,26 @@ export async function callCommunityTranscriptionEndpoint(
         endpoint.modelId,
         UNDIARIZED_TRANSCRIPTION_RESPONSE_FORMATS,
     );
-
-    const bearerToken = await decryptSecret(
-        endpoint.bearerTokenCiphertext,
-        secret,
-    );
-    const upstreamUrl = communityAudioTranscriptionsUrl(endpoint.baseUrl);
-
-    const upstreamFormData = new FormData();
-    const filename =
-        options.file.name && options.file.name !== "blob"
-            ? options.file.name
-            : "audio.mp3";
-    upstreamFormData.append("file", options.file, filename);
-    upstreamFormData.append("model", endpoint.upstreamModel);
-    if (options.language) upstreamFormData.append("language", options.language);
-    if (options.prompt) upstreamFormData.append("prompt", options.prompt);
-    // Pin the upstream format instead of forwarding the caller's, the way
-    // whisper/grok/scribe do, and pin the same one our own whisper backend
-    // asks for. Community endpoints are self-hosted whisper servers, which
-    // report the audio duration only in verbose_json — plain json gives back a
-    // bare { text } with nothing to meter, and text/srt/vtt carry no usage at
-    // all. This is the exact shape the registration probe proved this endpoint
-    // meters. The caller's format is served from the parsed result below.
-    upstreamFormData.append("response_format", "verbose_json");
-    if (options.temperature !== undefined) {
-        upstreamFormData.append("temperature", String(options.temperature));
-    }
-
-    let response: Response;
-    try {
-        response = await fetch(upstreamUrl, {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${normalizeCommunityEndpointBearerToken(
-                    bearerToken,
-                )}`,
-            },
-            body: upstreamFormData,
-            redirect: "manual",
-            signal: AbortSignal.timeout(COMMUNITY_ENDPOINT_TIMEOUT_MS),
-        });
-    } catch (error) {
-        throw new UpstreamError(502 as ContentfulStatusCode, {
-            message:
-                "Community transcription endpoint timed out or could not connect",
-            cause: error,
-            requestUrl: new URL(upstreamUrl),
-        });
-    }
-    // Endpoints that only speak plain json (gpt-4o-transcribe and friends)
-    // reject verbose_json outright. Say so instead of surfacing a bare
-    // upstream 400, so the owner knows what their endpoint has to support.
-    if (response.status === 400) {
-        throw new UpstreamError(502 as ContentfulStatusCode, {
-            message: `Community transcription endpoint '${endpoint.modelId}' rejected response_format=verbose_json. Pollinations requests verbose_json because it reports the audio duration that transcription is billed on; models that only support plain json cannot be used yet.`,
-            requestUrl: new URL(upstreamUrl),
-        });
-    }
-    response = await ensureUpstreamOk(response, upstreamUrl);
-
-    const text = await readResponseText(
-        response,
-        MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
-        () =>
-            new UpstreamError(502 as ContentfulStatusCode, {
-                message: "Community transcription response is too large",
-                requestUrl: new URL(upstreamUrl),
-            }),
-    );
-    const transcript = parseCommunityTranscription(text);
-    // Never bill more than the upload's measured duration (or, when it cannot
-    // be read, what its size holds at 2 kbit/s), at most 24 hours, plus one
-    // 30-second whisper window.
-    const uploadSeconds =
-        (await audioSeconds(options.file)) ||
-        options.file.size / MIN_AUDIO_BYTES_PER_SECOND;
-    if (
-        transcript.duration >
-        Math.min(uploadSeconds, MAX_TRANSCRIPTION_SECONDS) + 30
-    ) {
-        throw new UpstreamError(502 as ContentfulStatusCode, {
-            message: `Community transcription endpoint reported ${transcript.duration} seconds, more than the uploaded audio holds`,
-            requestUrl: new URL(upstreamUrl),
-        });
-    }
-    return buildTranscriptionResponse({
-        normalized: {
-            text: transcript.text,
-            language: transcript.language,
-            duration: transcript.duration,
-            words: transcript.words,
-            segments: transcript.segments,
-            // We never ask the endpoint to diarize, so there are no speakers
-            // to report; diarized_json is rejected above rather than answered
-            // with an empty list.
-            diarizedSegments: [],
-        },
+    return openAICompatibleTranscription({
+        url: communityAudioTranscriptionsUrl(endpoint.baseUrl),
+        headers: await authorization(endpoint.bearerTokenCiphertext, secret),
+        form: transcriptionForm({
+            ...options,
+            model: endpoint.upstreamModel,
+        }),
+        file: options.file,
+        modelId: endpoint.modelId,
         responseFormat,
-        usageHeaders: buildUsageHeaders(
-            endpoint.modelId,
-            createAudioSecondsUsage(transcript.duration),
-        ),
+        untrusted: true,
     });
 }
 
-// The duration is the meter, so an endpoint that does not report one is a
-// provider regression rather than a free request — the stance whisper, grok
-// and scribe all take, and the one the image path takes on missing token
-// usage. The registration probe rejects endpoints that cannot report a
-// duration, so reaching this means an endpoint that could has stopped.
-function parseCommunityTranscription(bodyText: string): {
-    text: string;
-    language?: string;
-    duration: number;
-    words: NormalizedWord[];
-    segments: NormalizedSegment[];
-} {
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(bodyText);
-    } catch {
-        parsed = null;
-    }
-    const duration = communityTranscriptionSeconds(parsed);
-    if (duration === null) {
-        throw new UpstreamError(502 as ContentfulStatusCode, {
-            message:
-                "Community transcription endpoint did not report the audio duration (expected verbose_json's top-level duration, or usage.seconds) that transcription is billed on",
-        });
-    }
-    const record = parsed as Record<string, unknown>;
-    if (typeof record.text !== "string") {
-        throw new UpstreamError(502 as ContentfulStatusCode, {
-            message:
-                "Community transcription endpoint did not return transcription text",
-        });
-    }
+async function authorization(
+    ciphertext: string,
+    secret: string,
+): Promise<Record<string, string>> {
+    const token = await decryptSecret(ciphertext, secret);
     return {
-        text: record.text,
-        language:
-            typeof record.language === "string" ? record.language : undefined,
-        duration,
-        words: toTimedWords(record.words),
-        segments: toTimedSegments(record.segments),
+        Authorization: `Bearer ${normalizeCommunityEndpointBearerToken(token)}`,
     };
-}
-
-// verbose_json carries the endpoint's own timings alongside the duration we
-// bill on. Take them: a self-hosted whisper server measured these, we did not,
-// and dropping them makes the caller's verbose_json poorer than the upstream's.
-// Entries that are not fully timed are skipped rather than defaulted, so a
-// partial upstream degrades to fewer segments instead of wrong ones.
-function toTimedSegments(value: unknown): NormalizedSegment[] {
-    if (!Array.isArray(value)) return [];
-    return value.flatMap((entry) => {
-        if (!entry || typeof entry !== "object") return [];
-        const { start, end, text } = entry as Record<string, unknown>;
-        if (
-            typeof start !== "number" ||
-            typeof end !== "number" ||
-            typeof text !== "string"
-        ) {
-            return [];
-        }
-        return [{ start, end, text }];
-    });
-}
-
-function toTimedWords(value: unknown): NormalizedWord[] {
-    if (!Array.isArray(value)) return [];
-    return value.flatMap((entry) => {
-        if (!entry || typeof entry !== "object") return [];
-        const { start, end, word } = entry as Record<string, unknown>;
-        if (
-            typeof start !== "number" ||
-            typeof end !== "number" ||
-            typeof word !== "string"
-        ) {
-            return [];
-        }
-        return [{ word, start, end }];
-    });
 }

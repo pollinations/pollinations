@@ -1,24 +1,13 @@
-import { ensureUpstreamOk, upstreamRequestId } from "@shared/error.ts";
+import { assertCommunityEmbeddingTokens } from "@shared/community-media.ts";
+import { UpstreamError, upstreamRequestId } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
-
-const AZURE_OPENAI_EMBEDDINGS_ENDPOINT =
-    "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/v1/embeddings";
-
-type OpenAIEmbeddingRequest = {
-    model: string;
-    input: string[];
-    dimensions?: number;
-};
-
-type OpenAIEmbeddingData = {
-    object: "embedding";
-    embedding: number[];
-    index: number;
-};
+import { getOpenAIEmbeddingUsage } from "@shared/registry/usage-headers.ts";
+import { z } from "zod";
+import { postUpstream, readUpstreamJson } from "../utils/upstream-response.ts";
 
 export type OpenAIEmbeddingResponse = {
     object: "list";
-    data: OpenAIEmbeddingData[];
+    data: { object: "embedding"; embedding: number[]; index: number }[];
     model?: string;
     usage?: {
         prompt_tokens?: number;
@@ -28,55 +17,90 @@ export type OpenAIEmbeddingResponse = {
     upstreamRequestId?: string;
 };
 
-export async function callOpenAIEmbed(
-    env: CloudflareBindings,
-    modelId: string,
-    input: string[],
-    dimensions: number | undefined,
-    provider: "azure" | "openai",
-): Promise<OpenAIEmbeddingResponse> {
-    const keyName =
-        provider === "azure" ? "AZURE_MYCELI_PROD_API_KEY" : "OPENAI_API_KEY";
-    const apiKey = env[keyName];
-    const endpoint =
-        provider === "azure"
-            ? AZURE_OPENAI_EMBEDDINGS_ENDPOINT
-            : "https://api.openai.com/v1/embeddings";
+const EmbeddingDataSchema = z.object({
+    data: z.array(
+        z.object({
+            embedding: z.array(z.number()).min(1),
+            index: z.number().int(),
+        }),
+    ),
+});
 
-    if (!apiKey) {
-        throw new Error(`${keyName} is not configured`);
+/**
+ * One `/v1/embeddings` call for first-party providers and community rows.
+ * Floats are always requested; the caller encodes base64 itself. `untrusted`
+ * (community rows) adds the ceiling on self-reported usage.
+ */
+export async function callOpenAICompatibleEmbed(opts: {
+    url: string;
+    headers: Record<string, string>;
+    model: string;
+    input: string[];
+    dimensions?: number;
+    untrusted?: boolean;
+}): Promise<{
+    data: { embedding: number[]; index: number }[];
+    usage: Usage;
+    upstreamRequestId?: string;
+}> {
+    const { url, input, dimensions } = opts;
+    const response = await postUpstream(
+        url,
+        {
+            headers: { ...opts.headers, "content-type": "application/json" },
+            body: JSON.stringify({
+                model: opts.model,
+                input,
+                // The shape the community registration probe verified; some
+                // endpoints default to base64.
+                ...(opts.untrusted ? { encoding_format: "float" } : {}),
+                ...(dimensions ? { dimensions } : {}),
+            }),
+        },
+        "Embedding endpoint",
+        opts.untrusted,
+    );
+    const body = await readUpstreamJson(response, url, "Embedding endpoint");
+
+    const parsed = EmbeddingDataSchema.safeParse(body);
+    const data = parsed.success
+        ? [...parsed.data.data].sort((a, b) => a.index - b.index)
+        : [];
+    if (
+        data.length !== input.length ||
+        data.some(
+            (item, index) =>
+                item.index !== index ||
+                (dimensions && item.embedding.length !== dimensions),
+        )
+    ) {
+        throw invalidResponse(url, "returned invalid embedding data");
     }
 
-    const body: OpenAIEmbeddingRequest = {
-        model: modelId,
-        input,
-        ...(dimensions ? { dimensions } : {}),
-    };
+    // Community endpoints must report matching prompt and total tokens;
+    // regular providers keep the prompt_tokens-only contract.
+    const promptTokens = opts.untrusted
+        ? getOpenAIEmbeddingUsage(body)?.prompt_tokens
+        : (body as { usage?: { prompt_tokens?: unknown } }).usage
+              ?.prompt_tokens;
+    if (typeof promptTokens !== "number" || !(promptTokens > 0)) {
+        throw invalidResponse(
+            url,
+            "did not return positive prompt token usage required for billing",
+        );
+    }
+    if (opts.untrusted) assertCommunityEmbeddingTokens(input, promptTokens);
 
-    const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-            "content-type": "application/json",
-            ...(provider === "azure"
-                ? { "api-key": apiKey }
-                : { authorization: `Bearer ${apiKey}` }),
-        },
-        body: JSON.stringify(body),
-    });
-
-    await ensureUpstreamOk(response, endpoint);
     return {
-        ...((await response.json()) as OpenAIEmbeddingResponse),
+        data,
+        usage: { promptTextTokens: promptTokens },
         upstreamRequestId: upstreamRequestId(response.headers),
     };
 }
 
-export function extractOpenAIUsage(response: OpenAIEmbeddingResponse): Usage {
-    const promptTextTokens = response.usage?.prompt_tokens;
-
-    if (typeof promptTextTokens !== "number") {
-        throw new Error("OpenAI embedding response is missing prompt_tokens");
-    }
-
-    return { promptTextTokens };
+function invalidResponse(url: string, problem: string): UpstreamError {
+    return new UpstreamError(502, {
+        message: `Embedding endpoint ${problem}`,
+        requestUrl: new URL(url),
+    });
 }

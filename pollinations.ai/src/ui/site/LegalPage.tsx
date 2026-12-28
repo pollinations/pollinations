@@ -54,13 +54,13 @@ export function LegalPage({ markdownPath, errorLabel }: LegalPageProps) {
     return (
         <article className="flex max-w-3xl flex-col gap-6 max-sm:pt-12">
             {failed ? (
-                <div className="flex flex-col items-start gap-3">
+                <div className="space-y-3">
                     <p className="text-theme-text-base">
-                        The {errorLabel} could not be loaded. Please try again.
+                        The {errorLabel} could not be loaded.
                     </p>
                     <Button
                         type="button"
-                        intent="surface"
+                        intent="neutral"
                         size="md"
                         onClick={() => setAttempt((count) => count + 1)}
                     >

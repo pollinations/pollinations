@@ -1,3 +1,4 @@
+import { SAFETY_HEADER_NAME } from "@shared/schemas/safety.ts";
 import { chatCompletionChoiceError } from "@shared/http/chat-completion-error.ts";
 import { CreateChatCompletionResponseSchema } from "@shared/schemas/openai.ts";
 import { type Context, Hono } from "hono";
@@ -183,6 +184,16 @@ export function createMessagesRoutes(dispatch: Dispatch) {
             const headers = new Headers(c.req.raw.headers);
             headers.delete("content-length");
             headers.set("Content-Type", "application/json");
+            // /v1/messages re-dispatches to /v1/chat/completions without the
+            // URL query, so carry a query-string `safe` in the header the
+            // chat route also accepts; body `safe` is forwarded by the
+            // translator instead.
+            if (request.safe === undefined) {
+                const querySafe = new URL(c.req.url).searchParams.get("safe");
+                if (querySafe) {
+                    headers.set(SAFETY_HEADER_NAME, querySafe);
+                }
+            }
             const response = await dispatch(
                 new Request(new URL("/v1/chat/completions", c.req.url), {
                     method: "POST",

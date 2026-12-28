@@ -27,6 +27,8 @@ export async function lookup({ ecosystem, name, version }) {
         golang: /^[A-Za-z0-9][-A-Za-z0-9_.]*(?:\/[-A-Za-z0-9_~][-A-Za-z0-9_.~]*)*$/,
         // groupId:artifactId, with no empty or traversal segment in the group path.
         maven: /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*)*:[A-Za-z0-9][A-Za-z0-9._-]*$/,
+        // repository/chart, or a bare chart name resolved through the search index.
+        helm: /^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/)?[a-z0-9][a-z0-9._-]{0,63}$/,
         packagist:
             /^[a-z0-9]+(?:[_.-][a-z0-9]+)*\/[a-z0-9]+(?:[_.-][a-z0-9]+)*$/,
         pubdev: /^[a-z_][a-z0-9_]{0,63}$/,
@@ -368,6 +370,102 @@ export async function lookup({ ecosystem, name, version }) {
             registryUrl: `https://central.sonatype.com/artifact/${encodeURIComponent(group)}/${encodeURIComponent(artifact)}/${encodeURIComponent(resolved)}`,
         };
     }
+    if (ecosystem === "helm") {
+        // Artifact Hub indexes every public Helm repository, so the repository is
+        // part of the name. A bare chart name is resolved through its search index
+        // when exactly one repository publishes that chart.
+        let repository;
+        let chart;
+        if (name.includes("/")) {
+            [repository, chart] = name.split("/");
+        } else {
+            const limit = 20;
+            const found = await fetchJson(
+                `https://artifacthub.io/api/v1/packages/search?ts_query_web=${encodeURIComponent(name)}&kind=0&limit=${limit}`,
+            );
+            const matches = (found.packages ?? []).filter(
+                (entry) => entry.name === name && entry.repository?.name,
+            );
+            if (matches.length === 1) {
+                chart = name;
+                repository = matches[0].repository.name;
+            } else if (!matches.length) {
+                throw new Error(
+                    `Artifact Hub has no Helm chart named ${name}.`,
+                );
+            } else {
+                const names = matches
+                    .slice(0, 3)
+                    .map((entry) => `${entry.repository.name}/${name}`)
+                    .join(", ");
+                const count =
+                    matches.length === limit ? `${limit}+` : matches.length;
+                throw new Error(
+                    `Artifact Hub lists ${count} Helm charts named ${name}; pass repository/chart, for example ${names}.`,
+                );
+            }
+        }
+        let data;
+        try {
+            data = await fetchJson(
+                `https://artifacthub.io/api/v1/packages/helm/${encodeURIComponent(repository)}/${encodeURIComponent(chart)}`,
+            );
+        } catch (error) {
+            if (/HTTP 404/.test(String(error?.message)))
+                throw new Error(
+                    `Artifact Hub has no Helm chart ${repository}/${chart}.`,
+                );
+            throw error;
+        }
+        const versions = (data.available_versions ?? []).filter(
+            (entry) => entry?.version,
+        );
+        // Charts are published out of order (backports, retracted builds), so the
+        // default is the newest stable semver version rather than the API's latest.
+        const newestStable = versions
+            .map((entry) => entry.version)
+            .filter((candidate) => valid(candidate) && !prerelease(candidate))
+            .sort(rcompare)[0];
+        const resolved = version ?? newestStable ?? data.version;
+        const release = versions.find((entry) => entry.version === resolved);
+        if (!release)
+            throw new Error(
+                `Artifact Hub lists ${versions.length} versions of ${repository}/${chart} and none is ${resolved}.`,
+            );
+        return {
+            ecosystem,
+            name: data.name ?? chart,
+            repository: data.repository?.name ?? repository,
+            repositoryUrl: data.repository?.url,
+            version: resolved,
+            appVersion: release.app_version ?? data.app_version,
+            description: data.description,
+            license: data.license ?? undefined,
+            homeUrl: data.home_url,
+            keywords: data.keywords,
+            kubeVersion: data.kube_version ?? undefined,
+            deprecated: data.deprecated === true ? true : undefined,
+            prerelease: release.prerelease === true ? true : undefined,
+            containsSecurityUpdates:
+                release.contains_security_updates === true ? true : undefined,
+            signed: data.signed === true ? true : undefined,
+            contentUrl: data.content_url,
+            maintainers: [
+                ...new Set((data.maintainers ?? []).map((owner) => owner.name)),
+            ]
+                .filter(Boolean)
+                .slice(0, 5),
+            versionCount: versions.length,
+            recentVersions: [...versions]
+                .sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0))
+                .slice(0, 10)
+                .map((entry) => entry.version),
+            publishedAt: release.ts
+                ? new Date(release.ts * 1000).toISOString()
+                : undefined,
+            registryUrl: `https://artifacthub.io/packages/helm/${encodeURIComponent(data.repository?.name ?? repository)}/${encodeURIComponent(data.name ?? chart)}`,
+        };
+    }
     // crates.io asks clients to prefer its unlimited sparse index to the 1 rps API.
     const lower = name.toLowerCase();
     const index = (crate) => {
@@ -419,7 +517,7 @@ export async function lookup({ ecosystem, name, version }) {
 export const packageTools = [
     [
         "package_lookup",
-        "Read live npm/PyPI/RubyGems/Packagist (PHP)/pub.dev (Dart)/Homebrew formula/Clojars (Clojure)/CRAN (R)/Hex.pm (Elixir/Erlang) metadata, Maven Central versions for Java/Kotlin/Java artifacts, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Maven Central release version, Go latest, Rust highest non-yanked stable version, PHP highest stable version, pub.dev latest, Homebrew current formula version (version parameter not supported for homebrew), Clojars latest release and recent versions (omit version), CRAN latest version, Hex latest stable version. Rust descriptive metadata (license/homepage) is at registryUrl. Maven artifacts are named groupId:artifactId. Does not install or execute packages.",
+        "Read live npm/PyPI/RubyGems/Packagist (PHP)/pub.dev (Dart)/Homebrew formula/Clojars (Clojure)/CRAN (R)/Hex.pm (Elixir/Erlang) metadata, Maven Central versions for Java/Kotlin/Java artifacts, Artifact Hub metadata for Helm charts, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Maven Central release version, Helm newest stable chart version, Go latest, Rust highest non-yanked stable version, PHP highest stable version, pub.dev latest, Homebrew current formula version (version parameter not supported for homebrew), Clojars latest release and recent versions (omit version), CRAN latest version, Hex latest stable version. Rust descriptive metadata (license/homepage) is at registryUrl. Maven artifacts are named groupId:artifactId. Helm charts are named repository/chart, or a bare chart name when only one repository publishes it. Does not install or execute packages.",
         {
             ecosystem: z
                 .enum([
@@ -428,6 +526,7 @@ export const packageTools = [
                     "crates",
                     "rubygems",
                     "maven",
+                    "helm",
                     "golang",
                     "packagist",
                     "pubdev",

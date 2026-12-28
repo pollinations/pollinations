@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import chalk from "chalk";
 import { Command } from "commander";
 import { gen, requireKey } from "../lib/api.js";
+import { BASE_URL } from "../lib/config.js";
 import {
     ExitSignal,
     getOutputMode,
@@ -294,6 +295,108 @@ const sync = new Command("sync")
         }
     });
 
+/** Extract the assistant text from a Responses JSON body. */
+export function responseText(body: unknown): string {
+    const output = (body as { output?: unknown })?.output;
+    if (!Array.isArray(output)) return "";
+    return output
+        .flatMap((item) => {
+            const content = (item as { content?: unknown })?.content;
+            return Array.isArray(content) ? content : [];
+        })
+        .map((part) =>
+            typeof (part as { text?: unknown })?.text === "string"
+                ? (part as { text: string }).text
+                : "",
+        )
+        .join("");
+}
+
+// Loaded lazily inside the actions: the runner needs Node >= 22.18, and
+// importing it eagerly would break every other polli command on Node 20.
+const run = new Command("run")
+    .description(
+        "Run a code agent locally against the real API with your key (Node >= 22.18)",
+    )
+    .argument("<file>", "Path to agent.ts (or agent.js)")
+    .argument("<prompt>", "Message to send to the agent")
+    .option(
+        "--model <id>",
+        "Model id for the synthetic request (default: local)",
+    )
+    .option("--stream", "Stream the agent's Responses SSE output")
+    .action(async (file, prompt, opts) => {
+        const key = requireKey();
+        const { runAgentFile } = await import("../lib/agent-runner.js");
+        try {
+            const response = await runAgentFile(file, prompt, BASE_URL, key, {
+                model: opts.model,
+                stream: opts.stream,
+            });
+            if (opts.stream && response.ok && response.body) {
+                // Stream SSE events through untouched; --json consumers get
+                // the raw event stream either way.
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                for (;;) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    process.stdout.write(
+                        decoder.decode(value, { stream: true }),
+                    );
+                }
+                return;
+            }
+            const body = await response.text();
+            if (!response.ok) {
+                printError(`Agent failed (${response.status}): ${body}`);
+                throw new ExitSignal(1);
+            }
+            if (getOutputMode() === "json") {
+                printResult(JSON.parse(body));
+                return;
+            }
+            process.stdout.write(`${responseText(JSON.parse(body))}\n`);
+        } catch (error) {
+            if (error instanceof ExitSignal) throw error;
+            printError(
+                `Failed to run agent: ${error instanceof Error ? error.message : "unknown"}`,
+            );
+            throw new ExitSignal(1);
+        }
+    });
+
+const types = new Command("types")
+    .description(
+        "Type-check an agent.ts against the published @pollinations/cli/agent types",
+    )
+    .argument("<file>", "Path to agent.ts")
+    .action(async (file) => {
+        const { checkAgentTypes } = await import("../lib/agent-types.js");
+        try {
+            const result = await checkAgentTypes(file);
+            if (getOutputMode() === "json") {
+                printResult(result);
+                if (!result.ok) throw new ExitSignal(1);
+                return;
+            }
+            if (result.ok) {
+                printSuccess(`Type-check passed: ${result.file}`);
+                return;
+            }
+            for (const diagnostic of result.diagnostics) {
+                printError(diagnostic);
+            }
+            throw new ExitSignal(1);
+        } catch (error) {
+            if (error instanceof ExitSignal) throw error;
+            printError(
+                `Failed to type-check agent: ${error instanceof Error ? error.message : "unknown"}`,
+            );
+            throw new ExitSignal(1);
+        }
+    });
+
 export const agentsCommand = new Command("agents")
     .description("Manage agents")
     .addCommand(list)
@@ -301,4 +404,6 @@ export const agentsCommand = new Command("agents")
     .addCommand(create)
     .addCommand(update)
     .addCommand(sync)
+    .addCommand(run)
+    .addCommand(types)
     .addCommand(remove);

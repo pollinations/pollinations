@@ -147,6 +147,8 @@ polli agents get <id>
 polli agents create --config agent.json --name my-agent --title "My Agent"
 polli agents create --config code-agent.json
 polli agents update <id> --config agent.json
+polli agents types ./agent.ts        # type-check a code agent against @pollinations/cli/agent
+polli agents run ./agent.ts "prompt"  # run a code agent locally (Node >= 22.18, your key, production limits)
 polli agents delete <id>
 ```
 

@@ -317,6 +317,65 @@ workerTest.runIf(Boolean(env.ELEVENLABS_API_KEY))(
 );
 
 workerTest.for([
+    null,
+    "voice-changer",
+    "speech-to-speech",
+    "eleven-voice-changer",
+])("runs v1 speech when model is %s and mode is absent", async (model) => {
+    const tinybird = createMockTinybird();
+    const sent: FormData[] = [];
+    const mocks = createFetchMock({
+        tinybird,
+        elevenlabs: {
+            state: {},
+            reset() {},
+            handlerMap: {
+                "api.elevenlabs.io": async (request) => {
+                    sent.push(await request.formData());
+                    return new Response(new Uint8Array([1, 2, 3]), {
+                        headers: { "character-cost": "12" },
+                    });
+                },
+            },
+        },
+    });
+    await mocks.enable("elevenlabs", "tinybird");
+    const { key } = await createTestApiKey({
+        user: { packBalance: 1 },
+        allowedModels: [V1],
+    });
+    const form = new FormData();
+    if (model) form.set("model", model);
+    form.set("file", createOneSecondWav());
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request("https://gen.pollinations.ai/v1/audio/voice-changer", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${key}` },
+            body: form,
+        }),
+        withInlineGenerationCoordinator({
+            ...env,
+            ELEVENLABS_API_KEY: "test",
+        }),
+        ctx,
+    );
+    expect(response.status).toBe(200);
+    await response.arrayBuffer();
+    await waitOnExecutionContext(ctx);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].get("model_id")).toBe("eleven_multilingual_sts_v2");
+    expect(sent[0].has("voice_changer_mode")).toBe(false);
+    expect(tinybird.state.events).toEqual([
+        expect.objectContaining({
+            modelUsed: V1,
+            isBilledUsage: true,
+            totalPrice: 0.002,
+        }),
+    ]);
+});
+
+workerTest.for([
     ["voice-changer", V1, "eleven_multilingual_sts_v2", null],
     [V2, V2, "eleven_voice_changer_v2", "singing"],
 ] as const)(

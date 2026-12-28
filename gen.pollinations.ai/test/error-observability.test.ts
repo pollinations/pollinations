@@ -243,6 +243,30 @@ describe("error observability", () => {
     );
 
     it.each([
+        ["moderation_blocked", "Request rejected"],
+        [null, "Your request was rejected by the safety system."],
+    ])(
+        "returns a GPT Image 400 refusal (code %s) as a content-policy 422",
+        async (code, message) => {
+            const error = await ensureUpstreamOk(
+                Response.json({ error: { code, message } }, { status: 400 }),
+                "https://provider.test",
+            ).catch((error) => error);
+            let caught: unknown;
+            try {
+                throwImageError(error);
+            } catch (thrown) {
+                caught = thrown;
+            }
+            expect(caught).toMatchObject({
+                status: 422,
+                errorCode: "content_policy_violation",
+                upstreamStatus: 400,
+            });
+        },
+    );
+
+    it.each([
         ["refusal", "Provider returned error", 422],
         ["permission_denied", "Request blocked by the content filter", 502],
     ])(

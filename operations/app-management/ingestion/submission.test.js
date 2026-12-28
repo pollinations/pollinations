@@ -44,6 +44,13 @@ function screenshotStub(dir) {
         stub,
         `const sharp = require(${JSON.stringify(require.resolve("sharp"))});
 globalThis.fetch = async () => new Response(await sharp({ create: { width: 1920, height: 1080, channels: 3, background: "#fff" } }).png().toBuffer());
+// Run the fake gh script with node: a PATH shim does not work on Windows.
+const childProcess = require("node:child_process");
+const execFileSync = childProcess.execFileSync;
+childProcess.execFileSync = (file, args, options) =>
+    file === "gh"
+        ? execFileSync(process.execPath, [${JSON.stringify(path.join(dir, "gh"))}, ...args], options)
+        : execFileSync(file, args, options);
 `,
     );
     return ["--require", stub];
@@ -336,7 +343,6 @@ if (args[0] === "issue" && args[1] === "list") {
             encoding: "utf8",
             env: {
                 ...process.env,
-                PATH: `${fakeBin}:${process.env.PATH}`,
                 ISSUE_NUMBER: "1",
                 ISSUE_AUTHOR: "example",
                 ISSUE_BODY: BODY,
@@ -405,7 +411,6 @@ if (args[0] === "issue" && args[1] === "view") {
                 encoding: "utf8",
                 env: {
                     ...process.env,
-                    PATH: `${fakeBin}:${process.env.PATH}`,
                     QUEST_STATE: questState,
                     QUEST_LABEL: questLabel,
                     ISSUE_NUMBER: "1",

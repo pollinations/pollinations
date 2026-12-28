@@ -725,10 +725,14 @@ function parseDialogueInput(input: string): { text: string; voice: string }[] {
 }
 
 const ELEVENLABS_AUDIO_CREDITS_PER_SECOND = 12;
+// $0.002 per second at the $0.16611 per 1K credits ElevenLabs reports for our
+// plan. Matches its reported cost for recorded clips from 2 to 305 seconds.
+const ELEVENLABS_VOICE_CHANGER_V2_CREDITS_PER_SECOND = 12.04;
 
 export function getElevenLabsMeteredInputSeconds(
     response: Response,
     log: Logger,
+    creditsPerSecond = ELEVENLABS_AUDIO_CREDITS_PER_SECOND,
 ): number {
     // The provider's `character-cost` header is its metering source for these
     // audio-input APIs. Direct 1s and 61s probes returned 12 and 734 units for
@@ -749,7 +753,7 @@ export function getElevenLabsMeteredInputSeconds(
                 "ElevenLabs response did not include valid input-duration metering.",
         });
     }
-    return characterCost / ELEVENLABS_AUDIO_CREDITS_PER_SECOND;
+    return characterCost / creditsPerSecond;
 }
 
 const ELEVENLABS_VOICE_CHANGER_MODEL_IDS = {
@@ -829,7 +833,13 @@ export async function changeVoiceWithElevenLabs(opts: {
         }),
         endpoint,
     );
-    const inputSeconds = getElevenLabsMeteredInputSeconds(response, log);
+    const inputSeconds = getElevenLabsMeteredInputSeconds(
+        response,
+        log,
+        modelName === "elevenlabs/eleven-voice-changer-v2"
+            ? ELEVENLABS_VOICE_CHANGER_V2_CREDITS_PER_SECOND
+            : undefined,
+    );
     const usageHeaders = {
         ...buildUsageHeaders(modelName, createAudioSecondsUsage(inputSeconds)),
         "x-voice-changer-voice": voice,

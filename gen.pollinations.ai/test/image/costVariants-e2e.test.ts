@@ -51,7 +51,7 @@ function createBillingVariantMocks() {
     } = { calls: [], omitLipsyncUsage: false };
     const mediaState: {
         truncateVideo: boolean;
-        video?: () => Response;
+        video?: (signal: AbortSignal) => Response;
         videoDownloads: number;
     } = { truncateVideo: false, videoDownloads: 0 };
     const openRouterState: {
@@ -301,7 +301,8 @@ function createBillingVariantMocks() {
                     }
                     if (pathname.endsWith(".mp4")) {
                         mediaState.videoDownloads++;
-                        if (mediaState.video) return mediaState.video();
+                        if (mediaState.video)
+                            return mediaState.video(request.signal);
                         return new Response(VIDEO_BYTES, {
                             headers: {
                                 "content-type": "video/mp4",
@@ -719,15 +720,33 @@ const brokenVideo = () =>
         { headers: { "content-type": "video/mp4" } },
     );
 
+const stalledVideo = (signal: AbortSignal) =>
+    new Response(
+        new ReadableStream<Uint8Array>({
+            start: (controller) => {
+                controller.enqueue(VIDEO_BYTES.subarray(0, 4));
+                signal.addEventListener("abort", () =>
+                    controller.error(signal.reason),
+                );
+            },
+        }),
+        { headers: { "content-type": "video/mp4" } },
+    );
+
 test.for([
     ["cannot be opened", () => new Response("gone", { status: 503 }), 2],
     ["always breaks after its first chunk", brokenVideo, 3],
+    ["always stalls after its first chunk", stalledVideo, 3],
 ] as const)(
     "Eleven Lipsync charges one job when its download %s and the model is listed twice",
     { timeout: 15_000 },
     async ([, video, downloads], { mocks }) => {
         await mocks.enable("tinybird", "elevenlabs", "media");
         mocks.media.state.video = video;
+        const timeout = AbortSignal.timeout.bind(AbortSignal);
+        vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) =>
+            timeout(ms === 4 * 60_000 ? 200 : ms),
+        );
         const { key, userId } = await createTestApiKey({
             user: { packBalance: 100 },
         });

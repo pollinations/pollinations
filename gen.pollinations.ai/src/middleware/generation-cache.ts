@@ -426,12 +426,11 @@ export function createGenerationExecutionCache(
         const cacheKey = execution.cacheKey;
 
         try {
-            const cached = await lookup(
-                c,
-                adapter,
-                cacheKey,
-                "execution_lookup",
-            );
+            // A resumed provider job still has to be settled and billed, even
+            // if the interrupted run already stored its file.
+            const cached =
+                !execution.providerJob &&
+                (await lookup(c, adapter, cacheKey, "execution_lookup"));
             if (cached) return cached;
         } catch (error) {
             throw new HTTPException(503, {

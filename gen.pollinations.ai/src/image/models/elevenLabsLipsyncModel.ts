@@ -20,6 +20,8 @@ const MAX_WAIT_MS = 60 * 60_000;
 // a submitted job outlives the coordinator's 14-minute step, so stop well before.
 const MAX_SLOT_WAIT_MS = 8 * 60_000;
 const SLOT_RETRY_MS = 15_000;
+// Three stalled downloads must fit in one coordinator step.
+const DOWNLOAD_TIMEOUT_MS = 4 * 60_000;
 const MAX_PIXELS = 1920 * 1080;
 
 // Problems with the caller's files. Any other code is a provider failure.
@@ -72,6 +74,7 @@ export async function callElevenLabsLipsyncAPI(
     const download = async () =>
         videoBody(
             await fetchUpstream(url, {
+                signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
                 errorLabel: "Failed to download the ElevenLabs lip sync video",
             }),
         );

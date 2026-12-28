@@ -18,6 +18,7 @@ import { getModel3dEnv } from "../env.ts";
 const API_BASE = "https://api.inferenceport.ai/v1";
 const POLL_INTERVAL_MS = 5_000;
 const JOB_TIMEOUT_MS = 5 * 60 * 1_000;
+const DOWNLOAD_ATTEMPTS = 3;
 
 export class InferenceportError extends Error {
     constructor(
@@ -33,6 +34,8 @@ export class InferenceportError extends Error {
 // Output payload nested under data[0] (confirmed via live API test).
 interface InferenceportJobData {
     model_glb_b64_bytes?: string;
+    /** Set in place of the base64 GLB when the job is polled without it. */
+    model_url?: string;
     model_ply_b64_bytes?: string;
     orbit_video_b64_bytes?: string;
 }
@@ -55,10 +58,14 @@ interface RunOptions {
     resolution?: "low" | "medium" | "high" | "ultra";
     /** How long to wait for the job; defaults to five minutes. */
     timeoutMs?: number;
+    /** Fetch a GLB as a binary file: large ones do not fit in memory as base64. */
+    binaryModel?: boolean;
 }
 
 export interface InferenceportResult {
     glbBase64?: string;
+    /** Downloads the GLB when the job did not return it as base64. */
+    downloadGlb?: () => Promise<ArrayBuffer>;
     plyBase64?: string;
     orbitVideoBase64?: string;
     cost?: number;
@@ -107,11 +114,12 @@ export async function runInferenceport(
         throw new InferenceportError("InferencePort returned no job ID", 502);
     }
 
+    const jobPath = `/3d/jobs/${submission.job_id}`;
     while (true) {
         const job = await inferenceportFetch<InferenceportJobResponse>(
             token,
             "GET",
-            `/3d/jobs/${submission.job_id}`,
+            opts.binaryModel ? `${jobPath}?include_model=false` : jobPath,
             deadline,
         );
 
@@ -128,6 +136,9 @@ export async function runInferenceport(
             const output = job.data?.[0];
             return {
                 glbBase64: output?.model_glb_b64_bytes,
+                downloadGlb: output?.model_url
+                    ? () => downloadModel(token, `${jobPath}/model`, deadline)
+                    : undefined,
                 plyBase64: output?.model_ply_b64_bytes,
                 orbitVideoBase64: output?.orbit_video_b64_bytes,
                 cost,
@@ -153,6 +164,38 @@ export async function runInferenceport(
 interface Deadline {
     at: number;
     message: string;
+}
+
+// The model is already generated and charged, so a dropped download is retried.
+async function downloadModel(
+    token: string,
+    path: string,
+    deadline: Deadline,
+): Promise<ArrayBuffer> {
+    for (let attempt = 1; ; attempt++) {
+        const signal = AbortSignal.timeout(remainingTime(deadline));
+        try {
+            const response = await fetch(`${API_BASE}${path}`, {
+                headers: { Authorization: `Bearer ${token}` },
+                signal,
+            });
+            if (response.ok) return await response.arrayBuffer();
+            await response.body?.cancel();
+            if (response.status < 500 && response.status !== 429) {
+                attempt = DOWNLOAD_ATTEMPTS;
+            }
+            throw new InferenceportError(
+                `InferencePort model download failed (HTTP ${response.status})`,
+                502,
+            );
+        } catch (error) {
+            if (signal.aborted || Date.now() >= deadline.at) {
+                throw new InferenceportError(deadline.message, 504);
+            }
+            if (attempt >= DOWNLOAD_ATTEMPTS) throw error;
+            await sleep(Math.min(POLL_INTERVAL_MS, remainingTime(deadline)));
+        }
+    }
 }
 
 async function inferenceportFetch<T>(

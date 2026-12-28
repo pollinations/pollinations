@@ -140,7 +140,7 @@ describe("IP3D v1.0 Pro", () => {
                 resolution,
             });
             expect(fetchSpy.mock.calls[1]?.[0]).toBe(
-                "https://api.inferenceport.ai/v1/3d/jobs/job-id",
+                "https://api.inferenceport.ai/v1/3d/jobs/job-id?include_model=false",
             );
             const billed = calculateUsageBilling({
                 model,
@@ -154,6 +154,36 @@ describe("IP3D v1.0 Pro", () => {
             expect(billed.price.totalPrice).toBeCloseTo(receipt, 10);
         },
     );
+
+    it("downloads the GLB as a binary file and retries a failed download", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(Response.json({ job_id: "job-id" }))
+            .mockResolvedValueOnce(
+                Response.json({
+                    status: "completed",
+                    data: [{ model_url: "/v1/3d/jobs/job-id/model" }],
+                }),
+            )
+            .mockResolvedValueOnce(new Response(null, { status: 503 }))
+            .mockResolvedValueOnce(new Response(new Uint8Array(glb)));
+        const pending = createAndReturnModel3d(
+            "a chair",
+            Model3dParamsSchema.parse({ model }),
+        );
+        // waitFor moves the fake clock along, past the pause before the retry.
+        await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(4), {
+            timeout: 4_000,
+            interval: 1_000,
+        });
+        const result = await pending;
+        vi.useRealTimers();
+        expect(result.buffer).toEqual(glb);
+        expect(fetchSpy.mock.calls[3]?.[0]).toBe(
+            "https://api.inferenceport.ai/v1/3d/jobs/job-id/model",
+        );
+    });
 
     it("uses the listed tier for a text-only result without a receipt", async () => {
         const fetchSpy = vi

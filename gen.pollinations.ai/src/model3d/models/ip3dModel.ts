@@ -1,4 +1,4 @@
-import type { Buffer } from "node:buffer";
+import { Buffer } from "node:buffer";
 import { UpstreamError } from "@shared/error.ts";
 import { base64ToBuffer } from "../../image/utils/imageDownload.ts";
 import type { Model3dGenerationResult } from "../createAndReturnModel3d.ts";
@@ -37,6 +37,7 @@ export async function callIp3d(
             imageUrls: params.image,
             resolution: params.resolution,
             timeoutMs: IP3D_TIMEOUT_MS,
+            binaryModel: true,
         });
         const providerBilling =
             result.cost !== undefined
@@ -44,7 +45,9 @@ export async function callIp3d(
                 : undefined;
         let buffer: Buffer;
         try {
-            buffer = base64ToBuffer(result.glbBase64 ?? "");
+            buffer = result.downloadGlb
+                ? Buffer.from(await result.downloadGlb())
+                : base64ToBuffer(result.glbBase64 ?? "");
             assertGlb(buffer);
         } catch (error) {
             throw chargedError(error, providerBilling);

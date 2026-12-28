@@ -71,7 +71,8 @@ export async function transformImage(
         const response = (
             await pipeline.output({
                 format,
-                quality,
+                // An explicit quality lets PNG output drop to a 256-color palette.
+                ...(format !== "image/png" && { quality }),
             })
         ).response();
         stage = "body read";
@@ -102,9 +103,10 @@ export async function convertToJpeg(
 export async function resizeForGptImage(
     inputBuffer: Buffer,
     maxDimension = 1536,
+    format: TransformOptions["format"] = "image/jpeg",
 ): Promise<Buffer> {
     return transformImage(inputBuffer, {
-        format: "image/jpeg",
+        format,
         quality: 90,
         maxWidth: maxDimension,
         maxHeight: maxDimension,

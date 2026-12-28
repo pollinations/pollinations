@@ -19,12 +19,12 @@ const TOLERANCE_SECONDS = 1;
 /**
  * Seconds from the first to the last frame or sound of any track, read from
  * every packet: the length a header states can be wrong. Throws when the file
- * is not one complete video, or when its tables, edits, or AAC or Opus sound
- * imply a longer one.
+ * is not one complete video, or when its samples, edits, or AAC or Opus sound
+ * imply another length.
  *
- * Not detected: speeded-up frames without such sound, which every player shows
- * in the shorter time, and speeded-up sound in other codecs. HE-AAC can hold
- * twice the sound counted here.
+ * Not detected, as it takes decoding: several AAC frames packed into one
+ * sample, HE-AAC (which can hold twice the sound counted here), speeded-up
+ * sound in other codecs, and speeded-up frames without AAC or Opus sound.
  */
 export async function videoSeconds(read: Read, size: number): Promise<number> {
     let chunk: Uint8Array = new Uint8Array();
@@ -58,10 +58,11 @@ export async function videoSeconds(read: Read, size: number): Promise<number> {
         let first = Number.POSITIVE_INFINITY;
         let last = 0;
         let packets = 0;
-        let longest = stated.seconds;
+        let longest = stated.longest;
         for (const track of await input.getTracks()) {
             const isOpus = track.codec === "opus";
             const isAac = track.isAudioTrack() && track.codec === "aac";
+            const from = packets;
             let shown = 0;
             let decoded = 0;
             for await (const packet of new EncodedPacketSink(track).packets(
@@ -78,13 +79,29 @@ export async function videoSeconds(read: Read, size: number): Promise<number> {
                 if (isAac) decoded += 1024 / track.sampleRate;
             }
             longest = Math.max(longest, shown, decoded);
+            const table = stated.tracks.get(track.id);
+            stated.tracks.delete(track.id);
+            // PCM packets hold many samples each: compare their time instead.
+            if (table && track.codec?.startsWith("pcm-"))
+                longest = Math.max(longest, table.units / table.scale);
+            else if (table && packets - from < table.timed)
+                throw new Error("Unreadable samples");
         }
+        // Tracks that are neither video nor sound, such as timecodes.
+        for (const { units, scale } of stated.tracks.values())
+            longest = Math.max(longest, units / scale);
         const seconds = last - Math.max(0, first);
         if (!(seconds > 0 && Number.isFinite(seconds)))
             throw new Error("No length");
         if (packets < stated.packets) throw new Error("Unreadable packets");
-        if (longest > seconds + TOLERANCE_SECONDS)
-            throw new Error(`Lengths of ${seconds} and ${longest} seconds`);
+        // Written so that a length that is not a number is refused too.
+        const agrees =
+            longest <= seconds + TOLERANCE_SECONDS &&
+            stated.played >= seconds - TOLERANCE_SECONDS;
+        if (!agrees)
+            throw new Error(
+                `Lengths of ${seconds}, ${longest} and ${stated.played} seconds`,
+            );
         return seconds;
     } finally {
         input.dispose();
@@ -108,9 +125,16 @@ function opusSeconds([toc = 0, count = 0]: Uint8Array): number {
 
 const MP4_PARENTS = ["trak", "mdia", "minf", "stbl", "edts", "mvex", "traf"];
 
-type Track = { scale: number; units: number; timed: number; sized: number };
+type Track = {
+    scale: number;
+    units: number;
+    timed: number;
+    sized: number;
+    /** Where the edit list ends, in the movie's time scale. */
+    played: number;
+};
 
-/** Longest track or edit list in the tables, and the packets in fragments. */
+/** The samples of each track, and the longest and last edits. */
 async function readMp4(bytes: Read, size: number) {
     const tracks = new Map<number, Track>();
     const defaults = new Map<number, number>();
@@ -118,7 +142,6 @@ async function readMp4(bytes: Read, size: number) {
     let defaultUnits = 0;
     let movieScale = Number.POSITIVE_INFINITY;
     let edits = 0;
-    let packets = 0;
     const visit = (type: string, data: DataView) => {
         const wide = data.byteLength > 0 && data.getUint8(0) === 1;
         const flags = data.byteLength > 3 ? data.getUint32(0) & 0xffffff : 0;
@@ -130,7 +153,13 @@ async function readMp4(bytes: Read, size: number) {
         if (type === "tkhd") {
             const id = data.getUint32(wide ? 20 : 12);
             if (track || tracks.has(id)) throw new Error("Repeated track");
-            track = { scale: Infinity, units: 0, timed: 0, sized: 0 };
+            track = {
+                scale: Infinity,
+                units: 0,
+                timed: 0,
+                sized: 0,
+                played: 0,
+            };
             tracks.set(id, track);
         }
         if (type === "tfhd") {
@@ -145,11 +174,12 @@ async function readMp4(bytes: Read, size: number) {
             let units = 0;
             for (let i = 0; i < count; i++) {
                 const entry = 8 + i * (wide ? 20 : 12);
+                const length = wide
+                    ? Number(data.getBigUint64(entry))
+                    : data.getUint32(entry);
                 const isGap = data.getInt32(entry + (wide ? 8 : 4)) === -1;
-                if (!isGap)
-                    units += wide
-                        ? Number(data.getBigUint64(entry))
-                        : data.getUint32(entry);
+                if (!isGap) units += length;
+                if (track) track.played += length;
             }
             edits = Math.max(edits, units);
         }
@@ -166,7 +196,8 @@ async function readMp4(bytes: Read, size: number) {
                 track.units += samples * data.getUint32(12 + i * 8);
             }
         if (type === "trun") {
-            packets += count;
+            track.timed += count;
+            track.sized += count;
             if (!(flags & 0x100)) {
                 track.units += count * defaultUnits;
                 return;
@@ -193,12 +224,13 @@ async function readMp4(bytes: Read, size: number) {
         }
         at += box.end;
     }
-    let seconds = edits / movieScale;
-    for (const { scale, units, timed, sized } of tracks.values()) {
-        if (timed !== sized) throw new Error("Untimed samples");
-        seconds = Math.max(seconds, units / scale);
+    let played = 0;
+    for (const track of tracks.values()) {
+        if (track.timed !== track.sized) throw new Error("Untimed samples");
+        // Without edits, or with one of no length, all of the track plays.
+        played = Math.max(played, (track.played || Infinity) / movieScale);
     }
-    return { seconds, packets };
+    return { longest: edits / movieScale, played, packets: 0, tracks };
 }
 
 function walkBoxes(
@@ -277,5 +309,10 @@ async function readWebm(bytes: Read, size: number) {
         if (isUnknown || length > size - at) throw new Error("Broken element");
         at += length;
     }
-    return { seconds: 0, packets };
+    return {
+        longest: 0,
+        played: Infinity,
+        packets,
+        tracks: new Map<number, Track>(),
+    };
 }

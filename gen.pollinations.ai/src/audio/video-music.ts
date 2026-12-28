@@ -12,10 +12,11 @@ const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 const MAX_PROMPT_CHARACTERS = 4100;
 // Both music models stop here; ElevenLabs itself accepts 600 seconds.
 const MAX_VIDEO_SECONDS = AUDIO_SERVICES["elevenlabs/music-v2.5"].maxDuration;
-// The requested output is 192 kbps CBR and as long as the video. The margin
-// covers its header, encoder padding and rounding.
+// The requested output is 192 kbps CBR and as long as the video: songs for
+// videos of 4 to 299 seconds were within 0.03 seconds. The margin also covers
+// encoder padding and a last frame that the two sides time differently.
 const MP3_BYTES_PER_SECOND = 24_000;
-const MP3_MARGIN_SECONDS = 2;
+const SONG_MARGIN_SECONDS = 1;
 
 /** Options that ElevenLabs' video endpoint cannot apply. */
 export function requireVideoMusicOptions(
@@ -153,10 +154,14 @@ export async function generateVideoMusic(opts: {
 async function readSong(response: Response, videoSeconds: number) {
     const audio = await readResponseBytes(
         response,
-        Math.ceil((videoSeconds + MP3_MARGIN_SECONDS) * MP3_BYTES_PER_SECOND),
+        Math.ceil((videoSeconds + SONG_MARGIN_SECONDS) * MP3_BYTES_PER_SECOND),
         (total) => new Error(`${total} bytes is longer than the video`),
     );
     // Throws unless the bytes are audio with a length.
-    await stemInputSeconds(new File([audio], "song.mp3"));
+    const seconds = await stemInputSeconds(new File([audio], "song.mp3"));
+    if (Math.abs(seconds - videoSeconds) > SONG_MARGIN_SECONDS)
+        throw new Error(
+            `${seconds} seconds for a ${videoSeconds}-second video`,
+        );
     return audio;
 }

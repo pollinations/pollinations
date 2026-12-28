@@ -494,6 +494,7 @@ fixtureTest.for<[string, () => BodyInit | null]>([
     ["an empty body", () => null],
     ["JSON", () => '{"status":"ok"}'],
     ["a song longer than the video", () => mp3(13)],
+    ["a valid song shorter than the video", () => mp3(8)],
 ])("does not charge for %s in a 200", async ([, song]) => {
     const run = await videoMusicSetup(1, [song]);
     expect((await run.post()).status).toBe(502);

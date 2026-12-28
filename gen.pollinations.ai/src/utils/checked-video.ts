@@ -106,7 +106,7 @@ async function measure(
         }, size);
     } catch (cause) {
         throw refuse(
-            `Could not read the length of ${name}. Use a complete MP4, MOV, or WebM video.`,
+            `Could not read the length of ${name} with certainty. Export it again as an MP4, MOV, or WebM video.`,
             cause,
         );
     }

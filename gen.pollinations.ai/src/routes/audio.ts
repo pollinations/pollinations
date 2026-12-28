@@ -74,6 +74,7 @@ import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
 import { audioUploadCost, stemInputSeconds } from "../audio/stem-separation.ts";
 import {
     generateVideoMusic,
+    prepareMusicVideo,
     requireVideoMusicOptions,
 } from "../audio/video-music.ts";
 import { toSimplified } from "../audio/zh-simplified.ts";
@@ -83,6 +84,7 @@ import {
     withModelFallbackResponse,
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
+import type { CheckedVideo } from "../utils/checked-video.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { audioAttemptCost } from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
@@ -3821,6 +3823,7 @@ async function dispatchAudioGeneration(
         compositionPlan?: unknown;
         referenceAudio?: File;
         referenceVideo?: string;
+        musicVideo?: CheckedVideo;
         strength?: number;
         instructions?: string;
         speed?: number;
@@ -3850,6 +3853,7 @@ async function dispatchAudioGeneration(
         compositionPlan,
         referenceAudio,
         referenceVideo,
+        musicVideo,
         strength,
         instructions,
         speed,
@@ -3877,7 +3881,7 @@ async function dispatchAudioGeneration(
         );
     }
 
-    if (model in ELEVENLABS_MUSIC_MODEL_IDS && referenceVideo) {
+    if (model in ELEVENLABS_MUSIC_MODEL_IDS && musicVideo) {
         const modelName = model as ElevenLabsMusicModelName;
         return withSafetyHeaders(
             c,
@@ -3885,7 +3889,8 @@ async function dispatchAudioGeneration(
                 modelName,
                 modelId: ELEVENLABS_MUSIC_MODEL_IDS[modelName],
                 prompt: text,
-                videoUrl: referenceVideo,
+                video: musicVideo,
+                media: c.env.MEDIA,
                 apiKey,
             }),
         );
@@ -4225,6 +4230,7 @@ async function generateAudioFromSpeechRequest(
         | Promise<{ text: string; voice: string }[]>
         | undefined;
     let referenceAudio: Promise<File> | undefined;
+    let musicVideo: CheckedVideo | undefined;
 
     const requestedDuration = request.duration ?? request.seconds;
     const requestedModel = c.var.model;
@@ -4325,6 +4331,14 @@ async function generateAudioFromSpeechRequest(
 
         safeInput ??= applySafetyToInput(c, input, safe);
         const text = await safeInput;
+        if (reference_video && model in ELEVENLABS_MUSIC_MODEL_IDS) {
+            // Measured before the hold below sets its exact cost aside.
+            musicVideo ??= await prepareMusicVideo(
+                c.env.MEDIA,
+                text,
+                reference_video,
+            );
+        }
         return async () => {
             if (reference_audio) {
                 referenceAudio ??= fetchReferenceAudio(reference_audio);
@@ -4344,6 +4358,7 @@ async function generateAudioFromSpeechRequest(
                 compositionPlan: composition_plan,
                 referenceAudio: await referenceAudio,
                 referenceVideo: reference_video,
+                musicVideo,
                 strength,
                 instructions,
                 speed,
@@ -4360,8 +4375,13 @@ async function generateAudioFromSpeechRequest(
             });
         };
     };
-    c.set("attemptCost", ({ definition }) =>
-        audioAttemptCost(definition, request),
+    c.set("attemptCost", ({ id, definition }) =>
+        audioAttemptCost(
+            definition,
+            musicVideo && id in ELEVENLABS_MUSIC_MODEL_IDS
+                ? { input, duration: musicVideo.seconds }
+                : request,
+        ),
     );
     // Speech learns which text to scan from the candidate (dialogue has
     // separate turns). Settle any scan fee before reserving generation funds:
@@ -5069,6 +5089,12 @@ export const audioRoutes = new Hono<Env>()
                                     format: "uri",
                                     description:
                                         "Public HTTP(S) audio URL for voice cloning on zyphra/zonos3-mini, qwen/qwen-audio-3.1-tts-flash, or qwen/qwen-audio-3.1-tts-plus, music conditioning, or audio-to-audio generation.",
+                                },
+                                reference_video: {
+                                    type: "string",
+                                    format: "uri",
+                                    description:
+                                        "Public HTTP(S) URL of the video to create sound effects for (sonilo/sonilo-1.1-sfx) or music for (elevenlabs/music-v2, elevenlabs/music-v2.5).",
                                 },
                                 strength: {
                                     type: "number",

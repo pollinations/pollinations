@@ -123,6 +123,7 @@ function createBillingVariantMocks() {
             handlerMap: {
                 "api.elevenlabs.io": async (request: Request) => {
                     if (request.method === "POST") {
+                        await request.arrayBuffer();
                         elevenlabsState.submissions++;
                         return Response.json({ lipsync_id: "lipsync-test" });
                     }

@@ -33,7 +33,12 @@ function clip(width = 16, height = 16) {
 
 type Reply = Record<string, unknown> | Response;
 
-function mockProvider(polls: Reply[], source = clip()) {
+function mockProvider(
+    polls: Reply[],
+    source = clip(),
+    output = () => new Response(new Uint8Array([1, 2, 3])),
+    busy = 0,
+) {
     const submitted: FormData[] = [];
     const polled: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -44,14 +49,15 @@ function mockProvider(polls: Reply[], source = clip()) {
             });
         }
         if (url === OUTPUT) {
-            return new Response(new Uint8Array([1, 2, 3]), {
-                headers: { "content-length": "3" },
-            });
+            return output();
         }
         expect(new Headers(init?.headers).get("xi-api-key")).toBe("el-test");
         if (init?.method === "POST") {
             expect(url).toBe(JOBS);
-            submitted.push(init.body as FormData);
+            // Reads the whole upload first, as the provider does.
+            const form = await new Response(init.body, init).formData();
+            if (busy-- > 0) return new Response("busy", { status: 429 });
+            submitted.push(form);
             return Response.json({ lipsync_id: "job-1" }, { status: 202 });
         }
         polled.push(url);
@@ -103,18 +109,34 @@ describe("Eleven Lipsync", () => {
         const result = await settle(callElevenLabsLipsyncAPI(params()));
         expect(result).toMatchObject({
             mimeType: "video/mp4",
-            length: 3,
             durationSeconds: 5.041667,
             trackingData: { usage: { completionVideoSeconds: 5.041667 } },
         });
-        expect(submitted.map((form) => Object.fromEntries(form))).toEqual([
-            {
-                model_id: "eleven_lipsync_v1",
-                video_url: VIDEO,
-                audio_url: AUDIO,
-            },
-        ]);
+        expect(submitted).toHaveLength(1);
+        const { video_file, ...fields } = Object.fromEntries(submitted[0]);
+        expect(fields).toEqual({
+            model_id: "eleven_lipsync_v1",
+            audio_url: AUDIO,
+        });
+        // The checked bytes, not a URL that could serve another video.
+        expect(await (video_file as File).bytes()).toEqual(clip());
         expect(polled).toEqual(Array(3).fill(`${JOBS}/job-1`));
+    });
+
+    it("waits for a free slot when ElevenLabs is running its two jobs", async () => {
+        const { submitted } = mockProvider([completed], clip(), undefined, 2);
+        const result = await settle(callElevenLabsLipsyncAPI(params()));
+        expect(result).toMatchObject({ durationSeconds: 5.041667 });
+        expect(submitted).toHaveLength(1);
+    });
+
+    it("gives up before the coordinator's step ends when no slot frees", async () => {
+        const started = Date.now();
+        const { submitted } = mockProvider([], clip(), undefined, Infinity);
+        const error = await settle(callElevenLabsLipsyncAPI(params()));
+        expect(error).toMatchObject({ status: 503, billedUsage: undefined });
+        expect(Date.now() - started).toBeLessThan(9 * 60_000);
+        expect(submitted).toHaveLength(0);
     });
 
     it("keeps the video's own soundtrack when no audio is sent", async () => {
@@ -159,13 +181,36 @@ describe("Eleven Lipsync", () => {
         expect(error).toMatchObject({ status: 502, billedUsage: undefined });
     });
 
+    it("charges a generated video whose download fails", async () => {
+        mockProvider(
+            [completed],
+            clip(),
+            () => new Response("gone", { status: 404 }),
+        );
+        const error = await settle(callElevenLabsLipsyncAPI(params()));
+        expect(error).toMatchObject({
+            status: 502,
+            billedUsage: { completionVideoSeconds: 5.041667 },
+        });
+    });
+
+    it("refuses a file that is not a video before the job is created", async () => {
+        const { submitted } = mockProvider(
+            [completed],
+            new TextEncoder().encode("not a video"),
+        );
+        const error = await settle(callElevenLabsLipsyncAPI(params()));
+        expect(error).toMatchObject({ status: 400 });
+        expect(submitted).toHaveLength(0);
+    });
+
     it.each([
         ["landscape 4K", 3840, 2160, true],
         ["1440p", 2560, 1440, true],
         ["1080p", 1920, 1080, false],
         ["portrait 1080p", 1080, 1920, false],
     ])(
-        "checks the size of a %s source before submitting",
+        "checks the size of a %s source before the job is created",
         async (_, width, height, refused) => {
             const { submitted } = mockProvider(
                 [completed],
@@ -180,6 +225,8 @@ describe("Eleven Lipsync", () => {
 
     it.each([
         { reference_videos: undefined },
+        { reference_videos: ["http://127.0.0.1/in.mp4"] },
+        { reference_audios: ["http://localhost/in.mp3"] },
         { duration: 5 },
         { fps: 30 },
         { audio: false },

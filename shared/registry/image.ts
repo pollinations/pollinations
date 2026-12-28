@@ -4131,7 +4131,7 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-12-28").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // ElevenLabs runs two of our jobs at once and queues the rest.
+        // ElevenLabs runs two of our jobs at once.
         perUserRpm: 2,
         // https://elevenlabs.io/pricing/api: $3.30 per source minute up to 1080p.
         cost: { completionVideoSeconds: 3.3 / 60 },

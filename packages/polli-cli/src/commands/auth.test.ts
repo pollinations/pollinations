@@ -252,8 +252,36 @@ describe("auth status", () => {
         expect(printed).toContain("environment: production");
         expect(printed).toContain("host: gen.pollinations.ai");
         expect(printed).toContain("balance: $2.50");
+        expect(printed).toContain("quest_balance: $0.00");
+        expect(printed).toContain("paid_balance: $2.50");
         expect(printed).toContain("key_budget: $4.47");
         expect(printed).not.toContain("pollen");
+    });
+
+    it("reports the Quest and paid parts of the wallet in JSON", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.stubGlobal("fetch", async (url: string) =>
+            Response.json(
+                url.includes("/account/balance")
+                    ? {
+                          balance: 0.3,
+                          accountBalance: { total: 0.3, tier: 0.3, paid: 0 },
+                      }
+                    : { githubUsername: "test" },
+            ),
+        );
+
+        await showAuthStatus();
+
+        expect(JSON.parse(String(stdout.mock.calls[0][0]))).toMatchObject({
+            pollen: 0.3,
+            quest_balance: 0.3,
+            paid_balance: 0,
+        });
     });
 
     it("shows the profile name when no GitHub account is linked", async () => {

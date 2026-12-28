@@ -41,7 +41,7 @@ function profileName(profile: ProfileResponse): string {
 
 interface BalanceResponse {
     balance?: number;
-    accountBalance?: { total: number };
+    accountBalance?: { total: number; tier?: number; paid?: number };
 }
 
 interface DeviceCodeResponse {
@@ -352,6 +352,10 @@ export async function showAuthStatus(): Promise<void> {
     const wallet = balance?.accountBalance?.total;
     const keyBudget =
         balance?.balance !== wallet ? balance?.balance : undefined;
+    // Paid-only models (all video, most 3D) need the paid balance; the Quest
+    // balance cannot pay for them, so show both parts of the wallet.
+    const questBalance = balance?.accountBalance?.tier;
+    const paidBalance = balance?.accountBalance?.paid;
     // Scripts keep the `pollen` field; people read dollars.
     const human = getOutputMode() === "human";
     printResult({
@@ -363,12 +367,25 @@ export async function showAuthStatus(): Promise<void> {
             ? {
                   balance:
                       wallet === undefined ? "unknown" : formatDollars(wallet),
+                  quest_balance:
+                      questBalance === undefined
+                          ? undefined
+                          : formatDollars(questBalance),
+                  paid_balance:
+                      paidBalance === undefined
+                          ? undefined
+                          : formatDollars(paidBalance),
                   key_budget:
                       keyBudget === undefined
                           ? undefined
                           : formatDollars(keyBudget),
               }
-            : { pollen: wallet ?? "unknown", key_budget: keyBudget }),
+            : {
+                  pollen: wallet ?? "unknown",
+                  key_budget: keyBudget,
+                  quest_balance: questBalance,
+                  paid_balance: paidBalance,
+              }),
     });
 }
 

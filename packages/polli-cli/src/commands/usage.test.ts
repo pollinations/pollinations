@@ -333,6 +333,26 @@ describe("usage command output", () => {
         expect(await run([], "human")).toContain("balance: $0.004");
     });
 
+    it("shows the Quest and paid parts of the wallet separately", async () => {
+        balanceBody = {
+            balance: 0.32,
+            accountBalance: { total: 0.32, tier: 0.32, paid: 0 },
+        };
+        expect(JSON.parse(await run([]))).toEqual({
+            pollen: 0.32,
+            quest_balance: 0.32,
+            paid_balance: 0,
+        });
+        const human = await run([], "human");
+        expect(human).toContain("balance: $0.32");
+        expect(human).toContain("quest_balance: $0.32");
+        expect(human).toContain("paid_balance: $0.00");
+        balanceBody = {
+            balance: 0.123456,
+            accountBalance: { total: 0.123456 },
+        };
+    });
+
     it.each(["abc", "0", "-1", "1.5", "", "91"])(
         "rejects invalid --days %j in --history and --daily before fetching",
         async (days) => {

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "WET EASEL",
+    "url": "https://armin-git.github.io/wet-easel",
+    "description": "Watch AI models paint layer by layer with procedural oil, watercolor, charcoal, and ink brushes — Studio, Guess Mode, and Model Duel on quest credit.",
+    "language": "en",
+    "category": "image",
+    "platform": "web",
+    "githubUsername": "armin-git",
+    "githubUserId": "8854504",
+    "repositoryUrl": "https://github.com/armin-git/wet-easel",
+    "repositoryStars": null,
+    "discordUsername": "armin2588",
+    "other": null,
+    "submittedDate": "2026-12-26",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24328",
+    "approvedDate": "2026-12-28",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/4c54a49d-895b-4bb0-8a41-9f7dbd272b04"
+  },
+  {
     "emoji": "💬",
     "name": "SWING VOTE",
     "url": "https://armin-git.github.io/swing-vote",

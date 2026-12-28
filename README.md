@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ WET EASEL](https://armin-git.github.io/wet-easel) | Watch AI models paint layer by layer with procedural oil, watercolor, charcoal, and ink brushes — Studio, Guess Mode, and Model Duel on quest credit. | [@armin-git](https://github.com/armin-git) |
 | [💬 SWING VOTE](https://armin-git.github.io/swing-vote) | A brass decision table where 4 AI advisors vote YES/WAIT/NO and re-vote live when you cross-examine them using Pollinations text models on quest credit. | [@armin-git](https://github.com/armin-git) |
 | [🎮 Museum of Maybe](https://30behesht.github.io/museum-of-maybe) | Invent whimsical objects for three challenges; a Pollinations AI curator scores and explains each idea. Players use their own Quest credit. English and Persian. | [@30behesht](https://github.com/30behesht) |
 | [📚 Claim Atlas](https://30behesht.github.io/claim-atlas) | Trace claims in short audio, video or transcripts to searchable evidence. Pollinations transcribes and assesses claims using your own quest credit. | [@30behesht](https://github.com/30behesht) |
@@ -31,7 +32,6 @@
 | [🎮 Boss AI](https://baimoyan2005.github.io/boss-ai) | A browser game where an AI boss hands you five absurd office memos and grades every reply 0-100. Text models via Pollinations; players pay from their own balance, quest credit works. | [@baimoyan2005](https://github.com/baimoyan2005) |
 | [🎮 Bellbuoy Bay](https://proplat28.github.io/bellbuoy-bay) | Write laws for a tiny fishing port. Pollinations simulates three residents, their trade-offs and the consequences of each tide. | [@ProPlat28](https://github.com/ProPlat28) |
 | [📚 Proof Petal](https://proplat28.github.io/proof-petal) | A Socratic notebook that uses Pollinations to turn each step of your reasoning into one focused question. | [@ProPlat28](https://github.com/ProPlat28) |
-| [📚 Never Seen One](https://patbing.github.io/never-seen-one) | Teach Bram to draw a thing without saying its name. He keeps a notebook, draws from that alone, then a model that knows neither tries to name it. Runs on Pollinations models; quest credit works. | [@patbing](https://github.com/patbing) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

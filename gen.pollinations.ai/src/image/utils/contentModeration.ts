@@ -36,6 +36,9 @@ const MODERATION_PATTERNS = [
     "flagged", // Replicate "Content flagged for ...", "flagged as sensitive"
     "illegal material",
     "unsafe content", // Azure Content Safety "contains unsafe content"
+    "rejected by the safety system", // Azure and OpenAI GPT Image
+    "as a result of our safety system", // Azure and OpenAI GPT Image
+    "moderation_blocked", // OpenAI GPT Image error code
     "nsfw", // Replicate Qwen Image Edit "... contained NSFW content ..."
     "content_safety_violation", // Azure MAI image 400 body "code":"content_safety_violation"
     "prohibited_content", // Gemini/OpenRouter text rejection
@@ -53,7 +56,7 @@ export function isContentPolicyViolation(
     // Azure's refusal code can arrive without a message. The metadata
     // field content_filter_results alone says nothing about refusal.
     return (
-        /(?:^|; )content_filter(?:; |$)|"code"\s*:\s*"content_filter"/.test(
+        /(?:^|; )content_?filter(?:; |$)|"code"\s*:\s*"content_?filter"/.test(
             lower,
         ) || MODERATION_PATTERNS.some((pattern) => lower.includes(pattern))
     );

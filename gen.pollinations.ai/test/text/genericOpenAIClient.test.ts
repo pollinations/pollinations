@@ -152,7 +152,11 @@ describe("genericOpenAIClient", () => {
                     ),
             },
         ).catch((error) => error);
-        expect(error).toMatchObject({ status: 422, upstreamStatus: 403 });
+        expect(error).toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+            upstreamStatus: 403,
+        });
         expect(isRetryableFallbackError(error)).toBe(false);
     });
 
@@ -1017,6 +1021,28 @@ describe("genericOpenAIClient", () => {
             expect(isRetryableFallbackError(error)).toBe(status >= 500);
         },
     );
+
+    it("returns a Responses refusal named only in the message as a 422", () => {
+        expect(() =>
+            responsesToChatCompletion(
+                {
+                    status: "failed",
+                    error: {
+                        code: "invalid_prompt",
+                        message:
+                            "This content was flagged for possible cybersecurity risk.",
+                    },
+                },
+                "provider-model",
+                new URL("https://provider.test/responses"),
+            ),
+        ).toThrow(
+            expect.objectContaining({
+                status: 422,
+                errorCode: "content_policy_violation",
+            }),
+        );
+    });
 
     // OpenRouter 403s: the typed error_type decides, not the message wording.
     const openRouter403s = [

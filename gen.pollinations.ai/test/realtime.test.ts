@@ -3169,7 +3169,7 @@ test("hides ElevenLabs' own error when it refuses an Eleven Realtime session", a
         user: { tierBalance: 0, packBalance: 1 },
     });
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
-        new Request(input, init).url.includes("api.elevenlabs.io")
+        new URL(new Request(input, init).url).hostname === "api.elevenlabs.io"
             ? Response.json(
                   { detail: { message: "workspace secret-name is unpaid" } },
                   { status: 401 },

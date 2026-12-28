@@ -6,6 +6,7 @@
 import { getVideoModelIds } from "@shared/registry/image.ts";
 import debug from "debug";
 import { callAlibabaVideo } from "./models/alibabaVideoModel.ts";
+import { callElevenLabsLipsyncAPI } from "./models/elevenLabsLipsyncModel.ts";
 import {
     callFalFallbackVideo,
     callMireloSfxAPI,
@@ -157,6 +158,9 @@ export async function createAndReturnVideo(
             break;
         case "prunaai/p-video-2-pro-lipsync":
             result = await callPrunaLipsyncAPI(safeParams);
+            break;
+        case "elevenlabs/eleven-lipsync-v1":
+            result = await callElevenLabsLipsyncAPI(safeParams);
             break;
         case "prunaai/p-video-2-pro-replace":
             result = await callPrunaReplaceAPI(prompt, safeParams);

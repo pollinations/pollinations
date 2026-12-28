@@ -31,6 +31,9 @@ const LIPSYNC_VIDEO = "https://media.example.test/source.mp4";
 const LIPSYNC_AUDIO = "https://media.example.test/speech.wav";
 const LIPSYNC_PATH = `/video/lip-sync?model=${LIPSYNC_MODEL}&seed=196&reference_videos=${encodeURIComponent(LIPSYNC_VIDEO)}&reference_audios=${encodeURIComponent(LIPSYNC_AUDIO)}`;
 
+const ELEVEN_LIPSYNC_MODEL = "elevenlabs/eleven-lipsync-v1";
+const ELEVEN_LIPSYNC_PATH = `/video/lip-sync?model=${ELEVEN_LIPSYNC_MODEL}&seed=198&reference_videos=${encodeURIComponent(LIPSYNC_VIDEO)}&reference_audios=${encodeURIComponent(LIPSYNC_AUDIO)}`;
+
 const UPSCALE_MODEL = "prunaai/p-video-upscale";
 const UPSCALE_PATH = `/video/upscale?model=${UPSCALE_MODEL}&resolution=720p&fps=60&seed=197&reference_videos=${encodeURIComponent(LIPSYNC_VIDEO)}`;
 const VIDEO_BYTES = new Uint8Array([0, 0, 0, 24]);
@@ -56,6 +59,7 @@ function createBillingVariantMocks() {
     };
     const xaiState: { calls: Record<string, unknown>[] } = { calls: [] };
     const falState = { submissions: 0 };
+    const elevenlabsState = { submissions: 0 };
     return createFetchMock({
         fal: {
             state: falState,
@@ -112,6 +116,25 @@ function createBillingVariantMocks() {
             },
             reset: () => {
                 falState.submissions = 0;
+            },
+        },
+        elevenlabs: {
+            state: elevenlabsState,
+            handlerMap: {
+                "api.elevenlabs.io": async (request: Request) => {
+                    if (request.method === "POST") {
+                        elevenlabsState.submissions++;
+                        return Response.json({ lipsync_id: "lipsync-test" });
+                    }
+                    return Response.json({
+                        status: "completed",
+                        duration_s: 6.5,
+                        outputs: { synced_video: OUTPUT_VIDEO_URL },
+                    });
+                },
+            },
+            reset: () => {
+                elevenlabsState.submissions = 0;
             },
         },
         tinybird: createMockTinybird(),
@@ -328,6 +351,7 @@ async function generate(path: string, apiKey: string, init?: RequestInit) {
         withInlineGenerationCoordinator({
             ...env,
             FAL_KEY: "fal-test-key",
+            ELEVENLABS_API_KEY: "elevenlabs-test-key",
             OPENROUTER_API_KEY: "openrouter-test-key",
         }),
         ctx,
@@ -645,6 +669,36 @@ test("Lipsync rejects missing audio and fails closed on missing billing usage", 
         100,
     );
 });
+
+test("Eleven Lipsync charges the reported seconds once and preserves quest credit", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "elevenlabs", "media");
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 100, packBalance: 100 },
+    });
+    const first = await generate(ELEVEN_LIPSYNC_PATH, key);
+    const replay = await generate(ELEVEN_LIPSYNC_PATH, key);
+
+    expect(first.headers.get("content-type")).toContain("video/mp4");
+    expect(replay.headers.get("x-cache")).toBe("HIT");
+    expect(mocks.elevenlabs.state.submissions).toBe(1);
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: ELEVEN_LIPSYNC_MODEL,
+        modelProviderUsed: "elevenlabs",
+        tokenCountCompletionVideoSeconds: 6.5,
+        totalCost: expect.closeTo(0.3575, 8),
+        totalPrice: expect.closeTo(0.3575, 8),
+    });
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.packBalance).toBeCloseTo(99.6425, 8);
+    expect(balance.tierBalance).toBe(100);
+    // The first status check comes five seconds after the job starts.
+}, 15_000);
 
 test("Upscale Turbo bills the returned 4K tier when 720p is requested", async ({
     mocks,

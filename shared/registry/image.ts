@@ -4123,6 +4123,38 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5, // Estimate only. The shorter input sets the output length.
         billedSecondsFollowReference: true,
     },
+    "elevenlabs/eleven-lipsync-v1": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "video",
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // ElevenLabs runs two of our jobs at once and queues the rest.
+        perUserRpm: 2,
+        // https://elevenlabs.io/pricing/api: $3.30 per source minute up to 1080p.
+        cost: { completionVideoSeconds: 3.3 / 60 },
+        aspectRatios: [],
+        resolutions: ["source"],
+        title: "Eleven Lipsync v1",
+        description:
+            "Match the lips in a video of up to 60 seconds and 1080p to a replacement voice track, or to its own soundtrack when no audio is sent.",
+        inputModalities: ["video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "reference_videos",
+            "reference_audios",
+            "audio_output",
+        ],
+        maxReferenceVideos: 1,
+        maxReferenceAudios: 1,
+        audioInputConstraints: { requires_reference_visual: true },
+        minDuration: 1,
+        maxDuration: 60,
+        defaultDuration: 5, // Estimate only. The source sets the output length.
+        billedSecondsFollowReference: true,
+    },
     "prunaai/p-video-upscale": {
         aliases: [],
         provider: "replicate",

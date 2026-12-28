@@ -130,7 +130,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
         .optional()
         .meta({
             description:
-                "Video models only: public HTTP(S) audio URLs for audio-driven generation. For `prunaai/p-video-2-pro-lipsync`, supply one source video and one replacement audio URL on `/video/lip-sync`. The output follows the shorter input up to 60 seconds. Omit duration, resolution, and aspect ratio. Separate multiple URLs with `|`; commas inside URLs are preserved. See `video_capabilities`, `max_reference_audios` and `frame_conflicts` on `/video/models`.",
+                "Video models only: public HTTP(S) audio URLs for audio-driven generation. For `prunaai/p-video-2-pro-lipsync`, supply one source video and one replacement audio URL on `/video/lip-sync`. The output follows the shorter input up to 60 seconds. Omit duration, resolution, and aspect ratio. For `elevenlabs/eleven-lipsync-v1`, supply one source video of up to 60 seconds and 1080p; the audio URL is optional, must not be longer than the video, and replaces its soundtrack. Separate multiple URLs with `|`; commas inside URLs are preserved. See `video_capabilities`, `max_reference_audios` and `frame_conflicts` on `/video/models`.",
         }),
     transparent: BooleanQueryParamSchema.optional().default(false).meta({
         description:

@@ -1538,6 +1538,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioTokens": 0.00004,
     },
   },
+  "elevenlabs/eleven-lipsync-v1": {
+    "cost": {
+      "completionVideoSeconds": 0.055,
+    },
+    "price": {
+      "completionVideoSeconds": 0.055,
+    },
+  },
   "elevenlabs/eleven-multilingual-sts-v2": {
     "cost": {
       "promptAudioSeconds": 0.002,

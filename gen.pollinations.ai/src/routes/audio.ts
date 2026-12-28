@@ -446,6 +446,7 @@ const ELEVENLABS_TTS_MODEL_IDS = {
     "elevenlabs/eleven-v4-turbo": "eleven_v4_turbo",
     "elevenlabs/eleven-v3": "eleven_v3",
     "elevenlabs/eleven-flash-v2.5": "eleven_flash_v2_5",
+    "elevenlabs/eleven-flash-v2": "eleven_flash_v2",
     "elevenlabs/eleven-multilingual-v2": "eleven_multilingual_v2",
 } as const satisfies Partial<Record<AudioModelName, string>>;
 
@@ -478,6 +479,24 @@ async function ensureElevenLabsVoiceOk(response: Response, endpoint: string) {
 
 type ElevenLabsTtsModelName = keyof typeof ELEVENLABS_TTS_MODEL_IDS;
 
+// v4 and Flash v2 bill Unicode characters, and Flash v2 does not bill phoneme
+// tags. The character-cost header contains rounded credits, not exact billable
+// characters; verified against usage analytics.
+function countBilledCharacters(
+    modelId: (typeof ELEVENLABS_TTS_MODEL_IDS)[ElevenLabsTtsModelName],
+    text: string,
+): number {
+    switch (modelId) {
+        case "eleven_v4":
+        case "eleven_v4_turbo":
+            return [...text].length;
+        case "eleven_flash_v2":
+            return [...text.replace(/<\/?phoneme\b[^>]*>/g, "")].length;
+        default:
+            return text.length;
+    }
+}
+
 export async function generateElevenLabsSpeech(opts: {
     modelName: ElevenLabsTtsModelName;
     text: string;
@@ -490,9 +509,7 @@ export async function generateElevenLabsSpeech(opts: {
     const { modelName, text, voice, responseFormat, apiKey, log } = opts;
     const modelId = ELEVENLABS_TTS_MODEL_IDS[modelName];
     const isV4 = ["eleven_v4", "eleven_v4_turbo"].includes(modelId);
-    // v4 bills Unicode characters. Its character-cost header contains rounded
-    // credits, not exact billable characters; verified against usage analytics.
-    const characters = isV4 ? [...text].length : text.length;
+    const characters = countBilledCharacters(modelId, text);
 
     if (responseFormat === "flac") {
         throw new UpstreamError(400 as ContentfulStatusCode, {
@@ -561,9 +578,7 @@ export async function generateElevenLabsSpeechWithTimestamps(opts: {
     const { modelName, text, voice, responseFormat, seed, apiKey, log } = opts;
     const modelId = ELEVENLABS_TTS_MODEL_IDS[modelName];
     const isV4 = ["eleven_v4", "eleven_v4_turbo"].includes(modelId);
-    // v4 bills Unicode characters. Its character-cost header contains rounded
-    // credits, not exact billable characters; verified against usage analytics.
-    const characters = isV4 ? [...text].length : text.length;
+    const characters = countBilledCharacters(modelId, text);
 
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
@@ -4004,6 +4019,7 @@ async function dispatchAudioGeneration(
         case "elevenlabs/eleven-v4-turbo":
         case "elevenlabs/eleven-v3":
         case "elevenlabs/eleven-flash-v2.5":
+        case "elevenlabs/eleven-flash-v2":
         case "elevenlabs/eleven-multilingual-v2":
             return withSafetyHeaders(
                 c,
@@ -5154,6 +5170,7 @@ export const audioRoutes = new Hono<Env>()
                                         "elevenlabs/eleven-v4-turbo",
                                         "elevenlabs/eleven-v3",
                                         "elevenlabs/eleven-flash-v2.5",
+                                        "elevenlabs/eleven-flash-v2",
                                         "elevenlabs/eleven-multilingual-v2",
                                     ],
                                 },

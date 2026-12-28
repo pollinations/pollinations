@@ -3349,6 +3349,7 @@
       "modelLabels": {
         "audio_isolation": "eleven-voice-isolator",
         "eleven_flash_v2_5": "elevenflash",
+        "eleven_flash_v2": "elevenlabs/eleven-flash-v2",
         "eleven_multilingual_sts_v2": "eleven-voice-changer",
         "eleven_multilingual_v2": "eleven-multilingual-v2",
         "eleven_text_to_sound_v2": "eleven-sfx",

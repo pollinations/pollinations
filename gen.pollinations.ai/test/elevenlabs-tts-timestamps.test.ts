@@ -85,6 +85,40 @@ describe("ElevenLabs timestamped TTS", () => {
         await expect(response.json()).resolves.toEqual(providerResponse);
     });
 
+    it.each([
+        ["speech", generateElevenLabsSpeech],
+        ["timestamps", generateElevenLabsSpeechWithTimestamps],
+    ] as const)(
+        "Flash v2 %s sends phoneme tags but bills only the spoken Unicode text",
+        async (_name, generate) => {
+            const fetchMock = vi
+                .spyOn(globalThis, "fetch")
+                .mockResolvedValue(Response.json(providerResponse));
+            const text =
+                'Hi 😀 <phoneme alphabet="cmu-arpabet" ph="T AH0 M EY1 T OW2">tomato</phoneme>';
+            const response = await generate({
+                modelName: "elevenlabs/eleven-flash-v2",
+                text,
+                voice: "nova",
+                responseFormat: "mp3",
+                apiKey: "test-eleven-key",
+                log,
+            });
+            expect(
+                response.headers.get("x-usage-completion-audio-tokens"),
+            ).toBe(String([..."Hi 😀 tomato"].length));
+            const request = new Request(
+                fetchMock.mock.calls[0][0],
+                fetchMock.mock.calls[0][1],
+            );
+            await expect(request.json()).resolves.toMatchObject({
+                text,
+                model_id: "eleven_flash_v2",
+            });
+            await response.arrayBuffer();
+        },
+    );
+
     describe.each([
         ["elevenlabs/eleven-v4", "eleven_v4"],
         ["elevenlabs/eleven-v4-turbo", "eleven_v4_turbo"],
@@ -338,6 +372,7 @@ workerTest(
 for (const testCase of [
     { model: "elevenlabs/eleven-v3", format: "mp3", magic: "ID3" },
     { model: "elevenlabs/eleven-flash-v2.5", format: "wav", magic: "RIFF" },
+    { model: "elevenlabs/eleven-flash-v2", format: "mp3", magic: "ID3" },
     {
         model: "elevenlabs/eleven-multilingual-v2",
         format: "opus",

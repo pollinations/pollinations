@@ -497,6 +497,18 @@ describe("genericOpenAIClient", () => {
                     'Input should be valid [type=int, input_value="flagged", input_type=str]',
             },
         },
+        ...[
+            "['nsfw example']",
+            "{'content': \"it's flagged as nsfw\"}",
+            "'a]b, nsfw ...'",
+        ].map((value) => ({
+            error: {
+                message: `Input should be a valid string [type=string_type, input_value=${value}, input_type=list]`,
+            },
+        })),
+        {
+            detail: "2 validation errors\nInput should be a valid string [type=string_type, input_value=['nsfw\nexample'], input_type=list]\nInput should be a valid integer [type=int_type, input_value=['flagged'], input_type=list]",
+        },
     ];
     it.each(
         validationErrors.flatMap((body) => [

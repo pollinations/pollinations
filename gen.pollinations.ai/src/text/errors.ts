@@ -23,10 +23,10 @@ const CONTENT_REFUSAL = {
     errorCode: CONTENT_POLICY_ERROR_CODE,
 } as const;
 
-// Values a validation error quotes from the request: Pydantic's input_value, and
-// single names such as 'report_nsfw'. A quoted JSON key or value stays.
+// Values a validation error quotes from the request: Pydantic's input_value
+// field, and single names such as 'report_nsfw'. A quoted JSON key or value stays.
 const QUOTED_INPUT =
-    /input_value=(?:'[^']*'|"[^"]*")|(?<!['"]\s*:\s*)(['"`])[\w.-]+\1(?!\s*:)/g;
+    /input_value=[\s\S]*?, input_type=|(?<!['"]\s*:\s*)(['"`])[\w.-]+\1(?!\s*:)/g;
 
 /** The provider's own words, including OpenRouter's nested error.metadata.raw. */
 function providerReason(error: unknown, status?: number): string {

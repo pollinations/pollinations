@@ -37,6 +37,8 @@ const QUOTA_BOUND_MODELS = new Set([
     ...IMAGE_SERVICES["meta/muse-image-2"].fallbacks,
     "meta/muse-video-2",
     ...IMAGE_SERVICES["meta/muse-video-2"].fallbacks,
+    // ElevenLabs runs two of our jobs at once.
+    "elevenlabs/eleven-lipsync-v1",
 ]);
 
 describe("model rate limiting", () => {

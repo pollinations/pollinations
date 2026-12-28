@@ -449,6 +449,7 @@ const ELEVENLABS_TTS_MODEL_IDS = {
     "elevenlabs/eleven-v3": "eleven_v3",
     "elevenlabs/eleven-v3-conversational": "eleven_v3_conversational",
     "elevenlabs/eleven-flash-v2.5": "eleven_flash_v2_5",
+    "elevenlabs/eleven-flash-v2": "eleven_flash_v2",
     "elevenlabs/eleven-multilingual-v2": "eleven_multilingual_v2",
 } as const satisfies Partial<Record<AudioModelName, string>>;
 
@@ -481,6 +482,38 @@ async function ensureElevenLabsVoiceOk(response: Response, endpoint: string) {
 
 type ElevenLabsTtsModelName = keyof typeof ELEVENLABS_TTS_MODEL_IDS;
 
+const ELEVENLABS_FLASH_CREDITS_PER_CHARACTER = 0.24;
+// Any tag, not only phoneme and break: ElevenLabs does not bill the characters
+// of tags it ignores. A bare "<", as in "1 < 23", is billed as plain text.
+const ELEVENLABS_MARKUP_TAG = /<\/?[a-z][^<>]*>/i;
+
+// Text bills by the shared character count, except tagged text on Flash v2. Only
+// the character-cost header tells what that costs, because a phoneme tag bills
+// the sounds in its `ph` attribute, not the tagged word.
+// The header holds whole credits, at least 1, and no exact count exists per
+// request. Tagged text is billed at the nearest character those credits convert
+// to: at most 3 characters ($0.00012) from the exact count, over or under.
+function countBilledCharacters(
+    modelName: ElevenLabsTtsModelName,
+    text: string,
+    providerHeaders: Headers,
+): number {
+    if (
+        modelName !== "elevenlabs/eleven-flash-v2" ||
+        !ELEVENLABS_MARKUP_TAG.test(text)
+    ) {
+        return billedCharacters(getRegistryModelDefinition(modelName), text);
+    }
+    const credits = Number(providerHeaders.get("character-cost"));
+    if (!Number.isFinite(credits) || credits <= 0) {
+        throw new UpstreamError(502 as ContentfulStatusCode, {
+            message:
+                "ElevenLabs response did not include valid usage metering.",
+        });
+    }
+    return Math.round(credits / ELEVENLABS_FLASH_CREDITS_PER_CHARACTER);
+}
+
 export async function generateElevenLabsSpeech(opts: {
     modelName: ElevenLabsTtsModelName;
     text: string;
@@ -493,12 +526,6 @@ export async function generateElevenLabsSpeech(opts: {
     const { modelName, text, voice, responseFormat, apiKey, log } = opts;
     const modelId = ELEVENLABS_TTS_MODEL_IDS[modelName];
     const isV4 = ["eleven_v4", "eleven_v4_turbo"].includes(modelId);
-    // The character-cost header contains rounded credits, not exact billable
-    // characters.
-    const characters = billedCharacters(
-        getRegistryModelDefinition(modelName),
-        text,
-    );
 
     if (responseFormat === "flac") {
         throw new UpstreamError(400 as ContentfulStatusCode, {
@@ -520,7 +547,7 @@ export async function generateElevenLabsSpeech(opts: {
     log.info("TTS request: voice={voice}, format={format}, chars={chars}", {
         voice,
         format: responseFormat,
-        chars: characters,
+        chars: text.length,
     });
 
     const elevenLabsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}`;
@@ -544,6 +571,7 @@ export async function generateElevenLabsSpeech(opts: {
         body: JSON.stringify(elevenLabsBody),
     });
     const response = await ensureElevenLabsVoiceOk(rawResponse, elevenLabsUrl);
+    const characters = countBilledCharacters(modelName, text, response.headers);
 
     const usageHeaders = {
         ...buildUsageHeaders(modelName, createAudioTokenUsage(characters)),
@@ -567,12 +595,6 @@ export async function generateElevenLabsSpeechWithTimestamps(opts: {
     const { modelName, text, voice, responseFormat, seed, apiKey, log } = opts;
     const modelId = ELEVENLABS_TTS_MODEL_IDS[modelName];
     const isV4 = ["eleven_v4", "eleven_v4_turbo"].includes(modelId);
-    // The character-cost header contains rounded credits, not exact billable
-    // characters.
-    const characters = billedCharacters(
-        getRegistryModelDefinition(modelName),
-        text,
-    );
 
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
@@ -598,7 +620,7 @@ export async function generateElevenLabsSpeechWithTimestamps(opts: {
         {
             voice,
             format: responseFormat,
-            chars: characters,
+            chars: text.length,
         },
     );
 
@@ -620,6 +642,7 @@ export async function generateElevenLabsSpeechWithTimestamps(opts: {
             message: "ElevenLabs returned an invalid timestamp response.",
         });
     }
+    const characters = countBilledCharacters(modelName, text, response.headers);
 
     log.info("Timestamped TTS success: {chars} characters", {
         chars: characters,
@@ -4047,6 +4070,7 @@ async function dispatchAudioGeneration(
         case "elevenlabs/eleven-v3":
         case "elevenlabs/eleven-v3-conversational":
         case "elevenlabs/eleven-flash-v2.5":
+        case "elevenlabs/eleven-flash-v2":
         case "elevenlabs/eleven-multilingual-v2":
             return withSafetyHeaders(
                 c,
@@ -4420,12 +4444,12 @@ export async function handleSimpleAudio(c: AudioContext): Promise<Response> {
     const query = c.req.valid("query" as never) as SimpleAudioQuery;
     return await generateAudioFromSpeechRequest(
         c,
-        {
+        parseCreateSpeechRequest({
             input: text,
             safe: query.safe,
             voice: query.voice,
             response_format: query.response_format,
-            seed: normalizeSeed(query.seed),
+            seed: query.seed,
             duration: query.duration,
             seconds: query.seconds,
             steps: query.steps,
@@ -4435,7 +4459,7 @@ export async function handleSimpleAudio(c: AudioContext): Promise<Response> {
             loop: query.loop,
             prompt_influence: query.prompt_influence,
             reference_video: query.reference_video,
-        },
+        }),
         log,
     );
 }
@@ -5217,6 +5241,7 @@ export const audioRoutes = new Hono<Env>()
                                         "elevenlabs/eleven-v3",
                                         "elevenlabs/eleven-v3-conversational",
                                         "elevenlabs/eleven-flash-v2.5",
+                                        "elevenlabs/eleven-flash-v2",
                                         "elevenlabs/eleven-multilingual-v2",
                                     ],
                                 },

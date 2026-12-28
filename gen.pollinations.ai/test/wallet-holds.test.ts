@@ -2680,6 +2680,7 @@ describe("priced media and tools", () => {
                 "elevenlabs/eleven-v4",
                 "elevenlabs/eleven-v4-turbo",
                 "elevenlabs/eleven-v3-conversational",
+                "elevenlabs/eleven-flash-v2",
             ].flatMap((model) => [
                 [model, "/v1/audio/speech"],
                 [model, "/v1/audio/speech/with-timestamps"],

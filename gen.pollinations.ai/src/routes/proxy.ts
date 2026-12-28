@@ -1394,7 +1394,7 @@ export const proxyRoutes = new Hono<Env>()
             z.object({
                 text: z.string().min(1).meta({
                     description:
-                        "Text or prompt to generate. Dialogue operation expects one `voice: text` turn per line.",
+                        "Text or prompt to generate. Maximum 10000 characters. Dialogue operation expects one `voice: text` turn per line.",
                     example: "Hello, welcome to Pollinations!",
                 }),
             }),

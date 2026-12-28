@@ -177,7 +177,7 @@ export const simpleAudioQuerySchema = z.object({
     }),
     reference_video: z.url().optional().meta({
         description:
-            "Public HTTP(S) URL of the video to create sound effects for (`sonilo/sonilo-1.1-sfx` only).",
+            "Public HTTP(S) URL of the video to create sound effects for (`sonilo/sonilo-1.1-sfx`) or music for (`elevenlabs/music-v2`, `elevenlabs/music-v2.5`).",
         example:
             "https://media.pollinations.ai/3f9c1e2a-7b4d-4e2f-9a1c-8d6b5e4f3a2b",
     }),

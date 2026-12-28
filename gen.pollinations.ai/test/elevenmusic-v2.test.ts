@@ -1,6 +1,16 @@
+import {
+    createExecutionContext,
+    env,
+    waitOnExecutionContext,
+} from "cloudflare:test";
+import { test as fixtureTest } from "@shared/test/fixtures/index.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { generateVideoMusic } from "../src/audio/video-music.ts";
+import worker from "../src/index.ts";
 import { generateMusic } from "../src/routes/audio.ts";
+import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 import { silentWav } from "./helpers/silent-wav.ts";
+import { prunaSource } from "./image/fixtures/pruna-source-videos.ts";
 
 const log = {
     info: vi.fn(),
@@ -311,3 +321,122 @@ describe("ElevenLabs Music", () => {
         },
     );
 });
+
+describe("ElevenLabs Music for a video", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    const video = Uint8Array.from(atob(prunaSource), (c) => c.charCodeAt(0));
+    const options = {
+        modelName: "elevenlabs/music-v2.5",
+        modelId: "music_v2_5",
+        prompt: "calm piano",
+        videoUrl: "https://example.com/clip.mp4",
+        apiKey: "test-eleven-key",
+    } as const;
+
+    function mockVideo(
+        output: Uint8Array<ArrayBuffer>,
+        headers: Record<string, string> = {},
+    ) {
+        const uploads: FormData[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const request = new Request(input, init);
+                if (new URL(request.url).hostname === "example.com") {
+                    return new Response(video, {
+                        headers: {
+                            "content-type": "video/mp4",
+                            "content-length": String(video.length),
+                            ...headers,
+                        },
+                    });
+                }
+                expect(request.url).toBe(
+                    "https://api.elevenlabs.io/v1/music/video-to-music?output_format=mp3_44100_192",
+                );
+                uploads.push(await request.formData());
+                return new Response(output, {
+                    headers: { "song-id": "video-song" },
+                });
+            },
+        );
+        return uploads;
+    }
+
+    it.each([
+        ["elevenlabs/music-v2", "music_v2"],
+        ["elevenlabs/music-v2.5", "music_v2_5"],
+    ] as const)(
+        "sends the video to %s and bills its seconds",
+        async (modelName, modelId) => {
+            // 10 seconds at 192 kbps plus the encoder's padding.
+            const uploads = mockVideo(new Uint8Array(24_000 * 10.06));
+            const response = await generateVideoMusic({
+                ...options,
+                modelName,
+                modelId,
+            });
+
+            expect(uploads).toHaveLength(1);
+            expect(uploads[0].get("model_id")).toBe(modelId);
+            expect(uploads[0].get("description")).toBe("calm piano");
+            const file = uploads[0].get("videos") as File;
+            expect(new Uint8Array(await file.arrayBuffer())).toEqual(video);
+            expect(
+                response.headers.get("x-usage-completion-audio-seconds"),
+            ).toBe("10");
+            expect(response.headers.get("song-id")).toBe("video-song");
+        },
+    );
+
+    it("bills the output when the URL served a longer video to ElevenLabs", async () => {
+        mockVideo(new Uint8Array(24_000 * 30.1));
+        const response = await generateVideoMusic(options);
+        expect(
+            Number(response.headers.get("x-usage-completion-audio-seconds")),
+        ).toBeCloseTo(30, 6);
+    });
+});
+
+fixtureTest(
+    "rejects options the video endpoint cannot apply",
+    async ({ paidApiKey }) => {
+        for (const [option, message] of [
+            [{ duration: 10 }, "duration cannot be combined"],
+            [{ instrumental: true }, "instrumental cannot be combined"],
+            [{ composition_plan: {} }, "composition_plan cannot be combined"],
+            [{ response_format: "wav" }, "supports mp3 output only"],
+        ] as const) {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(
+                    "https://staging.gen.pollinations.ai/v1/audio/speech",
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${paidApiKey}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({
+                            model: "elevenlabs/music-v2.5",
+                            input: "calm piano",
+                            reference_video: "https://example.com/clip.mp4",
+                            ...option,
+                        }),
+                    },
+                ),
+                withInlineGenerationCoordinator(
+                    env as unknown as CloudflareBindings,
+                ),
+                ctx,
+            );
+            expect(response.status).toBe(400);
+            await expect(response.json()).resolves.toMatchObject({
+                error: { message: expect.stringContaining(message) },
+            });
+            await waitOnExecutionContext(ctx);
+        }
+    },
+);

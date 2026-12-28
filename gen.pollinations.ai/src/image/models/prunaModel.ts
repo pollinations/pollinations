@@ -440,7 +440,11 @@ export const callPrunaVideoAPI = (
         safeParams,
     );
 
-async function readSourceVideoDuration(url: string): Promise<number> {
+/** `wholeFile` also counts an audio track that outlasts the video. */
+export async function readSourceVideoDuration(
+    url: string,
+    wholeFile = false,
+): Promise<number> {
     const source = validateUserMediaUrl(url);
     if (!source.ok) {
         throw new UpstreamError(400, {
@@ -452,7 +456,11 @@ async function readSourceVideoDuration(url: string): Promise<number> {
     const input = new Input({
         formats: [MP4, QTFF, WEBM],
         source: new UrlSource(source.url, {
-            requestInit: { redirect: "manual" },
+            // Some hosts, such as Wikimedia, refuse requests without one.
+            requestInit: {
+                redirect: "manual",
+                headers: { "User-Agent": "Pollinations/1.0" },
+            },
             getRetryDelay: () => null,
             maxCacheSize: 1024 * 1024,
             fetchFn: (url, init) =>
@@ -466,7 +474,10 @@ async function readSourceVideoDuration(url: string): Promise<number> {
     });
     try {
         const track = await input.getPrimaryVideoTrack();
-        const duration = await track?.computeDuration({ skipLiveWait: true });
+        const options = { skipLiveWait: true };
+        const duration = await (track && wholeFile
+            ? input.computeDuration(undefined, options)
+            : track?.computeDuration(options));
         if (duration && Number.isFinite(duration) && duration > 0) {
             return duration;
         }

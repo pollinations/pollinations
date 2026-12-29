@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Yukemuri Sketch Judge",
+    "url": "https://kycodeclaude.github.io/yukemuri-sketch-judge",
+    "description": "A 30-second daily doodle-or-words game judged by Pollinations vision/text models. Players connect via Pollinations Pay and pay from their own balance; the default judge works with quest credit.",
+    "language": "ja",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "kycodeclaude",
+    "githubUserId": "334017306",
+    "repositoryUrl": "https://github.com/kycodeclaude/yukemuri-sketch-judge",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24341",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/e9f72179-b58e-49ba-88f1-6a942a191020"
+  },
+  {
+    "emoji": "🎮",
     "name": "Paper Crown",
     "url": "https://paper-crown.pollinations.app",
     "description": "Paper Crown is a tiny writing contest: three short prompts judged by Pollinations AI on wit, persuasion and craft, with a written verdict. Sign in and pay from your own Pollinations balance.",

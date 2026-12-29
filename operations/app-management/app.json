@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🖼️",
+    "name": "Slow Brush",
+    "url": "https://slow-brush.vercel.app",
+    "description": "Watch an AI paint stroke by stroke. A Pollinations text model writes a drawing script and the canvas renders each brushstroke; sign in and pay with Pollinations credits.",
+    "language": "en",
+    "category": "image",
+    "platform": "web",
+    "githubUsername": "GekkeTovie",
+    "githubUserId": "143883097",
+    "repositoryUrl": "https://github.com/GekkeTovie/slow-brush",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24392",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/780cbe41-c27b-4afc-a719-34f277f9c8e5"
+  },
+  {
+    "emoji": "🖼️",
     "name": "Wet Paint",
     "url": "https://wet-paint.pollinations.app",
     "description": "Give the painter a subject and a style. A Pollinations model plans a loose painting as simple strokes, then you watch it appear one at a time on canvas. Sign in and pay from your own balance.",

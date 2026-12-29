@@ -1365,6 +1365,10 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "subquadratic/subq-savant-1.4",
         }),
     "minimax/minimax-m4": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/minimax-m4",
+        }),
+    "minimax/minimax-m4:vercel": () =>
         createVercelAIGatewayModelConfig({
             model: "minimax/minimax-m4",
         }),

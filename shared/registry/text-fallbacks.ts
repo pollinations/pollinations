@@ -256,7 +256,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "minimax/minimax-m4": {
-        // Same model through OpenRouter; covers gateway failures. Fallback cost includes the credit fee.
+        "minimax/minimax-m4:vercel": {
+            provider: "vercel",
+            paidOnly: true,
+        },
+        // OpenRouter adds its 5.5% credit fee.
         "minimax/minimax-m4:openrouter": {
             provider: "openrouter",
             paidOnly: true,

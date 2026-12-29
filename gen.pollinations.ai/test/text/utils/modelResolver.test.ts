@@ -875,14 +875,30 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("routes MiniMax M4 directly to Vercel AI Gateway", () => {
-        const result = resolveModelConfig(messages, {
-            model: "minimax/minimax-m4",
+    it("routes MiniMax M4 through Fireworks, then Vercel and OpenRouter", () => {
+        const model = "minimax/minimax-m4";
+        const vercel = "minimax/minimax-m4:vercel";
+        const openrouter = "minimax/minimax-m4:openrouter";
+        expect(resolveModelName("minimax-m4")).toBe(model);
+        expect(TEXT_SERVICES[model].fallbacks).toEqual([vercel, openrouter]);
+        expect(
+            resolveModelConfig(messages, { model }).options.modelConfig,
+        ).toMatchObject({
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+            model: "accounts/fireworks/models/minimax-m4",
         });
-
-        expect(result.options.modelConfig).toMatchObject({
-            provider: "openai",
-            model: "minimax/minimax-m4",
+        expect(
+            resolveModelConfig(messages, { model: vercel }).options.modelConfig,
+        ).toMatchObject({
+            "custom-host": "https://ai-gateway.vercel.sh/v1",
+            model,
+        });
+        expect(
+            resolveModelConfig(messages, { model: openrouter }).options
+                .modelConfig,
+        ).toMatchObject({
+            provider: "openrouter",
+            model,
         });
     });
 

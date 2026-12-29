@@ -112,6 +112,43 @@ describe("runReplicatePrediction", () => {
         expect(body.input).toEqual({ prompt: "test" });
     });
 
+    it("backs off a throttled poll without creating a second prediction", async () => {
+        vi.useFakeTimers();
+        const prediction = { id: "pred_throttled", status: "processing" };
+        const calls = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(Response.json(prediction))
+            .mockResolvedValueOnce(
+                Response.json(
+                    {},
+                    { status: 429, headers: { "retry-after": "12" } },
+                ),
+            )
+            .mockResolvedValueOnce(
+                Response.json({
+                    ...prediction,
+                    status: "succeeded",
+                    output: "image",
+                }),
+            );
+        const result = runReplicatePrediction({ model: MODEL, input: {} });
+        await vi.advanceTimersByTimeAsync(5000 + 11999);
+        expect(calls).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(1);
+        await expect(result).resolves.toMatchObject({
+            id: prediction.id,
+            output: "image",
+        });
+        const poll = "https://api.replicate.com/v1/predictions/pred_throttled";
+        expect(
+            calls.mock.calls.map(([url, init]) => [url, init?.method]),
+        ).toEqual([
+            [OFFICIAL_PREDICTION_URL, "POST"],
+            [poll, "GET"],
+            [poll, "GET"],
+        ]);
+    });
+
     it("uses one deadline for Cancel-After and local polling", async () => {
         vi.useFakeTimers();
         const cancelUrl =
@@ -635,6 +672,60 @@ describe("runReplicatePrediction", () => {
             status: 422,
         });
     });
+
+    it.each([
+        ["12", "Request was throttled", "12"],
+        [
+            "Thu, 31 Dec 2026 23:59:59 GMT",
+            "Request was throttled",
+            "Thu, 31 Dec 2026 23:59:59 GMT",
+        ],
+        [null, "Request was throttled. Your rate limit resets in ~30s.", "30"],
+    ])(
+        "keeps the backoff delay for a temporary Replicate throttle (%s)",
+        async (header, detail, expected) => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                Response.json(
+                    { detail },
+                    {
+                        status: 429,
+                        headers: header ? { "Retry-After": header } : {},
+                    },
+                ),
+            );
+            const error = await runReplicatePrediction({
+                model: MODEL,
+                input: {},
+            }).catch((error) =>
+                toReplicateUpstreamError(error, "generation failed"),
+            );
+            expect(error).toMatchObject({
+                status: 503,
+                errorCode: "provider_rate_limit",
+                upstreamStatus: 429,
+                upstreamHeaders: { "retry-after": expected },
+            });
+        },
+    );
+
+    it.each(["-1", "1.5", "invalid"])(
+        "ignores malformed retry hints (%s)",
+        async (value) => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                Response.json(
+                    { detail: "Quota exhausted" },
+                    { status: 429, headers: { "Retry-After": value } },
+                ),
+            );
+            const error = await runReplicatePrediction({
+                model: MODEL,
+                input: {},
+            }).catch((error) =>
+                toReplicateUpstreamError(error, "generation failed"),
+            );
+            expect(error).toMatchObject({ status: 502, upstreamStatus: 429 });
+        },
+    );
 
     it("passes through Replicate 429 rate-limit errors", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(

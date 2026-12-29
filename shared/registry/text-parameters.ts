@@ -228,8 +228,8 @@ export const CHAT_PARAMETERS = {
         "parallel_tool_calls",
         "logit_bias",
     ],
-    // Fireworks ignores `parallel_tool_calls: false` on Hy4.1 Flash.
-    fireworksHy41Flash: [
+    // Fireworks ignores `parallel_tool_calls: false` on Hy4 Flash and Hy4.1 Flash.
+    fireworksHyFlash: [
         ...EXTENDED_CHAT,
         "reasoning_effort",
         "logit_bias",

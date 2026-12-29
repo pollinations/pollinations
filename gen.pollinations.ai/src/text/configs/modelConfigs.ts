@@ -995,8 +995,12 @@ export const portkeyConfig: PortkeyConfigMap = {
         }),
     "tencent/Hy4.1-flash": () =>
         createDeepInfraModelConfig({ model: "tencent/Hy4.1-flash" }),
+    // Fireworks, the primary, thinks unless told not to; DeepInfra must be asked.
     "tencent/Hy4-flash": () =>
-        createDeepInfraModelConfig({ model: "tencent/Hy4-flash" }),
+        createDeepInfraModelConfig({
+            model: "tencent/Hy4-flash",
+            defaultOptions: { reasoning_effort: "high" },
+        }),
     "tencent/Hy4": () => createDeepInfraModelConfig({ model: "tencent/Hy4" }),
     "tencent/hy4": () =>
         createOpenRouterModelConfig({

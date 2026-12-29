@@ -336,7 +336,7 @@ const ChatOutputTokenLimitSchema = z
     .min(0)
     .nullish()
     .describe(
-        "Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge.",
+        "Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. Some Astra and Sol routes raise positive limits below 16 to 16. Usage up to that limit is billable. Other routes may reject limits below their minimum with 400 output_token_limit_exceeded without charge.",
     );
 
 export const CreateChatCompletionRequestSchema = z
@@ -492,7 +492,7 @@ export const CreateResponseRequestSchema = z
             .positive()
             .nullish()
             .describe(
-                "Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. A response that reaches the limit returns status incomplete with reason max_output_tokens, even with no text, and is billed from reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns 400 output_token_limit_exceeded without charge.",
+                "Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. A response that reaches the limit returns status incomplete with reason max_output_tokens, even with no text, and is billed from reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. Some Astra and Sol routes raise positive limits below 16 to 16. Usage up to that limit is billable. Other routes may reject limits below their minimum with 400 output_token_limit_exceeded without charge.",
             ),
         max_tool_calls: z.number().int().positive().nullish(),
         stream: z.boolean().optional().default(false),

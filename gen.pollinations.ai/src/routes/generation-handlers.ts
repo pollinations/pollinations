@@ -106,7 +106,7 @@ export const simpleAudioQuerySchema = z.object({
         .optional()
         .meta({
             description:
-                "Audio output format. Defaults to mp3 except Gemini TTS (wav). Gemini TTS supports wav and raw 24 kHz pcm; other explicit formats are rejected. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; CSM and Kokoro support mp3, opus, flac, wav, and pcm; Qwen-Audio 3.1 supports mp3, opus, wav, and pcm; other Qwen TTS models return WAV regardless of this setting; `google/lyria-3.5`, `google/lyria-3-clip-preview`, ElevenLabs sound effects, and `sonilo/sonilo-1.1-sfx` support mp3 only.",
+                "Audio output format. Defaults to mp3 except Gemini TTS (wav). Gemini TTS supports wav and raw 24 kHz pcm; other explicit formats are rejected. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; CSM and Kokoro support mp3, opus, flac, wav, and pcm; Qwen-Audio 3.1 supports mp3, opus, wav, and pcm; other Qwen TTS models return WAV regardless of this setting; `google/lyria-3.5`, `google/lyria-3-clip-preview`, ElevenLabs sound effects, and `sonilo/sonilo-1.1-sfx` support mp3 only; `elevenlabs/voice-design-v4` supports mp3, opus, and pcm.",
             example: "mp3",
         }),
     model: z.string().optional().meta({
@@ -148,7 +148,7 @@ export const simpleAudioQuerySchema = z.object({
         }),
     instructions: z.string().optional().meta({
         description:
-            "Emotion/style instruction (Gemini TTS and Qwen-Audio 3.0 and 3.1)",
+            "Emotion/style instruction (Gemini TTS and Qwen-Audio 3.0 and 3.1). For `elevenlabs/voice-design-v4`, the required voice description, 20-1000 characters.",
         example: "speak softly and warmly",
     }),
     loop: z

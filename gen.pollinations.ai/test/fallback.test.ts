@@ -1252,6 +1252,32 @@ describe("withModelFallback", () => {
         expect(attempt).toHaveBeenCalledTimes(2);
     });
 
+    it.each([
+        ["a publisher's declared backup", "community/primary", 1],
+        ["a model the caller listed", "community/primary,second", 2],
+    ])(
+        "after a residency mismatch, %s: requested %s, %s attempts",
+        async (_name, requested, attempts) => {
+            const primary = communityEntry("community/primary", "owner");
+            const candidates = fallbackCandidates({
+                requested,
+                resolved: primary.id,
+                definition: primary.definition,
+                communityEndpoint: primary.communityEndpoint,
+                fallbackEntries: [registryEntry("second")],
+            });
+            const attempt = vi.fn(async () => "served");
+            attempt.mockRejectedValueOnce(
+                Object.assign(new Error("Region not allowed"), {
+                    status: 502,
+                    details: { error: { code: "data_residency_mismatch" } },
+                }),
+            );
+            await withModelFallback(candidates, attempt).catch(() => {});
+            expect(attempt).toHaveBeenCalledTimes(attempts);
+        },
+    );
+
     it("reports the failed and serving attempts in order", async () => {
         const attempts: FallbackAttempt[] = [];
         const attempt = vi

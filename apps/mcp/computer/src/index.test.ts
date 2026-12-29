@@ -8,8 +8,16 @@ import {
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
 } from "../../../../shared/registry/mcp.ts";
+// @ts-expect-error Vite returns the file as text.
+import productionConfig from "../wrangler.jsonc?raw";
 
 const MCP_URL = "https://mcp.internal/";
+
+it("sends production requests over the public internet only", () => {
+    expect(productionConfig).toMatch(
+        /"compatibility_flags": \[[^\]]*"global_fetch_strictly_public"/,
+    );
+});
 
 let lastResponse: Response | undefined;
 
@@ -448,10 +456,11 @@ describe("computer MCP worker", () => {
             "assets publish /workspace/report.html",
         );
         expect(publish.isError).toBe(false);
-        const url = publish.text.trim();
+        const [url, expiry] = publish.text.trim().split("\n");
         expect(url).toMatch(
             /^https:\/\/media\.pollinations\.ai\/[0-9a-f-]{36}$/,
         );
+        expect(expiry).toMatch(/^expiresAt: \d{4}-\d{2}-\d{2}T[\d:.]+Z$/);
         const stored = await env.MEDIA.get(url.slice(url.lastIndexOf("/") + 1));
         expect(stored?.headers.get("content-type")).toBe(
             "text/html; charset=utf-8",
@@ -549,6 +558,30 @@ describe("computer MCP worker", () => {
             "Author: octocat <583231+octocat@users.noreply.github.com>",
         ]);
         await client.close();
+    });
+
+    it("clears the GitHub author when a later request has no GitHub header", async () => {
+        const first = await connect("user-github-stale", "583231+octocat");
+        const firstCommit = await bash(
+            first,
+            "echo 1 > a.txt && git init . >/dev/null && git add a.txt && git commit -m one >/dev/null",
+            undefined,
+            "/workspace/stale",
+        );
+        expect(firstCommit.isError).toBe(false);
+        await first.close();
+
+        const second = await connect("user-github-stale");
+        const result = await bash(
+            second,
+            "echo 2 > a.txt && git add a.txt && git commit -m two >/dev/null && git log -1 | grep Author",
+            undefined,
+            "/workspace/stale",
+        );
+        expect(result.text).toContain(
+            "Author: Pollinations Agent <agent@pollinations.ai>",
+        );
+        await second.close();
     });
 
     it("supports mv, rebase, ranges and log formats", async () => {

@@ -69,5 +69,12 @@ async function writeParts(
     }
 }
 
-const escapeQuoted = (value: string) =>
-    value.replace(/\r/g, "%0D").replace(/\n/g, "%0A").replace(/"/g, "%22");
+function escapeQuoted(value: string): string {
+    if (value.endsWith("\\"))
+        throw new TypeError("Name or filename can't end with backslash");
+    return value
+        .replace(/\\/g, "\\\\")
+        .replace(/\r/g, "%0D")
+        .replace(/\n/g, "%0A")
+        .replace(/"/g, "%22");
+}

@@ -96,6 +96,11 @@ export type GenerationCacheVariables = {
     generationMediaStream?: {
         body: ReadableStream<Uint8Array>;
         length?: number;
+        /** Downloads a paid result again when its transfer breaks. */
+        reopen?: () => Promise<{
+            stream: ReadableStream<Uint8Array>;
+            length?: number;
+        }>;
     };
     /** Detached media already in memory, which Media receives as bytes. */
     generationMediaBytes?: Uint8Array<ArrayBuffer>;
@@ -121,6 +126,8 @@ export type GenerationCacheVariables = {
         admittedAt?: number;
         providerJob?: ProviderJob;
         updateProviderJob?: UpdateProviderJob;
+        /** Releases a job kept until its output is stored. */
+        settleProviderJob?: () => Promise<void>;
         cacheKey: string;
         originalPath?: string;
         originalModel?: string;
@@ -359,6 +366,46 @@ export function createGenerationCache(adapter: GenerationCacheAdapter) {
     });
 }
 
+const STORE_ATTEMPTS = 3;
+
+/**
+ * Media is only successful once stored: settle before the outer tracking
+ * middleware bills it, so nobody pays for a lost output. A job that can
+ * deliver its output again is downloaded again instead of bought again.
+ */
+async function storeMedia(
+    c: Context<GenerationCacheEnv>,
+    adapter: GenerationCacheAdapter,
+    cacheKey: string,
+    write: Promise<void>,
+): Promise<void> {
+    const reopen = c.var.generationMediaStream?.reopen;
+    if (!reopen) return write;
+    try {
+        for (let attempt = 1; ; attempt++) {
+            try {
+                if (attempt === 1) await write;
+                else {
+                    const { stream, length } = await reopen();
+                    c.set("generationMediaStream", { body: stream, length });
+                    await adapter.capture(c, cacheKey, c.res).write;
+                }
+                return;
+            } catch (error) {
+                c.get("log")
+                    .getChild(adapter.label)
+                    .error("Error storing generated media {cause}", {
+                        attempt,
+                        ...cacheFailureFields(error),
+                    });
+                if (attempt === STORE_ATTEMPTS) throw error;
+            }
+        }
+    } finally {
+        await c.var.generationExecution?.settleProviderJob?.();
+    }
+}
+
 /** Cache lifecycle used only by the detached generation executor. */
 export function createGenerationExecutionCache(
     adapter: GenerationCacheAdapter,
@@ -370,12 +417,11 @@ export function createGenerationExecutionCache(
         const cacheKey = execution.cacheKey;
 
         try {
-            const cached = await lookup(
-                c,
-                adapter,
-                cacheKey,
-                "execution_lookup",
-            );
+            // A resumed provider job still has to be settled and billed, even
+            // if the interrupted run already stored its file.
+            const cached =
+                !execution.providerJob &&
+                (await lookup(c, adapter, cacheKey, "execution_lookup"));
             if (cached) return cached;
         } catch (error) {
             throw new HTTPException(503, {
@@ -404,10 +450,12 @@ export function createGenerationExecutionCache(
             });
         }
 
-        // Media is only successful once stored: settle before the outer
-        // tracking middleware bills it, so nobody pays for a lost output. Text
-        // stores what the caller reads, so it cannot wait here.
-        if (adapter.storage === "media") await cacheWrite;
-        execution.registerCacheWrite(cacheWrite);
+        // Text stores what the caller reads, so it cannot wait here.
+        const write =
+            adapter.storage === "media"
+                ? storeMedia(c, adapter, cacheKey, cacheWrite)
+                : cacheWrite;
+        if (adapter.storage === "media") await write;
+        execution.registerCacheWrite(write);
     });
 }

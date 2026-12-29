@@ -9,6 +9,8 @@ export const providerJob = new AsyncLocalStorage<{
     /** Price looked up before submitting, saved with the job. */
     unitPrice?: number;
     onSubmitted: (id: string) => Promise<void>;
+    /** Runs once the job is claimed for billing or ended without a charge. */
+    onSettled?: () => void;
 }>();
 
 export async function runProviderAttempt<T>(
@@ -34,22 +36,30 @@ export async function runProviderAttempt<T>(
         c.var.track.detachedExecutionTracked = true;
         throw new Error("Generation step is no longer active");
     };
+    const job: NonNullable<ReturnType<typeof providerJob.getStore>> = {
+        admittedAt: execution.admittedAt ?? Date.now(),
+        id,
+        async onSubmitted(submitted) {
+            await save(submitted);
+            id = submitted;
+        },
+    };
+    const settle = async () => {
+        if (!id) return;
+        await save();
+        execution.providerJob = undefined;
+        job.onSettled?.();
+    };
+    let result: T;
     try {
-        return await providerJob.run(
-            {
-                admittedAt: execution.admittedAt ?? Date.now(),
-                id,
-                async onSubmitted(submitted) {
-                    await save(submitted);
-                    id = submitted;
-                },
-            },
-            run,
-        );
-    } finally {
-        if (id) {
-            await save();
-            execution.providerJob = undefined;
-        }
+        result = await providerJob.run(job, run);
+    } catch (error) {
+        await settle();
+        throw error;
     }
+    // Storage settles a job it may have to download from again.
+    if (result && typeof result === "object" && "reopen" in result)
+        execution.settleProviderJob = settle;
+    else await settle();
+    return result;
 }

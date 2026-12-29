@@ -1,0 +1,388 @@
+import {
+    createExecutionContext,
+    listDurableObjectIds,
+    runInDurableObject,
+    SELF,
+    waitOnExecutionContext,
+} from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { getUserBalance } from "@shared/billing/balance.ts";
+import { AUDIO_SERVICES } from "@shared/registry/audio.ts";
+import { createTestApiKey } from "@shared/test/fixtures/index.ts";
+import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { GenerationJob } from "@/middleware/generation-deduplication.ts";
+import worker from "../src/index.ts";
+import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
+import { silentWav } from "./helpers/silent-wav.ts";
+
+const MODEL = "elevenlabs/dubbing-v2.5";
+const PER_SECOND = AUDIO_SERVICES[MODEL].cost.promptAudioSeconds;
+const FLAC = new TextEncoder().encode("fLaC dubbed audio");
+const PROJECT = "/v1/dubbing/project/proj_1";
+const LANGUAGE = `${PROJECT}/language/lang_1`;
+
+beforeEach(() => {
+    const previous = env.ELEVENLABS_API_KEY;
+    env.ELEVENLABS_API_KEY = "not-a-secret-workers-test-only";
+    return () => {
+        env.ELEVENLABS_API_KEY = previous;
+        vi.restoreAllMocks();
+    };
+});
+
+/** An ElevenLabs double with one project. Tests change `upstream` as they go. */
+function mockElevenLabs() {
+    const tinybird = createMockTinybird();
+    const upstream = {
+        calls: [] as string[],
+        form: undefined as FormData | undefined,
+        completed: true,
+        seconds: 2,
+        error: undefined as { code: string; message: string } | undefined,
+        create: undefined as (() => Response) | undefined,
+        download: undefined as (() => Response) | undefined,
+        count: (call: string) =>
+            upstream.calls.filter((made) => made === call).length,
+    };
+    const project = () => ({
+        project_id: "proj_1",
+        status: upstream.error ? "failed" : "ready",
+        reference: upstream.form?.get("reference"),
+        media: { duration_s: upstream.seconds },
+        language_ids: ["lang_1"],
+        error: upstream.error ?? null,
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        if (url.host === "storage.test") {
+            upstream.calls.push("download");
+            return (
+                upstream.download?.() ??
+                new Response(FLAC, {
+                    headers: { "content-length": String(FLAC.length) },
+                })
+            );
+        }
+        if (url.host === "api.elevenlabs.io") {
+            upstream.calls.push(`${request.method} ${url.pathname}`);
+            if (request.method === "DELETE")
+                return new Response(null, { status: 204 });
+            if (request.method === "POST") {
+                upstream.form = await request.formData();
+                return (
+                    upstream.create?.() ??
+                    Response.json(project(), { status: 201 })
+                );
+            }
+            if (url.pathname === PROJECT) return Response.json(project());
+            if (url.pathname === LANGUAGE)
+                return Response.json({
+                    status: upstream.error
+                        ? "failed"
+                        : upstream.completed
+                          ? "completed"
+                          : "queued",
+                    outputs: { lossless_audio: "https://storage.test/dub" },
+                    error: upstream.error && {
+                        code: "project_failed",
+                        message: "See the project.",
+                    },
+                });
+            return Response.json({ projects: [project()] });
+        }
+        if (url.pathname === "/v0/pipes/public_model_stats.json")
+            return Response.json({ data: [] });
+        const handler = tinybird.handlerMap[url.host];
+        if (handler) return handler(request);
+        throw new Error(`Unexpected outbound host: ${url.host}`);
+    });
+    const billed = () =>
+        tinybird.state.events.filter((event) => event.isBilledUsage);
+    return { upstream, billed };
+}
+
+function dubRequest(
+    key: string,
+    fields: Record<string, string | File | undefined> = {},
+    signal?: AbortSignal,
+) {
+    const form = new FormData();
+    for (const [name, value] of Object.entries({
+        model: MODEL,
+        target_language: "es",
+        file: silentWav(2, 8000),
+        ...fields,
+    }))
+        if (value !== undefined) form.set(name, value);
+    return new Request("https://gen.pollinations.ai/v1/audio/voice-changer", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}` },
+        body: form,
+        signal,
+    });
+}
+
+const balanceOf = async (userId: string) =>
+    (await getUserBalance(drizzle(env.DB), userId)).packBalance;
+const holdsOf = (userId: string) =>
+    drizzle(env.DB).all<{ amount: number; age: number }>(
+        sql`SELECT amount, unixepoch() - created_at AS age FROM wallet_hold WHERE user_id = ${userId}`,
+    );
+
+async function send(request: Request) {
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(request, env, ctx);
+    const body = await response.bytes();
+    await waitOnExecutionContext(ctx);
+    return { response, body, text: new TextDecoder().decode(body) };
+}
+
+describe("ElevenLabs Dubbing", () => {
+    const other = "elevenlabs/eleven-voice-changer-v2";
+    it.each([
+        [{ target_language: undefined }, "requires target_language"],
+        [{ target_language: "" }, "requires target_language"],
+        [{ model: undefined }, `target_language requires the ${MODEL}`],
+        [{ model: other }, `target_language requires the ${MODEL}`],
+        [{ model: `${MODEL},${MODEL}` }, "cannot be combined"],
+        [{ model: `${other},${MODEL}` }, "cannot be combined"],
+        [{ voice: "alloy" }, "takes no voice"],
+        [{ mode: "speech" }, "takes no mode"],
+        [{ response_format: "mp3" }, "returns flac"],
+        [{ file: undefined }, "Missing required audio file"],
+        [{ file: new File(["fLaC"], "a.flac") }, "valid WAV or MP3"],
+        [{ file: silentWav(601, 8000) }, "10 minutes or shorter"],
+    ])(
+        "refuses %o before any hold or provider call",
+        async (fields, message) => {
+            const { upstream, billed } = mockElevenLabs();
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            const { response, text } = await send(dubRequest(key, fields));
+            expect(response.status).toBe(400);
+            expect(text).toContain(message);
+            expect(upstream.calls).toEqual([]);
+            expect(billed()).toEqual([]);
+            expect(await holdsOf(userId)).toEqual([]);
+            expect(await balanceOf(userId)).toBe(100);
+        },
+    );
+
+    it("refuses a wallet that cannot pay for the measured length", async () => {
+        const { upstream } = mockElevenLabs();
+        const { key } = await createTestApiKey({
+            user: { packBalance: PER_SECOND * 60 - 0.01 },
+        });
+        const { response } = await send(
+            dubRequest(key, { file: silentWav(60, 8000) }),
+        );
+        expect(response.status).toBe(402);
+        expect(upstream.calls).toEqual([]);
+    });
+
+    it("buys one dub for a disconnected, rejoined and broken-download request", async () => {
+        const { upstream, billed } = mockElevenLabs();
+        upstream.completed = false;
+        upstream.seconds = 1.99;
+        let broken = 0;
+        upstream.download = () => {
+            if (++broken > 1)
+                return new Response(FLAC, {
+                    headers: { "content-length": String(FLAC.length) },
+                });
+            // Ends before the length it promised.
+            return new Response(FLAC.slice(0, 4), {
+                headers: { "content-length": String(FLAC.length) },
+            });
+        };
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const existing = await listDurableObjectIds(env.GENERATION_COORDINATOR);
+        const abort = new AbortController();
+        const first = SELF.fetch(dubRequest(key, {}, abort.signal)).then(
+            (response) => response.status,
+            (error: Error) => error.name,
+        );
+        await vi.waitFor(
+            () => expect(upstream.count(`GET ${LANGUAGE}`)).toBeGreaterThan(0),
+            { timeout: 15_000 },
+        );
+        expect(await holdsOf(userId)).toEqual([
+            expect.objectContaining({
+                amount: expect.closeTo(PER_SECOND * 2, 6),
+            }),
+        ]);
+        abort.abort();
+        expect(await first).toBe("AbortError");
+        expect(await newJobCoordinatorIds(existing)).toHaveLength(1);
+        const joined = send(dubRequest(key));
+        upstream.completed = true;
+        const { response, body } = await joined;
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toBe("audio/flac");
+        expect(body).toEqual(FLAC);
+        expect(broken).toBe(2);
+
+        const cached = await send(dubRequest(key));
+        expect(cached.response.headers.get("x-cache")).toBe("HIT");
+        expect(cached.body).toEqual(FLAC);
+
+        expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
+        await vi.waitFor(() =>
+            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
+        );
+        expect(upstream.form?.get("model_id")).toBe("dubbing_v2.5");
+        expect(upstream.form?.get("target_language")).toBe("es");
+        const sent = upstream.form?.get("file") as File;
+        expect(sent.name).toBe("audio.wav");
+        expect(sent.size).toBe(8258 + 2 * 8000 * 4);
+
+        // The provider's own seconds, not ours, are billed.
+        await vi.waitFor(() => expect(billed()).toHaveLength(1));
+        expect(billed()[0]).toMatchObject({ modelUsed: MODEL });
+        expect(billed()[0].totalPrice).toBeCloseTo(PER_SECOND * 1.99, 8);
+        await vi.waitFor(async () => expect(await holdsOf(userId)).toEqual([]));
+        expect(await balanceOf(userId)).toBeCloseTo(100 - PER_SECOND * 1.99, 6);
+    }, 60_000);
+
+    it.each([
+        ["while the dub waits", false],
+        ["after its file was stored", true],
+    ])(
+        "resumes a run interrupted %s",
+        async (_, stored) => {
+            const { upstream, billed } = mockElevenLabs();
+            upstream.completed = false;
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            const existing = await listDurableObjectIds(
+                env.GENERATION_COORDINATOR,
+            );
+            const response = SELF.fetch(dubRequest(key));
+            response.catch(() => {});
+            let id!: DurableObjectId;
+            let job: GenerationJob | undefined;
+            await vi.waitFor(
+                async () => {
+                    [id] = await newJobCoordinatorIds(existing);
+                    job = await runInDurableObject(
+                        env.GENERATION_COORDINATOR.get(id),
+                        (_, state) => state.storage.get<GenerationJob>("job"),
+                    );
+                    expect(job?.providerJob?.id).toBe("proj_1/lang_1");
+                },
+                { timeout: 15_000 },
+            );
+            await expect(
+                runInDurableObject(
+                    env.GENERATION_COORDINATOR.get(id),
+                    (_, state) => state.abort("test interruption"),
+                ),
+            ).rejects.toThrow("test interruption");
+            if (stored)
+                await env.MEDIA.putBytes(
+                    (job as GenerationJob).cache.key,
+                    FLAC,
+                    new Headers({ "content-type": "audio/flac" }),
+                    "test",
+                );
+            // Most of the hold's 20 minutes have passed in ElevenLabs' queue.
+            await drizzle(env.DB).run(
+                sql`UPDATE wallet_hold SET created_at = unixepoch() - 1100 WHERE user_id = ${userId}`,
+            );
+            const polls = upstream.count(`GET ${LANGUAGE}`);
+            const resumed = runInDurableObject(
+                env.GENERATION_COORDINATOR.get(id),
+                (coordinator) => coordinator.alarm(),
+            );
+            await vi.waitFor(
+                () =>
+                    expect(upstream.count(`GET ${LANGUAGE}`)).toBeGreaterThan(
+                        polls + 1,
+                    ),
+                { timeout: 15_000 },
+            );
+            expect((await holdsOf(userId))[0].age).toBeLessThan(60);
+            upstream.completed = true;
+            await resumed;
+
+            const cached = await send(dubRequest(key));
+            expect(cached.response.headers.get("x-cache")).toBe("HIT");
+            expect(cached.body).toEqual(FLAC);
+            expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
+            await vi.waitFor(() => expect(billed()).toHaveLength(1));
+            await vi.waitFor(async () =>
+                expect(await balanceOf(userId)).toBeCloseTo(
+                    100 - PER_SECOND * 2,
+                    6,
+                ),
+            );
+            expect(await holdsOf(userId)).toEqual([]);
+        },
+        60_000,
+    );
+
+    it("finds the project when the answer to its purchase is lost", async () => {
+        const { upstream, billed } = mockElevenLabs();
+        upstream.create = () => new Response("lost", { status: 502 });
+        const { key } = await createTestApiKey({ user: { packBalance: 100 } });
+        const { response, body } = await send(dubRequest(key));
+        expect(response.status).toBe(200);
+        expect(body).toEqual(FLAC);
+        expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
+        await vi.waitFor(() => expect(billed()).toHaveLength(1));
+    }, 30_000);
+
+    it("names the language ElevenLabs refused", async () => {
+        const { upstream, billed } = mockElevenLabs();
+        upstream.create = () =>
+            Response.json(
+                { detail: { message: "Invalid language tag 'zz'." } },
+                { status: 400 },
+            );
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const { response, text } = await send(dubRequest(key));
+        expect(response.status).toBe(400);
+        expect(JSON.parse(text).error.message).toBe(
+            "Invalid language tag 'zz'.",
+        );
+        expect(upstream.calls).toHaveLength(1);
+        expect(billed()).toEqual([]);
+        expect(await holdsOf(userId)).toEqual([]);
+    });
+
+    it.each([
+        ["source_too_short", 400],
+        ["internal_error", 502],
+    ])(
+        "charges nothing when the project fails with %s",
+        async (code, status) => {
+            const { upstream, billed } = mockElevenLabs();
+            upstream.error = { code, message: `Failed: ${code}` };
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            const { response, text } = await send(dubRequest(key));
+            expect(response.status).toBe(status);
+            expect(text).toContain(`Failed: ${code}`);
+            await vi.waitFor(() =>
+                expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
+            );
+            await vi.waitFor(async () =>
+                expect(await holdsOf(userId)).toEqual([]),
+            );
+            expect(billed()).toEqual([]);
+            expect(await balanceOf(userId)).toBe(100);
+        },
+        30_000,
+    );
+});

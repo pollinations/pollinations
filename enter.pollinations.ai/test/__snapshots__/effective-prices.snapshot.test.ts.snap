@@ -1530,6 +1530,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000015825,
     },
   },
+  "elevenlabs/dubbing-v2.5": {
+    "cost": {
+      "promptAudioSeconds": 0.0256666666666667,
+    },
+    "price": {
+      "promptAudioSeconds": 0.0256666666666667,
+    },
+  },
   "elevenlabs/eleven-flash-v2": {
     "cost": {
       "completionAudioTokens": 0.00004,

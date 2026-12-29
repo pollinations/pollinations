@@ -9,6 +9,7 @@ type PlaygroundModelOverride = {
     voiceDescription?: boolean;
     defaultRatio?: string;
     soundToggleDefault?: boolean;
+    hidden?: boolean;
 };
 
 const overrides = new Map<string, PlaygroundModelOverride>(

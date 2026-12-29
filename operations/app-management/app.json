@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Why Ladder",
+    "url": "https://rekty.github.io/why-ladder",
+    "description": "A Socratic tutor that never explains. Each Pollinations reply is cut down to one question in code, so the learner climbs with their own thinking and their own Pollen.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/why-ladder",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24352",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/54cabcb6-3e94-47a2-afab-0b9d9dbba38f"
+  },
+  {
     "emoji": "🎮",
     "name": "Yukemuri Sketch Judge",
     "url": "https://kycodeclaude.github.io/yukemuri-sketch-judge",

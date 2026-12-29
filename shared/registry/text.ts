@@ -3772,8 +3772,7 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 0.75,
         cost: {
             // Azure Fireworks Models, Data Zone Standard (Azure retail prices,
-            // 2026-11-09): $0.66/$0.13/$2.64 per million. Fireworks drops its
-            // own serverless endpoint on 2026-11-07.
+            // 2026-11-09): $0.66/$0.13/$2.64 per million.
             promptTextTokens: perMillion(0.66),
             promptCachedTokens: perMillion(0.13),
             completionTextTokens: perMillion(2.64),

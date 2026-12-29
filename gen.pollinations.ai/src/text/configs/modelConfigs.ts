@@ -1079,14 +1079,17 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         }),
 
-    // -- Azure Fireworks Models (NVIDIA) --------------------------------------
+    // -- NVIDIA Nemotron 3 Ultra ---------------------------------------------
     "azure/Nemotron-3-Ultra": () =>
         createAzureModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/Nemotron-3-Ultra/chat/completions?api-version=2024-12-01-preview",
         ),
 
-    // -- DeepInfra (NVIDIA) ---------------------------------------------------
+    "nvidia/nemotron-3-ultra:fireworks": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+        }),
     "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B": () =>
         createDeepInfraModelConfig({
             model: "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B",

@@ -82,16 +82,19 @@ export const envApiKey = () => env.POLLINATIONS_API_KEY;
 export const resolveApiKey = (flagKey?: string): string | undefined =>
     flagKey ?? _keyOverride ?? (envApiKey() || loadCredentials().apiKey);
 
-export const BASE_URL =
-    env.POLLINATIONS_BASE_URL ?? "https://gen.pollinations.ai";
-export const ENTER_URL =
-    env.POLLINATIONS_ENTER_URL ?? "https://enter.pollinations.ai";
+export const BASE_URL = (
+    env.POLLINATIONS_BASE_URL ?? "https://gen.pollinations.ai"
+).replace(/\/$/, "");
+export const ENTER_URL = (
+    env.POLLINATIONS_ENTER_URL ?? "https://enter.pollinations.ai"
+).replace(/\/$/, "");
 
 // Staging has no copy of polli's app key, so staging logins skip attribution.
 export const LOGIN_CLIENT_ID = ISOLATED ? undefined : "pk_VZF38YW4tQX36SEn";
 
-export const MEDIA_URL =
-    env.POLLINATIONS_MEDIA_URL ?? "https://media.pollinations.ai";
+export const MEDIA_URL = (
+    env.POLLINATIONS_MEDIA_URL ?? "https://media.pollinations.ai"
+).replace(/\/$/, "");
 
 export const authTarget = {
     environment: ISOLATED

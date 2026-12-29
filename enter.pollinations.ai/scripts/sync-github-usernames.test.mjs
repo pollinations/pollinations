@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
@@ -56,7 +57,10 @@ test("keeps GraphQL requests within the requested batch size", () => {
 });
 
 test("runs Wrangler from the Enter service directory", () => {
-    assert.match(enterWorkdir, /enter\.pollinations\.ai\/$/);
+    assert.match(
+        enterWorkdir.split(sep).join("/"),
+        /enter\.pollinations\.ai\/$/,
+    );
 });
 
 test("a snapshot can update only a still-matching account and username", () => {

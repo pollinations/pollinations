@@ -2243,20 +2243,22 @@ test("weekdays and business days come from the calendar, not the clock", async (
 
 test("iso_week follows ISO week-year boundaries", async (t) => {
     const client = await clientFor(t);
-    for (const [date, weekYear, week, dayOfWeek] of [
-        ["2026-01-01", 2026, 1, 4],
-        ["2019-12-30", 2020, 1, 1],
-        ["2020-12-31", 2020, 53, 4],
-        ["2021-01-01", 2020, 53, 5],
-        ["2026-12-31", 2026, 53, 4],
-        ["2027-01-01", 2026, 53, 5],
-        ["0999-06-15", 999, 24, 6],
+    for (const [date, weekYear, week, dayOfWeek, isoWeekDate] of [
+        ["2026-01-01", 2026, 1, 4, "2026-W01-4"],
+        ["2019-12-30", 2020, 1, 1, "2020-W01-1"],
+        ["2020-12-31", 2020, 53, 4, "2020-W53-4"],
+        ["2021-01-01", 2020, 53, 5, "2020-W53-5"],
+        ["2026-12-31", 2026, 53, 4, "2026-W53-4"],
+        ["2027-01-01", 2026, 53, 5, "2026-W53-5"],
+        ["0999-06-15", 999, 24, 6, "0999-W24-6"],
+        ["0000-01-01", -1, 52, 6, "-0001-W52-6"],
+        ["0000-01-02", -1, 52, 7, "-0001-W52-7"],
     ])
         assert.deepEqual(
             await call(client, "iso_week", { date }),
             {
                 iso: date,
-                isoWeekDate: `${String(weekYear).padStart(4, "0")}-W${String(week).padStart(2, "0")}-${dayOfWeek}`,
+                isoWeekDate,
                 weekYear,
                 week,
                 dayOfWeek,

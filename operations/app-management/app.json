@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "The Question Garden",
+    "url": "https://the-question-garden.vercel.app",
+    "description": "A tutor that only asks questions. Quill turns your topic into one question at a time and helps you harvest a takeaway, using Pollinations text models on your credits.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "GekkeTovie",
+    "githubUserId": "143883097",
+    "repositoryUrl": "https://github.com/GekkeTovie/the-question-garden",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24396",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/78a8c5f4-0aa8-4515-9522-7289cc18c783"
+  },
+  {
     "emoji": "🎮",
     "name": "The Rarity Room",
     "url": "https://the-rarity-room.vercel.app",

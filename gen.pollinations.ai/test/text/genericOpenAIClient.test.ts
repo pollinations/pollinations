@@ -1435,36 +1435,67 @@ describe("genericOpenAIClient", () => {
         expect(errorCategory(tracked)).toBe("output_limit_too_low");
     });
 
-    it("maps an embedded completion 429 to a retryable upstream error", async () => {
-        const details = {
-            code: 429,
-            message: "Provider rate limited",
-            metadata: { error_type: "rate_limit_exceeded" },
-        };
-        vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-            Response.json({
-                choices: [
-                    {
-                        finish_reason: "error",
-                        error: details,
-                    },
-                ],
-            }),
-        );
+    it.each(["code", "status"])(
+        "keeps the provider throttle in an embedded completion's %s",
+        async (field) => {
+            const details = {
+                [field]: 429,
+                message: "Provider rate limited",
+                metadata: { error_type: "rate_limit_exceeded" },
+            };
+            vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+                Response.json({
+                    choices: [
+                        {
+                            finish_reason: "error",
+                            error: details,
+                        },
+                    ],
+                }),
+            );
 
-        await expect(
-            genericOpenAIClient(
+            await expect(
+                genericOpenAIClient(
+                    [{ role: "user", content: "hello" }],
+                    { model: "provider-model" },
+                    { endpoint: "https://portkey.test/chat" },
+                ),
+            ).rejects.toMatchObject({
+                status: 503,
+                errorCode: "provider_rate_limit",
+                upstreamStatus: 429,
+                details,
+            });
+        },
+    );
+
+    it.each([
+        ["Rate limit exceeded", 503],
+        ["You exceeded your current quota", 502],
+        ["Request too large", 502],
+    ])(
+        "classifies HTTP 429 with rate limit metadata and %s",
+        async (message, status) => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+                Response.json(
+                    {
+                        error: {
+                            message,
+                            metadata: { error_type: "rate_limit_exceeded" },
+                        },
+                    },
+                    { status: 429 },
+                ),
+            );
+            const error = await genericOpenAIClient(
                 [{ role: "user", content: "hello" }],
                 { model: "provider-model" },
                 { endpoint: "https://portkey.test/chat" },
-            ),
-        ).rejects.toMatchObject({
-            status: 503,
-            errorCode: "provider_rate_limit",
-            upstreamStatus: 429,
-            details,
-        });
-    });
+            ).catch((error) => error);
+            expect(error).toMatchObject({ status, upstreamStatus: 429 });
+            expect(isRetryableFallbackError(error)).toBe(true);
+        },
+    );
 
     it("leaves non-rate-limit completion errors unchanged", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(

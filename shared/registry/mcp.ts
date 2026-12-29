@@ -1,4 +1,5 @@
 import { signInApp } from "../auth/api-key-metadata.ts";
+import type { OAUTH_SCOPES } from "../auth/authorize-config.ts";
 import { DEFAULT_DECISION_MODEL } from "../decision-model.ts";
 import {
     type BillingRateDefinition,
@@ -54,6 +55,8 @@ type McpServerDefinitionBase = {
     alpha?: boolean;
     /** Forward the caller key only when this server calls Gen on their behalf. */
     forwardAuthorization?: true;
+    /** Permissions a client asks for at sign-in; only `generate` by default. */
+    oauthScopes?: readonly (typeof OAUTH_SCOPES)[number][];
     binding: McpBindingName;
     pricing: McpPricingDefinition;
     userScoped?: boolean;
@@ -354,6 +357,7 @@ export const MCP_SERVERS = [
         hasGuide: true,
         alpha: true,
         forwardAuthorization: true,
+        oauthScopes: ["generate", "machines"],
         name: "Machines",
         description:
             "Start, pause, resume, and run commands and file operations in Linux sandboxes.",
@@ -441,6 +445,8 @@ export const MCP_SERVERS = [
         id: "pollinations-code",
         alpha: true,
         forwardAuthorization: true,
+        // Scripts can call the Machines server.
+        oauthScopes: ["generate", "machines"],
         name: "Pollinations Code",
         description:
             "Run JavaScript that combines the tools of every other hosted MCP server.",
@@ -535,6 +541,12 @@ export function getMcpServerDefinition(
     id: string,
 ): McpServerDefinition | undefined {
     return MCP_SERVERS.find((server) => server.id === id);
+}
+
+export function getMcpOAuthScopes(
+    server: McpServerDefinition,
+): NonNullable<McpServerDefinition["oauthScopes"]> {
+    return server.oauthScopes ?? ["generate"];
 }
 
 export function getMcpPricingInfo(server: McpServerDefinition): McpPricingInfo {

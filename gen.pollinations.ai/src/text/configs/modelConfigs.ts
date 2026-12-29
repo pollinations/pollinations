@@ -635,19 +635,19 @@ export const portkeyConfig: PortkeyConfigMap = {
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.2-astra/chat/completions?api-version=2025-04-01-preview",
-            { ...azureOpenAIParameters, minOutputTokens: 16 },
+            azureOpenAIParameters,
         ),
     "gpt-6.3-astra": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.3-astra/chat/completions?api-version=2025-04-01-preview",
-            { ...azureOpenAIParameters, minOutputTokens: 16 },
+            azureOpenAIParameters,
         ),
     "gpt-6.2-sol": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.2-sol/chat/completions?api-version=2025-04-01-preview",
-            { ...azureOpenAIParameters, minOutputTokens: 16 },
+            azureOpenAIParameters,
         ),
     "gpt-6-luna": () =>
         createAzureResponsesModelConfig(
@@ -987,8 +987,20 @@ export const portkeyConfig: PortkeyConfigMap = {
         createFireworksModelConfig({
             model: "accounts/fireworks/models/hy4-flash",
         }),
+    "accounts/fireworks/models/hy4p1-flash": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/hy4p1-flash",
+            // Native Responses skips the transform that turns thinking off.
+            responsesDefaults: { reasoning: { effort: "none" } },
+        }),
+    "tencent/Hy4.1-flash": () =>
+        createDeepInfraModelConfig({ model: "tencent/Hy4.1-flash" }),
+    // Fireworks, the primary, thinks unless told not to; DeepInfra must be asked.
     "tencent/Hy4-flash": () =>
-        createDeepInfraModelConfig({ model: "tencent/Hy4-flash" }),
+        createDeepInfraModelConfig({
+            model: "tencent/Hy4-flash",
+            defaultOptions: { reasoning_effort: "high" },
+        }),
     "tencent/Hy4": () => createDeepInfraModelConfig({ model: "tencent/Hy4" }),
     "tencent/hy4": () =>
         createOpenRouterModelConfig({

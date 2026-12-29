@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Lanternford",
+    "url": "https://koustavx08.github.io/lanternford",
+    "description": "A village game: pass a rule and watch five AI residents live with it, with side effects you can undo. Built on Pollinations text models; you sign in and pay with your own credits.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "koustavx08",
+    "githubUserId": "188374553",
+    "repositoryUrl": "https://github.com/koustavx08/lanternford",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24416",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/123c639b-cb7e-44b5-b6ab-bfd7392242c2"
+  },
+  {
     "emoji": "📚",
     "name": "FactLens",
     "url": "https://factlens-mmbm.surge.sh",

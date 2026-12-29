@@ -109,8 +109,12 @@ export function textProviderRejection(details: unknown, status?: number) {
         )
     )
         return;
+    const metadata = isPlainObject(error) ? error.metadata : undefined;
     if (
         code === "rate_limit_exceeded" ||
+        ((status === 429 || code === 429) &&
+            isPlainObject(metadata) &&
+            metadata.error_type === "rate_limit_exceeded") ||
         /exceeded token rate limit|too many tokens, please wait before trying again|rate limit reached .+ on (tokens|requests) per min/i.test(
             text,
         )

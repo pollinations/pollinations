@@ -1459,7 +1459,8 @@ describe("genericOpenAIClient", () => {
                 { endpoint: "https://portkey.test/chat" },
             ),
         ).rejects.toMatchObject({
-            status: 502,
+            status: 503,
+            errorCode: "provider_rate_limit",
             upstreamStatus: 429,
             details,
         });

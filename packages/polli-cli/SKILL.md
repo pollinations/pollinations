@@ -50,6 +50,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Speech + character timings | `polli gen audio "<text>" --timestamps` (also writes `speech.mp3.json`) |
 | Transcribe audio | `polli gen transcribe path/to.mp3` |
 | Upload a local file | `polli upload path/to.png` (prints public URL) |
+| List / extend / delete your media | `polli media list` (expiry per file), `polli media extend <id>`, `polli media delete <id>` |
 | List all models | `polli models` |
 | Search models | `polli models <query>` (`--source official\|community`, `--reliability all`) |
 | Discover voices | `polli models --type audio --voices` (one line per model) |
@@ -91,6 +92,16 @@ URL=$(polli upload cat.png)
 polli gen image "make the cat purple" --image "$URL" --output purple.png
 ```
 `polli upload <file>` streams one raw-file request to `media.pollinations.ai` (400 MiB max; 30-day lifecycle, refreshed by GETs once the object is at least 15 days old). Each upload receives a unique id. Human mode: URL on stdout and id/size/contentType on stderr. `--json`: full upload response on stdout. The returned URL is public (no auth to fetch) and works anywhere `--image` is accepted — `gen image`, `gen video`, etc.
+
+### Manage your media library
+```bash
+polli media list                          # uploads + generated files, newest first, with expiry
+polli media list --source uploaded --search cat --type image
+polli --json media list --all | jq '.items[] | select(.expiresAt < "2027-01-15") | .id'
+polli media extend <id>                   # renew for 30 days
+polli media delete <id>                   # delete an upload / remove a generated file
+```
+The same library as the dashboard's Media page; needs your secret (`sk_`) key. Files expire 30 days after they are stored. `media list` pages 20 at a time by default (`--limit` up to 25, `--cursor` from the previous `--json` page's `nextCursor` while `hasMore` is true, or `--all` to follow cursors for you); filters are `--source uploaded|generated`, `--type image|video|audio|other`, and `--search <text>` (file name, tag, or generating model). `--json` prints `{items, nextCursor, hasMore}`; each item carries `id`, `url`, `source`, `name`/`model`, `size`, `storedAt`, and `expiresAt`. `media extend <id>` renews a file for another 30 days once it is in its last 15 days; earlier it just confirms the current expiry. It looks the item up by id (newest 1,000 items) to send the `storedAt` version guard — pass `--stored-at <timestamp>` from `media list --json` to skip the lookup for older files. `media delete <id>` deletes an upload outright (`{"deleted": true, "id": ...}`); generated files are shared, so deleting one only removes it from your library (`{"removed": true, "id": ...}`) and it stays at its URL until it expires. `<id>` also accepts the file's public URL.
 
 ### Generate text
 ```bash

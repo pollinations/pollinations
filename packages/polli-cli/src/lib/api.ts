@@ -1,5 +1,5 @@
 import { POLLI_CLIENT } from "./client.js";
-import { BASE_URL, ENTER_URL, resolveApiKey } from "./config.js";
+import { BASE_URL, ENTER_URL, MEDIA_URL, resolveApiKey } from "./config.js";
 import { fail, printError } from "./output.js";
 
 export class ApiError extends Error {
@@ -118,3 +118,7 @@ export const genText = async (path: string, options?: RequestOptions) =>
 /** Same as `gen`, but returns the response itself, e.g. to read a stream. */
 export const genResponse = (path: string, options?: RequestOptions) =>
     send(BASE_URL, path, options);
+
+/** Same as `gen`, but against media.pollinations.ai (the media library). */
+export const media = <T>(path: string, options?: RequestOptions) =>
+    request<T>(MEDIA_URL, path, options);

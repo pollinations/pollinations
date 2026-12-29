@@ -463,6 +463,19 @@ test("lists the MCP servers exposed through Gen", async () => {
                     ],
                 },
             },
+            {
+                id: "geo",
+                alpha: true,
+                name: "Geo",
+                description:
+                    "Geocoding, postal codes, terrain elevation, air quality and solar times.",
+                url: "https://gen.pollinations.ai/mcp/geo",
+                pricing: {
+                    description:
+                        "Open-Meteo, Zippopotam.us and local solar math. Free.",
+                    rates: [],
+                },
+            },
         ],
     });
 });

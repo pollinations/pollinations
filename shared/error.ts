@@ -428,7 +428,10 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
         const status = err.status;
         if (status >= 500)
             await emitServerError(c, err, status, timestamp, log);
-        if (err.errorCode === "provider_rate_limit") {
+        if (
+            err.errorCode === "provider_rate_limit" ||
+            (status === 429 && err.upstreamHeaders?.["retry-after"])
+        ) {
             const retryAfter = providerRetryAfter(err);
             if (retryAfter) c.header("Retry-After", retryAfter);
         }

@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Yukemuri Sketch Judge](https://kycodeclaude.github.io/yukemuri-sketch-judge) | A 30-second daily doodle-or-words game judged by Pollinations vision/text models. Players connect via Pollinations Pay and pay from their own balance; the default judge works with quest credit. | [@kycodeclaude](https://github.com/kycodeclaude) |
 | [🎮 Paper Crown](https://paper-crown.pollinations.app) | Paper Crown is a tiny writing contest: three short prompts judged by Pollinations AI on wit, persuasion and craft, with a written verdict. Sign in and pay from your own Pollinations balance. | [@giel-arch](https://github.com/giel-arch) |
 | [🖼️ WET EASEL](https://armin-git.github.io/wet-easel) | Watch AI models paint layer by layer with procedural oil, watercolor, charcoal, and ink brushes — Studio, Guess Mode, and Model Duel on quest credit. | [@armin-git](https://github.com/armin-git) |
 | [💬 SWING VOTE](https://armin-git.github.io/swing-vote) | A brass decision table where 4 AI advisors vote YES/WAIT/NO and re-vote live when you cross-examine them using Pollinations text models on quest credit. | [@armin-git](https://github.com/armin-git) |
@@ -31,7 +32,6 @@
 | [💬 The Quiet Council](https://mhmdrizzzki.github.io/polli-council) | Ask one real-life question and hear three voices — practical, poetic, and skeptical — answer it together. Sign in with Pollinations and spend from your own balance. | [@mhmdrizzzki](https://github.com/mhmdrizzzki) |
 | [📚 Aletheia — a tutor that only asks](https://mhmdrizzzki.github.io/polli-socratic-tutor) | A Socratic tutor that replies with one question at a time. Pollinations text models power each question; the default path uses the free endpoint. | [@mhmdrizzzki](https://github.com/mhmdrizzzki) |
 | [🎮 Boss AI](https://baimoyan2005.github.io/boss-ai) | A browser game where an AI boss hands you five absurd office memos and grades every reply 0-100. Text models via Pollinations; players pay from their own balance, quest credit works. | [@baimoyan2005](https://github.com/baimoyan2005) |
-| [🎮 Bellbuoy Bay](https://proplat28.github.io/bellbuoy-bay) | Write laws for a tiny fishing port. Pollinations simulates three residents, their trade-offs and the consequences of each tide. | [@ProPlat28](https://github.com/ProPlat28) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

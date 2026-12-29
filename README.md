@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ Quiet Canvas](https://30behesht.github.io/quiet-canvas) | Watch Pollinations models draw a scene one mark at a time; pause, inspect or remove marks and export a PNG. Users connect their own balance; Quest credit works. | [@30behesht](https://github.com/30behesht) |
 | [🎮 Night Shift at Dispatch 9](https://nightshift-mmbm.surge.sh) | You work the night shift for an AI dispatcher that gives strange orders. Report what you did and it grades you against its secret quirks. Keep its trust up until dawn. Sign in with Pollinations. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
 | [🎮 Lanternford](https://koustavx08.github.io/lanternford) | A village game: pass a rule and watch five AI residents live with it, with side effects you can undo. Built on Pollinations text models; you sign in and pay with your own credits. | [@koustavx08](https://github.com/koustavx08) |
 | [📚 FactLens](https://factlens-mmbm.surge.sh) | Drop in a video or podcast clip, or paste a transcript. FactLens picks out the checkable claims and gives each a true, false or mixed verdict with linked sources. Sign in with Pollinations. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
@@ -31,7 +32,6 @@
 | [🎮 Between Two Words](https://between-two-words.vercel.app) | A daily word game played with embeddings: find the word between two anchors, then dig for a buried word. Pollinations embeddings score every guess; paid in credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🎮 The Prompt Office](https://the-prompt-office.vercel.app) | It's 1974 and the computers got promoted. Write memos for Director ORACLE-9, get marked by a Pollinations text model and chase your quarterly review. Paid in credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🖼️ Slow Brush](https://slow-brush.vercel.app) | Watch an AI paint stroke by stroke. A Pollinations text model writes a drawing script and the canvas renders each brushstroke; sign in and pay with Pollinations credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
-| [🖼️ Wet Paint](https://wet-paint.pollinations.app) | Give the painter a subject and a style. A Pollinations model plans a loose painting as simple strokes, then you watch it appear one at a time on canvas. Sign in and pay from your own balance. | [@giel-arch](https://github.com/giel-arch) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

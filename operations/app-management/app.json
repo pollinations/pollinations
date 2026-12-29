@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Quiet Canvas",
+    "url": "https://30behesht.github.io/quiet-canvas",
+    "description": "Watch Pollinations models draw a scene one mark at a time; pause, inspect or remove marks and export a PNG. Users connect their own balance; Quest credit works.",
+    "language": "en",
+    "category": "image",
+    "platform": "web",
+    "githubUsername": "30behesht",
+    "githubUserId": "105698379",
+    "repositoryUrl": "https://github.com/30behesht/quiet-canvas",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24414",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/14db8b15-0a20-4e29-a459-cb1004e64db2"
+  },
+  {
     "emoji": "🎮",
     "name": "Night Shift at Dispatch 9",
     "url": "https://nightshift-mmbm.surge.sh",

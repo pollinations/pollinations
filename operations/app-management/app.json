@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Bramble's Parlour",
+    "url": "https://brambles-parlour.vercel.app",
+    "description": "Type a one-line answer or draw a doodle; Headmaster Bramble marks it out of ten and says why using Pollinations vision and text models, paid in credits.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "GekkeTovie",
+    "githubUserId": "143883097",
+    "repositoryUrl": "https://github.com/GekkeTovie/brambles-parlour",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24397",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/4910c7ff-6bfe-4d7e-919a-9a0659c43286"
+  },
+  {
+    "emoji": "🎮",
     "name": "Between Two Words",
     "url": "https://between-two-words.vercel.app",
     "description": "A daily word game played with embeddings: find the word between two anchors, then dig for a buried word. Pollinations embeddings score every guess; paid in credits.",

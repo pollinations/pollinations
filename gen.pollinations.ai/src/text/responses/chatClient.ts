@@ -1,4 +1,7 @@
-import { withUpstreamRequestUrl } from "../genericOpenAIClient.js";
+import {
+    checkStreamStart,
+    withUpstreamRequestUrl,
+} from "../genericOpenAIClient.js";
 import type {
     ChatCompletion,
     ChatMessage,
@@ -55,15 +58,21 @@ export async function callChatViaResponses(
                 requestUrl,
             );
         }
-        return withUpstreamRequestUrl(
-            streamingChatCompletion(
-                response.body as ReadableStream<Uint8Array<ArrayBuffer>>,
-                model,
-                requestUrl,
-            ),
+        const completion = streamingChatCompletion(
+            response.body as ReadableStream<Uint8Array<ArrayBuffer>>,
+            model,
             requestUrl,
-            requestId,
         );
+        // Providers accept the request, then can fail it seconds later. The
+        // converted stream stays silent until the first output, so a failure
+        // before that is still an error the fallback loop can act on.
+        completion.responseStream = await checkStreamStart(
+            completion.responseStream as ReadableStream<Uint8Array>,
+            response,
+            model,
+            requestUrl,
+        );
+        return withUpstreamRequestUrl(completion, requestUrl, requestId);
     }
 
     let data: unknown;

@@ -40,6 +40,56 @@ function cachedTokenAdjustment(
     };
 }
 
+/** What an ElevenLabs Realtime session cost, from ElevenLabs' own record. */
+export type ElevenRealtimeCharge = {
+    /** Unset until the record arrives; published rates apply without it. */
+    totalCost?: number;
+    textReplies: number;
+    burstMinutes: number;
+};
+
+const elevenRealtimeCharge = (output: unknown) =>
+    (output as { elevenRealtime?: ElevenRealtimeCharge } | undefined)
+        ?.elevenRealtime;
+
+// https://elevenlabs.io/pricing/api. The session record's total already
+// contains both adjustments, so they add to the cost only when it is missing.
+export const ELEVEN_REALTIME_BILLING: BillingRules = {
+    resolveTotalCost: (output) => elevenRealtimeCharge(output)?.totalCost,
+    adjustments: [
+        {
+            id: "elevenlabs.realtime.burst.v1",
+            description:
+                "Connected time costs twice the base rate while ElevenLabs is above its concurrency limit.",
+            kind: "burst",
+            unit: "minute",
+            unitCost: 0.08,
+            publicPricing: {
+                label: "Peak surcharge",
+                quantity: 1,
+                unit: "minute",
+            },
+            countUnits: (output) =>
+                elevenRealtimeCharge(output)?.burstMinutes ?? 0,
+        },
+        {
+            id: "elevenlabs.realtime.text_reply.v1",
+            description:
+                "Text-only sessions cost $0.003 per reply instead of connected time.",
+            kind: "text_reply",
+            unit: "reply",
+            unitCost: 0.003,
+            publicPricing: {
+                label: "Text-only reply",
+                quantity: 1,
+                unit: "reply",
+            },
+            countUnits: (output) =>
+                elevenRealtimeCharge(output)?.textReplies ?? 0,
+        },
+    ],
+};
+
 // Generic cached input is billed at the cached-text rate. The provider reports
 // cached audio and image tokens separately, so these rules add only the
 // modality-specific difference and keep both usage and totals exact.

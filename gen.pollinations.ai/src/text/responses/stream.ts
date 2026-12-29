@@ -53,7 +53,7 @@ export function outputItemValidator() {
 
 export function createResponsesStreamUsageValidator() {
     const decoder = new TextDecoder();
-    let terminalSeen = false;
+    let terminalType: string | undefined;
     let refused = false;
     let sequenceNumber = -1;
     let validationError: ResponsesStreamError | undefined;
@@ -118,7 +118,7 @@ export function createResponsesStreamUsageValidator() {
                     (type === "error" ||
                         RESPONSE_TERMINAL_EVENT_TYPES.has(type))
                 ) {
-                    terminalSeen = true;
+                    terminalType = type;
                     if (event && typeof event === "object") {
                         unbilledUsage = failureUsage(
                             event as Record<string, unknown>,
@@ -129,11 +129,11 @@ export function createResponsesStreamUsageValidator() {
                 return;
             }
             if (type === "error" || type === "response.failed") {
-                terminalSeen = true;
+                terminalType = type;
                 return;
             }
             if (!type || !RESPONSE_TERMINAL_EVENT_TYPES.has(type)) return;
-            terminalSeen = true;
+            terminalType = type;
 
             const normalizedEvent = normalizeResponsesTerminalEvent(
                 event,
@@ -156,7 +156,12 @@ export function createResponsesStreamUsageValidator() {
         },
         // A terminal event without valid usage already failed validation.
         get ended() {
-            return terminalSeen;
+            return terminalType !== undefined;
+        },
+        get failed() {
+            return (
+                terminalType === "error" || terminalType === "response.failed"
+            );
         },
         get refused() {
             return refused;
@@ -175,7 +180,7 @@ export function createResponsesStreamUsageValidator() {
             parser.reset({ consume: true });
             if (validationError) throw validationError;
             if (rejectedItem) throw rejectedItem;
-            if (!terminalSeen) {
+            if (!terminalType) {
                 throw new ResponsesStreamError(
                     "Responses provider ended without a terminal usage event",
                 );

@@ -421,6 +421,36 @@ describe("Chat Completions over Responses", () => {
         ).rejects.toMatchObject({ status: 502 });
     });
 
+    it("keeps an announced refusal terminal when a reset cuts off the success receipt", async () => {
+        const events = [
+            'data: {"type":"response.content_part.added","part":{"type":"refusal"}}\n\n',
+            `data: ${JSON.stringify({
+                type: "response.completed",
+                response: { status: "completed", output: [], usage: usage() },
+            })}\n`,
+        ];
+        const source = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                const event = events.shift();
+                if (event) controller.enqueue(new TextEncoder().encode(event));
+                else controller.error(new Error("Network connection lost."));
+            },
+        });
+        await expect(
+            callChatViaResponses(
+                [{ role: "user", content: "Try it" }],
+                { model: "provider-model", modelConfig, stream: true },
+                async () =>
+                    new Response(source, {
+                        headers: { "Content-Type": "text/event-stream" },
+                    }),
+            ),
+        ).rejects.toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+        });
+    });
+
     it("retains usage privately when a terminal tool call invalidates the stream", async () => {
         mockStream([
             `data: ${JSON.stringify({

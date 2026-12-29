@@ -916,9 +916,20 @@ function endAfterTerminal(
                 // The input has ended, so a final CR is a whole line end.
                 if (endsWithCR) observe(new Uint8Array([10]));
                 if (!validator.ended && !validator.suppressOutput) {
-                    // The refusal can be the last line, still undelimited.
+                    // Inspect the tail for a failure even without a separator.
+                    // A reset cannot turn an unfinished success into billable usage.
                     observe(new TextEncoder().encode("\n\n"));
-                    if (!validator.ended && !validator.refused) throw error;
+                    if (!validator.failed) {
+                        if (!validator.refused) throw error;
+                        if (validator.ended) {
+                            throw Object.assign(
+                                new Error("The model declined this request"),
+                                textProviderRejection({
+                                    code: "content_filter",
+                                }),
+                            );
+                        }
+                    }
                 }
                 controller.close();
             }

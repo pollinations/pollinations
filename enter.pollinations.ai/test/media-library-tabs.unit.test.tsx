@@ -4,8 +4,20 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MediaResults } from "../frontend/src/routes/_dashboard.media.tsx";
 
+// Browsers in another language fall back to it when no locale is given; the page
+// builds its formatters on import, so this runs before the imports.
+vi.hoisted(() => {
+    const italianDefault = <T extends object>(Format: T): T =>
+        new Proxy(Format, {
+            construct: (target, [locale = "it", options]) =>
+                Reflect.construct(target as never, [locale, options]),
+        });
+    Intl.DateTimeFormat = italianDefault(Intl.DateTimeFormat);
+    Intl.NumberFormat = italianDefault(Intl.NumberFormat);
+});
+
 const mediaGet = vi.hoisted(() =>
-    vi.fn(async () => Response.json({ items: [], hasMore: false })),
+    vi.fn(async () => Response.json({ items: [] as object[], hasMore: false })),
 );
 vi.mock("../frontend/src/api.ts", () => ({
     apiClient: { account: { media: { $get: mediaGet } } },
@@ -88,6 +100,42 @@ describe("Media library source tabs", () => {
                 },
                 expect.anything(),
             );
+        } finally {
+            await act(async () => renderer.unmount());
+        }
+    });
+});
+
+describe("Media library table", () => {
+    it("shows dates and sizes in English, whatever the browser language", async () => {
+        vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+        vi.useFakeTimers({ now: new Date(2026, 11, 29, 12) });
+        mediaGet.mockImplementation(async () =>
+            Response.json({
+                items: [
+                    {
+                        id: "file-1",
+                        url: "https://media.example/file-1",
+                        name: null,
+                        model: "black-forest-labs/flux.1-schnell",
+                        contentType: "image/jpeg",
+                        size: 77_300,
+                        tags: [],
+                        createdAt: new Date(2026, 11, 28, 13, 5).toISOString(),
+                        expiresAt: new Date(2027, 0, 27, 13, 5).toISOString(),
+                    },
+                ],
+                hasMore: false,
+            }),
+        );
+        let renderer!: ReactTestRenderer;
+        await act(async () => {
+            renderer = create(<MediaResults />);
+        });
+        try {
+            const table = JSON.stringify(renderer.toJSON());
+            expect(table).toContain("Dec 28");
+            expect(table).toContain("77.3 KB");
         } finally {
             await act(async () => renderer.unmount());
         }

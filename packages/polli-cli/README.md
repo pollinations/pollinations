@@ -107,6 +107,20 @@ polli quests --claimed       # already-completed and earned quest status
 
 More Pollinations skills (REST API, SDK, Bring Your Own Pollen, quest contributions): `npx skills add https://gen.pollinations.ai`, or read the [skills index](https://gen.pollinations.ai/.well-known/agent-skills/index.json).
 
+## Media
+
+```bash
+polli upload path/to.png                  # upload a local file and print its public URL
+polli media list                          # list your files with expiry dates
+polli media list --source uploaded --json # filter and output JSON for scripts
+polli media extend <id>                   # renew a file with 15 days or less left
+polli media delete <id>                   # delete an uploaded file
+polli media delete <id> --generated       # hide a generated file from your library
+polli media remove <id>                   # alias for hiding a generated file
+```
+
+`polli media extend <id>` fetches the item's `storedAt` timestamp automatically if `--stored-at` is omitted. Every subcommand supports `--json`.
+
 ## Account
 
 Two kinds of keys:

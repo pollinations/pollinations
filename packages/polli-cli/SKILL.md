@@ -50,6 +50,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Speech + character timings | `polli gen audio "<text>" --timestamps` (also writes `speech.mp3.json`) |
 | Transcribe audio | `polli gen transcribe path/to.mp3` |
 | Upload a local file | `polli upload path/to.png` (prints public URL) |
+| Manage your media library | `polli media list`, `polli media extend <id>`, `polli media delete <id>` |
 | List all models | `polli models` |
 | Search models | `polli models <query>` (`--source official\|community`, `--reliability all`) |
 | Discover voices | `polli models --type audio --voices` (one line per model) |
@@ -91,6 +92,17 @@ URL=$(polli upload cat.png)
 polli gen image "make the cat purple" --image "$URL" --output purple.png
 ```
 `polli upload <file>` streams one raw-file request to `media.pollinations.ai` (400 MiB max; 30-day lifecycle, refreshed by GETs once the object is at least 15 days old). Each upload receives a unique id. Human mode: URL on stdout and id/size/contentType on stderr. `--json`: full upload response on stdout. The returned URL is public (no auth to fetch) and works anywhere `--image` is accepted — `gen image`, `gen video`, etc.
+
+### Manage your media library
+```bash
+polli media list                          # list files with expiry dates
+polli media list --source uploaded --json # filter and output raw JSON
+polli media extend <id>                   # renew a file with <=15 days left
+polli media delete <id>                   # delete an uploaded file
+polli media delete <id> --generated       # hide a generated file from your library
+polli media remove <id>                   # alias for hiding a generated file
+```
+`polli media list` calls `GET /media/mine` (supports `--limit`, `--cursor`, `-q`/`--query`, `--source`, `--type`). `polli media extend <id>` calls `POST /media/:id/extend`; if `--stored-at` is omitted, it looks up the item's `storedAt` timestamp from your library automatically. `polli media delete <id>` calls `DELETE /media/:id` for uploads or `DELETE /media/mine/:id` when `--generated` is passed. All commands support `--json`.
 
 ### Generate text
 ```bash

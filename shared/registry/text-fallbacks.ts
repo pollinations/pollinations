@@ -1410,6 +1410,16 @@ export const TEXT_FALLBACKS = {
         },
     },
     "nvidia/nemotron-3.5-lightning": {
+        "nvidia/nemotron-3.5-lightning:fireworks": {
+            provider: "fireworks",
+            paidOnly: false,
+            // Fireworks Standard https://docs.fireworks.ai/serverless/pricing
+            cost: {
+                promptTextTokens: perMillion(0.05),
+                promptCachedTokens: perMillion(0.01),
+                completionTextTokens: perMillion(0.2),
+            },
+        },
         "nvidia/nemotron-3.5-lightning:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraNemotron,
             provider: "deepinfra",

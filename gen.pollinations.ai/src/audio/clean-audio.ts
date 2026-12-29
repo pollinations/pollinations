@@ -1,9 +1,10 @@
 import { UpstreamError } from "@shared/error.ts";
+import minimp3 from "minimp3-wasm/dist/decoder.opt.wasm";
 import type { StreamedFile } from "../utils/stream-form.ts";
 
 /**
- * A rebuilt copy of an uploaded WAV or MP3 whose length is certain, for a
- * provider that charges by length and accepts any length.
+ * A WAV copy of an uploaded WAV or MP3, holding only samples counted here, for
+ * a provider that charges by length and accepts any length.
  *
  * Nothing the upload says about its length is trusted, and nothing in it can
  * be read as another format. ElevenLabs decodes like ffmpeg, which looks for
@@ -17,6 +18,8 @@ const READ_BYTES = 1024 * 1024;
 // A multiple of every sample size below.
 const CONVERT_BYTES = 240_000;
 const PADDING_BYTES = 8192;
+// Under 1 MB of decoded samples at a time.
+const DECODE_FRAMES = 100;
 const MAX_WAV_CHUNKS = 100;
 
 function refuse(message: string): never {
@@ -72,7 +75,6 @@ function refuseLength(maxSeconds: number): never {
 type Read = ReturnType<typeof windowReader>;
 
 const FLOAT = 3;
-const MP3 = 0x55;
 const EXTENSIBLE = 0xfffe;
 
 /** Sample readers by `format:bits`; each returns -1 to 1. */
@@ -124,25 +126,14 @@ async function cleanWav(file: Blob, read: Read): Promise<CleanAudio> {
         const left = file.size - at;
         const declared = size === 0 || size === 0xffffffff ? left : size;
         const frames = Math.floor(Math.min(declared, left) / frameBytes);
-        const samples = frames * channels;
-        const header = wavHeader({
-            tag: FLOAT,
-            channels,
-            rate,
-            bytesPerSecond: rate * channels * 4,
-            blockBytes: channels * 4,
-            bits: 32,
-            extra: new Uint8Array(0),
-            frames,
-            dataBytes: samples * 4,
-        });
+        const header = wavHeader(channels, rate, frames);
         const start = at;
         const end = at + frames * frameBytes;
         return {
             name: "audio.wav",
             type: "audio/wav",
             seconds: frames / rate,
-            size: header.length + samples * 4,
+            size: header.length + frames * channels * 4,
             async *chunks() {
                 yield header;
                 for (let from = start; from < end; from += CONVERT_BYTES) {
@@ -167,21 +158,10 @@ async function cleanWav(file: Blob, read: Read): Promise<CleanAudio> {
     refuse(UNREADABLE);
 }
 
-function wavHeader(wav: {
-    tag: number;
-    channels: number;
-    rate: number;
-    bytesPerSecond: number;
-    blockBytes: number;
-    bits: number;
-    extra: Uint8Array;
-    frames: number;
-    dataBytes: number;
-}): Uint8Array {
-    const formatBytes = 18 + wav.extra.length;
-    const bytes = new Uint8Array(
-        12 + 8 + formatBytes + 12 + 8 + PADDING_BYTES + 8,
-    );
+/** The start of a 32-bit float WAV file. */
+function wavHeader(channels: number, rate: number, frames: number) {
+    const dataBytes = frames * channels * 4;
+    const bytes = new Uint8Array(12 + 8 + 18 + 12 + 8 + PADDING_BYTES + 8);
     const view = viewOf(bytes);
     let at = 0;
     const text = (value: string) => {
@@ -196,26 +176,24 @@ function wavHeader(wav: {
         at += 2;
     };
     text("RIFF");
-    uint32(bytes.length - 8 + wav.dataBytes);
+    uint32(bytes.length - 8 + dataBytes);
     text("WAVEfmt ");
-    uint32(formatBytes);
-    uint16(wav.tag);
-    uint16(wav.channels);
-    uint32(wav.rate);
-    uint32(wav.bytesPerSecond);
-    uint16(wav.blockBytes);
-    uint16(wav.bits);
-    uint16(wav.extra.length);
-    bytes.set(wav.extra, at);
-    at += wav.extra.length;
+    uint32(18);
+    uint16(FLOAT);
+    uint16(channels);
+    uint32(rate);
+    uint32(rate * channels * 4);
+    uint16(channels * 4);
+    uint16(32);
+    uint16(0);
     text("fact");
     uint32(4);
-    uint32(wav.frames);
+    uint32(frames);
     text("JUNK");
     uint32(PADDING_BYTES);
     at += PADDING_BYTES;
     text("data");
-    uint32(wav.dataBytes);
+    uint32(dataBytes);
     return bytes;
 }
 
@@ -308,7 +286,7 @@ async function cleanMp3(
     if (!first) refuse(UNREADABLE);
     if (await isInfoFrame(read, start, first)) start += first.bytes;
 
-    // Only this unbroken run of equal frames is counted, and only it is sent.
+    // Only this unbroken run of equal frames is counted and decoded.
     let end = start;
     let frames = 0;
     while (true) {
@@ -329,39 +307,71 @@ async function cleanMp3(
     const cutFrame = mp3Frame(await read(rest, 4));
     if (file.size - rest >= 4 && !(rest === end && cutFrame)) refuse(AMBIGUOUS);
 
-    const samples = frames * first.samples;
-    const seconds = samples / first.rate;
-    // MPEGLAYER3WAVEFORMAT: id, padding flags, block size, frames, delay.
-    const extra = new Uint8Array(12);
-    const view = viewOf(extra);
-    view.setUint16(0, 1, true);
-    view.setUint32(2, 2, true);
-    view.setUint16(6, first.samples, true);
-    view.setUint16(8, 1, true);
-    const header = wavHeader({
-        tag: MP3,
-        channels: first.channels,
-        rate: first.rate,
-        bytesPerSecond: Math.round((end - start) / seconds) || 0,
-        blockBytes: 1,
-        bits: 0,
-        extra,
-        frames: samples,
-        dataBytes: end - start,
-    });
+    const { rate, channels, samples } = first;
+    const header = wavHeader(channels, rate, frames * samples);
     return {
         name: "audio.wav",
         type: "audio/wav",
-        seconds,
-        size: header.length + end - start,
+        seconds: (frames * samples) / rate,
+        size: header.length + frames * samples * channels * 4,
         async *chunks() {
             yield header;
-            for (let from = start; from < end; from += READ_BYTES)
-                yield new Uint8Array(
-                    await file
-                        .slice(from, Math.min(from + READ_BYTES, end))
-                        .arrayBuffer(),
-                );
+            const read = windowReader(file);
+            const decode = mp3Decoder();
+            let at = start;
+            for (let done = 0; done < frames; done += DECODE_FRAMES) {
+                const count = Math.min(DECODE_FRAMES, frames - done);
+                const output = new Float32Array(count * samples * channels);
+                for (let index = 0; index < count; index++) {
+                    const frame = mp3Frame(await read(at, 4));
+                    if (!frame) throw new Error("The MP3 file changed.");
+                    decode(
+                        await read(at, frame.bytes),
+                        output.subarray(
+                            index * samples * channels,
+                            (index + 1) * samples * channels,
+                        ),
+                    );
+                    at += frame.bytes;
+                }
+                yield new Uint8Array(output.buffer);
+            }
         },
+    };
+}
+
+type Minimp3 = {
+    memory: WebAssembly.Memory;
+    decoder_init(): void;
+    decoder_set_mp3_data_size(bytes: number): void;
+    decoder_mp3_data_offset(): number;
+    decoder_decode(seconds: number): void;
+    decoder_pcm_data_offset(): number;
+    decoder_pcm_data_size(): number;
+};
+
+/**
+ * Decodes one frame after another into 32-bit float samples. A frame without
+ * usable audio stays silent, so every frame fills exactly its own length.
+ */
+function mp3Decoder() {
+    const wasm = new WebAssembly.Instance(minimp3)
+        .exports as unknown as Minimp3;
+    wasm.decoder_init();
+    return (frame: Uint8Array, output: Float32Array) => {
+        wasm.decoder_set_mp3_data_size(frame.length);
+        new Uint8Array(wasm.memory.buffer).set(
+            frame,
+            wasm.decoder_mp3_data_offset(),
+        );
+        // A negative length means everything it was given.
+        wasm.decoder_decode(-1);
+        const samples = new Int16Array(
+            wasm.memory.buffer,
+            wasm.decoder_pcm_data_offset(),
+            Math.min(wasm.decoder_pcm_data_size() / 2, output.length),
+        );
+        for (let index = 0; index < samples.length; index++)
+            output[index] = samples[index] / 32_768;
     };
 }

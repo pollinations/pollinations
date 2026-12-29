@@ -5,7 +5,11 @@ import { silentWav } from "./helpers/silent-wav.ts";
 // What ffmpeg and ElevenLabs decode from these files was checked by hand on
 // 2026-12-29; the tests pin the bytes that made those checks hold.
 
-const HEADER = { wav: 8258, mp3: 8270 };
+const HEADER = 8258;
+
+/** Half a second of a 500 Hz tone, encoded by LAME at 8 kHz mono, 8 kbps. */
+const TONE_MP3 =
+    "/+MYxAANMAMGWUEAApJIRf//wAfB8H3ygIBjB8H3xBlwQduWD78QAhKcoH+DhzEAP6wcOYgB/WBDmQB/gQ5w/0e9MiaIETP+/+MYxAYOaPa4AZSgAEVGVJoc7/EJhjQyKA5Pwif4RPgFtQbwigSaIMRYGVvgyt8xLpdSLxeRO/yoiCoKiI9/4KoDAAbDYD///+MYxAcOSLZ5udYAAv+rZaBeHKIOHwgEATAwbBXAwrMlA1gDJAxeBvAOB6IUBs0NIzIKag1/+j/T//8l/p/21f//q//+EeN8/+MYxAgG4tYgALgO6BlrJ//6v/qHf/////f//1//+VGV//+r//4R43wZayf/+r/6h3/////3//9f//lRlf//q//+EeN8GWsn/+MYxCcG4tYgALgO6P/6v/qHf/////f//1//+VGVgHcAAJAAPA///q+n6c4QAuhxYGExOBg/FgcOE4DgwAUHA+QgI4y+HGdP/+MYxEYG4tYgALgO6P//////p/2/5NUAMAAMMMMP/IoTjEA/xBAiAZcC4DhH/CfycFIBgAAzIMrfBlb4GkKhb2T5DyDm///k/+MYxGUM0K6PGVUQAjxZZEyyOeT5iRf///K6JNm6JfN0S+b////sZm7A+Aw8D//+Aw8JxoeE7v//zSTgEQFLQAP/2qqqf+1V/+MYxGwYMiK5kZOgAFU5/VHEiUz6JAwCAQCw4GJU5pEiFf4KDDfxBRv9BQYb/QUKG/FBgr/BZUxBTUUzLjk5LjVVVVVVVVVV/+MYxEYNQLbAecYIAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV";
 
 const join = (...parts: (string | number[] | Uint8Array)[]) =>
     new Blob(
@@ -87,11 +91,9 @@ describe("cleanAudio WAV", () => {
             expect(view.getUint16(20, true)).toBe(3);
             expect(view.getUint32(28, true)).toBe(8000 * 4);
             // Readers identify a file by its first bytes: keep them ours.
-            expect(bytes.subarray(58, HEADER.wav - 8).every((b) => !b)).toBe(
-                true,
-            );
+            expect(bytes.subarray(58, HEADER - 8).every((b) => !b)).toBe(true);
             const samples = expected.map((_, index) =>
-                view.getFloat32(HEADER.wav + index * 4, true),
+                view.getFloat32(HEADER + index * 4, true),
             );
             samples.forEach((sample, index) => {
                 expect(sample).toBeCloseTo(expected[index], 6);
@@ -105,7 +107,7 @@ describe("cleanAudio WAV", () => {
             expect((await read(wav(samples, { size }))).seconds).toBe(1);
         const short = await read(wav(samples, { size: 8000 }));
         expect(short.seconds).toBe(0.5);
-        expect(short.bytes.length).toBe(HEADER.wav + 4000 * 4);
+        expect(short.bytes.length).toBe(HEADER + 4000 * 4);
     });
 
     it("refuses layouts that do not give a length", async () => {
@@ -129,18 +131,32 @@ describe("cleanAudio WAV", () => {
 });
 
 describe("cleanAudio MP3", () => {
-    it("wraps exactly the frames it counted", async () => {
+    it("sends the decoded sound, as long as it counted", async () => {
+        const tone = Uint8Array.from(atob(TONE_MP3), (c) => c.charCodeAt(0));
         const tag = new Uint8Array(128);
         tag.set(new TextEncoder().encode("TAG"));
         const { bytes, view, seconds } = await read(
-            join("ID3\x04\0\0\0\0\0\x02", [7, 7, 0, 0], ...frames(3), tag),
+            join("ID3\x04\0\0\0\0\0\x02", [7, 7, 0, 0], tone, tag),
         );
-        expect(seconds).toBe((3 * 1152) / 44_100);
-        expect(view.getUint16(20, true)).toBe(0x55);
-        expect(view.getUint32(58, true)).toBe(3 * 1152);
-        expect(bytes.subarray(HEADER.mp3)).toEqual(
-            new Uint8Array(await join(...frames(3)).arrayBuffer()),
+        expect(seconds).toBe(5184 / 8000);
+        expect(view.getUint16(20, true)).toBe(3);
+        expect(view.getUint32(46, true)).toBe(5184);
+        expect(bytes.length).toBe(HEADER + 5184 * 4);
+        // What ffmpeg decodes from samples 2000 to 2008 of the same file.
+        [-0.181, 0.001, 0.183, 0.337, 0.439, 0.475, 0.439, 0.335].forEach(
+            (sample, index) => {
+                expect(
+                    view.getFloat32(HEADER + (2000 + index) * 4, true),
+                ).toBeCloseTo(sample, 2);
+            },
         );
+    });
+
+    it("keeps the length of frames it cannot decode", async () => {
+        const damaged = frames(250).map((bytes, index) => bytes.fill(index, 4));
+        const { bytes, seconds } = await read(join(...damaged));
+        expect(seconds).toBe((250 * 1152) / 44_100);
+        expect(bytes.length).toBe(HEADER + 250 * 1152 * 2 * 4);
     });
 
     it.each(["Xing", "Info", "VBRI"])(
@@ -150,7 +166,7 @@ describe("cleanAudio MP3", () => {
                 join(frame(undefined, 417, name), ...frames(2)),
             );
             expect(seconds).toBe((2 * 1152) / 44_100);
-            expect(bytes.length).toBe(HEADER.mp3 + 2 * 417);
+            expect(bytes.length).toBe(HEADER + 2 * 1152 * 2 * 4);
         },
     );
 

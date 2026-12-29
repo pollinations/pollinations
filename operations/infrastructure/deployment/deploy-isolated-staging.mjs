@@ -7,7 +7,7 @@ import {
     readFileSync,
     writeFileSync,
 } from "node:fs";
-import { relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { parseLogLevel } from "@logtape/logtape";
 import { experimental_readRawConfig } from "wrangler";
@@ -18,10 +18,13 @@ import {
 import { dashboardPaths, enterPages } from "./staging-pages.mjs";
 import {
     account,
+    databases,
     isolatedConfig,
+    stagingKv as kv,
     mcpIds,
     mcpTag,
     stagingMcp,
+    stagingTextBucket,
 } from "./staging-workers.mjs";
 
 // Deploy only the isolated configs. The base Wrangler files target the production account.
@@ -36,7 +39,6 @@ const { values } = parseArgs({
     },
 });
 const root = resolve(import.meta.dirname, "../../..");
-const kv = "fa9b7647c25b4b919c5bb92c58660040";
 const { HOME, PATH, TMPDIR, USER } = process.env;
 const env = {
     HOME,
@@ -51,19 +53,6 @@ const env = {
     CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false",
 };
 
-function databases(dist) {
-    return [
-        {
-            binding: "DB",
-            database_name: "staging-pollinations-enter-db",
-            database_id: "ca0755e9-72ff-4e05-a42e-3d69d4d224ce",
-            migrations_dir: relative(
-                dist,
-                resolve(root, "enter.pollinations.ai/drizzle"),
-            ),
-        },
-    ];
-}
 const selected = [
     values.service,
     ...["composio", "media", "website"].filter((name) => values[name]),
@@ -327,7 +316,7 @@ function deployApi(name) {
             r2_buckets: [
                 {
                     binding: "TEXT_BUCKET",
-                    bucket_name: "staging-pollinations-text",
+                    bucket_name: stagingTextBucket,
                 },
             ],
             durable_objects: {

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { experimental_readRawConfig } from "wrangler";
 import { STAGING_WORKERS } from "../../../shared/public-urls.ts";
 import { MCP_SERVERS } from "../../../shared/registry/mcp.ts";
@@ -9,6 +9,23 @@ import { readManifest } from "./discover.cjs";
 
 const root = resolve(import.meta.dirname, "../../..");
 export const account = "0f99c64825895fe4f322c34c6c9ca0a8";
+
+export const stagingKv = "fa9b7647c25b4b919c5bb92c58660040";
+export const stagingTextBucket = "staging-pollinations-text";
+
+export function databases(dist) {
+    return [
+        {
+            binding: "DB",
+            database_name: "staging-pollinations-enter-db",
+            database_id: "ca0755e9-72ff-4e05-a42e-3d69d4d224ce",
+            migrations_dir: relative(
+                dist,
+                resolve(root, "enter.pollinations.ai/drizzle"),
+            ),
+        },
+    ];
+}
 
 export function isolatedConfig(config) {
     return {

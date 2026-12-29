@@ -282,6 +282,11 @@ function assertCompletionOk(
     error.model = modelName;
     error.requestUrl = requestUrl;
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
+    // Error bodies can be returned to callers. Keep accounting private.
+    if (completion.unbilledUsage) {
+        delete error.responseBody;
+        Object.assign(error, { unbilledUsage: completion.unbilledUsage });
+    }
     throw Object.assign(
         error,
         textProviderRejection(details.details) ??
@@ -290,7 +295,7 @@ function assertCompletionOk(
 }
 
 /** Catch an opening error while fallback is still possible; replay every byte. */
-async function checkStreamStart(
+export async function checkStreamStart(
     body: ReadableStream<Uint8Array>,
     response: Response,
     modelName: string,

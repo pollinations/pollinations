@@ -13,6 +13,7 @@ import {
     errorCategory,
     getErrorCodesForStatus,
     handleError,
+    RESPONSE_ERROR_CODES,
     UpstreamError,
 } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
@@ -25,6 +26,8 @@ import type { Env } from "@/env.ts";
 import { balance } from "@/middleware/balance.ts";
 import { logger } from "@/middleware/logger.ts";
 import { handleChatCompletionLocal } from "@/text/handler.ts";
+import earlyErrorsPipe from "../../enter.pollinations.ai/observability/endpoints/infra_watch_early_errors.pipe?raw";
+import modelSamplePipe from "../../enter.pollinations.ai/observability/endpoints/infra_watch_model_sample.pipe?raw";
 import { isRetryableFallbackError } from "../src/fallback.ts";
 import { throwImageError } from "../src/image/handler.ts";
 import { throw3dError } from "../src/model3d/handler.ts";
@@ -1762,4 +1765,13 @@ describe("published 400 error schema", () => {
         });
         expect(result.success).toBe(true);
     });
+});
+
+it.each([
+    ["infra_watch_early_errors", earlyErrorsPipe],
+    ["infra_watch_model_sample", modelSamplePipe],
+])("%s keeps every recorded Responses failure code", (_name, pipe) => {
+    expect(
+        RESPONSE_ERROR_CODES.filter((code) => !pipe.includes(`'${code}'`)),
+    ).toEqual([]);
 });

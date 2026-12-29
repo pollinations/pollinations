@@ -4,7 +4,10 @@ import {
     UpstreamError,
     upstreamRequestId,
 } from "@shared/error.ts";
-import type { CreateResponseRequest } from "@shared/schemas/openai.ts";
+import {
+    type CreateResponseRequest,
+    CreateResponseResponseSchema,
+} from "@shared/schemas/openai.ts";
 import { createParser } from "eventsource-parser";
 import {
     type BedrockCredentials,
@@ -18,10 +21,13 @@ import type { ChatMessage, ServiceError, TransformOptions } from "../types.js";
 import { resolveModelConfig } from "../utils/modelResolver.js";
 import { isPlainObject } from "../utils/objectCleaners.js";
 import { buildDirectResponsesRequestBody } from "./request.js";
-import { outputItemValidator } from "./stream.js";
+import { outputItemValidator, validFunctionOutput } from "./stream.js";
 import {
+    failureUsage,
+    isRefusalEvent,
     RESPONSE_TERMINAL_EVENT_TYPES,
-    responsesErrorEnvelope,
+    reportedFailure,
+    responsesRefusal,
 } from "./tracking.js";
 import { fetchVercelSonar } from "./vercelSonar.js";
 
@@ -166,14 +172,18 @@ function errorMessage(details: unknown, response: Response): string {
     return `${response.status} ${response.statusText}`;
 }
 
-export function invalidFunctionOutput(requestUrl: URL, unbilledUsage: unknown) {
+export function invalidFunctionOutput(
+    requestUrl: URL,
+    response: Record<string, unknown>,
+) {
     return Object.assign(
         new Error("Responses provider returned malformed function items"),
         {
             status: 502,
             requestUrl,
-            unbilledUsage,
+            unbilledUsage: response.usage,
         },
+        responsesRefusal(response),
     );
 }
 
@@ -184,6 +194,7 @@ async function finalStreamResponse(
 ): Promise<unknown> {
     const validItem = outputItemValidator();
     let rejectedItem = false;
+    let refused = false;
     let final: unknown;
     let failure: Record<string, unknown> | undefined;
     const parser = createParser({
@@ -191,17 +202,70 @@ async function finalStreamResponse(
             const event = parseJson(message.data);
             if (!isPlainObject(event)) return;
             const type = event.type ?? message.event;
+            refused ||= isRefusalEvent(
+                event,
+                typeof type === "string" ? type : undefined,
+            );
             if (type === "response.output_item.done" && !rejectedItem)
                 rejectedItem = !validItem(event.item);
-            if (type === "error") failure = event;
+            if (
+                type === "error" ||
+                (type === "response.failed" && !event.response)
+            )
+                failure = event;
             if (RESPONSE_TERMINAL_EVENT_TYPES.has(String(type))) {
-                final = event.response;
+                final =
+                    type === "response.failed" && isPlainObject(event.response)
+                        ? {
+                              ...event.response,
+                              ...reportedFailure(event),
+                              usage:
+                                  failureUsage(event) ?? event.response.usage,
+                          }
+                        : event.response;
             }
         },
     });
+    const decoder = new TextDecoder();
+    let readError: unknown;
+    try {
+        const reader = response.body?.getReader();
+        while (reader) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            parser.feed(decoder.decode(value, { stream: true }));
+        }
+    } catch (error) {
+        readError = error;
+    }
     // Match the streaming adapter: accept a final event closed by EOF.
-    parser.feed(`${await response.text()}\n\n`);
+    parser.feed(`${decoder.decode()}\n\n`);
     parser.reset({ consume: true });
+    // A reset after the provider's verdict must not hide it, or a refusal
+    // would look like a lost connection and try the backup.
+    if (readError && !refused && final === undefined && !failure)
+        throw readError;
+    // The final event can omit a refusal that an earlier event announced.
+    const answer = CreateResponseResponseSchema.safeParse(final).data;
+    const usable =
+        !rejectedItem &&
+        (answer?.status === "completed" || answer?.status === "incomplete") &&
+        !answer.error &&
+        validFunctionOutput(answer.output);
+    if (refused && !usable && !responsesRefusal(final)) {
+        const details = { error: { code: "content_filter" } };
+        const source = isPlainObject(final) ? final : failure;
+        throw Object.assign(
+            new Error("The model declined this request"),
+            {
+                requestUrl,
+                details,
+                upstreamHeaders: collectUpstreamHeaders(response.headers),
+                unbilledUsage: source && failureUsage(source),
+            },
+            textProviderRejection(details),
+        );
+    }
     // Keep an explicit provider refusal authoritative. Reclassifying it as
     // malformed output would turn an unbilled policy failure into a retry.
     if (
@@ -210,22 +274,24 @@ async function finalStreamResponse(
         final.status !== "failed" &&
         !final.error
     ) {
-        throw invalidFunctionOutput(requestUrl, final.usage);
+        throw invalidFunctionOutput(requestUrl, final);
     }
     if (final !== undefined) return final;
+    const reported = failure && reportedFailure(failure);
     const error = new Error(
-        failure
-            ? errorMessage(failure, response)
+        reported
+            ? errorMessage(reported, response)
             : "Responses provider stream ended without a final response",
     ) as ServiceError;
     error.status = 502;
     error.requestUrl = requestUrl;
-    error.details = failure;
+    // Error bodies can be returned to callers. Keep accounting private.
+    error.details = reported;
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
     throw Object.assign(
         error,
-        { unbilledUsage: failure && responsesErrorEnvelope(failure).usage },
-        textProviderRejection(failure),
+        { unbilledUsage: failure && failureUsage(failure) },
+        textProviderRejection(reported),
     );
 }
 
@@ -340,6 +406,9 @@ export async function callDirectResponses(
     if (!response.ok) {
         const text = await response.text();
         const details = parseJson(text);
+        const failure = isPlainObject(details)
+            ? reportedFailure(details, response.status)
+            : details;
         const error = new Error(
             errorMessage(details, response),
         ) as ServiceError;
@@ -347,14 +416,28 @@ export async function callDirectResponses(
             ? response.status
             : remapUpstreamStatus(response.status);
         error.upstreamStatus = response.status;
-        error.details = details;
+        error.details = failure;
         error.responseBody = text;
+        if (isPlainObject(details)) {
+            const receipt = failureUsage(details) ?? details.usage;
+            if (receipt) Object.assign(error, { unbilledUsage: receipt });
+            // Preserve provider diagnostics byte-for-byte when no usage was sent.
+            // Malformed receipts must stay out of public errors too.
+            let hasUsage = false;
+            const publicBody = JSON.stringify(details, (key, value) => {
+                if (key !== "usage" && key !== "unbilledUsage") return value;
+                hasUsage = true;
+                return undefined;
+            });
+            if (hasUsage) error.responseBody = publicBody;
+        }
         error.requestUrl = requestUrl;
         error.upstreamHeaders = collectUpstreamHeaders(response.headers);
         if (!target.callerFacingStatus)
             Object.assign(
                 error,
-                textProviderRejection(details, response.status),
+                textProviderRejection(failure, response.status) ??
+                    textProviderRejection(details, response.status),
             );
         throw error;
     }

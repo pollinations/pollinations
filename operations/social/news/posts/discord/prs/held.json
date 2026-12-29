@@ -13,8 +13,71 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (image)"
       ]
+    },
+    "24350": {
+      "merge_sha": "c9023243269bab7f08f3143acc170fed616e7f07",
+      "merged_at": "2026-12-29T10:44:00Z",
+      "required": [
+        "deploy-cloudflare-production.yml:Deploy apps/calculators-mcp"
+      ]
+    },
+    "24429": {
+      "merge_sha": "484b52930d704ba80808de2c9a30bb0747a84298",
+      "merged_at": "2026-12-29T11:29:06Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "24537": {
+      "merge_sha": "3d36f4929d1cb9a6b4936006659d7fe711bd84da",
+      "merged_at": "2026-12-29T10:19:03Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-gen"
+      ]
+    },
+    "24542": {
+      "merge_sha": "70eac1cda4ce869bd5edbeffdd16be411393ad85",
+      "merged_at": "2026-12-29T10:25:24Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-gen"
+      ]
+    },
+    "24546": {
+      "merge_sha": "331b09a907325c2b21ce785734321a9d1485af3d",
+      "merged_at": "2026-12-29T04:24:21Z",
+      "required": []
+    },
+    "24550": {
+      "merge_sha": "321f74be3a9b740b208ab32399397a08b8aa2636",
+      "merged_at": "2026-12-29T07:12:33Z",
+      "required": []
+    },
+    "24556": {
+      "merge_sha": "d4f751aaf0e2b397006da3431a3ec68b4657b765",
+      "merged_at": "2026-12-29T10:15:57Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "24557": {
+      "merge_sha": "a2fe15539ee8b13384e512682bf17e990379f988",
+      "merged_at": "2026-12-29T10:15:57Z",
+      "required": []
+    },
+    "24558": {
+      "merge_sha": "5d51bf5ab2e3637f28e93ad6fd517106140ceffe",
+      "merged_at": "2026-12-29T10:33:56Z",
+      "required": []
     }
   },
-  "production": "50426dc07b9cadc9e90cd7b19e861cf0e180bbeb",
+  "production": "e8b3a4221204ebd541c311d83e7efa47f1b7867d",
   "master": "ac10846ffe4d34274636ee75d8e32eb419f03737"
 }

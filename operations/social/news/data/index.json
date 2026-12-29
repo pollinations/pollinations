@@ -1,318 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-28T06:16:43.657834+00:00",
+  "generated_at": "2026-12-29T06:08:03.052505+00:00",
   "models": [
-    {
-      "id": "2026-11-28:openai/gpt-6-astra",
-      "model_id": "openai/gpt-6-astra",
-      "title": "GPT-6 Astra",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-28",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "paid_only": {
-          "before": false,
-          "after": true
-        }
-      }
-    },
-    {
-      "id": "2026-11-28:openai/gpt-6.2-sol",
-      "model_id": "openai/gpt-6.2-sol",
-      "title": "GPT-6.2 Sol",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-28",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "paid_only": {
-          "before": true,
-          "after": false
-        }
-      }
-    },
-    {
-      "id": "2026-11-28:google/gemma-4-31b-it:turbo",
-      "model_id": "google/gemma-4-31b-it:turbo",
-      "title": "Gemma 4 31B Turbo",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "text",
-      "date": "2026-11-28",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": [
-            "tool_calling",
-            "reasoning"
-          ]
-        },
-        "context_length": {
-          "before": null,
-          "after": 262144
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "max_reference_images": {
-          "before": null,
-          "after": 10
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.00000009",
-            "promptCachedTokens": "0.00000005",
-            "promptImageTokens": "0.00000009",
-            "completionTextTokens": "0.00000034"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-28:tencent/hy4-flash",
-      "model_id": "tencent/hy4-flash",
-      "title": "Hy4 Flash",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-28",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "context_length": {
-          "before": 1024000,
-          "after": 524288
-        },
-        "paid_only": {
-          "before": true,
-          "after": false
-        },
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000000035",
-            "promptCachedTokens": "0.0000000015",
-            "completionTextTokens": "0.0000001405"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.00000007",
-            "promptCachedTokens": "0.000000003",
-            "completionTextTokens": "0.000000281"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-28:lightricks/ltx-2.5-fast",
-      "model_id": "lightricks/ltx-2.5-fast",
-      "title": "LTX 2.5 Fast",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "video",
-      "date": "2026-11-28",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "max_reference_images": {
-          "before": null,
-          "after": 2
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "video",
-            "audio"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "completionVideoSeconds": "0.03"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-28:inclusionai/ling-3.2-flash",
-      "model_id": "inclusionai/ling-3.2-flash",
-      "title": "Ling 3.2 Flash",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "text",
-      "date": "2026-11-28",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": [
-            "tool_calling",
-            "reasoning"
-          ]
-        },
-        "context_length": {
-          "before": null,
-          "after": 1048576
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.0000003165",
-            "promptCachedTokens": "0.0000000633",
-            "completionTextTokens": "0.0000009495"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-28:mistralai/mistral-large-4",
-      "model_id": "mistralai/mistral-large-4",
-      "title": "Mistral Large 4",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-28",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "paid_only": {
-          "before": true,
-          "after": false
-        },
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.0000007",
-            "promptCachedTokens": "0.00000007",
-            "completionTextTokens": "0.0000021"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000000525",
-            "promptCachedTokens": "0.0000000525",
-            "completionTextTokens": "0.000001575"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-28:recraft/recraft-v4.1-pro-vector",
-      "model_id": "recraft/recraft-v4.1-pro-vector",
-      "title": "Recraft V4.1 Pro Vector",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "image",
-      "date": "2026-11-28",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "max_reference_images": {
-          "before": null,
-          "after": 0
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "image"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "completionImageTokens": "0.3"
-          }
-        }
-      }
-    },
     {
       "id": "2026-11-30:tencent/hy3",
       "model_id": "tencent/hy3",
@@ -6739,6 +6428,521 @@
           ]
         }
       }
+    },
+    {
+      "id": "2026-12-28:elevenlabs/eleven-flash-v2",
+      "model_id": "elevenlabs/eleven-flash-v2",
+      "title": "Eleven Flash v2",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "audio",
+      "date": "2026-12-28",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "audio"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionAudioTokens": "0.00004"
+          }
+        },
+        "voices": {
+          "before": null,
+          "after": [
+            "alloy",
+            "echo",
+            "fable",
+            "onyx",
+            "nova",
+            "shimmer",
+            "ash",
+            "ballad",
+            "coral",
+            "sage",
+            "verse",
+            "rachel",
+            "domi",
+            "bella",
+            "elli",
+            "charlotte",
+            "dorothy",
+            "sarah",
+            "emily",
+            "lily",
+            "matilda",
+            "adam",
+            "antoni",
+            "arnold",
+            "josh",
+            "sam",
+            "daniel",
+            "charlie",
+            "james",
+            "fin",
+            "callum",
+            "liam",
+            "george",
+            "brian",
+            "bill"
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026-12-28:elevenlabs/eleven-realtime-v1-max",
+      "model_id": "elevenlabs/eleven-realtime-v1-max",
+      "title": "Eleven Realtime v1 Max",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "realtime",
+      "date": "2026-12-28",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning"
+          ]
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "audio"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "audio"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000018",
+            "promptCachedTokens": "0.00000018",
+            "promptCacheWriteTokens": "0.0000018",
+            "promptAudioSeconds": "0.001333333333",
+            "completionTextTokens": "0.000009"
+          }
+        },
+        "voices": {
+          "before": null,
+          "after": [
+            "default",
+            "brian",
+            "chris",
+            "george",
+            "jessica",
+            "liam",
+            "lily",
+            "matilda",
+            "michael",
+            "sarah",
+            "will"
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026-12-28:elevenlabs/eleven-realtime-v1-mini",
+      "model_id": "elevenlabs/eleven-realtime-v1-mini",
+      "title": "Eleven Realtime v1 Mini",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "realtime",
+      "date": "2026-12-28",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling"
+          ]
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "audio"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "audio"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000002",
+            "promptCachedTokens": "0.00000002",
+            "promptCacheWriteTokens": "0.0000002",
+            "promptAudioSeconds": "0.001333333333",
+            "completionTextTokens": "0.000006"
+          }
+        },
+        "voices": {
+          "before": null,
+          "after": [
+            "default",
+            "brian",
+            "chris",
+            "george",
+            "jessica",
+            "liam",
+            "lily",
+            "matilda",
+            "michael",
+            "sarah",
+            "will"
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026-12-28:elevenlabs/eleven-v3-conversational",
+      "model_id": "elevenlabs/eleven-v3-conversational",
+      "title": "Eleven v3 Conversational",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "audio",
+      "date": "2026-12-28",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "audio"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionAudioTokens": "0.00004"
+          }
+        },
+        "voices": {
+          "before": null,
+          "after": [
+            "alloy",
+            "echo",
+            "fable",
+            "onyx",
+            "nova",
+            "shimmer",
+            "ash",
+            "ballad",
+            "coral",
+            "sage",
+            "verse",
+            "rachel",
+            "domi",
+            "bella",
+            "elli",
+            "charlotte",
+            "dorothy",
+            "sarah",
+            "emily",
+            "lily",
+            "matilda",
+            "adam",
+            "antoni",
+            "arnold",
+            "josh",
+            "sam",
+            "daniel",
+            "charlie",
+            "james",
+            "fin",
+            "callum",
+            "liam",
+            "george",
+            "brian",
+            "bill"
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026-12-28:tencent/hy4.1-flash",
+      "model_id": "tencent/hy4.1-flash",
+      "title": "Hy4.1 Flash",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-28",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 524288
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": false
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000007",
+            "promptCachedTokens": "0.000000003",
+            "completionTextTokens": "0.000000281"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-28:elevenlabs/scribe-v2-medical",
+      "model_id": "elevenlabs/scribe-v2-medical",
+      "title": "Scribe v2 Medical",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "audio",
+      "date": "2026-12-28",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "audio"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptAudioSeconds": "0.000055555556"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-28:elevenlabs/eleven-voice-changer-v2",
+      "model_id": "elevenlabs/eleven-voice-changer-v2",
+      "title": "Voice Changer v2",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "audio",
+      "date": "2026-12-28",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "audio"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "audio"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptAudioSeconds": "0.002"
+          }
+        },
+        "voices": {
+          "before": null,
+          "after": [
+            "alloy",
+            "echo",
+            "fable",
+            "onyx",
+            "nova",
+            "shimmer",
+            "ash",
+            "ballad",
+            "coral",
+            "sage",
+            "verse",
+            "rachel",
+            "domi",
+            "bella",
+            "elli",
+            "charlotte",
+            "dorothy",
+            "sarah",
+            "emily",
+            "lily",
+            "matilda",
+            "adam",
+            "antoni",
+            "arnold",
+            "josh",
+            "sam",
+            "daniel",
+            "charlie",
+            "james",
+            "fin",
+            "callum",
+            "liam",
+            "george",
+            "brian",
+            "bill"
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026-12-28:elevenlabs/voice-design-v4",
+      "model_id": "elevenlabs/voice-design-v4",
+      "title": "Voice Design v4",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "audio",
+      "date": "2026-12-28",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "audio"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionAudioTokens": "0.0001661"
+          }
+        }
+      }
     }
   ],
   "api": [
@@ -7353,6 +7557,86 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-28",
+      "emoji": "🎯",
+      "title": "Search models in Play",
+      "text": "Search the model picker by name, model ID, alias or publisher within the current tab. Opening it also scrolls your selected model into view. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        23804
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-28",
+      "emoji": "🎵",
+      "title": "Scribe v2 Medical transcription",
+      "text": "Transcribe audio with `elevenlabs/scribe-v2-medical`, including language hints, word timestamps and speaker labels. It requires a paid balance. **Do not submit real patient records.** [View the model](https://enter.pollinations.ai/models?q=elevenlabs/scribe-v2-medical).",
+      "prs": [
+        24453
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-28",
+      "emoji": "🎵",
+      "title": "Eleven v3 Conversational speech",
+      "text": "Generate speech in over 70 languages with `elevenlabs/eleven-v3-conversational`. It supports script cues, 35 preset voices and character timestamps, and requires a paid balance. [View the model](https://enter.pollinations.ai/models?q=elevenlabs/eleven-v3-conversational).",
+      "prs": [
+        24454
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-28",
+      "emoji": "🎵",
+      "title": "Change a singing voice",
+      "text": "Send recorded speech or singing to `elevenlabs/eleven-voice-changer-v2`. In the REST API, `mode=singing` preserves a sung melody; SDK, CLI, MCP and Play do not yet offer a mode control. A paid balance is required. [View the model](https://enter.pollinations.ai/models?q=elevenlabs/eleven-voice-changer-v2).",
+      "prs": [
+        24455
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-28",
+      "emoji": "🎵",
+      "title": "Eleven Flash v2 speech",
+      "text": "Generate English speech with `elevenlabs/eleven-flash-v2`, including phoneme pronunciation tags, 35 preset voices and a timestamps endpoint. It requires a paid balance. [View the model](https://enter.pollinations.ai/models?q=elevenlabs/eleven-flash-v2).",
+      "prs": [
+        24456
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-28",
+      "emoji": "🎨",
+      "title": "Design a voice",
+      "text": "Describe a voice in `instructions` and provide text for `elevenlabs/voice-design-v4` to read. It returns one voice preview and requires a paid balance. [View the model](https://enter.pollinations.ai/models?q=elevenlabs/voice-design-v4).",
+      "prs": [
+        24457
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-28",
+      "emoji": "✨",
+      "title": "Voice descriptions in Play",
+      "text": "Play has a Voice description field for Voice Design v4 and checks the description and spoken-text length limits before generation. The CLI also accepts `--instructions` with `polli gen audio`. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        24457
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-28",
+      "emoji": "🎵",
+      "title": "Eleven Realtime Mini and Max",
+      "text": "Use Eleven Realtime v1 Mini or Max for text or voice sessions with selectable voices and tool calls. Max also supports reasoning. A paid balance is required; voice sessions are charged for connected time, including silence, plus tokens, and a peak surcharge can apply. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        24459
+      ],
+      "kind": "model"
+    },
     {
       "date": "2026-12-27",
       "emoji": "🔗",
@@ -9048,66 +9332,6 @@
         20865
       ],
       "kind": "product"
-    },
-    {
-      "date": "2026-11-28",
-      "emoji": "🎨",
-      "title": "LTX 2.5 Fast video",
-      "text": "Generate paid videos from text or start and end frames, with optional synchronized audio; durations are even numbers from 6 to 20 seconds, and videos over 10 seconds require 720p or 1080p at 24 or 25 FPS. [Find LTX 2.5 Fast](https://enter.pollinations.ai/models?q=LTX%202.5%20Fast).",
-      "prs": [
-        19670
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-28",
-      "emoji": "🎨",
-      "title": "Recraft vector illustrations",
-      "text": "Generate editable SVG illustrations from text with paid-only `recraft/recraft-v4.1-pro-vector`; reference images are not supported. [Find the model](https://enter.pollinations.ai/models?q=recraft%2Frecraft-v4.1-pro-vector).",
-      "prs": [
-        20416
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-28",
-      "emoji": "🤖",
-      "title": "Gemma 4 Turbo",
-      "text": "Use paid-only `google/gemma-4-31b-it:turbo` for text, tools, and reasoning, with up to 10 input images and a 262,144-token context window. [Find the model](https://enter.pollinations.ai/models?q=google%2Fgemma-4-31b-it%3Aturbo).",
-      "prs": [
-        20574
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-28",
-      "emoji": "🤖",
-      "title": "Ling 3.2 Flash",
-      "text": "Use paid-only `inclusionai/ling-3.2-flash` with text or image input, tools, reasoning, and a 1,048,576-token context window. [Find the model](https://enter.pollinations.ai/models?q=inclusionai%2Fling-3.2-flash).",
-      "prs": [
-        20692
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-28",
-      "emoji": "💡",
-      "title": "Mistral Large 4 on Quests",
-      "text": "Use Quest or Paid balance with Mistral Large 4, which retains its 524,288-token context window. [Browse models](https://enter.pollinations.ai/models).",
-      "prs": [
-        19604
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-28",
-      "emoji": "💡",
-      "title": "Hy4 Flash on Quests",
-      "text": "Use Quest balance with `tencent/hy4-flash` instead of needing Paid balance; its advertised context window is now 524,288 tokens. [Find the model](https://enter.pollinations.ai/models?q=tencent%2Fhy4-flash).",
-      "prs": [
-        20597
-      ],
-      "kind": "model"
     }
   ]
 }

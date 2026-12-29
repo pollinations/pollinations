@@ -35,11 +35,12 @@ export function publicResponse(response: unknown): unknown {
 export function publicResponsesStream(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
-    return publicSSEStream(body, (event) => {
+    return publicSSEStream(body, (event, sseEvent) => {
         if (!isPlainObject(event)) return event;
         delete event.unbilledUsage;
-        const failed =
-            event.type === "error" || event.type === "response.failed";
+        // Providers can name the event only in the SSE field.
+        const type = typeof event.type === "string" ? event.type : sseEvent;
+        const failed = type === "error" || type === "response.failed";
         if (failed) {
             delete event.usage;
             if ("error" in event) event.error = publicError(event.error);

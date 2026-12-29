@@ -4,7 +4,10 @@ import {
     hasExplicitPromptCacheHit,
     responsesUsageToUsage,
 } from "@shared/registry/usage-headers.ts";
-import { ResponseTerminalEventSchema } from "@shared/schemas/openai.ts";
+import {
+    ResponseTerminalEventSchema,
+    ResponseUsageSchema,
+} from "@shared/schemas/openai.ts";
 import { CONTENT_POLICY_STATUS } from "../../image/utils/contentModeration.ts";
 import { textProviderRejection } from "../errors.js";
 import { isPlainObject } from "../utils/objectCleaners.js";
@@ -32,21 +35,24 @@ export function normalizeResponsesTerminalEvent(
     return { ...(event as Record<string, unknown>), type: sseEvent };
 }
 
-// Errors can carry usage directly, in their response or inside either `error`.
-export function responsesErrorEnvelope(
-    event: Record<string, unknown>,
-): Record<string, unknown> {
+/** The objects in an `error` or `response.failed` event that can describe it. */
+function failureLayers(event: Record<string, unknown>): unknown[] {
     const { response } = event;
-    return (
-        [
-            response,
-            event,
-            event.error,
-            isPlainObject(response) ? response.error : undefined,
-        ]
-            .filter(isPlainObject)
-            .find((layer) => layer.usage != null) ?? event
-    );
+    return [
+        event,
+        response,
+        event.error,
+        isPlainObject(response) ? response.error : undefined,
+    ];
+}
+
+/** The valid usage a failed event or response reports, in whichever layer. */
+export function failureUsage(event: Record<string, unknown>) {
+    for (const layer of failureLayers(event)) {
+        if (!isPlainObject(layer)) continue;
+        const usage = ResponseUsageSchema.safeParse(layer.usage);
+        if (usage.success) return usage.data;
+    }
 }
 
 /**
@@ -57,13 +63,7 @@ export function responsesErrorEnvelope(
  * usage.
  */
 export function reportedFailure(event: Record<string, unknown>) {
-    const { response } = event;
-    const layers = [
-        event,
-        response,
-        event.error,
-        isPlainObject(response) ? response.error : undefined,
-    ]
+    const layers = failureLayers(event)
         .map((layer) =>
             typeof layer === "string" ? { message: layer } : layer,
         )
@@ -98,8 +98,13 @@ export function reportedFailure(event: Record<string, unknown>) {
     // The refusal can be named only in the raw provider error dropped above.
     if (refusal && !isRefusal(textProviderRejection(refusal)))
         return { ...refusal, error_type: "refusal" };
+    // A residency limit rules out the backup, whatever the other layers say.
+    const residency = failures.find(
+        ({ failure }) => failure.error.code === "data_residency_mismatch",
+    )?.failure;
     return (
         refusal ??
+        residency ??
         failures.find(({ rejection }) => rejection)?.failure ??
         failures[0].failure
     );
@@ -110,12 +115,16 @@ export function getResponsesEventUsage(event: unknown): {
     usage: Usage;
     hasExplicitCacheHit: boolean;
 } | null {
-    if (isPlainObject(event) && event.type === "error") {
+    if (
+        isPlainObject(event) &&
+        (event.type === "error" || event.type === "response.failed")
+    ) {
         event = {
             type: "response.failed",
-            response: event.unbilledUsage
-                ? { usage: event.unbilledUsage }
-                : responsesErrorEnvelope(event),
+            response: {
+                ...(isPlainObject(event.response) && event.response),
+                usage: event.unbilledUsage ?? failureUsage(event) ?? null,
+            },
         };
     }
     const parsed = ResponseTerminalEventSchema.safeParse(event);

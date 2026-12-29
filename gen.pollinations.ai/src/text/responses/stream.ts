@@ -1,14 +1,13 @@
-import { ResponseUsageSchema } from "@shared/schemas/openai.ts";
 import { completedFunctionCalls } from "@shared/schemas/response-function-items.ts";
 import { createParser } from "eventsource-parser";
 import { isPlainObject } from "../utils/objectCleaners.js";
 import { validatedSSEStream } from "../validatedSSEStream.js";
 import {
+    failureUsage,
     getResponsesEventUsage,
     isRefusalEvent,
     normalizeResponsesTerminalEvent,
     RESPONSE_TERMINAL_EVENT_TYPES,
-    responsesErrorEnvelope,
 } from "./tracking.js";
 
 export class ResponsesStreamError extends Error {
@@ -121,11 +120,9 @@ export function createResponsesStreamUsageValidator() {
                 ) {
                     terminalSeen = true;
                     if (event && typeof event === "object") {
-                        unbilledUsage = ResponseUsageSchema.safeParse(
-                            responsesErrorEnvelope(
-                                event as Record<string, unknown>,
-                            ).usage,
-                        ).data;
+                        unbilledUsage = failureUsage(
+                            event as Record<string, unknown>,
+                        );
                     }
                     validationError = rejectedItem;
                 }

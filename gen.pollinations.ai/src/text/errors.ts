@@ -28,7 +28,7 @@ const REFUSAL_CODES: unknown[] = [
 // The caller has to change the prompt or image, so a backup would only add a
 // second provider charge. A file ID exists only at the provider that holds it.
 // Image URL codes are left out: they can be a provider's own download failure.
-const INPUT_ERROR_CODES: unknown[] = [
+export const INPUT_ERROR_CODES: unknown[] = [
     "invalid_prompt",
     "invalid_image",
     "invalid_base64_image",

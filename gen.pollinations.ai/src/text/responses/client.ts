@@ -23,10 +23,10 @@ import { isPlainObject } from "../utils/objectCleaners.js";
 import { buildDirectResponsesRequestBody } from "./request.js";
 import { outputItemValidator, validFunctionOutput } from "./stream.js";
 import {
+    failureUsage,
     isRefusalEvent,
     RESPONSE_TERMINAL_EVENT_TYPES,
     reportedFailure,
-    responsesErrorEnvelope,
     responsesRefusal,
 } from "./tracking.js";
 import { fetchVercelSonar } from "./vercelSonar.js";
@@ -216,7 +216,12 @@ async function finalStreamResponse(
             if (RESPONSE_TERMINAL_EVENT_TYPES.has(String(type))) {
                 final =
                     type === "response.failed" && isPlainObject(event.response)
-                        ? { ...event.response, ...reportedFailure(event) }
+                        ? {
+                              ...event.response,
+                              ...reportedFailure(event),
+                              usage:
+                                  failureUsage(event) ?? event.response.usage,
+                          }
                         : event.response;
             }
         },
@@ -256,7 +261,7 @@ async function finalStreamResponse(
                 requestUrl,
                 details,
                 upstreamHeaders: collectUpstreamHeaders(response.headers),
-                unbilledUsage: source && responsesErrorEnvelope(source).usage,
+                unbilledUsage: source && failureUsage(source),
             },
             textProviderRejection(details),
         );
@@ -285,7 +290,7 @@ async function finalStreamResponse(
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
     throw Object.assign(
         error,
-        { unbilledUsage: failure && responsesErrorEnvelope(failure).usage },
+        { unbilledUsage: failure && failureUsage(failure) },
         textProviderRejection(reported),
     );
 }

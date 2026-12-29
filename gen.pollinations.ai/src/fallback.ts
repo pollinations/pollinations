@@ -21,6 +21,7 @@ import {
     providerErrorText,
 } from "./image/utils/contentModeration.ts";
 import type { GenerationModelEntry } from "./model-registry.ts";
+import { INPUT_ERROR_CODES } from "./text/errors.ts";
 import { UserImageError } from "./userImage.ts";
 
 /** Formats the served target marker in Portkey's header shape. */
@@ -156,14 +157,11 @@ function isProviderRegionBlock(failure: UpstreamFailure): boolean {
     );
 }
 
-/**
- * The request must stay in a region. No declared backup guarantees one, and
- * Sol's Bedrock route is global, so only a model the caller listed may run next.
- */
-function isResidencyMismatch(error: unknown): boolean {
+/** The text client keeps the provider's body in `details`, the image client in `responseBody`. */
+function providerErrorCode(failure: UpstreamFailure | undefined) {
     return (
-        responseErrorCode((error as UpstreamFailure | undefined)?.details) ===
-        "data_residency_mismatch"
+        responseErrorCode(failure?.details) ??
+        responseErrorCode(failure?.responseBody)
     );
 }
 
@@ -289,7 +287,10 @@ function withFirstFailure(
     return copy;
 }
 
-/** Exclude local 400s (including billed token limits) and reclassified refusals. */
+/**
+ * Exclude local 400s (including billed token limits), reclassified refusals and
+ * input the caller has to change.
+ */
 function isRouteRejection(error: unknown): boolean {
     if (!(error instanceof Error) || error instanceof UserImageError)
         return false;
@@ -297,6 +298,7 @@ function isRouteRejection(error: unknown): boolean {
     return (
         failure.upstreamStatus === 400 &&
         failure.status === 400 &&
+        !INPUT_ERROR_CODES.includes(providerErrorCode(failure)) &&
         !firstContentPolicyMessage(upstreamFailureText(failure))
     );
 }
@@ -336,9 +338,13 @@ export type FallbackCandidate = {
     communityEndpoint?: CommunityEndpointRuntime;
     /** Serving registry entry. Absent on the model the caller asked for. */
     entry?: GenerationModelEntry;
+    /** The caller named this alternative, rather than a publisher or us. */
+    callerListed?: boolean;
 };
 
 type PrimaryModel = {
+    /** The caller's comma-separated list, or one model. */
+    requested?: string;
     resolved: string;
     definition: ModelDefinition;
     communityEndpoint?: CommunityEndpointRuntime;
@@ -362,12 +368,14 @@ export function fallbackCandidates(
             communityEndpoint: model?.communityEndpoint,
         },
     ];
+    const callerListed = model?.requested?.includes(",") ?? false;
     for (const entry of model?.fallbackEntries ?? []) {
         candidates.push({
             id: entry.id,
             definition: entry.definition,
             communityEndpoint: entry.communityEndpoint,
             entry,
+            callerListed,
         });
     }
     return candidates;
@@ -499,9 +507,12 @@ export async function withModelFallback<
         // failure can trigger one. Caller-listed alternatives have their own holds.
         if (index > 0 && !failure && candidate.definition?.fallbackOnly)
             continue;
+        // The request must stay in a region. No declared backup guarantees one,
+        // so only a model the caller listed may run next.
         if (
-            candidate.definition?.fallbackOnly &&
-            isResidencyMismatch(failure?.error)
+            !candidate.callerListed &&
+            providerErrorCode(failure?.error as UpstreamFailure | undefined) ===
+                "data_residency_mismatch"
         )
             continue;
         const statuses = candidate.definition?.fallbackOnStatuses;

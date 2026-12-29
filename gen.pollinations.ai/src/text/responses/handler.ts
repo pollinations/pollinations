@@ -66,7 +66,7 @@ import {
 } from "./request.js";
 import { applySafetyToResponseRequest } from "./safety.js";
 import { requireResponsesStreamUsage, validFunctionOutput } from "./stream.js";
-import { reportedFailure, responsesRefusal } from "./tracking.js";
+import { failureUsage, reportedFailure, responsesRefusal } from "./tracking.js";
 
 type ResponsesContext = Context<Env>;
 
@@ -381,7 +381,7 @@ async function handleDirectResponse(
                             status: 502,
                             requestUrl: result.requestUrl,
                             ...(isPlainObject(data) && {
-                                unbilledUsage: data.usage,
+                                unbilledUsage: failureUsage(data),
                                 details:
                                     data.status === "failed"
                                         ? reportedFailure({ response: data })
@@ -417,11 +417,14 @@ async function handleDirectResponse(
                     );
                     return { ...result, response, usage: null };
                 }
+                const failed = parsed.data.status === "failed";
                 return {
                     ...result,
                     response: Response.json(publicResponse(data)),
-                    usage: parsed.data.usage,
-                    failed: parsed.data.status === "failed",
+                    usage: failed
+                        ? (failureUsage(parsed.data) ?? null)
+                        : parsed.data.usage,
+                    failed,
                     trackingBody,
                 };
             },

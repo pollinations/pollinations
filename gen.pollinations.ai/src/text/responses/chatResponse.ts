@@ -21,10 +21,10 @@ import { textProviderRejection } from "../errors.js";
 import type { ChatCompletion, ChatMessage, ServiceError } from "../types.js";
 import { createResponsesStreamUsageValidator } from "./stream.js";
 import {
+    failureUsage,
     isRefusalEvent,
     RESPONSE_TERMINAL_EVENT_TYPES,
     reportedFailure,
-    responsesErrorEnvelope,
     responsesRefusal,
 } from "./tracking.js";
 
@@ -273,7 +273,7 @@ export function responsesToChatCompletion(
                 requestUrl,
                 reported,
             ),
-            { unbilledUsage: data.usage },
+            { unbilledUsage: failureUsage({ response: data }) },
             responsesRefusal(data) ?? textProviderRejection(reported),
         );
     }
@@ -585,7 +585,7 @@ export function responsesToChatStream(
                                 rejectedItem,
                                 "upstream_error",
                                 undefined,
-                                responsesErrorEnvelope(payload).usage,
+                                failureUsage(payload),
                             );
                         }
                         return;
@@ -708,7 +708,7 @@ export function responsesToChatStream(
                             typeof payload.status === "number"
                                 ? payload.status
                                 : undefined,
-                            responsesErrorEnvelope(payload).usage,
+                            failureUsage(payload),
                             error_type,
                         );
                         return;

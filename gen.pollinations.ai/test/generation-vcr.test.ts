@@ -156,6 +156,10 @@ function createGenerationMocks() {
         /** Answers the first request with exactly these stream events. */
         firstEvents?: Record<string, unknown>[];
         dropAfterFirstEvents?: boolean;
+        /** Names the first events in the SSE field instead of their JSON. */
+        firstEventName?: string;
+        /** Answers the second request, the first backup, with this 400. */
+        backupRejection?: Record<string, unknown>;
         reportMedia?: boolean;
         wrongStreamContentType: boolean;
         terminalTypeInEventOnly: boolean;
@@ -197,9 +201,13 @@ function createGenerationMocks() {
             responsesState.firstEvents &&
             responsesState.requests.length === 1
         ) {
-            const { firstEvents, dropAfterFirstEvents } = responsesState;
+            const { firstEvents, dropAfterFirstEvents, firstEventName } =
+                responsesState;
+            if (!body.stream) return Response.json(firstEvents[0].response);
             const chunks = firstEvents.map((event) =>
-                new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`),
+                new TextEncoder().encode(
+                    `${firstEventName ? `event: ${firstEventName}\n` : ""}data: ${JSON.stringify(event)}\n\n`,
+                ),
             );
             return new Response(
                 new ReadableStream<Uint8Array>({
@@ -214,6 +222,15 @@ function createGenerationMocks() {
                     },
                 }),
                 { headers: { "content-type": "text/event-stream" } },
+            );
+        }
+        if (
+            responsesState.backupRejection &&
+            responsesState.requests.length === 2
+        ) {
+            return Response.json(
+                { error: responsesState.backupRejection },
+                { status: 400 },
             );
         }
         const perplexity = body.model === "perplexity/sonar";
@@ -3364,6 +3381,7 @@ const inputErrors = [
 async function callSol(
     { chat, stream }: { chat: boolean; stream: boolean },
     key: string,
+    model = "openai/gpt-5.6-sol",
 ) {
     const content = crypto.randomUUID();
     const { response, wait } = await fetchWorker(
@@ -3375,7 +3393,7 @@ async function callSol(
                 authorization: `Bearer ${key}`,
             },
             body: JSON.stringify({
-                model: "openai/gpt-5.6-sol",
+                model,
                 stream,
                 ...(chat
                     ? { messages: [{ role: "user", content }] }
@@ -3491,6 +3509,131 @@ test.for(
         expect(events[0].totalCost).toBeGreaterThan(0);
         const balance = await getUserBalance(drizzle(env.DB), caller.userId);
         expect(balance.packBalance).toBe(100);
+    },
+);
+
+test.for(paths)(
+    "an outer error never hides a residency mismatch (chat=$chat, stream=$stream)",
+    async (path, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.firstEvents = [
+            {
+                type: "error",
+                code: "server_error",
+                message: "Provider failed",
+                response: {
+                    status: "failed",
+                    error: { code: "data_residency_mismatch" },
+                    usage: refusedUsage,
+                },
+            },
+        ];
+        const { response, body } = await callSol(path, paidApiKey);
+        expect(response.status, body).toBe(502);
+        expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+    },
+);
+
+test.for(
+    paths.flatMap((path) => [
+        { code: "image_file_not_found", status: 400, attempts: 2, ...path },
+        // The control: this 400 is about one route's own limits.
+        { code: "unsupported_parameter", status: 200, attempts: 3, ...path },
+    ]),
+)(
+    "a backup's $code ends after $attempts attempts (chat=$chat, stream=$stream)",
+    async ({ code, status, attempts, ...path }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { state } = mocks.responsesDirect;
+        state.firstEvents = [
+            failed({ code: "server_error", message: "Provider failed" }),
+        ];
+        state.backupRejection = { code, message: "Rejected" };
+        const { response, body } = await callSol(
+            path,
+            paidApiKey,
+            "openai/gpt-5.6-terra",
+        );
+        expect(response.status, body).toBe(status);
+        expect(state.requests).toHaveLength(attempts);
+    },
+);
+
+const receipt = { id: "resp_failed", object: "response", model: "gpt-5.6-sol" };
+test.for([
+    ...[{}, receipt].flatMap((extra) =>
+        [...paths, { chat: false, stream: true }].map((path) => ({
+            extra,
+            model: "openai/gpt-5.6-sol",
+            complete: "id" in extra,
+            ...path,
+        })),
+    ),
+    // This route answers with JSON instead of a collected stream.
+    {
+        extra: receipt,
+        model: "qwen/qwen3.8-flash",
+        complete: true,
+        chat: false,
+        stream: false,
+    },
+])(
+    "usage only in a failed response's error is recorded ($model, chat=$chat, stream=$stream, complete=$complete)",
+    async ({ extra, model, chat, stream }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { state } = mocks.responsesDirect;
+        state.firstEvents = [
+            failed(
+                { code: "invalid_prompt", message: "Unusable input" },
+                { ...extra, usage: null },
+            ),
+        ];
+        const { response, body } = await callSol(
+            { chat, stream },
+            paidApiKey,
+            model,
+        );
+        expect(body).toContain("Unusable input");
+        expect(body).not.toContain("_tokens");
+        expect([...response.headers.keys()].join()).not.toContain("usage");
+        expect(state.requests).toHaveLength(1);
+        const { events } = mocks.tinybird.state;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+            tokenCountPromptText: 9,
+        });
+        expect(events[0].totalCost).toBeGreaterThan(0);
+    },
+);
+
+test.for(["error", "response.failed"])(
+    "a native %s named only by its SSE event keeps usage private",
+    async (name, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { state } = mocks.responsesDirect;
+        state.firstEventName = name;
+        const error = {
+            code: "server_error",
+            message: "Provider failed",
+            usage: refusedUsage,
+        };
+        state.firstEvents = [
+            name === "error" ? { error } : { response: { error } },
+        ];
+        const { body } = await callSol(
+            { chat: false, stream: true },
+            paidApiKey,
+        );
+        expect(body).toContain("Provider failed");
+        expect(body).not.toContain("_tokens");
+        const { events } = mocks.tinybird.state;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            isBilledUsage: false,
+            tokenCountPromptText: 9,
+        });
     },
 );
 

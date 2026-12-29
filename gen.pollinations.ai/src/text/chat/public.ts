@@ -93,7 +93,7 @@ export function publicChatStream(
 /** Rewrite each JSON event of an SSE stream before the client sees it. */
 export function publicSSEStream(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
-    toPublic: (data: unknown) => unknown,
+    toPublic: (data: unknown, sseEvent?: string) => unknown,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
@@ -120,7 +120,10 @@ export function publicSSEStream(
                         }
                         // A filter failure ends the stream: the original
                         // event may hold what the filter removes.
-                        if (parsed) data = JSON.stringify(toPublic(parsed));
+                        if (parsed)
+                            data = JSON.stringify(
+                                toPublic(parsed, event.event),
+                            );
                         const lines = data
                             .split(/\r\n|\r|\n/)
                             .map((line) => `data: ${line}`)

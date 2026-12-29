@@ -63,11 +63,7 @@ export function toReplicateUpstreamError(
         responseBody: error.responseBody,
         requestUrl: error.url ? new URL(error.url) : undefined,
     };
-    if (
-        error.status === 429 &&
-        error.retryAfter &&
-        /^\d+$/.test(error.retryAfter)
-    ) {
+    if (error.status === 429 && error.retryAfter) {
         return new UpstreamError(503, {
             ...options,
             upstreamStatus: 429,
@@ -178,7 +174,7 @@ export async function runReplicatePrediction<TInput, TOutput>(
         prediction.urls?.cancel ||
         `${API_BASE}/predictions/${prediction.id}/cancel`;
 
-    let pollImmediately = Boolean(job?.id);
+    let pollDelay = job?.id ? 0 : POLL_INTERVAL_MS;
     while (
         prediction.status === "starting" ||
         prediction.status === "processing"
@@ -191,15 +187,33 @@ export async function runReplicatePrediction<TInput, TOutput>(
                 504,
             );
         }
-        if (!pollImmediately)
-            await sleep(Math.min(POLL_INTERVAL_MS, remainingMs));
-        pollImmediately = false;
+        if (pollDelay) await sleep(Math.min(pollDelay, remainingMs));
         if (Date.now() >= deadlineAt) continue;
-        prediction = await replicateFetch<ReplicatePrediction<TOutput>>(token, {
-            method: "GET",
-            url: pollUrl,
-            signal,
-        });
+        pollDelay = POLL_INTERVAL_MS;
+        try {
+            prediction = await replicateFetch<ReplicatePrediction<TOutput>>(
+                token,
+                {
+                    method: "GET",
+                    url: pollUrl,
+                    signal,
+                },
+            );
+        } catch (error) {
+            // A poll throttle leaves the submitted prediction running. Wait for
+            // that same ID within its deadline and never repeat the create POST.
+            if (
+                !(error instanceof ReplicateError) ||
+                error.status !== 429 ||
+                !error.retryAfter
+            )
+                throw error;
+            const seconds = Number(error.retryAfter);
+            const delay = Number.isNaN(seconds)
+                ? Date.parse(error.retryAfter) - Date.now()
+                : seconds * 1000;
+            pollDelay = Math.max(POLL_INTERVAL_MS, delay);
+        }
     }
 
     if (
@@ -262,6 +276,30 @@ async function cancelReplicatePrediction(
     }
 }
 
+// Replicate also reports the reset in the JSON detail when no header is sent.
+// https://replicate.com/docs/topics/predictions/rate-limits
+function replicateRetryAfter(
+    header: string | null,
+    body: string,
+): string | undefined {
+    if (header && /^\d+$/.test(header)) return header;
+    if (header) {
+        const date = new Date(header);
+        if (Number.isFinite(date.getTime()) && date.toUTCString() === header)
+            return header;
+    }
+    try {
+        const { detail } = JSON.parse(body);
+        if (typeof detail === "string")
+            return /^Request was throttled\. Your rate limit resets in ~(\d+)s\.$/.exec(
+                detail,
+            )?.[1];
+    } catch {
+        // An unrecognized 429 may be a quota failure.
+    }
+    return undefined;
+}
+
 async function replicateFetch<T>(
     token: string,
     args: {
@@ -305,7 +343,9 @@ async function replicateFetch<T>(
             classifyReplicateHttpStatus(response.status),
             args.url,
             text,
-            response.headers.get("retry-after") ?? undefined,
+            response.status === 429
+                ? replicateRetryAfter(response.headers.get("retry-after"), text)
+                : undefined,
         );
     }
     try {

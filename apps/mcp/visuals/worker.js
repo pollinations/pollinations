@@ -399,10 +399,21 @@ const DATA_URL_ERROR =
 
 const SPEC_ARRAY_KEYS = ["layer", "concat", "hconcat", "vconcat"];
 
-// Path to the first data.url in a spec, its layers, concats or facet/repeat spec.
+// Path to the first data.url in a spec, its layers, concats, facet/repeat spec
+// or a transform's lookup source. The renderer has no network access.
 function findDataUrl(spec, path = []) {
     if (!spec || typeof spec !== "object") return null;
     if (spec.data?.url !== undefined) return [...path, "data", "url"];
+    if (Array.isArray(spec.transform)) {
+        for (const [index, transform] of spec.transform.entries()) {
+            if (!transform || typeof transform !== "object") continue;
+            if (transform.from?.data?.url !== undefined) {
+                return [...path, "transform", index, "from", "data", "url"];
+            }
+            const found = findDataUrl(transform, [...path, "transform", index]);
+            if (found) return found;
+        }
+    }
     for (const key of SPEC_ARRAY_KEYS) {
         if (!Array.isArray(spec[key])) continue;
         for (const [index, child] of spec[key].entries()) {
@@ -410,7 +421,11 @@ function findDataUrl(spec, path = []) {
             if (found) return found;
         }
     }
-    return findDataUrl(spec.spec, [...path, "spec"]);
+    if (spec.spec && typeof spec.spec === "object") {
+        const found = findDataUrl(spec.spec, [...path, "spec"]);
+        if (found) return found;
+    }
+    return null;
 }
 
 /**

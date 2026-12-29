@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💬",
+    "name": "Four Chairs",
+    "url": "https://four-chairs.pollinations.app",
+    "description": "Four Chairs asks one real-life question and four distinct AI voices answer it, then the table names a shared conclusion and one next step. Sign in and pay from your own Pollinations balance.",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "giel-arch",
+    "githubUserId": "207438009",
+    "repositoryUrl": "https://github.com/giel-arch/four-chairs",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24358",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/0c3e42a0-21a6-4609-ab76-fe84bb8e0785"
+  },
+  {
     "emoji": "🖼️",
     "name": "Shelf Fit",
     "url": "https://rekty.github.io/shelf-fit",

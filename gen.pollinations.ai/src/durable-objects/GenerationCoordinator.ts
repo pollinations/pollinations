@@ -3,6 +3,7 @@ import { getLogger } from "@logtape/logtape";
 import { rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
+import { fetchStatsPipe } from "@shared/utils/model-stats.ts";
 import type {
     AsyncJobRecord,
     GenerationCacheIdentity,
@@ -42,7 +43,12 @@ const BODY_KEY_PREFIX = "body:";
 const BODY_CHUNK_BYTES = 1_000_000;
 
 /** Work that outlives its job: an ended job's event, or a dub to delete. */
-type FollowUp = { since: number; event?: TinybirdEvent; dub?: string };
+type FollowUp = {
+    since: number;
+    event?: TinybirdEvent;
+    sentAt?: number;
+    dub?: string;
+};
 
 type PersistedJob = GenerationJob & {
     bodyChunks: number;
@@ -374,21 +380,64 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         await this.ctx.storage.put(followUps);
     }
 
+    /**
+     * Tinybird counts a repeated event twice, so one that was sent before is
+     * looked up first, once it had time to appear. While the lookup gives no
+     * answer, the event waits.
+     */
+    private async sendEventOnce(
+        key: string,
+        followUp: FollowUp,
+        event: TinybirdEvent,
+    ): Promise<boolean> {
+        if (followUp.sentAt) {
+            if (Date.now() - followUp.sentAt < FOLLOW_UP_RETRY_MS) return false;
+            const recorded = await this.isEventRecorded(event).catch(
+                () => undefined,
+            );
+            if (recorded !== false) return !!recorded;
+        }
+        await this.ctx.storage.put(key, { ...followUp, sentAt: Date.now() });
+        return sendToTinybird(
+            event,
+            this.env.TINYBIRD_INGEST_URL,
+            this.env.TINYBIRD_INGEST_TOKEN,
+            getLogger(["durable", "generation"]),
+            AbortSignal.timeout(30_000),
+        );
+    }
+
+    private async isEventRecorded(event: TinybirdEvent): Promise<boolean> {
+        const response = await fetchStatsPipe(
+            this.env.TINYBIRD_GEN_STATS_READ_TOKEN,
+            "generation_event_recorded",
+            {
+                params: new URLSearchParams({
+                    event_id: event.id,
+                    start_time: String(
+                        Math.floor(event.startTime.getTime() / 1000),
+                    ),
+                }),
+                signal: AbortSignal.timeout(30_000),
+            },
+        );
+        if (!response.ok) throw new Error(`Tinybird: ${response.status}`);
+        const { data } = await response.json<{
+            data: { recorded: number }[];
+        }>();
+        return Boolean(data[0].recorded);
+    }
+
     /** Returns whether some are left to try again later. */
     private async runFollowUps(): Promise<boolean> {
         const saved = await this.ctx.storage.list<FollowUp>({
             prefix: FOLLOW_UP_PREFIX,
         });
         let left = false;
-        for (const [key, { since, event, dub }] of saved) {
+        for (const [key, followUp] of saved) {
+            const { since, event, dub } = followUp;
             const done = event
-                ? await sendToTinybird(
-                      event,
-                      this.env.TINYBIRD_INGEST_URL,
-                      this.env.TINYBIRD_INGEST_TOKEN,
-                      getLogger(["durable", "generation"]),
-                      AbortSignal.timeout(30_000),
-                  )
+                ? await this.sendEventOnce(key, followUp, event)
                 : await deleteDub(this.env.ELEVENLABS_API_KEY, dub ?? "");
             if (!done && Date.now() - since < REALTIME_TTL_MS) {
                 left = true;

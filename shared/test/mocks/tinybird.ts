@@ -168,6 +168,16 @@ export function createMockTinybird(): MockAPI<MockTinybirdState> {
             state.pipeCalls.push({ url: c.req.url, query: c.req.query() });
             return c.json({ data: state.routeHealthResponse }, 200);
         })
+        .get("/v0/pipes/generation_event_recorded.json", (c) => {
+            const { event_id, start_time } = c.req.query();
+            const recorded = state.events.some(
+                ({ id, startTime }) =>
+                    id === event_id &&
+                    Math.floor(new Date(startTime).getTime() / 1000) ===
+                        Number(start_time),
+            );
+            return c.json({ data: [{ recorded: Number(recorded) }] }, 200);
+        })
         .get("/v0/pipes/quest_board_rows.json", (c) => {
             state.pipeCalls.push({ url: c.req.url, query: c.req.query() });
             return c.json({ data: state.questBoardRowsResponse }, 200);

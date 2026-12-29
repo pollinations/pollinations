@@ -43,7 +43,9 @@ function mockElevenLabs() {
         form: undefined as FormData | undefined,
         completed: true,
         down: false,
-        tinybirdDown: false,
+        // How Tinybird fails: it refuses the event, or stores it and hangs up.
+        tinybird: undefined as "refuses" | "stores" | undefined,
+        lookups: 0,
         seconds: 2,
         error: undefined as { code: string; message: string } | undefined,
         create: undefined as (() => Response) | undefined,
@@ -104,10 +106,16 @@ function mockElevenLabs() {
         if (url.pathname === "/v0/pipes/public_model_stats.json")
             return Response.json({ data: [] });
         const handler = tinybird.handlerMap[url.host];
+        if (url.pathname === "/v0/pipes/generation_event_recorded.json") {
+            upstream.lookups++;
+            if (upstream.tinybird) return new Response(null, { status: 503 });
+        }
         if (handler) {
-            if (!upstream.tinybirdDown) return handler(request);
-            upstream.calls.push("event refused");
-            return new Response(null, { status: 503 });
+            const answer =
+                upstream.tinybird !== "refuses" && (await handler(request));
+            if (answer && !upstream.tinybird) return answer;
+            upstream.calls.push("event sent");
+            throw new Error("Network connection lost.");
         }
         throw new Error(`Unexpected outbound host: ${url.host}`);
     });
@@ -470,44 +478,80 @@ describe("ElevenLabs Dubbing", () => {
         30_000,
     );
 
-    it("retries the event and the deletion until both are accepted", async () => {
-        const { upstream, billed } = mockElevenLabs();
-        const { key } = await createTestApiKey({ user: { packBalance: 100 } });
-        const existing = await listDurableObjectIds(env.GENERATION_COORDINATOR);
-        upstream.download = () => {
-            upstream.down = true;
-            upstream.tinybirdDown = true;
-            return new Response(FLAC, {
-                headers: { "content-length": String(FLAC.length) },
+    it.each(["refuses", "stores"] as const)(
+        "retries the deletion and records one event when Tinybird %s it without an answer",
+        async (failure) => {
+            const { upstream, billed } = mockElevenLabs();
+            const { key } = await createTestApiKey({
+                user: { packBalance: 100 },
             });
-        };
-        const sent = send(dubRequest(key));
-        const { id } = await savedJob(existing);
-        expect((await sent).response.status).toBe(200);
-        const stored = () =>
-            runInDurableObject(
-                env.GENERATION_COORDINATOR.get(id),
-                async (_, state) => ({
-                    keys: [...(await state.storage.list()).keys()],
-                    alarm: await state.storage.getAlarm(),
-                }),
+            const existing = await listDurableObjectIds(
+                env.GENERATION_COORDINATOR,
             );
-        await vi.waitFor(async () => {
-            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1);
-            const { keys, alarm } = await stored();
-            expect(keys).toHaveLength(2);
-            expect(keys).toContain("after:proj_1/lang_1");
-            expect(alarm).toBeGreaterThan(Date.now() + 4 * 60_000);
-        });
-        expect(upstream.count("event refused")).toBeGreaterThan(0);
-        expect(billed()).toEqual([]);
-        upstream.down = false;
-        upstream.tinybirdDown = false;
-        await runAlarm(id);
-        expect(upstream.count(`DELETE ${PROJECT}`)).toBe(2);
-        expect(await stored()).toEqual({ keys: [], alarm: null });
-        expect(billed()).toHaveLength(1);
-    }, 30_000);
+            upstream.download = () => {
+                upstream.down = true;
+                upstream.tinybird = failure;
+                return new Response(FLAC, {
+                    headers: { "content-length": String(FLAC.length) },
+                });
+            };
+            const sent = send(dubRequest(key));
+            const { id } = await savedJob(existing);
+            expect((await sent).response.status).toBe(200);
+            const inStorage = <T>(
+                use: (storage: DurableObjectStorage) => Promise<T>,
+            ) =>
+                runInDurableObject(
+                    env.GENERATION_COORDINATOR.get(id),
+                    (_, state) => use(state.storage),
+                );
+            const stored = () =>
+                inStorage(async (storage) => ({
+                    keys: [...(await storage.list()).keys()],
+                    alarm: await storage.getAlarm(),
+                }));
+            // Lets the time pass that a sent event gets to appear.
+            const wait = () =>
+                inStorage(async (storage) => {
+                    for (const [key, value] of await storage.list<{
+                        sentAt?: number;
+                    }>())
+                        if (value.sentAt)
+                            await storage.put(key, {
+                                ...value,
+                                sentAt: value.sentAt - 5 * 60_000,
+                            });
+                });
+            await vi.waitFor(async () => {
+                expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1);
+                const { keys, alarm } = await stored();
+                expect(keys).toHaveLength(2);
+                expect(keys).toContain("after:proj_1/lang_1");
+                expect(alarm).toBeGreaterThan(Date.now() + 4 * 60_000);
+            });
+            const recorded = failure === "stores" ? 1 : 0;
+            expect(upstream.count("event sent")).toBe(1);
+            expect(billed()).toHaveLength(recorded);
+
+            // Too early to tell, then no answer: it is not sent again.
+            await runAlarm(id);
+            expect(upstream.lookups).toBe(0);
+            await wait();
+            await runAlarm(id);
+            expect(upstream.lookups).toBe(1);
+            expect((await stored()).keys).toHaveLength(2);
+            expect(billed()).toHaveLength(recorded);
+
+            upstream.down = false;
+            upstream.tinybird = undefined;
+            await runAlarm(id);
+            expect(upstream.lookups).toBe(2);
+            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(4);
+            expect(await stored()).toEqual({ keys: [], alarm: null });
+            expect(billed()).toHaveLength(1);
+        },
+        30_000,
+    );
 
     it("finds the project when the answer to its purchase is lost", async () => {
         const { upstream, billed } = mockElevenLabs();

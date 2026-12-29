@@ -1,5 +1,5 @@
 import { createParser } from "eventsource-parser";
-import type { ChatCompletion, ToolCall } from "../types.ts";
+import type { ChatCompletion, CompletionChoice, ToolCall } from "../types.ts";
 import { isPlainObject } from "../utils/objectCleaners.js";
 
 // Gemini signs its tool calls. Clients written for Google's OpenAI-compatible
@@ -65,14 +65,18 @@ export function publicUsage<T>(usage: T): T {
 }
 
 // Gateway tool counters stay on the tracking branch, not the client response.
-export function publicChatChoices(
-    choices: ChatCompletion["choices"],
-): ChatCompletion["choices"] {
-    return choices?.map((choice) => ({
+export function publicChatChoice(choice: CompletionChoice): CompletionChoice {
+    return {
         ...choice,
         message: publicMessage(choice.message),
         delta: publicMessage(choice.delta),
-    }));
+    };
+}
+
+export function publicChatChoices(
+    choices: ChatCompletion["choices"],
+): ChatCompletion["choices"] {
+    return choices?.map(publicChatChoice);
 }
 
 export function publicChatStream(

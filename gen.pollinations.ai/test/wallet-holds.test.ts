@@ -30,7 +30,7 @@ import {
 } from "@shared/billing/wallet-holds.ts";
 import { disconnectedAt } from "@shared/caller-disconnect.ts";
 import { withD1Calls } from "@shared/d1-calls.ts";
-import { user as userTable } from "@shared/db/better-auth.ts";
+import { apikey, user as userTable } from "@shared/db/better-auth.ts";
 import {
     getPriceDefinitionForModel,
     getRegistryModelDefinition,
@@ -153,6 +153,50 @@ describe("empty answer allowance", () => {
         expect(await claimEmptyAnswerWaiver(db, userId, b.id, 0.01, 0.04)).toBe(
             true,
         );
+    });
+
+    it("keeps global spend after the account is deleted", async () => {
+        const { userId } = await account({ pack: 10 });
+        const held = hold(userId, "pack", 0.1);
+        expect(await reserveWalletHold(db, held)).toBe(true);
+        expect(
+            await claimEmptyAnswerWaiver(db, userId, held.id, 0.02, 0.03),
+        ).toBe(true);
+        await db.delete(userTable).where(eq(userTable.id, userId));
+        expect(
+            await db.get(
+                sql`SELECT hold_id FROM empty_answer_waiver WHERE hold_id=${held.id}`,
+            ),
+        ).toBeFalsy();
+        expect(
+            await db.get(
+                sql`SELECT units FROM empty_answer_spend WHERE day=date('now')`,
+            ),
+        ).toEqual({ units: 3000000 });
+    });
+
+    it("confirms a committed waiver if D1 loses the insert reply", async () => {
+        const { userId } = await account({ pack: 10 });
+        const held = hold(userId, "pack", 0.1);
+        expect(await reserveWalletHold(db, held)).toBe(true);
+        const get = db.get.bind(db);
+        vi.spyOn(db, "get").mockImplementationOnce((query) => {
+            const statement = get(query);
+            const execute = statement.execute.bind(statement);
+            vi.spyOn(statement, "execute").mockImplementationOnce(async () => {
+                await execute();
+                throw new Error("D1 reply lost");
+            });
+            return statement;
+        });
+        expect(
+            await claimEmptyAnswerWaiver(db, userId, held.id, 0.01, 0.01),
+        ).toBe(true);
+        expect(
+            await db.get(
+                sql`SELECT units FROM empty_answer_spend WHERE day=date('now')`,
+            ),
+        ).toEqual({ units: 1000000 });
     });
 
     it("allows only one account to use the last cent of the shared daily cap", async () => {
@@ -766,11 +810,13 @@ describe("text requests through the gateway", () => {
         key: string,
         body: Record<string, unknown>,
         bindings = holdEnv(),
+        signal?: AbortSignal,
     ) {
         const ctx = createExecutionContext();
         const response = await worker.fetch(
             new Request("https://gen.pollinations.ai/v1/chat/completions", {
                 method: "POST",
+                signal,
                 headers: {
                     authorization: `Bearer ${key}`,
                     "content-type": "application/json",
@@ -1484,6 +1530,76 @@ describe("text requests through the gateway", () => {
         }
         expect(calls).toHaveLength(4);
         expect(await heldTotal(userId)).toBe(0);
+    });
+
+    it("settles detached Chat after a disconnect without a debit, app markup or top-up for a waiver", async () => {
+        const { key, id, userId } = await account({ pack: 1 });
+        const app = await createTestApiKey({
+            type: "publishable",
+            user: { tierBalance: 0, packBalance: 0 },
+        });
+        await db
+            .update(apikey)
+            .set({ metadata: JSON.stringify({ earningsEnabled: true }) })
+            .where(eq(apikey.id, app.id));
+        await db
+            .update(apikey)
+            .set({ byopClientKeyId: app.id })
+            .where(eq(apikey.id, id));
+        await db
+            .update(userTable)
+            .set({ autoTopUpEnabled: true, autoTopUpAmountUsd: 10 })
+            .where(eq(userTable.id, userId));
+        const caller = new AbortController();
+        const bindings = holdEnv();
+        const topUp = vi.fn(async () => Response.json({}));
+        bindings.ENTER = {
+            fetch: topUp,
+        } as unknown as CloudflareBindings["ENTER"];
+        mockProvider(async () => {
+            caller.abort();
+            return Response.json({
+                id: "empty",
+                object: "chat.completion",
+                model: TEXT_MODEL,
+                choices: [
+                    {
+                        index: 0,
+                        message: { role: "assistant", content: null },
+                        finish_reason: "length",
+                    },
+                ],
+                usage: {
+                    ...usage(512),
+                    completion_tokens_details: { reasoning_tokens: 512 },
+                },
+            });
+        });
+        const result = await chat(
+            key,
+            request({ max_tokens: 512 }),
+            bindings,
+            caller.signal,
+        );
+        expect(result.status, result.text).toBe(200);
+        expect(caller.signal.aborted).toBe(true);
+        expect(
+            await db.get(
+                sql`SELECT COUNT(*) AS n FROM empty_answer_waiver WHERE user_id=${userId}`,
+            ),
+        ).toEqual({ n: 1 });
+        expect((await getUserBalance(db, userId)).packBalance).toBe(1);
+        expect((await getUserBalance(db, app.userId)).packBalance).toBe(0);
+        expect(topUp).not.toHaveBeenCalled();
+        expect(await heldTotal(userId)).toBe(0);
+        // Visible output on the same key exercises both billing side effects.
+        mockProvider(async () => completion(512));
+        const billed = await chat(key, request({ max_tokens: 512 }), bindings);
+        expect(billed.status, billed.text).toBe(200);
+        expect(
+            (await getUserBalance(db, app.userId)).packBalance,
+        ).toBeGreaterThan(0);
+        expect(topUp).toHaveBeenCalledTimes(1);
     });
 
     it("charges hidden reasoning if the caller cancelled before the length finish", async () => {

@@ -4,6 +4,8 @@ import type { Usage } from "@shared/registry/registry.ts";
 import { sql } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { HonoRequest } from "hono";
+import { publicChatChoice } from "../text/chat/public.ts";
+import type { CompletionChoice } from "../text/types.ts";
 
 // Chat accepts provider extensions. Unknown controls could explicitly buy
 // thinking, suppress the answer, or request a separately useful result.
@@ -57,10 +59,41 @@ export function reasoningOnlyUsage(usage: Usage): boolean {
     );
 }
 
+// Only known Chat envelope fields may accompany an empty answer. Providers
+// can return useful output outside choices, including citations and images.
+const envelopeFields = new Set([
+    "id",
+    "model",
+    "object",
+    "created",
+    "choices",
+    "usage",
+    "system_fingerprint",
+    "service_tier",
+    "prompt_filter_results",
+    "obfuscation",
+    "routing",
+    "provider",
+]);
+
+export function hasOnlyChatEnvelope(event: Record<string, unknown>): boolean {
+    return Object.entries(event).every(
+        ([key, value]) =>
+            envelopeFields.has(key) ||
+            key.startsWith("payg_") ||
+            value == null ||
+            value === "" ||
+            (Array.isArray(value) && value.length === 0),
+    );
+}
+
 // A reasoning trace doesn't count as an answer for diagnostics, but it does
 // count as delivered output for billing. Reject unknown nonempty fields too.
-export function emptyChatChoice(choice: Record<string, unknown>): boolean {
-    for (const [key, value] of Object.entries(choice)) {
+export function emptyChatChoice(
+    choice: CompletionChoice,
+    plainTextResponse: boolean,
+): boolean {
+    for (const [key, value] of Object.entries(publicChatChoice(choice))) {
         if (
             value == null ||
             key === "index" ||
@@ -72,6 +105,15 @@ export function emptyChatChoice(choice: Record<string, unknown>): boolean {
         if (key !== "message" && key !== "delta") return false;
         if (typeof value !== "object") return false;
         for (const [field, part] of Object.entries(value)) {
+            // /text drops reasoning when it returns an empty content string.
+            // A null content field can instead expose the whole message as JSON.
+            if (
+                plainTextResponse &&
+                choice.message?.content === "" &&
+                key === "message" &&
+                (field === "reasoning_content" || field === "reasoning")
+            )
+                continue;
             if (
                 field === "role" ||
                 part == null ||
@@ -113,6 +155,15 @@ export async function claimEmptyAnswerWaiver(
             ON CONFLICT(hold_id) DO NOTHING RETURNING hold_id`);
         return !!granted;
     } catch {
+        // A lost reply can follow a committed write. Confirm this exact hold
+        // before charging, without attempting to spend the allowance again.
+        const committed = await db
+            .get(sql`
+            SELECT hold_id FROM empty_answer_waiver
+            WHERE hold_id = ${holdId} AND user_id = ${userId} AND units = ${units}
+        `)
+            .catch(() => undefined);
+        if (committed) return true;
         getLogger(["gen", "billing"]).warn(
             "Empty answer allowance unavailable, charging normally",
         );

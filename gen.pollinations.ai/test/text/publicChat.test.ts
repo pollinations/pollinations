@@ -184,6 +184,7 @@ async function chatThroughHandler(
     prompt = `Hello ${crypto.randomUUID()}`,
     request?: {
         path: string;
+        method?: "GET" | "POST";
         body: Record<string, unknown>;
         expectSettlementBeforeRead?: boolean;
         pollenBudget?: number;
@@ -238,18 +239,21 @@ async function chatThroughHandler(
         new Request(
             `https://gen.pollinations.ai${request?.path ?? "/v1/chat/completions"}`,
             {
-                method: "POST",
+                method: request?.method ?? "POST",
                 headers: {
                     authorization: `Bearer ${key}`,
                     "content-type": "application/json",
                 },
-                body: JSON.stringify(
-                    request?.body ?? {
-                        model,
-                        stream,
-                        messages: [{ role: "user", content: prompt }],
-                    },
-                ),
+                body:
+                    request?.method === "GET"
+                        ? undefined
+                        : JSON.stringify(
+                              request?.body ?? {
+                                  model,
+                                  stream,
+                                  messages: [{ role: "user", content: prompt }],
+                              },
+                          ),
             },
         ),
         withInlineGenerationCoordinator({
@@ -1398,9 +1402,98 @@ const deepSeekFlash = {
     limit: 16,
 } as const;
 
-it.each([
+it.each<{
+    name: string;
+    path?: string;
+    method?: "GET" | "POST";
+    stream?: boolean;
+    waived?: boolean;
+    tier?: number;
+    exhausted?: boolean;
+    unavailable?: boolean;
+    earlierTrace?: boolean;
+    extra?: Record<string, unknown>;
+    options?: Record<string, unknown>;
+    output?: Record<string, unknown> & {
+        provider_metadata?: Record<string, unknown>;
+    };
+}>([
     { name: "implicit reasoning", stream: false, waived: true },
     { name: "implicit reasoning stream", stream: true, waived: true },
+    {
+        name: "DeepSeek trace omitted from GET /text",
+        path: "/text",
+        method: "GET",
+        output: { content: "", reasoning_content: "useful trace" },
+        waived: true,
+    },
+    {
+        name: "DeepSeek trace visible on streaming /text",
+        path: "/text",
+        stream: true,
+        output: { content: "", reasoning_content: "useful trace" },
+    },
+    {
+        name: "DeepSeek trace omitted from plain text",
+        path: "/text",
+        output: { content: "", reasoning_content: "useful trace" },
+        waived: true,
+    },
+    {
+        name: "DeepSeek trace returned in the /text JSON fallback",
+        path: "/text",
+        output: { content: null, reasoning_content: "useful trace" },
+    },
+    {
+        name: "DeepSeek trace returned as a thinking block",
+        path: "/v1/messages",
+        output: { content: "", reasoning_content: "useful trace" },
+    },
+    {
+        name: "hidden reasoning in Messages",
+        path: "/v1/messages",
+        output: { content: "" },
+        waived: true,
+    },
+    ...[false, true].flatMap((stream) => [
+        {
+            name: `gateway-only metadata, stream=${stream}`,
+            stream,
+            waived: true,
+            output: {
+                provider_metadata: {
+                    gateway: { routing: { finalProvider: "test" } },
+                },
+            },
+        },
+        {
+            name: `public provider data, stream=${stream}`,
+            stream,
+            output: {
+                provider_metadata: {
+                    gateway: {},
+                    other: { citation: "https://example.com" },
+                },
+            },
+        },
+        {
+            name: `DeepSeek visible reasoning, stream=${stream}`,
+            stream,
+            output: {
+                reasoning_content: "useful trace",
+                provider_metadata: { gateway: {} },
+            },
+        },
+    ]),
+    {
+        name: "top-level images",
+        extra: { images: [{ url: "https://example.com/image" }] },
+    },
+    {
+        name: "streamed top-level output",
+        stream: true,
+        extra: { output_text: "useful answer" },
+    },
     { name: "Quest wallet", tier: 100, waived: true },
     { name: "exhausted global allowance", exhausted: true },
     { name: "unavailable allowance", unavailable: true },
@@ -1441,6 +1534,8 @@ it.each([
 ])(
     "settles an exhausted budget once for $name",
     async ({
+        path = "/v1/chat/completions",
+        method = "POST",
         stream = false,
         waived = false,
         options,
@@ -1480,7 +1575,7 @@ it.each([
             ? 'data: {"choices":[{"index":0,"delta":{"reasoning_content":"useful trace"}}]}\n\n'
             : "";
         const wire = stream
-            ? `${prefix}data: ${JSON.stringify({ choices: [choice] })}\n\ndata: ${JSON.stringify({ choices: [], usage: receipt })}\n\ndata: [DONE]\n\n`
+            ? `${prefix}data: ${JSON.stringify({ ...extra, choices: [choice] })}\n\ndata: ${JSON.stringify({ choices: [], usage: receipt })}\n\ndata: [DONE]\n\n`
             : JSON.stringify({
                   id: "exhausted",
                   ...extra,
@@ -1497,7 +1592,11 @@ it.each([
                 stream,
                 undefined,
                 {
-                    path: "/v1/chat/completions",
+                    method,
+                    path:
+                        method === "GET"
+                            ? `/text/${crypto.randomUUID()}?model=${model}&max_tokens=3000`
+                            : path,
                     pollenBudget: 1,
                     body: {
                         model,
@@ -1512,7 +1611,14 @@ it.each([
                 tier,
             );
         expect(response.status, text).toBe(200);
-        expect(text).toContain('"length"');
+        if (path === "/v1/chat/completions") expect(text).toContain('"length"');
+        if (path === "/v1/messages") expect(text).toContain('"max_tokens"');
+        if (path === "/text" && waived) expect(text).toBe("");
+        expect(text).not.toContain('"gateway"');
+        if (output?.reasoning_content && !waived)
+            expect(text).toContain("useful trace");
+        if (output?.provider_metadata?.other)
+            expect(text).toContain('"citation"');
         if (stream) expect(text).toContain("[DONE]");
         expect(calls).toBe(1);
         const final = events.filter((e) => e.isFinal);

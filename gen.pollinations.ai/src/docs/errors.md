@@ -63,7 +63,11 @@ If the error specifies a minimum, set the limit to at least that value or omit i
 
 Completed answers retain the provider's `finish_reason` and usage. An empty answer does not trigger a retry or fallback. Normal usage charges apply unless the request qualifies for an automatic waiver.
 
-For standard Chat requests to Pollinations models, a waiver can cover a completed answer when default reasoning exhausts the output budget (`finish_reason: "length"`). All completion tokens must be hidden reasoning, with at least 128 tokens consumed and no caller limit below 128. Visible reasoning, partial output, refusals, tools, explicit reasoning controls, stop sequences, provider extensions and disconnected requests are excluded.
+Standard Chat requests to Pollinations models can qualify for an automatic waiver when default reasoning exhausts the output budget (`finish_reason: "length"`). This includes `/v1/chat/completions`, `/v1/messages` and `/text` requests handled through Chat. All completion tokens must be hidden reasoning, with at least 128 tokens consumed and no caller limit below 128. Visible reasoning (including `reasoning_content`), partial output, refusals, tools, explicit reasoning controls, stop sequences and provider extensions are excluded.
+
+Only reasoning delivered to the caller counts as visible. For example, an empty plain-text `/text` response can qualify even when the provider generated a reasoning trace. A trace returned in JSON or as a `thinking` block remains billable.
+
+Streams disconnected before completion are excluded. Non-streaming requests continue after a disconnect and are assessed when generation completes.
 
 Each account can receive up to three waivers totaling $0.10 per UTC day across all API keys and both Paid and Quest balances. The service-wide limit is $10 per UTC day. Each waiver counts the higher of provider cost and base price. If the full amount does not fit or the allowance cannot be verified, normal billing applies.
 

@@ -132,9 +132,11 @@ import {
     fallbackCandidates,
     upstreamStatus,
 } from "../fallback.ts";
+import type { CompletionChoice } from "../text/types.ts";
 import {
     claimEmptyAnswerWaiver,
     emptyChatChoice,
+    hasOnlyChatEnvelope,
     isPlainChat,
     reasoningOnlyUsage,
 } from "../utils/empty-answer-waiver.ts";
@@ -157,6 +159,8 @@ type RequestTrackingData = {
     modelCostDefinition: CostDefinition;
     modelPriceDefinition: PriceDefinition;
     streamRequested: boolean;
+    /** The caller received only message.content, while tracking sees the full Chat response. */
+    plainTextResponse?: boolean;
     /** The wire protocol of a tracked text stream; Chat unless a route says otherwise. */
     streamProtocol?: StreamProtocol;
     disconnect?: { deadline: AbortSignal; held: number };
@@ -524,6 +528,11 @@ export const track = (eventType: EventType) =>
                             ),
                         }),
                     );
+                }
+                if (responseOverride && eventType === "generate.text") {
+                    requestTracking.plainTextResponse = c.res.headers
+                        .get("content-type")
+                        ?.startsWith("text/plain");
                 }
                 const tracked = await trackResponse(
                     eventType,
@@ -1281,6 +1290,7 @@ export async function trackResponse(
                 modelProviderUsed,
                 modelUsage.usage,
                 modelUsage.output,
+                requestTracking.plainTextResponse,
             )),
     };
 }
@@ -1355,6 +1365,7 @@ function textOutcome(
     provider: string | undefined,
     usage: Usage,
     output: unknown,
+    plainTextResponse = false,
 ):
     | Pick<ResponseTrackingData, "errorTracking" | "hiddenReasoningExhausted">
     | undefined {
@@ -1366,31 +1377,24 @@ function textOutcome(
     const events = (
         Array.isArray(stream?.streamEvents) ? stream.streamEvents : [output]
     ) as {
-        error?: unknown;
-        citations?: unknown[];
-        search_results?: unknown[];
-        choices?: (ChoiceFinish & {
-            index?: number;
-            message?: Record<string, unknown>;
-            delta?: Record<string, unknown>;
-        })[];
+        [key: string]: unknown;
+        choices?: CompletionChoice[];
     }[];
     const finishes = new Map<number, ChoiceFinish>();
     let hiddenOnly =
         (!stream?.streamEvents || stream.doneSeen === true) &&
         reasoningOnlyUsage(usage);
     for (const event of events) {
-        if (
-            event?.error ||
-            event?.citations?.length ||
-            event?.search_results?.length
-        )
+        if (hiddenOnly && (!event || !hasOnlyChatEnvelope(event)))
             hiddenOnly = false;
         const choices = Array.isArray(event?.choices) ? event.choices : [];
         for (const choice of choices) {
             if (hasChatOutput(choice?.message ?? choice?.delta))
                 return undefined;
-            if (hiddenOnly && (!choice || !emptyChatChoice(choice)))
+            if (
+                hiddenOnly &&
+                (!choice || !emptyChatChoice(choice, plainTextResponse))
+            )
                 hiddenOnly = false;
             if (choice?.finish_reason == null) continue;
             const index = choice.index ?? 0;

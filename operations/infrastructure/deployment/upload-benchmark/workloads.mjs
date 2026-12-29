@@ -9,24 +9,21 @@ export async function runUploads(gen, key) {
     const run = randomUUID();
     // Build fixtures on the runner before sending. Distinct content, filenames
     // and cache identities, also across workflow attempts.
-    const inputs = await Promise.all(
-        ["single", "a", "b", "c"].map(async (slot) => {
-            const bytes = (slot === "single" ? 50 : 25) * MiB;
-            const wav = silentWav((bytes - 44) / 32000, 32000);
-            const data = Buffer.from(await wav.arrayBuffer());
-            data.write(run + slot, 44);
-            const filename = `${run}-${slot}.wav`;
-            const sha256 = createHash("sha256").update(data).digest("hex");
-            const form = new FormData();
-            form.set("model", "elevenlabs/scribe-v2");
-            form.set("file", new Blob([data], { type: "audio/wav" }), filename);
-            return {
-                id: `${run}:${slot}`,
-                form,
-                receipt: { name: "file", filename, bytes, sha256 },
-            };
-        }),
-    );
+    async function fixture(slot, bytes) {
+        const wav = silentWav((bytes - 44) / 32000, 32000);
+        const data = Buffer.from(await wav.arrayBuffer());
+        data.write(run + slot, 44);
+        const filename = `${run}-${slot}.wav`;
+        const sha256 = createHash("sha256").update(data).digest("hex");
+        const form = new FormData();
+        form.set("model", "elevenlabs/scribe-v2");
+        form.set("file", new Blob([data], { type: "audio/wav" }), filename);
+        return {
+            id: `${run}:${slot}`,
+            form,
+            receipt: { name: "file", filename, bytes, sha256 },
+        };
+    }
 
     async function send({ id, form, receipt }) {
         try {
@@ -54,6 +51,21 @@ export async function runUploads(gen, key) {
                     .filter(Boolean),
             };
             console.log("upload-response", JSON.stringify(evidence));
+            if (r.status !== 200) {
+                // Error pages can echo request headers. Emit only recognized
+                // diagnostic phrases and numeric Cloudflare error codes.
+                const errorText = (await r.text()).slice(0, 16384);
+                const signals =
+                    errorText.match(
+                        /error (?:code:?[ ]*)?[0-9]{4,5}|internal server error|internal error|cannot resolve|not found|not configured|exceeded memory|resource limit|preview token|permission denied|service binding|authentication error|remote proxy|no such service|not supported|invalid url|wrangler|insufficient balance/gi,
+                    ) || [];
+                console.error("upload-error", {
+                    id,
+                    ray: r.headers.get("cf-ray"),
+                    type: r.headers.get("content-type"),
+                    signals: [...new Set(signals)].slice(0, 12),
+                });
+            }
             assert.equal(r.status, 200);
             assert.notEqual(r.headers.get("x-cache"), "HIT");
             assert.deepEqual(JSON.parse((await r.json()).text), receipt);
@@ -65,6 +77,15 @@ export async function runUploads(gen, key) {
         }
     }
 
+    const probe = await fixture("probe", 64 * 1024);
+    const preflight = await send(probe);
+    assert.ok(preflight.isolate, "Small upload did not reach Gen");
+    assert.deepEqual(preflight.peers, [probe.id]);
+    const inputs = await Promise.all(
+        ["single", "a", "b", "c"].map((slot) =>
+            fixture(slot, (slot === "single" ? 50 : 25) * MiB),
+        ),
+    );
     const one = await Promise.allSettled([send(inputs[0])]);
     const three = await Promise.allSettled(inputs.slice(1).map(send));
     for (const result of [...one, ...three])

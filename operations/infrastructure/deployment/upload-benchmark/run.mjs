@@ -136,7 +136,7 @@ const deployed = [];
 try {
     for (const config of [sink, gen]) {
         cli(config, ["deploy", ...(dry ? ["--dry-run"] : [])]);
-        if (!dry) deployed.push(config);
+        if (!dry) deployed.push(JSON.parse(readFileSync(config)).name);
     }
     if (!dry) {
         const client = await getPlatformProxy({
@@ -153,9 +153,22 @@ try {
     }
 } finally {
     let cleanupFailed = false;
-    for (const config of deployed.reverse()) {
+    for (const worker of deployed.reverse()) {
         try {
-            cli(config, ["delete", "--force"]);
+            const response = await fetch(
+                `https://api.cloudflare.com/client/v4/accounts/${account}/workers/scripts/${worker}`,
+                {
+                    method: "DELETE",
+                    redirect: "error",
+                    headers: {
+                        authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,
+                    },
+                },
+            );
+            assert.ok(
+                response.ok,
+                `Could not delete ${worker}: ${response.status}`,
+            );
         } catch {
             cleanupFailed = true;
         }

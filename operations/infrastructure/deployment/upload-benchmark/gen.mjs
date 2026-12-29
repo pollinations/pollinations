@@ -28,11 +28,12 @@ export default {
         if (
             request.method !== "POST" ||
             path !== "/v1/audio/transcriptions" ||
-            !/^[a-f0-9-]{36}:(single|a|b|c)$/.test(id)
+            !/^[a-f0-9-]{36}:(probe|single|a|b|c)$/.test(id)
         )
             return new Response(null, { status: 404 });
 
         isolate ??= crypto.randomUUID();
+        console.log("upload-entered", JSON.stringify({ isolate, id }));
         const [run, slot] = id.split(":");
         const observation = { isolate, peers: [] };
         // Hono's multipart parser calls raw.formData(). Hold the actual parsed
@@ -41,7 +42,10 @@ export default {
         request.formData = async () => {
             const form = await parse();
             const file = form.get("file");
-            const bytes = (slot === "single" ? 50 : 25) * 1024 ** 2;
+            const bytes =
+                slot === "probe"
+                    ? 64 * 1024
+                    : (slot === "single" ? 50 : 25) * 1024 ** 2;
             if (
                 !(file instanceof File) ||
                 file.size !== bytes ||
@@ -59,7 +63,11 @@ export default {
                     const peers = [...resident.keys()].filter((key) =>
                         key.startsWith(`${run}:`),
                     );
-                    if (slot === "single" || peers.length === 3) {
+                    if (
+                        slot === "probe" ||
+                        slot === "single" ||
+                        peers.length === 3
+                    ) {
                         for (const key of peers)
                             resident.get(key).peers = peers;
                         console.log(

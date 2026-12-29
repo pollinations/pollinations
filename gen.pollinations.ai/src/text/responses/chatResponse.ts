@@ -918,7 +918,7 @@ function endAfterTerminal(
                 if (!validator.ended && !validator.suppressOutput) {
                     // The refusal can be the last line, still undelimited.
                     observe(new TextEncoder().encode("\n\n"));
-                    if (!validator.refused) throw error;
+                    if (!validator.ended && !validator.refused) throw error;
                 }
                 controller.close();
             }

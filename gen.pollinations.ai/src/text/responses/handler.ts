@@ -373,6 +373,11 @@ async function handleDirectResponse(
                 }
                 const parsed = CreateResponseResponseSchema.safeParse(data);
                 if (!parsed.success) {
+                    const failure =
+                        isPlainObject(data) &&
+                        (data.status === "failed" || data.error)
+                            ? reportedFailure({ response: data })
+                            : undefined;
                     throw Object.assign(
                         new Error(
                             "Responses provider returned an invalid response or omitted usage",
@@ -382,14 +387,12 @@ async function handleDirectResponse(
                             requestUrl: result.requestUrl,
                             ...(isPlainObject(data) && {
                                 unbilledUsage: failureUsage(data),
-                                details:
-                                    data.status === "failed"
-                                        ? reportedFailure({ response: data })
-                                        : undefined,
+                                details: failure,
                             }),
                         },
                         // An incomplete envelope can still name the reason.
-                        responsesRefusal(data) ?? textProviderRejection(data),
+                        responsesRefusal(data) ??
+                            textProviderRejection(failure ?? data),
                     );
                 }
                 if (

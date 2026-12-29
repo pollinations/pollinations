@@ -62,7 +62,10 @@ export function failureUsage(event: Record<string, unknown>) {
  * provider. Only the code, message and type leave here; other fields can hold
  * usage.
  */
-export function reportedFailure(event: Record<string, unknown>) {
+export function reportedFailure(
+    event: Record<string, unknown>,
+    status?: number,
+) {
     const layers = failureLayers(event)
         .map((layer) =>
             typeof layer === "string" ? { message: layer } : layer,
@@ -84,10 +87,13 @@ export function reportedFailure(event: Record<string, unknown>) {
             },
             error_type: providerErrorType(layer) ?? errorType,
         };
-        const rejection = textProviderRejection({
-            ...failure,
-            error: { ...failure.error, metadata: layer.metadata },
-        });
+        const rejection = textProviderRejection(
+            {
+                ...failure,
+                error: { ...failure.error, metadata: layer.metadata },
+            },
+            status,
+        );
         return { failure, rejection };
     });
     const isRefusal = (rejection: ReturnType<typeof textProviderRejection>) =>
@@ -96,7 +102,7 @@ export function reportedFailure(event: Record<string, unknown>) {
         isRefusal(rejection),
     )?.failure;
     // The refusal can be named only in the raw provider error dropped above.
-    if (refusal && !isRefusal(textProviderRejection(refusal)))
+    if (refusal && !isRefusal(textProviderRejection(refusal, status)))
         return { ...refusal, error_type: "refusal" };
     // A residency limit rules out the backup, whatever the other layers say.
     const residency = failures.find(
@@ -105,6 +111,7 @@ export function reportedFailure(event: Record<string, unknown>) {
     return (
         refusal ??
         residency ??
+        failures.find(({ rejection }) => rejection?.status === 400)?.failure ??
         failures.find(({ rejection }) => rejection)?.failure ??
         failures[0].failure
     );

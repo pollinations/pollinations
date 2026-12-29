@@ -406,6 +406,9 @@ export async function callDirectResponses(
     if (!response.ok) {
         const text = await response.text();
         const details = parseJson(text);
+        const failure = isPlainObject(details)
+            ? reportedFailure(details, response.status)
+            : details;
         const error = new Error(
             errorMessage(details, response),
         ) as ServiceError;
@@ -413,14 +416,28 @@ export async function callDirectResponses(
             ? response.status
             : remapUpstreamStatus(response.status);
         error.upstreamStatus = response.status;
-        error.details = details;
+        error.details = failure;
         error.responseBody = text;
+        if (isPlainObject(details)) {
+            const receipt = failureUsage(details) ?? details.usage;
+            if (receipt) Object.assign(error, { unbilledUsage: receipt });
+            // Preserve provider diagnostics byte-for-byte when no usage was sent.
+            // Malformed receipts must stay out of public errors too.
+            let hasUsage = false;
+            const publicBody = JSON.stringify(details, (key, value) => {
+                if (key !== "usage" && key !== "unbilledUsage") return value;
+                hasUsage = true;
+                return undefined;
+            });
+            if (hasUsage) error.responseBody = publicBody;
+        }
         error.requestUrl = requestUrl;
         error.upstreamHeaders = collectUpstreamHeaders(response.headers);
         if (!target.callerFacingStatus)
             Object.assign(
                 error,
-                textProviderRejection(details, response.status),
+                textProviderRejection(failure, response.status) ??
+                    textProviderRejection(details, response.status),
             );
         throw error;
     }

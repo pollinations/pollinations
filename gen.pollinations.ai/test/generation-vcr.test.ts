@@ -156,6 +156,8 @@ function createGenerationMocks() {
         /** Answers the first request with exactly these stream events. */
         firstEvents?: Record<string, unknown>[];
         dropAfterFirstEvents?: boolean;
+        omitFinalSeparator?: boolean;
+        firstHttpError?: { status: number; body: Record<string, unknown> };
         /** Names the first events in the SSE field instead of their JSON. */
         firstEventName?: string;
         /** Answers the second request, the first backup, with this 400. */
@@ -191,6 +193,13 @@ function createGenerationMocks() {
             headers: Object.fromEntries(request.headers.entries()),
             url: request.url,
         });
+        if (
+            responsesState.requests.length === 1 &&
+            responsesState.firstHttpError
+        ) {
+            const { body, status } = responsesState.firstHttpError;
+            return Response.json(body, { status });
+        }
         if (responsesState.failStatus) {
             return Response.json(
                 { error: { message: "responses provider unavailable" } },
@@ -204,9 +213,9 @@ function createGenerationMocks() {
             const { firstEvents, dropAfterFirstEvents, firstEventName } =
                 responsesState;
             if (!body.stream) return Response.json(firstEvents[0].response);
-            const chunks = firstEvents.map((event) =>
+            const chunks = firstEvents.map((event, index) =>
                 new TextEncoder().encode(
-                    `${firstEventName ? `event: ${firstEventName}\n` : ""}data: ${JSON.stringify(event)}\n\n`,
+                    `${firstEventName ? `event: ${firstEventName}\n` : ""}data: ${JSON.stringify(event)}\n${responsesState.omitFinalSeparator && index === firstEvents.length - 1 ? "" : "\n"}`,
                 ),
             );
             return new Response(
@@ -571,6 +580,8 @@ function createGenerationMocks() {
                 responsesState.failStatus = null;
                 responsesState.firstEvents = undefined;
                 responsesState.dropAfterFirstEvents = undefined;
+                responsesState.omitFinalSeparator = undefined;
+                responsesState.firstHttpError = undefined;
                 responsesState.failResponse = false;
                 responsesState.reportMedia = false;
                 responsesState.wrongStreamContentType = false;
@@ -3556,6 +3567,93 @@ test.for(
         );
         expect(response.status, body).toBe(status);
         expect(state.requests).toHaveLength(attempts);
+    },
+);
+
+test.for([
+    { shape: "reset before separator", chat: true, stream: true, status: 422 },
+    ...paths.flatMap((path) => [
+        { shape: "HTTP refusal", ...path, status: 422 },
+        { shape: "HTTP image error", ...path, status: 400 },
+        { shape: "rate-limited missing file", ...path, status: 400 },
+    ]),
+    {
+        shape: "incomplete JSON refusal",
+        chat: false,
+        stream: false,
+        status: 422,
+    },
+])(
+    "a terminal $shape stops fallback and keeps cost private (chat=$chat, stream=$stream)",
+    async ({ shape, chat, stream, status }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { state } = mocks.responsesDirect;
+        const wrappedRefusal = {
+            code: "cyber_policy",
+            error: {
+                code: "server_error",
+                message: "Declined",
+                usage: refusedUsage,
+            },
+        };
+        let model = "openai/gpt-5.6-sol";
+        switch (shape) {
+            case "reset before separator":
+                state.firstEvents = [
+                    failed({ code: "cyber_policy", message: "Declined" }),
+                ];
+                state.omitFinalSeparator = true;
+                state.dropAfterFirstEvents = true;
+                break;
+            case "HTTP refusal":
+                state.firstHttpError = { status: 503, body: wrappedRefusal };
+                break;
+            case "HTTP image error":
+                state.firstHttpError = {
+                    status: 400,
+                    body: {
+                        error: {
+                            code: "invalid_image",
+                            message: "Invalid image",
+                            usage: refusedUsage,
+                        },
+                    },
+                };
+                break;
+            case "incomplete JSON refusal":
+                model = "qwen/qwen3.8-flash";
+                state.firstEvents = [
+                    { response: { status: "failed", ...wrappedRefusal } },
+                ];
+                break;
+            case "rate-limited missing file":
+                state.firstEvents = [
+                    {
+                        ...failed({
+                            code: "image_file_not_found",
+                            message: "File missing",
+                        }),
+                        code: "rate_limit_exceeded",
+                    },
+                ];
+                break;
+        }
+        const { response, body } = await callSol(
+            { chat, stream },
+            paidApiKey,
+            model,
+        );
+        expect(state.requests).toHaveLength(1);
+        expect(response.status, body).toBe(status);
+        expect(body).not.toContain("_tokens");
+        expect(mocks.tinybird.state.events).toHaveLength(1);
+        const [event] = mocks.tinybird.state.events;
+        expect(event).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+            tokenCountPromptText: 9,
+        });
+        expect(event.totalCost).toBeGreaterThan(0);
     },
 );
 

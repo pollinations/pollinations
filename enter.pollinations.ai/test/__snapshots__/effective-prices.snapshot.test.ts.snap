@@ -1702,14 +1702,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptAudioSeconds": 0.0000555555555555556,
     },
   },
-  "elevenlabs/scribe-v2-medical": {
-    "cost": {
-      "promptAudioSeconds": 0.0000555555555555556,
-    },
-    "price": {
-      "promptAudioSeconds": 0.0000555555555555556,
-    },
-  },
   "elevenlabs/scribe-v2-realtime": {
     "cost": {
       "promptAudioSeconds": 0.0000611111111111111,
@@ -3161,6 +3153,24 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptCachedTokens": 0.00000002532,
       "promptImageTokens": 0.0000001266,
       "promptTextTokens": 0.0000001266,
+    },
+  },
+  "inferenceport-ai/ip3d-v1.0": {
+    "cost": {
+      "completionImageTokens": 0.49,
+      "promptImageTokens": 0.03,
+    },
+    "costVariants": {
+      "high": {
+        "completionImageTokens": 0.59,
+      },
+      "low": {
+        "completionImageTokens": 0.45,
+      },
+    },
+    "price": {
+      "completionImageTokens": 0.49,
+      "promptImageTokens": 0.03,
     },
   },
   "inferenceport-ai/ipai-3-flash": {

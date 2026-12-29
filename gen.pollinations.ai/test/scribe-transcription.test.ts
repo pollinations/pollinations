@@ -21,7 +21,6 @@ describe("transcribeWithElevenLabs", () => {
 
     it.each([
         ["elevenlabs/scribe-v2", "scribe_v2"],
-        ["elevenlabs/scribe-v2-medical", "scribe_v2_medical"],
         ["elevenlabs/scribe-v3", "scribe_v3"],
     ] as const)(
         "routes %s with diarized responses and full input usage",
@@ -84,7 +83,8 @@ describe("transcribeWithElevenLabs", () => {
                 log,
             });
 
-            const sentFormData = fetchMock.mock.calls[0][1].body as FormData;
+            const init = fetchMock.mock.calls[0][1];
+            const sentFormData = await new Response(init.body, init).formData();
             expect(sentFormData.get("model_id")).toBe(upstreamModel);
             expect(sentFormData.get("diarize")).toBe("true");
             expect(sentFormData.get("num_speakers")).toBe("2");
@@ -142,7 +142,8 @@ describe("transcribeWithElevenLabs", () => {
             log,
         });
 
-        const sentFormData = fetchMock.mock.calls[0][1].body as FormData;
+        const init = fetchMock.mock.calls[0][1];
+        const sentFormData = await new Response(init.body, init).formData();
         expect(sentFormData.get("diarize")).toBeNull();
         expect(sentFormData.get("num_speakers")).toBeNull();
 

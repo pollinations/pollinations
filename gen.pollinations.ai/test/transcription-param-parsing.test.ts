@@ -117,16 +117,19 @@ test("transcription refuses an upload over 50 MB before parsing it", async ({
 });
 
 const WHISPER = "openai/whisper-large-v3";
-const MEDICAL = "elevenlabs/scribe-v2-medical";
-const MEDICAL_UNSUPPORTED = `${MEDICAL} does not support prompt or temperature.`;
+const RETIRED_MEDICAL = "elevenlabs/scribe-v2-medical";
 
 test.for([
     [WHISPER, "temperature", "abc", "temperature must be a number"],
     [WHISPER, "temperature", "0.5abc", "temperature must be a number"],
     [WHISPER, "temperature", "5", "temperature must be between 0 and 1"],
     [WHISPER, "temperature", "-1", "temperature must be between 0 and 1"],
-    [MEDICAL, "temperature", "0.5", MEDICAL_UNSUPPORTED],
-    [MEDICAL, "prompt", "metoprolol", MEDICAL_UNSUPPORTED],
+    [
+        RETIRED_MEDICAL,
+        "temperature",
+        "0",
+        `Invalid model or alias: "${RETIRED_MEDICAL}". Must be a valid model name or alias.`,
+    ],
 ])(
     "%s rejects %s=%s before calling the provider",
     async ([model, field, value, message], { paidApiKey }) => {

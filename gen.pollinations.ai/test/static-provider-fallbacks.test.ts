@@ -2333,6 +2333,19 @@ describe("static provider fallbacks", () => {
                 true,
             ),
         ).toBe(false);
+        expect(
+            supportsTextRouteRequest(
+                TEXT_SERVICES["google/gemini-helium"],
+                search,
+                false,
+            ),
+        ).toBe(false);
+        expect(
+            supportsTextFallbackRequest(
+                TEXT_SERVICES["google/gemini-helium"],
+                search,
+            ),
+        ).toBe(false);
         expect(supportsTextFallbackRequest(TEXT_SERVICES[vertex], search)).toBe(
             true,
         );

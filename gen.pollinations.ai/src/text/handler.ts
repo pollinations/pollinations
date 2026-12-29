@@ -382,6 +382,10 @@ async function generateTextResponse(
                     candidate.originalIndex === 0,
                 ),
             );
+        if (candidates.length === 0)
+            throw new UpstreamError(400, {
+                message: "No requested model supports this request",
+            });
         const { result: completion, candidate } = await withModelFallback(
             candidates,
             (attempt) => generateChatAttempt(c, requestData, attempt),

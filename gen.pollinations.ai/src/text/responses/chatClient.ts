@@ -42,6 +42,9 @@ export async function callChatViaResponses(
         );
     }
 
+    // Only managed agents use this internal transport. Their errors already target the caller.
+    if (options.responsesFetcher) target.callerFacingStatus = true;
+
     const request = chatToResponsesRequest(messages, options);
     const { response, requestUrl, requestId } = await callDirectResponses(
         request,

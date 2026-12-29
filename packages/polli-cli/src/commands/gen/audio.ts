@@ -178,7 +178,7 @@ export function createAudioCommand() {
                         .split(";")[0]
                         .trim()
                         .toLowerCase();
-                    if (!opts.output && contentType === "audio/wav") {
+                    if (!opts.output && !opts.format && contentType === "audio/wav") {
                         output = "speech.wav";
                     }
                     buffer = Buffer.from(await res.arrayBuffer());

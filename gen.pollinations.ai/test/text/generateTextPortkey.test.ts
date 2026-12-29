@@ -110,18 +110,36 @@ describe("generateTextPortkey", () => {
         },
     );
 
+    const hy41 = {
+        primary: "tencent/hy4.1-flash",
+        upstreams: [
+            "accounts/fireworks/models/hy4p1-flash",
+            "tencent/Hy4.1-flash",
+        ],
+    } as const;
+    const hy4 = {
+        primary: "tencent/hy4-flash",
+        upstreams: ["accounts/fireworks/models/hy4-flash", "tencent/Hy4-flash"],
+    } as const;
     it.each([
-        [{}, "none"],
-        [{ reasoning: { exclude: true } }, "none"],
-        [{ reasoning: { enabled: false } }, "none"],
-        [{ reasoning_effort: "minimal" }, "none"],
-        [{ reasoning_effort: "low" }, "high"],
-        [{ reasoning: { effort: "high" } }, "high"],
-        [{ reasoning: { enabled: true } }, "high"],
+        [hy41, {}, "none"],
+        [hy41, { reasoning: { exclude: true } }, "none"],
+        [hy41, { reasoning: { enabled: false } }, "none"],
+        [hy41, { reasoning_effort: "minimal" }, "none"],
+        [hy41, { reasoning_effort: "low" }, "high"],
+        [hy41, { reasoning: { effort: "high" } }, "high"],
+        [hy41, { reasoning: { enabled: true } }, "high"],
+        // Fireworks already thinks here; only DeepInfra has to be asked.
+        [hy4, {}, undefined, "high"],
+        [hy4, { reasoning_effort: "none" }, "none"],
+        [hy4, { reasoning_effort: "minimal" }, "none"],
+        [hy4, { reasoning_effort: "low" }, "low"],
     ])(
-        "keeps Hy4.1 Flash's thinking the same when Fireworks fails over: %j",
-        async (options, effort) => {
-            const primary = "tencent/hy4.1-flash" as const;
+        "keeps thinking the same when Fireworks fails over: %j %j",
+        async ({
+            primary,
+            upstreams,
+        }, options, effort, fallbackEffort = effort) => {
             const sent: unknown[] = [];
             vi.spyOn(globalThis, "fetch").mockImplementation(
                 async (_input, init) => {
@@ -157,8 +175,8 @@ describe("generateTextPortkey", () => {
                     }),
             );
             expect(sent).toEqual([
-                ["accounts/fireworks/models/hy4p1-flash", effort],
-                ["tencent/Hy4.1-flash", effort],
+                [upstreams[0], effort],
+                [upstreams[1], fallbackEffort],
             ]);
             const billing = calculateUsageBilling({
                 model: primary,

@@ -3383,7 +3383,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "tencent/hy4.1-flash": {
-        supportedParameters: CHAT_PARAMETERS.fireworksHy41Flash,
+        supportedParameters: CHAT_PARAMETERS.fireworksHyFlash,
         aliases: [],
         provider: "fireworks",
         publisher: "Tencent",
@@ -3409,7 +3409,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "tencent/hy4-flash": {
-        supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
+        supportedParameters: CHAT_PARAMETERS.fireworksHyFlash,
         aliases: [],
         provider: "fireworks",
         publisher: "Tencent",

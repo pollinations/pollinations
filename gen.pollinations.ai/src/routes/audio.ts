@@ -1072,7 +1072,6 @@ export async function transcribeWithGpt(opts: {
 const ELEVENLABS_SCRIBE_SECONDS_PER_CREDIT = 2.5;
 const ELEVENLABS_SCRIBE_MODELS = {
     "elevenlabs/scribe-v2": "scribe_v2",
-    "elevenlabs/scribe-v2-medical": "scribe_v2_medical",
     "elevenlabs/scribe-v3": "scribe_v3",
 } as const;
 
@@ -4798,18 +4797,8 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
         }
         if (
             candidate.id === "elevenlabs/scribe-v2" ||
-            candidate.id === "elevenlabs/scribe-v2-medical" ||
             candidate.id === "elevenlabs/scribe-v3"
         ) {
-            // temperature=0 is the OpenAI default, so it asks for nothing.
-            if (
-                candidate.id === "elevenlabs/scribe-v2-medical" &&
-                (prompt || temperature)
-            ) {
-                throw new UpstreamError(400 as ContentfulStatusCode, {
-                    message: `${candidate.id} does not support prompt or temperature.`,
-                });
-            }
             return transcribeWithElevenLabs({
                 modelName: candidate.id,
                 file,

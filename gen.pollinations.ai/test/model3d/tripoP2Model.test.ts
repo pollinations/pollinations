@@ -18,6 +18,9 @@ glb.writeUInt32LE(24, 8);
 glb.writeUInt32LE(4, 12);
 glb.write("JSON", 16);
 glb.write("{}  ", 20);
+async function meshBytes({ stream }: { stream: ReadableStream<Uint8Array> }) {
+    return Buffer.from(await new Response(stream).arrayBuffer());
+}
 beforeEach(() =>
     syncModel3dEnvironment({
         ...env,
@@ -57,7 +60,8 @@ describe("Tripo P2", () => {
             const promise = callTripoP2("a wooden chair", params);
             await vi.advanceTimersByTimeAsync(5000);
             const result = await promise;
-            expect(result.buffer).toEqual(glb);
+            expect(await meshBytes(result)).toEqual(glb);
+            expect(result.length).toBe(glb.length);
             expect(result.contentType).toBe("model/gltf-binary");
             expect(result.trackingData?.usage?.completionImageTokens).toBe(
                 units / 110,
@@ -153,7 +157,7 @@ describe("Tripo P2", () => {
         const promise = callTripoP2(prompt, params);
         await vi.advanceTimersByTimeAsync(5000);
         const result = await promise;
-        expect(result.buffer).toEqual(glb);
+        expect(await meshBytes(result)).toEqual(glb);
         expect(JSON.parse(spy.mock.calls[0][1]?.body as string)).toMatchObject({
             prompt,
         });

@@ -19,6 +19,7 @@ import { withInlineGenerationCoordinator } from "../helpers/inline-generation-co
 type ProviderBody = Record<string, unknown>;
 let reportedFalUnits: number | undefined;
 let reportedInferenceportCost: number | undefined;
+let meshDownload: (() => Response) | undefined;
 
 function create3dMocks() {
     const inferenceportBodies: ProviderBody[] = [];
@@ -117,6 +118,7 @@ function create3dMocks() {
                     );
                 },
                 "models.example.test": async () => {
+                    if (meshDownload) return meshDownload();
                     if (reportedFalUnits === undefined)
                         return new Response(new TextEncoder().encode("glTF"));
                     const glb = Buffer.alloc(24);
@@ -141,6 +143,7 @@ let mocks: ReturnType<typeof create3dMocks>;
 beforeEach(() => {
     reportedFalUnits = undefined;
     reportedInferenceportCost = undefined;
+    meshDownload = undefined;
     mocks = create3dMocks();
 });
 
@@ -672,3 +675,168 @@ test("Meshy requests an untextured GLB and bills fal's reported units", async ()
         packBalance: 1,
     });
 }, 15000);
+
+const CHUNK_BYTES = 256 * 1024;
+// The DOM lib's Crypto type hides Workers' DigestStream.
+const { DigestStream: Digest } = crypto as unknown as {
+    DigestStream: typeof DigestStream;
+};
+
+/** A GLB declaring `size` bytes, sent in chunks until `sent` bytes left. */
+function meshStream(
+    size: number,
+    { sent = size, broken = false, onChunk = (_: Uint8Array) => {} } = {},
+) {
+    let offset = 0;
+    return new ReadableStream<Uint8Array>(
+        {
+            pull(controller) {
+                if (offset >= sent) {
+                    if (broken) controller.error(new Error("Connection lost"));
+                    else controller.close();
+                    return;
+                }
+                const chunk = Buffer.alloc(
+                    Math.min(CHUNK_BYTES, sent - offset),
+                    offset / CHUNK_BYTES,
+                );
+                if (!offset) {
+                    chunk.write("glTF");
+                    chunk.writeUInt32LE(2, 4);
+                    chunk.writeUInt32LE(size, 8);
+                }
+                offset += chunk.length;
+                onChunk(chunk);
+                controller.enqueue(chunk);
+            },
+        },
+        { highWaterMark: 0 },
+    );
+}
+
+test("an 80 MB fal mesh streams into storage, bills once and replays from cache", async () => {
+    const size = 80 * 1024 * 1024;
+    reportedFalUnits = 110;
+    let pulled = 0;
+    const source = new Digest("SHA-256");
+    const sourceWriter = source.getWriter();
+    meshDownload = () =>
+        new Response(
+            meshStream(size, {
+                onChunk(chunk) {
+                    pulled += chunk.length;
+                    void sourceWriter.write(chunk.slice());
+                },
+            }),
+            { headers: { "content-length": String(size) } },
+        );
+    await mocks.enable("tinybird", "fal");
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 5 },
+    });
+    let pulledBeforeStorage: number | undefined;
+    const bindings = withInlineGenerationCoordinator({
+        ...env,
+        FAL_KEY: "fal_test_key",
+        MEDIA: {
+            get: (...args: Parameters<typeof env.MEDIA.get>) =>
+                env.MEDIA.get(...args),
+            async putStream(...args: Parameters<typeof env.MEDIA.putStream>) {
+                // Storage is not reading yet, so neither may the download.
+                await new Promise((resolve) => setTimeout(resolve, 100));
+                pulledBeforeStorage = pulled;
+                await env.MEDIA.putStream(...args);
+            },
+        } as unknown as typeof env.MEDIA,
+    });
+    const path = `/3d/${crypto.randomUUID()}?model=tripo3d%2Fp2`;
+    const digests: ArrayBuffer[] = [];
+    for (const cache of ["MISS", "HIT"]) {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(`https://gen.pollinations.ai${path}`, {
+                headers: { Authorization: `Bearer ${key}` },
+            }),
+            bindings,
+            ctx,
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("x-cache")).toBe(cache);
+        expect(response.headers.get("content-type")).toBe("model/gltf-binary");
+        const stored = new Digest("SHA-256");
+        await response.body?.pipeTo(stored);
+        digests.push(await stored.digest);
+        await waitOnExecutionContext(ctx);
+    }
+    await sourceWriter.close();
+    const expected = await source.digest;
+    expect(digests).toEqual([expected, expected]);
+    expect(pulled).toBe(size);
+    expect(pulledBeforeStorage).toBeLessThanOrEqual(4 * CHUNK_BYTES);
+    expect(mocks.fal.state.bodies).toHaveLength(1);
+    expect(
+        mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+    ).toHaveLength(1);
+    expect(
+        (await getUserBalance(drizzle(env.DB), userId)).packBalance,
+    ).toBeCloseTo(3.9, 10);
+}, 60_000);
+
+test.for([
+    [
+        "breaks off",
+        "tripo3d/p2",
+        () => meshStream(1e6, { sent: 5e5, broken: true }),
+    ],
+    ["ends early", "tripo3d/p2", () => meshStream(1e6, { sent: 5e5 })],
+    [
+        "runs past its declared size",
+        "tripo3d/p2",
+        () => meshStream(5e5, { sent: 1e6 }),
+    ],
+    ["is empty", "tripo3d/p2", () => meshStream(0)],
+    [
+        "is not a GLB",
+        "tripo3d/p2",
+        () => new Response("<html>an error page</html>").body,
+    ],
+    ["is empty", "hyper3d/rodin-2.5", () => meshStream(0)],
+    [
+        "breaks off",
+        "hyper3d/rodin-2.5",
+        () => meshStream(1e6, { sent: 5e5, broken: true }),
+    ],
+] as const)(
+    "a fal mesh that %s (%s) is neither billed nor cached",
+    { timeout: 15_000 },
+    async ([, model, body]) => {
+        reportedFalUnits = 110;
+        meshDownload = () => new Response(body());
+        await mocks.enable("tinybird", "fal");
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 5 },
+        });
+        const bindings = withInlineGenerationCoordinator({
+            ...env,
+            FAL_KEY: "fal_test_key",
+        });
+        const path = `/3d/${crypto.randomUUID()}?model=${encodeURIComponent(model)}`;
+        const init = { headers: { Authorization: `Bearer ${key}` } };
+        const billed = () =>
+            mocks.tinybird.state.events.filter((event) => event.isBilledUsage);
+
+        const failed = await fetch3d(path, init, bindings);
+        expect(failed.status).toBeGreaterThanOrEqual(500);
+        expect(mocks.tinybird.state.events).toHaveLength(1);
+        expect(billed()).toHaveLength(0);
+        expect(
+            (await getUserBalance(drizzle(env.DB), userId)).packBalance,
+        ).toBe(5);
+
+        meshDownload = undefined;
+        const retried = await fetch3d(path, init, bindings);
+        expect(retried.status).toBe(200);
+        expect(retried.headers.get("x-cache")).toBe("MISS");
+        expect(billed()).toHaveLength(1);
+    },
+);

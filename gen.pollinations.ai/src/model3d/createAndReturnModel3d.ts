@@ -23,11 +23,20 @@ export interface Model3dGenerationResult {
     };
 }
 
+/** A model file from a download URL, stored without holding it in memory. */
+export type StreamedModel3dGenerationResult = Omit<
+    Model3dGenerationResult,
+    "buffer"
+> & {
+    stream: ReadableStream<Uint8Array>;
+    length?: number;
+};
+
 export async function createAndReturnModel3d(
     prompt: string,
     safeParams: Model3dParams,
     c?: Context<Env>,
-): Promise<Model3dGenerationResult> {
+): Promise<Model3dGenerationResult | StreamedModel3dGenerationResult> {
     switch (safeParams.model) {
         case "sandflow/dust-v1-9b":
         case "sandflow/sand3d-instant-v1":

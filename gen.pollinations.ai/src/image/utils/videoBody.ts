@@ -10,7 +10,7 @@ export function rejectVideoDownload(
 }
 
 /** A provider's video download as a stream; adapters that know the type override `mimeType`. */
-export function videoBody(response: Response) {
+export function videoBody(response: Response, provider = "Video") {
     const header = response.headers.get("content-length");
     const length =
         header !== null && !response.headers.has("content-encoding")
@@ -22,7 +22,7 @@ export function videoBody(response: Response) {
     ) {
         rejectVideoDownload(
             response,
-            "Video provider returned an empty response or invalid content length",
+            `${provider} provider returned an empty response or invalid content length`,
         );
     }
     return { stream: response.body, length, mimeType: "video/mp4" };

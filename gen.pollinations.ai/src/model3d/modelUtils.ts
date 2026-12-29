@@ -1,5 +1,7 @@
 import { Buffer } from "node:buffer";
 import { UpstreamError } from "@shared/error.ts";
+import { readResponsePrefix } from "@shared/response-bytes.ts";
+import { videoBody } from "../image/utils/videoBody.ts";
 import { FalError } from "./models/falClient.ts";
 import { InferenceportError } from "./models/inferenceportClient.ts";
 import type { Model3dParams } from "./params.ts";
@@ -58,22 +60,45 @@ export function requirePrompt(prompt: string, modelLabel: string): void {
     }
 }
 
-export async function downloadMesh(url: string): Promise<Buffer> {
+/**
+ * Opens a finished mesh as a stream for storage. Only its first bytes are read
+ * here, so an empty file, or a non-GLB with `glb`, still fails the attempt.
+ */
+export async function downloadMesh(url: string, { glb = false } = {}) {
     const response = await fetch(url);
     if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined);
         throw UpstreamError.fromProvider(502, {
             message: `Failed to download generated 3D model (HTTP ${response.status})`,
         });
     }
-    return Buffer.from(await response.arrayBuffer());
+    const head = Buffer.from(await readResponsePrefix(response.clone(), 20));
+    const { stream, length } = videoBody(response, "3D");
+    try {
+        if (!head.length) {
+            throw UpstreamError.fromProvider(502, {
+                message: "3D provider returned an empty response",
+            });
+        }
+        if (!glb) return { stream, length };
+        // Without a content length, storage enforces the size the GLB declares.
+        const size =
+            length ?? (head.length < 12 ? head.length : head.readUInt32LE(8));
+        assertGlb(head, size);
+        return { stream, length: size };
+    } catch (error) {
+        void stream.cancel().catch(() => undefined);
+        throw error;
+    }
 }
 
-export function assertGlb(buffer: Buffer): void {
+/** `buffer` may hold just the first 20 bytes of a file of `size` bytes. */
+export function assertGlb(buffer: Buffer, size = buffer.length): void {
     if (
         buffer.length < 20 ||
         buffer.toString("ascii", 0, 4) !== "glTF" ||
         buffer.readUInt32LE(4) !== 2 ||
-        buffer.readUInt32LE(8) !== buffer.length
+        buffer.readUInt32LE(8) !== size
     ) {
         throw UpstreamError.fromProvider(502, {
             message: "3D provider returned an invalid GLB file",

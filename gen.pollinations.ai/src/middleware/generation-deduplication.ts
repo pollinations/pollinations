@@ -1,6 +1,7 @@
 import type { BalanceCheckResult } from "@shared/billing/balance.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
+import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import { getRoutePath } from "@shared/util.ts";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -54,9 +55,11 @@ export type ProviderJob = {
     hold?: WalletHold;
 };
 
+/** Without a job it ends the saved one, whose billing event is saved with it. */
 export type UpdateProviderJob = (
     expectedId: string | undefined,
     job: ProviderJob | undefined,
+    billed?: TinybirdEvent,
 ) => Promise<boolean>;
 
 /**

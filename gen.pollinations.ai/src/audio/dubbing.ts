@@ -1,11 +1,9 @@
-import { renewWalletHold } from "@shared/billing/wallet-holds.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { calculateUsageBilling } from "@shared/registry/registry.ts";
 import {
     buildUsageHeaders,
     createAudioSecondsUsage,
 } from "@shared/registry/usage-headers.ts";
-import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { Env } from "../env.ts";
@@ -30,8 +28,6 @@ const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 const DOWNLOAD_TIMEOUT_MS = 4 * 60_000;
 // Includes ElevenLabs' queue: it runs three dubs at once for our account.
 const MAX_WAIT_MS = 60 * 60_000;
-// A hold stops counting after 20 minutes.
-const RENEW_HOLD_MS = 5 * 60_000;
 
 export type DubbingInput = { audio: CleanAudio; targetLanguage: string };
 
@@ -186,21 +182,12 @@ async function createDub(
         ]);
 
     const deadline = (job?.admittedAt ?? Date.now()) + MAX_WAIT_MS;
-    let renewed = job?.id ? 0 : Date.now();
     let seconds: number | undefined;
     while (seconds === undefined) {
         if (Date.now() >= deadline)
             throw UpstreamError.fromProvider(504, {
                 message: "ElevenLabs dubbing timed out.",
             });
-        if (Date.now() - renewed >= RENEW_HOLD_MS) {
-            renewed = Date.now();
-            await renewHold(c).catch((error) =>
-                log.error("Dubbing hold not renewed: {error}", {
-                    error: String(error),
-                }),
-            );
-        }
         await sleep(POLL_INTERVAL_MS);
         const [project, language] = await readDub().catch((error: unknown) => {
             // The dub keeps running and is charged, so only a definite
@@ -350,11 +337,4 @@ async function findProject(
     return (
         found && ((await read(`${ENDPOINT}/${found.project_id}`)) as Project)
     );
-}
-
-async function renewHold(c: Context<Env>): Promise<void> {
-    const userId = c.var.auth?.user?.id;
-    const hold = c.var.walletHold;
-    if (userId && hold)
-        await renewWalletHold(drizzle(c.env.DB), userId, hold.id);
 }

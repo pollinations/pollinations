@@ -1,6 +1,8 @@
+import { renewWalletHold } from "@shared/billing/wallet-holds.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
+import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import type { Env } from "@/env.ts";
 import { authFromSnapshot } from "@/middleware/auth.ts";
@@ -90,8 +92,17 @@ function generationExecutor(
         .use("*", authFromSnapshot(job.auth))
         .use("*", async (c, next) => {
             c.set("generationExecution", execution);
-            // A resumed job still has the hold it was submitted with.
-            c.set("walletHold", job.providerJob?.hold);
+            // A resumed job still has its hold. A step is shorter than the time
+            // a hold counts for, so renewing it here keeps the money reserved.
+            const hold = job.providerJob?.hold;
+            if (hold) {
+                await renewWalletHold(
+                    drizzle(c.env.DB),
+                    job.auth.user.id,
+                    hold.id,
+                );
+                c.set("walletHold", hold);
+            }
             await next();
         })
         .use("*", balance)
@@ -280,8 +291,7 @@ export const generationHandoffRoutes = new Hono<Env>().post(
                 ? undefined
                 : (c.req.raw.body ?? undefined),
             c.env,
-            (expectedId, providerJob) =>
-                stub.updateProviderJob(nonce, expectedId, providerJob),
+            (...update) => stub.updateProviderJob(nonce, ...update),
         );
         c.executionCtx.waitUntil(settlement);
         return c.json(handoffOutcome(result));

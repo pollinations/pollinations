@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import type { Context } from "hono";
 import type { Env } from "../../env.ts";
 import type { GenerationCacheVariables } from "../../middleware/generation-cache.ts";
@@ -29,11 +30,14 @@ function stopTracking(c: JobContext): Error {
  * another run took it over. If the answer is lost the job stays with this run,
  * so the coordinator runs it again.
  */
-export async function endProviderJob(c: JobContext): Promise<void> {
+export async function endProviderJob(
+    c: JobContext,
+    billed?: TinybirdEvent,
+): Promise<void> {
     const execution = c.var.generationExecution;
     if (!execution?.providerJob) return;
     const ended = await execution
-        .updateProviderJob?.(execution.providerJob.id, undefined)
+        .updateProviderJob?.(execution.providerJob.id, undefined, billed)
         .catch(() => undefined);
     if (ended === undefined) throw stopTracking(c);
     execution.providerJob = undefined;

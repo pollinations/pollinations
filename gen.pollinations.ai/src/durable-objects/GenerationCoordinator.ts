@@ -1,5 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
+import { getLogger } from "@logtape/logtape";
 import { rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
+import { sendToTinybird } from "@shared/events.ts";
+import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import type {
     AsyncJobRecord,
     GenerationCacheIdentity,
@@ -30,12 +33,16 @@ const REALTIME_CHECK_MS = 5 * 60_000;
 // Without a final record, a session is billed as measured after this long.
 const REALTIME_ESTIMATE_MS = 24 * 60 * 60_000;
 const DELETE_RETRY_MS = 60 * 60_000;
+const FOLLOW_UP_RETRY_MS = 5 * 60_000;
 const REALTIME_TTL_MS = 7 * 24 * 60 * 60_000;
-const DUB_KEY_PREFIX = "delete-dub:";
+const FOLLOW_UP_PREFIX = "after:";
 const JOB_TTL_MS = 60 * 60_000;
 const UNBILLED_RETRY_MS = 5 * 60_000;
 const BODY_KEY_PREFIX = "body:";
 const BODY_CHUNK_BYTES = 1_000_000;
+
+/** Work that outlives its job: an ended job's event, or a dub to delete. */
+type FollowUp = { since: number; event?: TinybirdEvent; dub?: string };
 
 type PersistedJob = GenerationJob & {
     bodyChunks: number;
@@ -265,6 +272,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         nonce: string,
         expectedId: string | undefined,
         providerJob: ProviderJob | undefined,
+        billed?: TinybirdEvent,
     ): Promise<boolean> {
         const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
         if (
@@ -277,7 +285,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         const writes = [this.ctx.storage.put(JOB_KEY, { ...job, providerJob })];
         if (providerJob)
             writes.push(this.ctx.storage.setAlarm(this.step.endsAt));
-        else writes.push(this.queueDubDeletion(job.providerJob));
+        else writes.push(this.saveFollowUps(job.providerJob, billed));
         await Promise.all(writes);
         return true;
     }
@@ -352,30 +360,44 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         await this.forgetRealtime();
     }
 
-    /** Saved with the write that ends the job, so no recording is forgotten. */
-    private async queueDubDeletion(job: ProviderJob | undefined) {
+    /** Saved with the write that ends the job, so neither is forgotten. */
+    private async saveFollowUps(
+        job: ProviderJob | undefined,
+        event?: TinybirdEvent,
+    ): Promise<void> {
+        const since = Date.now();
+        const followUps: Record<string, FollowUp> = {};
+        if (event)
+            followUps[`${FOLLOW_UP_PREFIX}${event.id}`] = { since, event };
         if (job?.model === DUBBING_MODEL)
-            await this.ctx.storage.put(
-                `${DUB_KEY_PREFIX}${job.id}`,
-                Date.now(),
-            );
+            followUps[`${FOLLOW_UP_PREFIX}${job.id}`] = { since, dub: job.id };
+        await this.ctx.storage.put(followUps);
     }
 
-    /** Returns whether a dub is left to delete later. */
-    private async deleteDubs(): Promise<boolean> {
-        const queued = await this.ctx.storage.list<number>({
-            prefix: DUB_KEY_PREFIX,
+    /** Returns whether some are left to try again later. */
+    private async runFollowUps(): Promise<boolean> {
+        const saved = await this.ctx.storage.list<FollowUp>({
+            prefix: FOLLOW_UP_PREFIX,
         });
         let left = false;
-        for (const [key, since] of queued) {
-            const id = key.slice(DUB_KEY_PREFIX.length);
-            const deleted = await deleteDub(this.env.ELEVENLABS_API_KEY, id);
-            if (!deleted && Date.now() - since < REALTIME_TTL_MS) {
+        for (const [key, { since, event, dub }] of saved) {
+            const done = event
+                ? await sendToTinybird(
+                      event,
+                      this.env.TINYBIRD_INGEST_URL,
+                      this.env.TINYBIRD_INGEST_TOKEN,
+                      getLogger(["durable", "generation"]),
+                      AbortSignal.timeout(30_000),
+                  )
+                : await deleteDub(this.env.ELEVENLABS_API_KEY, dub ?? "");
+            if (!done && Date.now() - since < REALTIME_TTL_MS) {
                 left = true;
                 continue;
             }
-            if (!deleted)
-                console.error(`ElevenLabs dub not deleted after 7 days: ${id}`);
+            if (!done)
+                console.error(
+                    `Given up after 7 days: ${event ? `billing event of request=${event.requestId}` : `deletion of ElevenLabs dub=${dub}`}`,
+                );
             await this.ctx.storage.delete(key);
         }
         return left;
@@ -387,16 +409,17 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         if (realtime) return this.checkRealtime(realtime);
 
         let stored: PersistedJob | undefined;
-        // Provider I/O must stay outside the gate. A waiting job goes first.
-        const dubsLeft =
-            !(await this.ctx.storage.get(JOB_KEY)) && (await this.deleteDubs());
+        // External I/O must stay outside the gate. A waiting job goes first.
+        const followUpsLeft =
+            !(await this.ctx.storage.get(JOB_KEY)) &&
+            (await this.runFollowUps());
 
         await this.ctx.blockConcurrencyWhile(async () => {
             const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
             if (!job) {
-                if (dubsLeft)
+                if (followUpsLeft)
                     await this.ctx.storage.setAlarm(
-                        Date.now() + DELETE_RETRY_MS,
+                        Date.now() + FOLLOW_UP_RETRY_MS,
                     );
                 else await this.releaseOrExpire(true);
                 return;
@@ -445,8 +468,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 job,
                 body,
                 this.env,
-                (expectedId, providerJob) =>
-                    this.updateProviderJob(nonce, expectedId, providerJob),
+                (...update) => this.updateProviderJob(nonce, ...update),
             );
             settlement = execution.settlement;
             await this.finish(execution.result, bodyChunks);
@@ -471,7 +493,14 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                     );
                     return;
                 }
-                await this.queueDubDeletion(pending.providerJob);
+                await this.saveFollowUps(pending.providerJob);
+            } else if (
+                pending &&
+                (await cacheExists(this.env, pending.cache).catch(() => false))
+            ) {
+                // Only the answer was lost: the job ended and its file is there.
+                await this.finish({ status: "cached" }, bodyChunks);
+                return;
             }
             console.error(
                 `Detached generation failed: request=${job.requestId} hold=${pending?.providerJob?.hold?.id}`,
@@ -624,11 +653,11 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
      */
     private async releaseOrExpire(reclaimNow = false): Promise<void> {
         const record = await this.readRecord();
-        const dubs = await this.ctx.storage.list({
-            prefix: DUB_KEY_PREFIX,
+        const followUps = await this.ctx.storage.list({
+            prefix: FOLLOW_UP_PREFIX,
             limit: 1,
         });
-        if (dubs.size > 0) {
+        if (followUps.size > 0) {
             await this.ctx.storage.setAlarm(Date.now());
         } else if (record) {
             await this.ctx.storage.setAlarm(

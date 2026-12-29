@@ -30,7 +30,8 @@ export async function sendToTinybird(
     tinybirdIngestUrl: string,
     tinybirdIngestToken: string,
     log: Logger,
-): Promise<void> {
+    signal?: AbortSignal,
+): Promise<boolean> {
     // Tinybird's historical image columns are UInt32. Fractional usage belongs
     // in Float64 unit columns; never round it or send it to an integer column.
     const body = JSON.stringify(
@@ -57,6 +58,7 @@ export async function sendToTinybird(
                 "Content-Type": "application/x-ndjson",
             },
             body,
+            signal,
         });
 
         if (!response.ok) {
@@ -64,8 +66,10 @@ export async function sendToTinybird(
                 status: response.status,
             });
         }
+        return response.ok;
     } catch {
         log.error("Failed to send event to Tinybird");
+        return false;
     }
 }
 

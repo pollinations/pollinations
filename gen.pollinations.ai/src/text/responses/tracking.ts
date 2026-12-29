@@ -32,11 +32,21 @@ export function normalizeResponsesTerminalEvent(
     return { ...(event as Record<string, unknown>), type: sseEvent };
 }
 
-// Errors can carry usage directly or inside their response envelope.
-export function responsesErrorEnvelope(event: Record<string, unknown>) {
-    return isPlainObject(event.response) && event.response.usage != null
-        ? event.response
-        : event;
+// Errors can carry usage directly, in their response or inside either `error`.
+export function responsesErrorEnvelope(
+    event: Record<string, unknown>,
+): Record<string, unknown> {
+    const { response } = event;
+    return (
+        [
+            response,
+            event,
+            event.error,
+            isPlainObject(response) ? response.error : undefined,
+        ]
+            .filter(isPlainObject)
+            .find((layer) => layer.usage != null) ?? event
+    );
 }
 
 /**

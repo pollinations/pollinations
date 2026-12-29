@@ -66,7 +66,7 @@ import {
 } from "./request.js";
 import { applySafetyToResponseRequest } from "./safety.js";
 import { requireResponsesStreamUsage, validFunctionOutput } from "./stream.js";
-import { responsesRefusal } from "./tracking.js";
+import { reportedFailure, responsesRefusal } from "./tracking.js";
 
 type ResponsesContext = Context<Env>;
 
@@ -380,9 +380,13 @@ async function handleDirectResponse(
                         {
                             status: 502,
                             requestUrl: result.requestUrl,
-                            unbilledUsage: isPlainObject(data)
-                                ? data.usage
-                                : undefined,
+                            ...(isPlainObject(data) && {
+                                unbilledUsage: data.usage,
+                                details:
+                                    data.status === "failed"
+                                        ? reportedFailure({ response: data })
+                                        : undefined,
+                            }),
                         },
                         // An incomplete envelope can still name the reason.
                         responsesRefusal(data) ?? textProviderRejection(data),

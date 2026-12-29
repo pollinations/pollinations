@@ -9,6 +9,7 @@ import {
 import {
     extractUpstreamMessage,
     getDefaultErrorMessage,
+    responseErrorCode,
     typedContentRefusal,
 } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
@@ -152,6 +153,17 @@ function isProviderRegionBlock(failure: UpstreamFailure): boolean {
     if (upstreamStatus(failure) !== 400) return false;
     return upstreamFailureText(failure).some(
         (text) => text !== undefined && PROVIDER_REGION_BLOCK.test(text),
+    );
+}
+
+/**
+ * The request must stay in a region. No declared backup guarantees one, and
+ * Sol's Bedrock route is global, so only a model the caller listed may run next.
+ */
+function isResidencyMismatch(error: unknown): boolean {
+    return (
+        responseErrorCode((error as UpstreamFailure | undefined)?.details) ===
+        "data_residency_mismatch"
     );
 }
 
@@ -486,6 +498,11 @@ export async function withModelFallback<
         // Internal routes share the primary's wallet hold. Only an upstream
         // failure can trigger one. Caller-listed alternatives have their own holds.
         if (index > 0 && !failure && candidate.definition?.fallbackOnly)
+            continue;
+        if (
+            candidate.definition?.fallbackOnly &&
+            isResidencyMismatch(failure?.error)
+        )
             continue;
         const statuses = candidate.definition?.fallbackOnStatuses;
         if (statuses) {

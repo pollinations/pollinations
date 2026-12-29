@@ -1,25 +1,31 @@
 import { publicSSEStream, publicUsage, withoutPayg } from "../chat/public.ts";
 import { isPlainObject } from "../utils/objectCleaners.js";
 
+/** An error without the provider fields that can hold usage or routing details. */
+function publicError(error: unknown): unknown {
+    if (!isPlainObject(error)) return error;
+    const { type, code, message, param } = error;
+    return { type, code, message, param };
+}
+
+/** A failed event or response is not charged, so its usage stays private. */
+function publicFailure(failure: Record<string, unknown>) {
+    return {
+        ...failure,
+        ...("usage" in failure && { usage: null }),
+        ...("error" in failure && { error: publicError(failure.error) }),
+    };
+}
+
 /**
- * A provider's Responses object without its billing and routing details. A
- * failed one is not charged, so its usage stays private too.
+ * A provider's Responses object without its billing and routing details.
  * Vercel's `provider_metadata` lists every provider it tried and what it
  * charged us; the Responses API defines no such field.
  */
 export function publicResponse(response: unknown): unknown {
     if (!isPlainObject(response)) return response;
     const { provider_metadata: _metadata, ...rest } = withoutPayg(response);
-    if (rest.status === "failed") {
-        const { error } = rest;
-        return {
-            ...rest,
-            usage: null,
-            ...(isPlainObject(error) && {
-                error: { code: error.code, message: error.message },
-            }),
-        };
-    }
+    if (rest.status === "failed") return publicFailure(rest);
     return {
         ...rest,
         ...("usage" in rest && { usage: publicUsage(rest.usage) }),
@@ -32,9 +38,20 @@ export function publicResponsesStream(
     return publicSSEStream(body, (event) => {
         if (!isPlainObject(event)) return event;
         delete event.unbilledUsage;
-        if (event.type === "error") delete event.usage;
-        return "response" in event
-            ? { ...event, response: publicResponse(event.response) }
-            : event;
+        const failed =
+            event.type === "error" || event.type === "response.failed";
+        if (failed) {
+            delete event.usage;
+            if ("error" in event) event.error = publicError(event.error);
+        }
+        if (!("response" in event)) return event;
+        const response = publicResponse(event.response);
+        return {
+            ...event,
+            response:
+                failed && isPlainObject(response)
+                    ? publicFailure(response)
+                    : response,
+        };
     });
 }

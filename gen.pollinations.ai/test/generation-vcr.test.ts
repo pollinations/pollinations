@@ -3358,6 +3358,7 @@ const inputErrors = [
     "image_too_large",
     "image_too_small",
     "image_file_too_large",
+    "image_file_not_found",
 ];
 
 async function callSol(
@@ -3400,6 +3401,13 @@ test.for([
         code: "invalid_prompt",
         message: "Your prompt was flagged",
         status: 422,
+        ...path,
+    })),
+    // No backup route guarantees a region.
+    ...paths.map((path) => ({
+        code: "data_residency_mismatch",
+        message: "Region not allowed",
+        status: 502,
         ...path,
     })),
     // The control: a provider failure still pays for one backup.
@@ -3483,6 +3491,60 @@ test.for(
         expect(events[0].totalCost).toBeGreaterThan(0);
         const balance = await getUserBalance(drizzle(env.DB), caller.userId);
         expect(balance.packBalance).toBe(100);
+    },
+);
+
+test.for([
+    { shape: "event", event: { usage: refusedUsage } },
+    { shape: "response", event: { response: { usage: refusedUsage } } },
+    {
+        shape: "error",
+        event: {
+            error: {
+                code: "server_error",
+                message: "Provider failed",
+                usage: refusedUsage,
+            },
+        },
+    },
+    {
+        shape: "response error",
+        event: {
+            response: {
+                error: {
+                    code: "server_error",
+                    message: "Provider failed",
+                    usage: refusedUsage,
+                },
+            },
+        },
+    },
+])(
+    "a native error stream keeps usage on its $shape private",
+    async ({ event }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.firstEvents = [
+            {
+                type: "error",
+                code: "server_error",
+                message: "Provider failed",
+                ...event,
+            },
+        ];
+        const { body } = await callSol(
+            { chat: false, stream: true },
+            paidApiKey,
+        );
+        expect(body).toContain("Provider failed");
+        expect(body).not.toContain("_tokens");
+        const { events } = mocks.tinybird.state;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+            tokenCountPromptText: 9,
+        });
+        expect(events[0].totalCost).toBeGreaterThan(0);
     },
 );
 

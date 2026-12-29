@@ -26,8 +26,8 @@ const REFUSAL_CODES: unknown[] = [
 ];
 
 // The caller has to change the prompt or image, so a backup would only add a
-// second provider charge. Image URL and file lookup codes are left out: they can
-// also be a provider's own download failure.
+// second provider charge. A file ID exists only at the provider that holds it.
+// Image URL codes are left out: they can be a provider's own download failure.
 const INPUT_ERROR_CODES: unknown[] = [
     "invalid_prompt",
     "invalid_image",
@@ -40,6 +40,7 @@ const INPUT_ERROR_CODES: unknown[] = [
     "image_too_large",
     "image_too_small",
     "image_file_too_large",
+    "image_file_not_found",
 ];
 
 // A provider's own 422 can be input validation, so only a refusal gets the code.

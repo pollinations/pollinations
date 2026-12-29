@@ -6,6 +6,36 @@ import Busboy from "busboy";
 export default {
     async fetch(request) {
         if (
+            request.method === "POST" &&
+            new URL(request.url).pathname === "/fixture"
+        ) {
+            const { prefix, suffix } = await request.json();
+            if (prefix.length > 4096 || suffix.length > 1024)
+                return new Response(null, { status: 400 });
+            const first = Buffer.from(prefix, "base64"),
+                last = Buffer.from(suffix, "base64");
+            let remaining = 25 * 1024 ** 2 - 128;
+            const size = first.length + remaining + last.length;
+            const block = new Uint8Array(64 * 1024);
+            const stream = new ReadableStream({
+                pull(controller) {
+                    if (remaining === 25 * 1024 ** 2 - 128)
+                        controller.enqueue(first);
+                    if (remaining) {
+                        const n = Math.min(remaining, block.length);
+                        controller.enqueue(block.subarray(0, n));
+                        remaining -= n;
+                    } else {
+                        controller.enqueue(last);
+                        controller.close();
+                    }
+                },
+            });
+            const fixed = new FixedLengthStream(size);
+            stream.pipeTo(fixed.writable).catch(() => {});
+            return new Response(fixed.readable);
+        }
+        if (
             request.method !== "POST" ||
             new URL(request.url).pathname !== "/v1/speech-to-text"
         )

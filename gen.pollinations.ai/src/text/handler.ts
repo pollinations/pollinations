@@ -15,7 +15,6 @@ import type { Env } from "@/env.ts";
 import {
     attachFallbackTarget,
     type FallbackCandidate,
-    fallbackCandidates,
     withModelFallback,
 } from "../fallback.ts";
 import { fixWavHeader } from "../routes/audio.js";
@@ -38,8 +37,8 @@ import { communityEndpointGatewayContext } from "./communityEndpoint.ts";
 import { syncTextEnvironment } from "./environment.js";
 import { throwTextError } from "./errors.js";
 import {
-    supportsTextRouteRequest,
     textCapabilityError,
+    textRouteCandidates,
 } from "./fallbackCompatibility.js";
 import { generateTextPortkey } from "./generateTextPortkey.js";
 import {
@@ -74,9 +73,10 @@ async function gatewayContext(
 ): Promise<TransformOptions> {
     const { communityEndpoint, definition } = candidate;
     // A fallback must resolve transforms from the model that will actually run.
-    const candidateRequest = candidate.entry
-        ? { ...requestData, model: candidate.id }
-        : requestData;
+    const candidateRequest =
+        candidate.entry || candidate.definition?.fallbackOnly
+            ? { ...requestData, model: candidate.id }
+            : requestData;
     // Agent metadata is part of the agent contract; static and proxy providers
     // reject the field.
     const providerRequest =
@@ -370,18 +370,7 @@ async function generateTextResponse(
         );
         if (capabilityError)
             throw new UpstreamError(400, { message: capabilityError });
-        const candidates = fallbackCandidates(c.var.model)
-            .map((candidate, originalIndex) => ({
-                ...candidate,
-                originalIndex,
-            }))
-            .filter((candidate) =>
-                supportsTextRouteRequest(
-                    candidate.definition,
-                    requestData,
-                    candidate.originalIndex === 0,
-                ),
-            );
+        const candidates = textRouteCandidates(c.var.model, requestData);
         const { result: completion, candidate } = await withModelFallback(
             candidates,
             (attempt) => generateChatAttempt(c, requestData, attempt),

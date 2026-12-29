@@ -160,12 +160,27 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("routes Qwen 4 Max to Alibaba with a Vercel fallback", () => {
+    it("routes Qwen 4 Max to Fireworks, then Alibaba and Vercel", () => {
         const primary = resolveModelConfig(messages, {
             model: "qwen/qwen4-max",
         });
-        expect(primary.options.model).toBe("qwen4-max");
+        expect(primary.options.model).toBe(
+            "accounts/fireworks/models/qwen4-max",
+        );
+        expect(primary.options.max_tokens).toBe(64000);
         expect(primary.options.modelConfig).toMatchObject({
+            provider: "openai",
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+        });
+        expect(TEXT_SERVICES["qwen/qwen4-max"].fallbacks).toEqual([
+            "qwen/qwen4-max:alibaba",
+            "qwen/qwen4-max:vercel",
+        ]);
+        const alibaba = resolveModelConfig(messages, {
+            model: "qwen/qwen4-max:alibaba",
+        });
+        expect(alibaba.options.model).toBe("qwen4-max");
+        expect(alibaba.options.modelConfig).toMatchObject({
             provider: "openai",
             directEndpoint:
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",

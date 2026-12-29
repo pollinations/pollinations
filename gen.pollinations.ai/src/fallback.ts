@@ -505,7 +505,12 @@ export async function withModelFallback<
     for (const [index, candidate] of candidates.entries()) {
         // Internal routes share the primary's wallet hold. Only an upstream
         // failure can trigger one. Caller-listed alternatives have their own holds.
-        if (index > 0 && !failure && candidate.definition?.fallbackOnly)
+        if (
+            index > 0 &&
+            !failure &&
+            candidate.definition?.fallbackOnly &&
+            !candidate.callerListed
+        )
             continue;
         // The request must stay in a region. No declared backup guarantees one,
         // so only a model the caller listed may run next.

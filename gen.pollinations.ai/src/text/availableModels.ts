@@ -34,6 +34,15 @@ const maxToHigh = { max: "high" };
 const minimalToLow = { minimal: "low" };
 const maxToXhighAndMinimalToLow = { ...maxToXhigh, ...minimalToLow };
 const noneAndMinimalToLow = { none: "low", ...minimalToLow };
+// Hy4.1 Flash has two modes: `high` and off.
+// https://huggingface.co/tencent/Hy4.1-flash
+const onlyHigh = {
+    minimal: "none", // As on Chat; native Responses skips the transform.
+    low: "high",
+    medium: "high",
+    xhigh: "high",
+    ...maxToHigh,
+};
 const effortMaxToXhigh = remapReasoningEffort(maxToXhigh);
 const gptOssEffort = remapReasoningEffort({
     none: "low",
@@ -71,6 +80,20 @@ const reasoningAsEffort: TransformFn = (messages, options) => {
     };
 };
 const inceptionReasoning = pipe(reasoningAsEffort, inceptionEffort);
+// Reasoning switched on without a level means medium, as on OpenRouter.
+// DeepInfra's Gemma reasons only when given an effort.
+const gemmaReasoning: TransformFn = (messages, options) => {
+    const reasoning = options.reasoning as
+        | { enabled?: boolean; effort?: string }
+        | undefined;
+    return reasoningAsEffort(messages, {
+        ...options,
+        ...(reasoning?.enabled === true &&
+            !reasoning.effort && {
+                reasoning: { ...reasoning, effort: "medium" },
+            }),
+    });
+};
 // OpenRouter endpoints with mandatory reasoning answer 400 to an off request.
 // Leaving it out would run their default, `max`, so reasoningEffortMap sends
 // `low`. Of the reasoning object, only the caller's visibility choice is kept.
@@ -158,6 +181,22 @@ const stripFireworksCacheControl: TransformFn = (messages, options) => ({
 const fireworksThinkingWithoutCacheControl = pipe(
     stripFireworksCacheControl,
     fireworksThinking,
+);
+// Hy4.1 Flash thinks by default on Fireworks but not on DeepInfra, so both get
+// `none` unless the caller turns thinking on. With thinking on, either route can
+// return parallel tool calls as plain text (probed 2026-12-29).
+const hy41FlashThinking = pipe(
+    gemmaReasoning,
+    (messages, options) => ({
+        messages,
+        options: {
+            ...options,
+            reasoning_effort:
+                options.reasoning_effort ??
+                (options.adaptiveThinking ? "high" : "none"),
+        },
+    }),
+    fireworksThinkingWithoutCacheControl,
 );
 const mandatoryReasoningWithoutCacheControl = pipe(
     stripFireworksCacheControl,
@@ -874,15 +913,12 @@ const models: ModelDefinition[] = [
     },
     {
         name: "google/gemma-4-31b-it",
-        config: portkeyConfig["google/gemma-4-31b-it"],
-    },
-    {
-        name: "google/gemma-4-31b-it:deepinfra",
-        config: portkeyConfig["google/gemma-4-31B-it"],
-    },
-    {
-        name: "google/gemma-4-31b-it:turbo",
         config: portkeyConfig["google/gemma-4-31B-it-turbo"],
+        transform: gemmaReasoning,
+    },
+    {
+        name: "google/gemma-4-31b-it:openrouter:primeintellect-fp8",
+        config: portkeyConfig["google/gemma-4-31b-it"],
     },
     {
         name: "deepseek/deepseek-v4-pro",
@@ -1659,6 +1695,18 @@ const models: ModelDefinition[] = [
         reasoningEffortMap: noneToLow,
     },
     {
+        name: "tencent/hy4.1-flash",
+        config: portkeyConfig["accounts/fireworks/models/hy4p1-flash"],
+        transform: hy41FlashThinking,
+        reasoningEffortMap: onlyHigh,
+    },
+    {
+        name: "tencent/hy4.1-flash:deepinfra",
+        config: portkeyConfig["tencent/Hy4.1-flash"],
+        transform: hy41FlashThinking,
+        reasoningEffortMap: onlyHigh,
+    },
+    {
         name: "tencent/hy4-flash",
         config: portkeyConfig["accounts/fireworks/models/hy4-flash"],
         transform: fireworksThinkingWithoutCacheControl,
@@ -1820,9 +1868,13 @@ const models: ModelDefinition[] = [
     {
         name: "z-ai/glm-5.3-flashx",
         config: portkeyConfig["z-ai/glm-5.3-flashx"],
-        // Reasoning is mandatory; off requests keep the upstream default.
-        // Confirmed live (#15178 review): reasoning.enabled=false and
-        // reasoning_effort="none" 400 without this transform.
+        // OpenRouter answers 400 to off requests, so both routes keep the
+        // upstream default and a retry behaves the same.
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8",
+        config: portkeyConfig["z-ai/glm-5.3-flashx:openrouter:z-ai-fp8"],
         transform: mandatoryReasoning,
     },
     {
@@ -1838,6 +1890,10 @@ const models: ModelDefinition[] = [
     {
         name: "inclusionai/ling-3.2-flash",
         config: portkeyConfig["inclusionai/ling-3.2-flash"],
+    },
+    {
+        name: "inclusionai/ling-3.2-flash:openrouter",
+        config: portkeyConfig["inclusionai/ling-3.2-flash:openrouter"],
     },
     {
         name: "inclusionai/ling-3.2-air",
@@ -1924,6 +1980,20 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["meta/muse-spark-1.2"],
     },
     {
+        name: "moonshotai/kimi-k3.2-flash",
+        config: portkeyConfig["moonshotai/kimi-k3.2-flash"],
+        // Reasoning is mandatory: an off request becomes `low`.
+        transform: reasoningOffAsEffort,
+        reasoningEffortMap: noneAndMinimalToLow,
+    },
+    {
+        name: "moonshotai/kimi-k3.2-flash:openrouter",
+        config: portkeyConfig["moonshotai/kimi-k3.2-flash:openrouter"],
+        // Reasoning is mandatory: an off request becomes `low`.
+        transform: reasoningOffAsEffort,
+        reasoningEffortMap: noneAndMinimalToLow,
+    },
+    {
         name: "moonshotai/kimi-k3.1-pro",
         config: portkeyConfig["moonshotai/kimi-k3.1-pro"],
     },
@@ -1951,8 +2021,8 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "meta/muse-wonder-1.0:vercel",
-        config: portkeyConfig["meta/muse-wonder-1.0:vercel"],
+        name: "meta/muse-wonder-1.0:openrouter:meta",
+        config: portkeyConfig["meta/muse-wonder-1.0:openrouter:meta"],
         transform: mandatoryReasoning,
     },
     {

@@ -667,10 +667,10 @@ export const portkeyConfig: PortkeyConfigMap = {
     "gpt-6.3-astra-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6.3-astra"),
     "gpt-6.2-astra-bedrock": () =>
-        createBedrockResponsesConfig("us.openai.gpt-6.2-astra"),
+        createBedrockResponsesConfig("global.openai.gpt-6.2-astra"),
     "gpt-6.2-sol-openai": createDirectOpenAIResponsesConfig("gpt-6.2-sol"),
     "gpt-6.2-sol-bedrock": () =>
-        createBedrockResponsesConfig("us.openai.gpt-6.2-sol"),
+        createBedrockResponsesConfig("global.openai.gpt-6.2-sol"),
     "gpt-6-luna-openai": createDirectOpenAIResponsesConfig("gpt-6-luna"),
     "gpt-6-luna-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6-luna"),
@@ -780,6 +780,8 @@ export const portkeyConfig: PortkeyConfigMap = {
     "xiaomi/mimo-v2.6-pro:deepinfra": () =>
         createDeepInfraModelConfig({ model: "XiaomiMiMo/MiMo-V2.6-Pro" }),
     "inclusionai/ling-3.2-flash": () =>
+        createDeepInfraModelConfig({ model: "inclusionAI/Ling-3.2-flash" }),
+    "inclusionai/ling-3.2-flash:openrouter": () =>
         createOpenRouterModelConfig({
             model: "inclusionai/ling-3.2-flash",
         }),
@@ -985,8 +987,20 @@ export const portkeyConfig: PortkeyConfigMap = {
         createFireworksModelConfig({
             model: "accounts/fireworks/models/hy4-flash",
         }),
+    "accounts/fireworks/models/hy4p1-flash": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/hy4p1-flash",
+            // Native Responses skips the transform that turns thinking off.
+            responsesDefaults: { reasoning: { effort: "none" } },
+        }),
+    "tencent/Hy4.1-flash": () =>
+        createDeepInfraModelConfig({ model: "tencent/Hy4.1-flash" }),
+    // Fireworks, the primary, thinks unless told not to; DeepInfra must be asked.
     "tencent/Hy4-flash": () =>
-        createDeepInfraModelConfig({ model: "tencent/Hy4-flash" }),
+        createDeepInfraModelConfig({
+            model: "tencent/Hy4-flash",
+            defaultOptions: { reasoning_effort: "high" },
+        }),
     "tencent/Hy4": () => createDeepInfraModelConfig({ model: "tencent/Hy4" }),
     "tencent/hy4": () =>
         createOpenRouterModelConfig({
@@ -1090,7 +1104,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     ),
     "google/gemma-4-31b-it": createPinnedOpenRouterConfig(
         "google/gemma-4-31b-it",
-        "crusoe",
+        "primeintellect/fp8",
     ),
 
     // -- Exact-checkpoint text fallbacks -------------------------------------
@@ -1138,8 +1152,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             directEndpoint:
                 "https://api.deepinfra.com/v1/openai/chat/completions",
         }),
-    "google/gemma-4-31B-it": () =>
-        createDeepInfraModelConfig({ model: "google/gemma-4-31B-it" }),
     "google/gemma-4-31B-it-turbo": () =>
         createDeepInfraModelConfig({ model: "google/gemma-4-31B-it-turbo" }),
     "mistral-large-3-bedrock": () =>
@@ -1193,7 +1205,7 @@ export const portkeyConfig: PortkeyConfigMap = {
         "meta/muse-glimmer-30b",
         "together",
     ),
-    "meta/muse-wonder-1.0": createPinnedOpenRouterConfig(
+    "meta/muse-wonder-1.0:openrouter:meta": createPinnedOpenRouterConfig(
         "meta/muse-wonder",
         "meta",
     ),
@@ -1266,7 +1278,16 @@ export const portkeyConfig: PortkeyConfigMap = {
         "z-ai/glm-5.4",
         "primeintellect",
     ),
-    "z-ai/glm-5.3-flashx": createPinnedOpenRouterConfig(
+    // Portkey drops providerOptions, so the host pin needs the direct endpoint.
+    "z-ai/glm-5.3-flashx": () =>
+        createVercelAIGatewayModelConfig({
+            model: "zai/glm-5.3-flashx",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["zai"] } },
+            },
+        }),
+    "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8": createPinnedOpenRouterConfig(
         "z-ai/glm-5.3-flashx",
         "z-ai/fp8",
     ),
@@ -1766,6 +1787,18 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/FW-Kimi-K3/chat/completions?api-version=2024-12-01-preview",
             { requiresBase64ImageUrls: true },
         ),
+    "moonshotai/kimi-k3.2-flash": () =>
+        createVercelAIGatewayModelConfig({
+            model: "moonshotai/kimi-k3.2-flash",
+        }),
+    "moonshotai/kimi-k3.2-flash:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "moonshotai/kimi-k3.2-flash",
+            defaultOptions: {
+                // Fixed rates above: other hosts may list this open model.
+                provider: { only: ["moonshotai"], allow_fallbacks: false },
+            },
+        }),
     "moonshotai/kimi-k3.1-pro:vercel": () =>
         createVercelAIGatewayModelConfig({
             model: "moonshotai/kimi-k3.1-pro",
@@ -1794,7 +1827,7 @@ export const portkeyConfig: PortkeyConfigMap = {
         createVercelAIGatewayModelConfig({
             model: "meta/muse-spark-1.3",
         }),
-    "meta/muse-wonder-1.0:vercel": () =>
+    "meta/muse-wonder-1.0": () =>
         createVercelAIGatewayModelConfig({
             model: "meta/muse-wonder-1.0",
         }),

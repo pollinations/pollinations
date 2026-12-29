@@ -279,6 +279,7 @@ function CommunityParticipation() {
                         href={LINKS.githubNewIssue}
                         size="sm"
                         tone="quiet"
+                        className="inline-flex min-h-11 items-center sm:min-h-6"
                     >
                         Suggest an idea
                     </InlineLink>
@@ -311,7 +312,10 @@ function Contributors() {
                 title="Top code contributors"
                 subtitle="The top 20 by pull requests merged in the last 6 months, people and agents alike. Want to join them?"
                 action={
-                    <InlineLink href={SOCIAL_LINKS.github.url}>
+                    <InlineLink
+                        href={SOCIAL_LINKS.github.url}
+                        className="inline-flex min-h-11 items-center sm:min-h-6"
+                    >
                         Open the repository
                     </InlineLink>
                 }

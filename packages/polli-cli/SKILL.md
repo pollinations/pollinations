@@ -126,6 +126,12 @@ echo "long script" | polli gen audio --voice nova --output out.mp3
 ```
 Without `--voice`, the API uses the model's default voice. Voices differ per model: `polli models --type audio --voices` lists each model's voices, so pass the matching `--model` with `--voice`. Format defaults to mp3; `--format opus|aac|flac|wav` to change. Accepts stdin (same as `gen text`). Add `--play` to save and then play the audio back (handy for narration/demos). Playback starts after the file is fully written, and the command blocks until playback finishes — if you want fire-and-forget, wrap in a subshell: `( polli gen audio "..." --play & )`. Player on macOS: `afplay`; on Linux it tries `ffplay`, then `mpv`, then `mpg123` in that order.
 
+### Design a voice (elevenlabs/voice-design-v4)
+```bash
+polli gen audio "<100-1000 characters to read>" --model elevenlabs/voice-design-v4 --instructions "A calm older sailor with a low, gravelly voice" --output voice.mp3
+```
+An identical request returns the same cached audio; change `--seed` for another voice. `--instructions` describes the voice (20-1000 characters); `--voice` is not supported. Formats: mp3, opus, pcm.
+
 ### Generate music (elevenlabs/music-v2)
 ```bash
 polli gen audio "lofi hip-hop beat" --model elevenlabs/music-v2 --duration 30 --instrumental --output track.mp3
@@ -237,7 +243,7 @@ polli my-models update <id> --required-safety none
 polli my-models delete <id>
 polli my-models health <id>                        # success rate, listed/hidden, 7 days, failures
 ```
-`my-models` manages owned community text, image, video, transcription, speech, and embedding models. Any account can create private models (the default); `communityEndpointsAllowed: true` is required only to publish them. Public models are listed while their latest 50 final calls succeed over 80% of the time; `health` shows that verdict, the last 7 days per day, and failure groups (status, code, host, last message). A `usage_missing` failure means the endpoint did not report `usage` at the end of an answer; report it on every answer, also when streaming. API keys require `account:keys`. Use `account:usage` for narrow read-only usage and `polli quests`; use both permissions when a client needs both read-only account state and admin operations. Quest claiming is dashboard-only; `polli quests` is read-only and account-aware.
+`my-models` manages owned community text, image, video, transcription, speech, and embedding models. Any account can create private models (the default) and unlisted ones (callable by id, not listed); `communityEndpointsAllowed: true` is required only to publish them. Public models are listed while their latest 50 final calls succeed over 80% of the time; `health` shows that verdict, the last 7 days per day, and failure groups (status, code, host, last message). A `usage_missing` failure means the endpoint did not report `usage` at the end of an answer; report it on every answer, also when streaming. API keys require `account:keys`. Use `account:usage` for narrow read-only usage and `polli quests`; use both permissions when a client needs both read-only account state and admin operations. Quest claiming is dashboard-only; `polli quests` is read-only and account-aware.
 
 ### Register an image my-model
 ```bash
@@ -248,7 +254,7 @@ Test before creating. The probe reports the pricing mode it detected and the inp
 
 Two billing modes: `--image-pricing request` charges `--completion-image-price` per generated image, while `--image-pricing tokens` bills returned token usage per 1M through `--prompt-text-price`, `--prompt-image-price`, and `--completion-image-price`.
 
-Owner-set generation prices apply to public models. Private models are owner-only with $0 generation. Callers pay for publisher-selected safety checks on private and public listings, on top of the model price, at the rates on the Safety tab of the model list, including blocked prompts. Fully reused checks cost $0.
+Owner-set generation prices apply to public models. Private models are owner-only and unlisted models are callable by anyone with the id, both with $0 generation. Callers pay for publisher-selected safety checks on every listing, on top of the model price, at the rates on the Safety tab of the model list, including blocked prompts. Fully reused checks cost $0.
 
 `--modality` is fixed at creation — `update` cannot change it.
 

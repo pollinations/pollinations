@@ -81,7 +81,7 @@ describe("CLI argument validation", () => {
         expect(vi.mocked(process.stderr.write).mock.calls).toEqual([
             [
                 expect.stringContaining(
-                    "--visibility must be 'private' or 'public'",
+                    "--visibility must be 'private', 'unlisted', or 'public'",
                 ),
             ],
         ]);

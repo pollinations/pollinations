@@ -562,6 +562,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-09-04").getTime(),
         // Provider retires this route on 2028-01-11.
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         paidOnly: false,
         cost: {
             promptTextTokens: perMillion(10.0),
@@ -669,6 +670,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "openai/gpt-6.3-astra": {
+        outputTokenFloor: 16,
         supportedParameters: CHAT_PARAMETERS.azureResponses,
         aliases: [],
         provider: "azure",
@@ -677,6 +679,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-12-11").getTime(),
         paidOnly: false,
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         cost: {
             promptTextTokens: perMillion(8),
             promptCachedTokens: perMillion(0.4),
@@ -718,13 +721,15 @@ const TEXT_BASE_SERVICES = {
             "Solve long-running reasoning tasks with image inputs and tool calls.",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
-        maxReferenceImages: 10,
+        // Azure rejects more: "Exceeded maximum number of images (50)".
+        maxReferenceImages: 50,
         tools: true,
         reasoning: true,
         contextLength: 1050000,
         isSpecialized: false,
     },
     "openai/gpt-6.2-astra": {
+        outputTokenFloor: 16,
         supportedParameters: CHAT_PARAMETERS.azureResponses,
         aliases: [],
         provider: "azure",
@@ -733,6 +738,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-11-17").getTime(),
         paidOnly: false,
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         cost: {
             promptTextTokens: perMillion(8),
             promptCachedTokens: perMillion(0.4),
@@ -781,6 +787,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "openai/gpt-6.2-sol": {
+        outputTokenFloor: 16,
         supportedParameters: CHAT_PARAMETERS.azureResponses,
         aliases: [],
         provider: "azure",
@@ -789,6 +796,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-11-17").getTime(),
         paidOnly: false,
         priceMultiplier: 0.75,
+        billMediaInputAsText: true,
         cost: {
             promptTextTokens: perMillion(2),
             promptCachedTokens: perMillion(0.1),
@@ -1073,9 +1081,13 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            promptTextTokens: perMillion(0.075) * 1.055,
-            completionTextTokens: perMillion(0.2) * 1.055,
+            // OpenRouter bills DeepInfra's flex rate (receipts, 2026-12-24)
+            // plus the 5.5% credit fee. It may bill the standard rate instead,
+            // so the receipt settles the debit.
+            promptTextTokens: perMillion(0.06) * 1.055,
+            completionTextTokens: perMillion(0.16) * 1.055,
         },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "Mistral Small 3.2",
         description:
             "Give instructions in plain language to call a function, such as looking up a record.",
@@ -1594,8 +1606,7 @@ const TEXT_BASE_SERVICES = {
         publisher: "DeepSeek",
         category: "text",
         addedDate: new Date("2026-10-18").getTime(),
-        // 0.5x matches the output price of the Azure V4.1 Flash route.
-        priceMultiplier: 0.5,
+        priceMultiplier: 0.75,
         paidOnly: false,
         perUserRpm: 60,
         // Azure Sweden Central Global Standard Flash1017 meters (2026-11-01).
@@ -1702,52 +1713,29 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "google/gemma-4-31b-it": {
-        supportedParameters: CHAT_PARAMETERS.openRouterGemma,
-        aliases: ["gemma-large", "gemma-4-31b-it", "gemma-4-31b"],
-        provider: "openrouter",
+        supportedParameters: CHAT_PARAMETERS.deepinfraGemma431,
+        aliases: [
+            "gemma-large",
+            "gemma-4-31b-it",
+            "gemma-4-31b",
+            "google/gemma-4-31b-it:turbo",
+        ],
+        provider: "deepinfra",
         addedDate: new Date("2026-07-18").getTime(),
         publisher: "Google",
         category: "text",
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Crusoe; cached input uses the full input rate (2026-12-03).
-            promptTextTokens: perMillion(0.14) * 1.055,
-            promptCachedTokens: perMillion(0.14) * 1.055,
-            promptImageTokens: perMillion(0.14) * 1.055,
-            completionTextTokens: perMillion(0.4) * 1.055,
-        },
-        title: "Gemma 4 31B",
-        description:
-            "Adjust the reasoning effort when asking questions about text and images.",
-        inputModalities: ["text", "image"],
-        outputModalities: ["text"],
-        maxReferenceImages: 10,
-        tools: true,
-        reasoning: true,
-        contextLength: 262144,
-        isSpecialized: false,
-    },
-    "google/gemma-4-31b-it:turbo": {
-        supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
-        aliases: [],
-        provider: "deepinfra",
-        publisher: "Google",
-        category: "text",
-        addedDate: new Date("2026-11-24").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        // DeepInfra fp4 turbo list rates (2026-11-24), no gateway fee. The
-        // route bills cached input at 55.6% of the input rate.
-        cost: {
+            // DeepInfra fp4 turbo list rates (2026-12-24), no gateway fee.
             promptTextTokens: perMillion(0.09),
             promptCachedTokens: perMillion(0.05),
             promptImageTokens: perMillion(0.09),
             completionTextTokens: perMillion(0.34),
         },
-        title: "Gemma 4 31B Turbo",
+        title: "Gemma 4 31B",
         description:
-            "Get lower per-token pricing and discounted cached input for long, repetitive prompts about text and images.",
+            "Adjust the reasoning effort when asking questions about text and images.",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
         maxReferenceImages: 10,
@@ -3306,6 +3294,35 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "moonshotai/kimi-k3.2-flash": {
+        supportedParameters: CHAT_PARAMETERS.vercelReasoningSampled,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Moonshot AI",
+        category: "text",
+        addedDate: new Date("2026-12-25").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        // Vercel AI Gateway list rates (2026-12-25), no gateway fee; cache
+        // writes and image input bill at the input rate.
+        // https://ai-gateway.vercel.sh/v1/models/moonshotai/kimi-k3.2-flash/endpoints
+        cost: {
+            promptTextTokens: perMillion(0.3),
+            promptCachedTokens: perMillion(0.006),
+            promptCacheWriteTokens: perMillion(0.3),
+            promptImageTokens: perMillion(0.3),
+            completionTextTokens: perMillion(1.2),
+        },
+        title: "Kimi K3.2 Flash",
+        description:
+            "Run high-volume or latency-sensitive coding and agent tasks at low cost, with screenshots, tools and reasoning that is always on.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
     "moonshotai/kimi-k3": {
         supportedParameters: CHAT_PARAMETERS.bedrockKimi,
         aliases: ["kimi-k3"],
@@ -3344,8 +3361,8 @@ const TEXT_BASE_SERVICES = {
         category: "text",
         addedDate: new Date("2026-10-23").getTime(),
         paidOnly: true,
-        // Users pay half the Fireworks Ultra-fast rate.
-        priceMultiplier: 0.5,
+        // Users pay 75% of the Fireworks Ultra-fast rate.
+        priceMultiplier: 0.75,
         // Fireworks Kimi K3.1 Pro Ultra-fast rates (2026-12-13), no cache-write
         // fee. https://docs.fireworks.ai/serverless/pricing
         // Cache writes come only from the Vercel fallback; bill them at input.
@@ -3365,8 +3382,34 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "tencent/hy4.1-flash": {
+        supportedParameters: CHAT_PARAMETERS.fireworksHyFlash,
+        aliases: [],
+        provider: "fireworks",
+        publisher: "Tencent",
+        category: "text",
+        addedDate: new Date("2026-12-28").getTime(),
+        paidOnly: false,
+        priceMultiplier: 1,
+        cost: {
+            // Fireworks list rates, checked 2026-12-28.
+            // https://fireworks.ai/models/fireworks/hy4p1-flash
+            promptTextTokens: perMillion(0.07),
+            promptCachedTokens: perMillion(0.003),
+            completionTextTokens: perMillion(0.281),
+        },
+        title: "Hy4.1 Flash",
+        description:
+            "Turn a brief into slides, documents, spreadsheets or a working frontend at low cost, with images as input.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 524288,
+        isSpecialized: false,
+    },
     "tencent/hy4-flash": {
-        supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
+        supportedParameters: CHAT_PARAMETERS.fireworksHyFlash,
         aliases: [],
         provider: "fireworks",
         publisher: "Tencent",
@@ -3444,20 +3487,19 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "inclusionai/ling-3.2-flash": {
-        supportedParameters: CHAT_PARAMETERS.openRouterLing32,
+        supportedParameters: CHAT_PARAMETERS.deepinfraLing32,
         aliases: [],
-        provider: "openrouter",
+        provider: "deepinfra",
         publisher: "inclusionAI",
         category: "text",
         addedDate: new Date("2026-11-27").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter list rates (2026-11-27), including the mandatory 5.5%
-            // OpenRouter credit fee.
-            promptTextTokens: perMillion(0.3) * 1.055,
-            promptCachedTokens: perMillion(0.06) * 1.055,
-            completionTextTokens: perMillion(0.9) * 1.055,
+            // DeepInfra list rates (2026-12-24).
+            promptTextTokens: perMillion(0.3),
+            promptCachedTokens: perMillion(0.06),
+            completionTextTokens: perMillion(0.9),
         },
         title: "Ling 3.2 Flash",
         description: "Long-context agentic work over text and images",
@@ -3465,7 +3507,7 @@ const TEXT_BASE_SERVICES = {
         outputModalities: ["text"],
         tools: true,
         reasoning: true,
-        contextLength: 1048576,
+        contextLength: 262144,
         isSpecialized: false,
     },
     "inclusionai/ling-3.2-air": {
@@ -4175,19 +4217,18 @@ const TEXT_BASE_SERVICES = {
     "z-ai/glm-5.3-flashx": {
         supportedParameters: CHAT_PARAMETERS.openRouterGlmFlashx,
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Z.ai",
         category: "text",
         addedDate: new Date("2026-09-19").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Z.AI fp8 route rates (2026-11-11), including the
-            // mandatory 5.5% OpenRouter credit fee. Image inputs are
+            // Z.ai's rates on Vercel AI Gateway (2026-12-24). Image inputs are
             // tokenized into promptTextTokens; no separate usage is reported.
-            promptTextTokens: perMillion(0.37) * 1.055,
-            promptCachedTokens: perMillion(0.075) * 1.055,
-            completionTextTokens: perMillion(1.25) * 1.055,
+            promptTextTokens: perMillion(0.37),
+            promptCachedTokens: perMillion(0.075),
+            completionTextTokens: perMillion(1.25),
         },
         title: "GLM-5.3-FlashX",
         description:
@@ -4558,21 +4599,20 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "meta/muse-wonder-1.0": {
-        supportedParameters: CHAT_PARAMETERS.openRouterMuseWonder,
+        supportedParameters: CHAT_PARAMETERS.vercelMuseWonder,
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Meta",
         category: "text",
         addedDate: new Date("2026-10-12").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // OpenRouter Meta endpoint (2026-10-12), including the 5.5%
-        // credit-purchase fee.
+        // Vercel AI Gateway catalog rates (2026-12-24); Meta is its only host.
         cost: {
-            promptTextTokens: perMillion(4) * 1.055,
-            promptCachedTokens: perMillion(0.2) * 1.055,
-            promptImageTokens: perMillion(4) * 1.055,
-            completionTextTokens: perMillion(20) * 1.055,
+            promptTextTokens: perMillion(4),
+            promptCachedTokens: perMillion(0.2),
+            promptImageTokens: perMillion(4),
+            completionTextTokens: perMillion(20),
         },
         title: "Muse Wonder 1.0",
         description:

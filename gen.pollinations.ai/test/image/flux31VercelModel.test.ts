@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
-import { callFlux31VercelAPI } from "../../src/image/models/flux31VercelModel.ts";
+import {
+    callFlux3VercelAPI,
+    callFlux31VercelAPI,
+} from "../../src/image/models/flux31VercelModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
 const params = {
@@ -99,4 +102,45 @@ describe("FLUX 3.1 Image via Vercel", () => {
             ).rejects.toMatchObject({ status: 502 });
         }
     });
+});
+
+describe("FLUX.3 Image via Vercel", () => {
+    // BFL ignores size for this model, so the tier and ratio must be explicit.
+    it.each([
+        [undefined, undefined, 1280, 720, "1k", "16:9"],
+        ["2k", "9:21", 1024, 1024, "2k", "9:21"],
+        ["1k", "adaptive", 1024, 1024, "1k", undefined],
+    ] as const)(
+        "sends %s %s as an explicit tier and ratio",
+        async (resolution, aspectRatio, width, height, tier, ratio) => {
+            const fetch = mockGateway("0.048");
+            const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+            const reference = `data:image/png;base64,${png.toString("base64")}`;
+            const result = await callFlux3VercelAPI("test", {
+                ...params,
+                model: "black-forest-labs/flux-3-image",
+                image: [reference, reference],
+                resolution,
+                aspectRatio,
+                width,
+                height,
+            });
+            const [, init] = fetch.mock.calls[0];
+            expect(new Headers(init?.headers).get("ai-model-id")).toBe(
+                "bfl/flux-3-image",
+            );
+            const body = JSON.parse(init?.body as string);
+            expect(body.size).toBeUndefined();
+            expect(body.aspectRatio).toBe(ratio);
+            expect(body.files).toHaveLength(2);
+            expect(body.providerOptions).toEqual({
+                gateway: { only: ["bfl"] },
+                blackForestLabs: { resolution: tier },
+            });
+            expect(result.trackingData).toMatchObject({
+                actualModel: "black-forest-labs/flux-3-image",
+                providerBilling: { units: 0.048, unitCost: 1 },
+            });
+        },
+    );
 });

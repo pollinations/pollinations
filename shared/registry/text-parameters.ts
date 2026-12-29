@@ -228,6 +228,13 @@ export const CHAT_PARAMETERS = {
         "parallel_tool_calls",
         "logit_bias",
     ],
+    // Fireworks ignores `parallel_tool_calls: false` on Hy4 Flash and Hy4.1 Flash.
+    fireworksHyFlash: [
+        ...EXTENDED_CHAT,
+        "reasoning_effort",
+        "logit_bias",
+        "prediction",
+    ],
     // Azure Baseten GLM-5.3-Flash accepts logprobs but returns none.
     azureGlmFlash: [
         ...SAMPLED_CHAT,
@@ -242,7 +249,19 @@ export const CHAT_PARAMETERS = {
     // max_tokens as the sampling controls, plus tools and JSON mode.
     inferenceportLightning: [...TOOL_CHAT, "temperature", "stop"],
     deepinfraReasoning: [...EXTENDED_CHAT, "reasoning_effort", "n"],
+    // DeepInfra's Gemma 4 31B turbo host returns no logprobs (2026-12-24).
+    deepinfraGemma431: [
+        ...SAMPLED_CHAT,
+        ...PENALTIES,
+        "seed",
+        "top_k",
+        "reasoning",
+        "reasoning_effort",
+        "repetition_penalty",
+        "n",
+    ],
     // DeepInfra's Nemotron routes return no logprobs and ignore logit_bias.
+    // Hy4.1 Flash returns no logprobs either.
     deepinfraNemotron: [
         ...SAMPLED_CHAT,
         ...PENALTIES,
@@ -405,11 +424,10 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
     ],
     // Vercel catalog parameters (2026-10-12): no top_p, top_k, or
-    // repetition_penalty.
+    // repetition_penalty. Meta accepts stop but ignores it (2026-12-24).
     vercelMuseWonder: [
         ...TOOL_CHAT,
         "temperature",
-        "stop",
         "structured_outputs",
         "reasoning",
         "include_reasoning",
@@ -503,6 +521,14 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
+    // DeepInfra's Ling 3.2 Flash, checked live 2026-12-24.
+    deepinfraLing32: [
+        ...EXTENDED_CHAT,
+        "structured_outputs",
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+        "n",
+    ],
     // OpenRouter's Ling 3.2 Flash list (2026-11-27): no repetition_penalty or
     // reasoning_effort, unlike Ling 3.1.
     openRouterLing32: [
@@ -537,7 +563,7 @@ export const CHAT_PARAMETERS = {
         "seed",
         ...OPENROUTER_REASONING,
     ],
-    // OpenRouter Z.AI fp8 tag for GLM-5.3 FlashX (2026-09-19).
+    // Z.AI fp8 endpoint for GLM-5.3 FlashX, through Vercel or OpenRouter.
     openRouterGlmFlashx: [
         "max_tokens",
         "stream",

@@ -61,7 +61,7 @@ Lists default to `reliability=reliable`: public community models and agents need
 80% success across the last 50 eligible final requests within seven days.
 Once hidden, a model returns only above 85%, so sample noise near 80% does
 not move it in and out of lists.
-Official models and owner-only private models are unaffected. An agent whose base
+Official, private and unlisted models are unaffected. An agent whose base
 model no longer exists is hidden. Models with fewer than 5 recent requests,
 including models without observations, remain listed. Successful fallbacks count as successes
 for the requested model; final 4xx are excluded, while owner requests and

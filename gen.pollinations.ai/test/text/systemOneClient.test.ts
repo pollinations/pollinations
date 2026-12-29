@@ -1,6 +1,8 @@
+import { errorCategory } from "@shared/error.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { findModelByName } from "../../src/text/availableModels.js";
 import { requireChatStreamUsage } from "../../src/text/chat/usage.js";
+import { throwTextError } from "../../src/text/errors.js";
 import { generateTextPortkey } from "../../src/text/generateTextPortkey.js";
 import {
     callSystemOne,
@@ -943,6 +945,17 @@ describe("System One adapter", () => {
                 "jaredpalmer/kev-4b could not parse",
             ),
         });
+    });
+
+    // Infra Watch labels errors by keyword, and the message quotes a sample request.
+    it("does not label a malformed request as a billing error", async () => {
+        const error = await callSystemOne(
+            [{ role: "user", content: "not json" }],
+            { modelConfig },
+        )
+            .catch(throwTextError)
+            .catch((wrapped) => wrapped);
+        expect(errorCategory(error)).toBe("upstream_error");
     });
 
     it("reports missing credentials as server misconfiguration", async () => {

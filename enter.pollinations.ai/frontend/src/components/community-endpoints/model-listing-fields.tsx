@@ -10,10 +10,11 @@ import {
 import {
     COMMUNITY_ENDPOINT_DESCRIPTION_MAX_LENGTH,
     COMMUNITY_ENDPOINT_TITLE_MAX_LENGTH,
+    COMMUNITY_ENDPOINT_VISIBILITIES,
 } from "@shared/community-endpoints.ts";
 import type { ReactElement, ReactNode } from "react";
 import { ModelFormRow } from "./model-form-row.tsx";
-import type { ModelListingFormState } from "./types.ts";
+import { type ModelListingFormState, VISIBILITY_LABELS } from "./types.ts";
 
 function ListingInputRow({
     label,
@@ -70,32 +71,32 @@ export function ModelListingFields({
         ? isAgent
             ? "Listed in /models and callable by anyone. Calls use the caller’s balance and key permissions."
             : "Callable by anyone. Listed in /models while recent request success stays above 80% (or before any requests). Set prices below, or leave them at $0 for free generation. Safety fees still apply."
-        : isAgent
-          ? "Only you can use it. Your calls pay for its model, tools and any selected safety checks."
-          : canPublish
-            ? "Only you can use it. Generation costs $0, but safety fees still apply; your upstream provider may still charge you. Your public prices and fallbacks are saved. It appears in /models only with your key."
-            : "Only you can use it. Generation costs $0, but safety fees still apply; your upstream provider may still charge you. It appears in /models only with your key. Public publishing requires approval.";
+        : form.visibility === "unlisted"
+          ? isAgent
+              ? "Callable by anyone who knows its id, but not listed in /models. Callers pay for its model, tools and any selected safety checks. IDs are easy to guess, so keep confidential prompts private."
+              : "Callable by anyone who knows its id, but not listed in /models. Generation costs $0 and callers pay any safety fees; your upstream provider may charge you for every call. IDs are easy to guess, so keep metered or confidential endpoints private."
+          : isAgent
+            ? "Only you can use it. Your calls pay for its model, tools and any selected safety checks."
+            : canPublish
+              ? "Only you can use it. Generation costs $0, but safety fees still apply; your upstream provider may still charge you. Your public prices and fallbacks are saved. It appears in /models only with your key."
+              : "Only you can use it. Generation costs $0, but safety fees still apply; your upstream provider may still charge you. It appears in /models only with your key. Only public models need publisher approval; unlisted models work without it.";
     const visibilityOptions = (
         <ButtonGroup aria-label="Model visibility">
-            <TabButton
-                active={!isPublic}
-                onClick={() => onChange("visibility", "private")}
-                size="sm"
-                className="min-w-24 gap-1.5"
-            >
-                {!isPublic && <CheckIcon className="h-3.5 w-3.5" />}
-                Private
-            </TabButton>
-            <TabButton
-                active={isPublic}
-                disabled={!canPublish}
-                onClick={() => onChange("visibility", "public")}
-                size="sm"
-                className="min-w-24 gap-1.5"
-            >
-                {isPublic && <CheckIcon className="h-3.5 w-3.5" />}
-                Public
-            </TabButton>
+            {COMMUNITY_ENDPOINT_VISIBILITIES.map((visibility) => (
+                <TabButton
+                    key={visibility}
+                    active={form.visibility === visibility}
+                    disabled={visibility === "public" && !canPublish}
+                    onClick={() => onChange("visibility", visibility)}
+                    size="sm"
+                    className="min-w-24 gap-1.5"
+                >
+                    {form.visibility === visibility && (
+                        <CheckIcon className="h-3.5 w-3.5" />
+                    )}
+                    {VISIBILITY_LABELS[visibility]}
+                </TabButton>
+            ))}
         </ButtonGroup>
     );
     return (

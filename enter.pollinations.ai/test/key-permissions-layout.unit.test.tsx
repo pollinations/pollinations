@@ -17,10 +17,12 @@ function Editor(props: {
     allowedModels?: string[] | null;
     questPollenOnly?: boolean;
     accessContext?: "app" | "device";
+    profileEnabled?: boolean;
 }) {
     const value = useKeyPermissions({
         allowedModels: props.allowedModels,
         questPollenOnly: props.questPollenOnly,
+        accountPermissions: props.profileEnabled ? ["profile"] : [],
     });
     return (
         <KeyPermissionsInputs
@@ -52,6 +54,44 @@ function lists(html: string) {
 }
 
 describe("key permissions layout", () => {
+    it("warns when an app's requested profile access is off", () => {
+        const warning = "Some apps need your name and email to sign you in";
+        expect(
+            renderToStaticMarkup(
+                <Editor
+                    accessContext="app"
+                    visiblePermissions={new Set(["profile"])}
+                />,
+            ),
+        ).toContain(warning);
+        expect(renderToStaticMarkup(<Editor />)).not.toContain(warning);
+        expect(
+            renderToStaticMarkup(<Editor accessContext="app" />),
+        ).not.toContain(warning);
+        expect(
+            renderToStaticMarkup(
+                <Editor
+                    accessContext="app"
+                    visiblePermissions={new Set(["profile"])}
+                    profileEnabled
+                />,
+            ),
+        ).not.toContain(warning);
+        expect(
+            renderToStaticMarkup(
+                <Editor
+                    accessContext="device"
+                    visiblePermissions={new Set(["profile"])}
+                />,
+            ),
+        ).not.toContain(warning);
+        expect(
+            renderToStaticMarkup(
+                <Editor accessContext="app" visiblePermissions={new Set()} />,
+            ),
+        ).not.toContain(warning);
+    });
+
     it("explains skipped backups only when Quest balance only is enabled", () => {
         expect(renderToStaticMarkup(<Editor />)).not.toContain(
             "paid-only backups",

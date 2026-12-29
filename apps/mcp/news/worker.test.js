@@ -158,6 +158,42 @@ test("earthquake invalid dates and ranges fail before I/O; missing events are to
     assert.match(missing.content[0].text, /No earthquake/);
 });
 
+test("earthquake no-data answers are an empty search and a missing event, not parse errors", async (t) => {
+    // USGS `nodata` answers a valid query with no matches by status alone:
+    // 204 by default, 404 when asked. Neither carries a body to parse.
+    let status = 204;
+    t.mock.method(globalThis, "fetch", async () =>
+        status === 204
+            ? new Response(null, { status })
+            : new Response("no data", { status }),
+    );
+    const c = await client();
+    t.after(() => c.close());
+    for (const noData of [204, 404]) {
+        status = noData;
+        const search = await c.callTool({
+            name: "earthquake_search",
+            arguments: {},
+        });
+        assert.notEqual(search.isError, true, JSON.stringify(search));
+        assert.deepEqual(JSON.parse(search.content[0].text), []);
+        const event = await c.callTool({
+            name: "earthquake_event",
+            arguments: { id: "us6000none" },
+        });
+        assert.equal(event.isError, true);
+        assert.match(event.content[0].text, /No earthquake/);
+    }
+    // A genuine upstream failure is still an error, never an empty list.
+    status = 500;
+    const failed = await c.callTool({
+        name: "earthquake_search",
+        arguments: {},
+    });
+    assert.equal(failed.isError, true);
+    assert.match(failed.content[0].text, /HTTP 500/);
+});
+
 test("HN lists omit deleted items; requests never forward auth/cookies", async (t) => {
     t.mock.method(globalThis, "fetch", async (input, init) => {
         assert.equal(init.headers.Authorization, undefined);
@@ -1146,6 +1182,30 @@ test("weather alerts come from NWS, stay compact and honour the cap", async (t) 
     // The long prose is what weather_alert is for, so the list leaves it out.
     assert.equal("description" in first, false);
     assert.equal("instruction" in first, false);
+});
+
+test("weather distinguishes an empty alert list from an unavailable list", async (t) => {
+    const fetch = t.mock.method(globalThis, "fetch", async () =>
+        Response.json({ type: "FeatureCollection", features: [] }),
+    );
+    const c = await client();
+    try {
+        const call = () =>
+            c.callTool({ name: "weather_alerts", arguments: { area: "CA" } });
+        assert.deepEqual(JSON.parse((await call()).content[0].text), []);
+
+        fetch.mock.mockImplementation(async () =>
+            Response.json({ message: "Unavailable" }),
+        );
+        assert.equal((await call()).isError, true);
+
+        fetch.mock.mockImplementation(
+            async () => new Response(null, { status: 404 }),
+        );
+        assert.equal((await call()).isError, true);
+    } finally {
+        await c.close();
+    }
 });
 
 test("weather alert detail adds the prose and an expired id becomes a tool error", async (t) => {

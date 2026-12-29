@@ -833,7 +833,7 @@ describe("OpenRouter FLUX.3 Image", () => {
             aspect_ratio: "1:1",
         });
         expect(result.trackingData).toEqual({
-            actualModel: "black-forest-labs/flux-3-image",
+            actualModel: "black-forest-labs/flux-3-image:openrouter",
             providerBilling: { units: 0.024, unitCost: 1.055 },
             usage: { completionImageTokens: 1 },
         });
@@ -1310,10 +1310,9 @@ describe("OpenRouter Seedream 4.5 Pro", () => {
         });
         expect(result.buffer).toEqual(PNG);
         expect(result.trackingData).toEqual({
-            actualModel: "bytedance/seedream-4.5",
+            actualModel: "bytedance/seedream-4.5:openrouter",
             usage: {
                 completionImageTokens: 1,
-                totalTokenCount: 1,
             },
         });
     });

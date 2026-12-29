@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { kpiRoutes } from "../worker/kpi.ts";
+import { tinybirdEnv } from "./tinybird-env.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -41,10 +42,11 @@ it("adds all-time account totals and starts at the week of Oct 1, 2025", async (
         }),
     );
     vi.stubGlobal("fetch", fetch);
-    const res = await kpiRoutes.request("/registrations", undefined, {
-        TINYBIRD_INGEST_URL: "https://tinybird.test/v0/events",
-        TINYBIRD_READ_TOKEN: "test-only-token",
-    });
+    const res = await kpiRoutes.request(
+        "/registrations",
+        undefined,
+        tinybirdEnv(),
+    );
     // No min_created_at: the totals need every week.
     expect(fetch.mock.calls[0][0]).toBe(
         "https://tinybird.test/v0/pipes/kpi_registrations.json?",

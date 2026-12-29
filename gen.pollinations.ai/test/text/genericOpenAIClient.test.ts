@@ -8,6 +8,7 @@ import {
 import { createChatStreamUsageValidator } from "../../src/text/chat/usage.js";
 import { throwTextError } from "../../src/text/errors.js";
 import { genericOpenAIClient } from "../../src/text/genericOpenAIClient.js";
+import { callChatViaResponses } from "../../src/text/responses/chatClient.js";
 import { responsesToChatCompletion } from "../../src/text/responses/chatResponse.js";
 import { resolveModelConfig } from "../../src/text/utils/modelResolver.js";
 
@@ -152,7 +153,11 @@ describe("genericOpenAIClient", () => {
                     ),
             },
         ).catch((error) => error);
-        expect(error).toMatchObject({ status: 422, upstreamStatus: 403 });
+        expect(error).toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+            upstreamStatus: 403,
+        });
         expect(isRetryableFallbackError(error)).toBe(false);
     });
 
@@ -463,6 +468,108 @@ describe("genericOpenAIClient", () => {
             expect(isRetryableFallbackError(error)).toBe(status !== 400);
         },
     );
+
+    const validationErrors = [
+        {
+            detail: [
+                {
+                    type: "string_type",
+                    loc: ["body", "messages", 0],
+                    msg: "Input should be a valid string",
+                    input: "Explain inappropriate and NSFW content",
+                },
+            ],
+        },
+        {
+            error: {
+                message: "Invalid request",
+                input: "Explain the NSFW label",
+            },
+        },
+        {
+            error: {
+                message: "Invalid schema for function 'report_nsfw'",
+            },
+        },
+        {
+            error: {
+                message:
+                    'Input should be valid [type=int, input_value="flagged", input_type=str]',
+            },
+        },
+        ...[
+            "['nsfw example']",
+            "{'content': \"it's flagged as nsfw\"}",
+            "'a]b, nsfw ...'",
+        ].map((value) => ({
+            error: {
+                message: `Input should be a valid string [type=string_type, input_value=${value}, input_type=list]`,
+            },
+        })),
+        {
+            detail: "2 validation errors\nInput should be a valid string [type=string_type, input_value=['nsfw\nexample'], input_type=list]\nInput should be a valid integer [type=int_type, input_value=['flagged'], input_type=list]",
+        },
+    ];
+    it.each(
+        validationErrors.flatMap((body) => [
+            [400, body],
+            [422, body],
+        ]),
+    )(
+        "does not call a %s validation error that echoes the input a refusal: %j",
+        async (status, body) => {
+            const respond = async () => Response.json(body, { status });
+            const messages = [{ role: "user", content: "hello" }];
+            const chat = await genericOpenAIClient(
+                messages,
+                { model: "test-model" },
+                { endpoint: "https://provider.test/chat", fetcher: respond },
+            ).catch((error) => error);
+            const responses = await callChatViaResponses(
+                messages,
+                {
+                    model: "test-model",
+                    modelConfig: {
+                        responsesEndpoint: "https://provider.test/responses",
+                        authKey: "test",
+                    },
+                },
+                respond,
+            ).catch((error) => error);
+            for (const error of [chat, responses]) {
+                expect(error).toMatchObject({ status, upstreamStatus: status });
+                expect(error.errorCode).toBeUndefined();
+            }
+        },
+    );
+
+    it.each([
+        { error: { message: "Error", metadata: { raw: "Content flagged" } } },
+        {
+            error: {
+                message: "Error",
+                metadata: {
+                    raw: '{"error":{"message":"Bad","code":"content_filter"}}',
+                },
+            },
+        },
+        { error: { message: "I can't help with that request." } },
+        { detail: "Content flagged for violence" },
+    ])("labels a refusal named in a provider error field: %j", async (body) => {
+        await expect(
+            genericOpenAIClient(
+                [{ role: "user", content: "hello" }],
+                { model: "test-model" },
+                {
+                    endpoint: "https://provider.test/chat",
+                    fetcher: async () => Response.json(body, { status: 400 }),
+                },
+            ),
+        ).rejects.toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+        });
+    });
 
     it.each([200, 429])(
         "retains the complete raw provider envelope at HTTP %s",
@@ -1017,6 +1124,28 @@ describe("genericOpenAIClient", () => {
             expect(isRetryableFallbackError(error)).toBe(status >= 500);
         },
     );
+
+    it("returns a Responses refusal named only in the message as a 422", () => {
+        expect(() =>
+            responsesToChatCompletion(
+                {
+                    status: "failed",
+                    error: {
+                        code: "invalid_prompt",
+                        message:
+                            "This content was flagged for possible cybersecurity risk.",
+                    },
+                },
+                "provider-model",
+                new URL("https://provider.test/responses"),
+            ),
+        ).toThrow(
+            expect.objectContaining({
+                status: 422,
+                errorCode: "content_policy_violation",
+            }),
+        );
+    });
 
     // OpenRouter 403s: the typed error_type decides, not the message wording.
     const openRouter403s = [

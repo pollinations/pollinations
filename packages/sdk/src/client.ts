@@ -1389,8 +1389,8 @@ export class Pollinations {
      * for await (const event of pollinations.responsesStream({ input: 'Hi' })) {
      *   if (event.type === 'response.output_text.delta')
      *     process.stdout.write(event.delta);
-     *   if (event.type === 'response.completed')
-     *     console.log(event.response.usage);
+     *   if (event.type === 'response.completed' || event.type === 'response.incomplete')
+     *     console.log(event.response.status, event.response.usage);
      * }
      * ```
      */
@@ -1724,7 +1724,8 @@ export class Pollinations {
      * ```ts
      * // From a file (Node.js)
      * import fs from 'fs';
-     * const audioBuffer = fs.readFileSync('speech.mp3');
+     * const file = fs.readFileSync('speech.mp3');
+     * const audioBuffer = Uint8Array.from(file).buffer;
      * const result = await pollinations.transcribe(audioBuffer, { model: 'openai/whisper-large-v3' });
      * console.log(result.text);
      *

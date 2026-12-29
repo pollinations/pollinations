@@ -59,6 +59,7 @@ import {
     providerModelHelper,
     readError,
     toEndpointPayload,
+    VISIBILITY_LABELS,
 } from "./types.ts";
 
 export function getCommunityEndpointSubmitDisabledReason({
@@ -388,8 +389,8 @@ export function CommunityEndpointDialog({
 
     // Pricing is only meaningful when the model is (or is being made) public —
     // keyed off the LIVE form value so flipping Visibility to Public in place
-    // reveals the test + pricing section immediately. Private models are free
-    // at runtime but retain their saved public pricing.
+    // reveals the test + pricing section immediately. Private and unlisted
+    // models are free at runtime but retain their saved public pricing.
     const isShared = form.visibility === "public" && !isEndpointAgent;
     const returnedFields = isShared
         ? returnedPriceFields(testState, form.modality, form.imagePricing)
@@ -410,7 +411,7 @@ export function CommunityEndpointDialog({
     );
     const hasValidPerUserRpm = isValidPerUserRpm(form.perUserRpm);
     const cancelsPendingChange =
-        Boolean(endpoint?.pending) && form.visibility === "private";
+        Boolean(endpoint?.pending) && form.visibility !== "public";
     // First-time publishing of an external endpoint re-observes its billed
     // buckets, so it needs a successful test. A model already public or queued
     // for publication has server-validated pricing, so re-editing it does not
@@ -598,9 +599,10 @@ export function CommunityEndpointDialog({
                             intent="danger"
                             title="Queued changes will be cancelled"
                         >
-                            Saving this model as Private removes its queued
-                            changes. Publishing it again starts a new 3-hour
-                            wait.
+                            Saving this model as{" "}
+                            {VISIBILITY_LABELS[form.visibility]} removes its
+                            queued changes. Publishing it again starts a new
+                            3-hour wait.
                         </Alert>
                     )}
 
@@ -643,7 +645,7 @@ export function CommunityEndpointDialog({
                             />
                         </AuthInfoCard>
                     )}
-                    {form.visibility === "public" && (
+                    {form.visibility !== "private" && (
                         <Alert intent="advisory" title="Public provider duties">
                             Requests are sent to your endpoint. You are
                             responsible for securing caller data and disclosing

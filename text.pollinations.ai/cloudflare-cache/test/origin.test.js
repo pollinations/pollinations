@@ -1216,12 +1216,12 @@ test("a region the provider blocks gets its own error; the provider's other 403s
         ["/openaigen:region", "POST"],
     ]) {
         const blocked = await call(path, { method });
-        expect(blocked.response.status, path).toBe(502);
+        expect(blocked.response.status, path).toBe(403);
         expect(blocked.response.headers.get("retry-after"), path).toBeNull();
         expectGenError(
             blocked.text,
-            502,
-            "BAD_GATEWAY",
+            403,
+            "FORBIDDEN",
             "Classic text isn't available from your region right now. The current API at https://gen.pollinations.ai may work: get a Pollinations API key at https://enter.pollinations.ai/?ref=text",
         );
         expect(await storedAt(path, method), path).toBeNull();
@@ -1244,7 +1244,7 @@ test("a browser gets each error's page with its status and Retry-After; scripts 
         ["/gen:503", 503, "Busy right now"],
         ["/gen:500", 503, "Busy right now"],
         ["/gen:401", 500, "Something went wrong on our side"],
-        ["/gen:region", 502, "Not available from your region right now"],
+        ["/gen:region", 403, "Not available from your region right now"],
         ["/hi?model=gpt-5", 404, "We don&#x27;t know that model"],
         ["/", 413, "That message is too long", long],
         ["/gen:length?json=true", 422, "The reply got too long"],

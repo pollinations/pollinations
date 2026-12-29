@@ -156,7 +156,6 @@ const SCREEN_OF_STATUS = {
     422: "cutoff",
     429: "running",
     500: "error",
-    502: "region",
     503: "busy",
 };
 
@@ -167,7 +166,11 @@ const SCREEN_OF_STATUS = {
  * @param {"image" | "text"} kind
  */
 export function withScreen(request, response, kind) {
-    const name = SCREEN_OF_STATUS[response.status];
+    // Text's only 403 is a blocked region; an image's is a model for enter only
+    const name =
+        kind === "text" && response.status === 403
+            ? "region"
+            : SCREEN_OF_STATUS[response.status];
     const type = response.headers.get("content-type") ?? "";
     if (
         !name ||

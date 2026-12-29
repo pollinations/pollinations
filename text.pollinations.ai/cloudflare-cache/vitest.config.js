@@ -60,11 +60,12 @@ async function gen(req, res) {
             prompt === "gen:region"
                 ? { "html-message": "<!DOCTYPE html><html>Forbidden</html>" }
                 : { error: { message: "Forbidden: <html>" } };
-        return send(res, 502, {
-            status: 502,
+        const status = prompt === "gen:region" ? 403 : 502;
+        return send(res, status, {
+            status,
             success: false,
             error: {
-                code: "BAD_GATEWAY",
+                code: status === 403 ? "FORBIDDEN" : "BAD_GATEWAY",
                 message: "403 Forbidden",
                 details: {
                     name: "UpstreamError",

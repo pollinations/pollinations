@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "FactLens",
+    "url": "https://factlens-mmbm.surge.sh",
+    "description": "Drop in a video or podcast clip, or paste a transcript. FactLens picks out the checkable claims and gives each a true, false or mixed verdict with linked sources. Sign in with Pollinations.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "mickymontaz-star",
+    "githubUserId": "328016661",
+    "repositoryUrl": "https://github.com/mickymontaz-star/factlens",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24402",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/6cab98cc-0ce0-4d25-bc9e-08f6919d72e4"
+  },
+  {
+    "emoji": "📚",
     "name": "The Question Garden",
     "url": "https://the-question-garden.vercel.app",
     "description": "A tutor that only asks questions. Quill turns your topic into one question at a time and helps you harvest a takeaway, using Pollinations text models on your credits.",

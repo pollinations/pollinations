@@ -363,6 +363,15 @@ for (const path of ["/v1/images/edits", "/v1/audio/transcriptions"]) {
         },
     });
 }
+// Throwaway staging test only: this route takes uploads, with an invited key.
+if (checkGeneration)
+    await check(`${gen}/v1/audio/voice-changer`, generation ? 401 : 403, {
+        method: "POST",
+        headers: {
+            Authorization: "Bearer sk_invalid",
+            "Content-Type": "multipart/form-data; boundary=x",
+        },
+    });
 for (const path of [
     "/image/test",
     "/text/test",

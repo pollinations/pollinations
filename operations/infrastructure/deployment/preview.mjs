@@ -362,11 +362,13 @@ function generationRoute({ pathname, search, searchParams }, method, request) {
     if (method === "GET") return pathname.startsWith("/v1/jobs/");
     if (method !== "POST" || pathname.startsWith("/v1/images/edits"))
         return false;
+    const type = request.headers.get("Content-Type") ?? "";
     return (
         request.method === "OPTIONS" ||
-        /^application\/json(?:;|$)/i.test(
-            request.headers.get("Content-Type") ?? "",
-        )
+        /^application\/json(?:;|$)/i.test(type) ||
+        // Throwaway staging test only: never merge this line.
+        (pathname === "/v1/audio/voice-changer" &&
+            /^multipart\/form-data;/i.test(type))
     );
 }
 

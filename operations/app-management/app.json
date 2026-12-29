@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Wet Paint",
+    "url": "https://wet-paint.pollinations.app",
+    "description": "Give the painter a subject and a style. A Pollinations model plans a loose painting as simple strokes, then you watch it appear one at a time on canvas. Sign in and pay from your own balance.",
+    "language": "en",
+    "category": "image",
+    "platform": "web",
+    "githubUsername": "giel-arch",
+    "githubUserId": "207438009",
+    "repositoryUrl": "https://github.com/giel-arch/wet-paint",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24365",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/cf1154da-d4b2-4657-aab5-862a400fe599"
+  },
+  {
     "emoji": "📚",
     "name": "Pip's Lesson",
     "url": "https://pips-lesson.pollinations.app",

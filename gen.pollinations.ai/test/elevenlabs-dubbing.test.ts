@@ -15,6 +15,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { GenerationJob } from "@/middleware/generation-deduplication.ts";
+import { GenerationCoordinatorV2 } from "../src/durable-objects/GenerationCoordinator.ts";
 import worker from "../src/index.ts";
 import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
 import { silentWav } from "./helpers/silent-wav.ts";
@@ -98,6 +99,8 @@ function mockElevenLabs() {
                 });
             return Response.json({ projects: [project()] });
         }
+        if (url.pathname.startsWith("/internal/generation/"))
+            return worker.fetch(request, env, createExecutionContext());
         if (url.pathname === "/v0/pipes/public_model_stats.json")
             return Response.json({ data: [] });
         const handler = tinybird.handlerMap[url.host];
@@ -327,12 +330,23 @@ describe("ElevenLabs Dubbing", () => {
         );
     }, 60_000);
 
+    /** Production runs each step behind the public origin, over RPC. */
+    function useOrigin() {
+        env.GENERATION_EXECUTION_ORIGIN = "https://gen.pollinations.ai";
+        onTestFinished(() => {
+            env.GENERATION_EXECUTION_ORIGIN = undefined;
+        });
+    }
+
     it.each([
-        ["before its debit", false],
-        ["between its debit and the end of its job", true],
+        ["before its debit", false, false],
+        ["before its debit, behind the origin", false, true],
+        ["between its debit and the end of its job", true, false],
+        ["between its debit and the end, behind the origin", true, true],
     ])(
         "bills a stored dub once, without ElevenLabs, when interrupted %s",
-        async (_, debited) => {
+        async (_, debited, origin) => {
+            if (origin) useOrigin();
             const { upstream, billed } = mockElevenLabs();
             const { key, userId } = await createTestApiKey({
                 user: { packBalance: 100 },
@@ -410,40 +424,51 @@ describe("ElevenLabs Dubbing", () => {
         60_000,
     );
 
-    it("delivers and bills once when the answer to ending the job is lost", async () => {
-        const { upstream, billed } = mockElevenLabs();
-        upstream.completed = false;
-        const { key, userId } = await createTestApiKey({
-            user: { packBalance: 100 },
-        });
-        const existing = await listDurableObjectIds(env.GENERATION_COORDINATOR);
-        const sent = send(dubRequest(key));
-        const { id } = await savedJob(existing);
-        let lost = 0;
-        await runInDurableObject(
-            env.GENERATION_COORDINATOR.get(id),
-            (coordinator) => {
-                const update = coordinator.updateProviderJob.bind(coordinator);
-                coordinator.updateProviderJob = async (...args) => {
-                    await update(...args);
-                    lost++;
-                    throw new Error("Network connection lost.");
-                };
-            },
-        );
-        upstream.completed = true;
-        const { response, body } = await sent;
-        expect(lost).toBe(1);
-        expect(response.status).toBe(200);
-        expect(body).toEqual(FLAC);
-        await vi.waitFor(() =>
-            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
-        );
-        expect(billed()).toHaveLength(1);
-        expect(billed()[0].totalPrice).toBeCloseTo(PER_SECOND * 2, 8);
-        expect(await balanceOf(userId)).toBeCloseTo(100 - PER_SECOND * 2, 6);
-        expect(await holdsOf(userId)).toEqual([]);
-    }, 30_000);
+    it.each([false, true])(
+        "delivers and bills once when the answer to ending the job is lost, origin=%s",
+        async (origin) => {
+            if (origin) useOrigin();
+            const { upstream, billed } = mockElevenLabs();
+            upstream.completed = false;
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            const existing = await listDurableObjectIds(
+                env.GENERATION_COORDINATOR,
+            );
+            const sent = send(dubRequest(key));
+            await savedJob(existing);
+            let lost = 0;
+            const update = GenerationCoordinatorV2.prototype.updateProviderJob;
+            vi.spyOn(
+                GenerationCoordinatorV2.prototype,
+                "updateProviderJob",
+            ).mockImplementation(async function (
+                this: GenerationCoordinatorV2,
+                ...args
+            ) {
+                await update.apply(this, args);
+                lost++;
+                throw new Error("Network connection lost.");
+            });
+            upstream.completed = true;
+            const { response, body } = await sent;
+            expect(lost).toBe(1);
+            expect(response.status).toBe(200);
+            expect(body).toEqual(FLAC);
+            await vi.waitFor(() =>
+                expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
+            );
+            expect(billed()).toHaveLength(1);
+            expect(billed()[0].totalPrice).toBeCloseTo(PER_SECOND * 2, 8);
+            expect(await balanceOf(userId)).toBeCloseTo(
+                100 - PER_SECOND * 2,
+                6,
+            );
+            expect(await holdsOf(userId)).toEqual([]);
+        },
+        30_000,
+    );
 
     it("retries the event and the deletion until both are accepted", async () => {
         const { upstream, billed } = mockElevenLabs();

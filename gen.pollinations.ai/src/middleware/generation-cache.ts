@@ -5,6 +5,7 @@ import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
+import { endProviderJob } from "@/image/utils/providerJob.ts";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { StoredInput } from "@/middleware/multipart-inputs.ts";
@@ -124,10 +125,10 @@ export type GenerationCacheVariables = {
     /** The detached executor writes to the identity chosen by its caller. */
     generationExecution?: {
         admittedAt?: number;
+        /** The saved job this run still has to bill or end. */
         providerJob?: ProviderJob;
         updateProviderJob?: UpdateProviderJob;
-        /** Releases a job kept until its output is stored. */
-        settleProviderJob?: () => Promise<void>;
+        onJobEnded?: () => void;
         cacheKey: string;
         originalPath?: string;
         originalModel?: string;
@@ -381,28 +382,26 @@ async function storeMedia(
 ): Promise<void> {
     const reopen = c.var.generationMediaStream?.reopen;
     if (!reopen) return write;
-    try {
-        for (let attempt = 1; ; attempt++) {
-            try {
-                if (attempt === 1) await write;
-                else {
-                    const { stream, length } = await reopen();
-                    c.set("generationMediaStream", { body: stream, length });
-                    await adapter.capture(c, cacheKey, c.res).write;
-                }
-                return;
-            } catch (error) {
-                c.get("log")
-                    .getChild(adapter.label)
-                    .error("Error storing generated media {cause}", {
-                        attempt,
-                        ...cacheFailureFields(error),
-                    });
-                if (attempt === STORE_ATTEMPTS) throw error;
+    for (let attempt = 1; ; attempt++) {
+        try {
+            if (attempt === 1) await write;
+            else {
+                const { stream, length } = await reopen();
+                c.set("generationMediaStream", { body: stream, length });
+                await adapter.capture(c, cacheKey, c.res).write;
             }
+            return;
+        } catch (error) {
+            c.get("log")
+                .getChild(adapter.label)
+                .error("Error storing generated media {cause}", {
+                    attempt,
+                    ...cacheFailureFields(error),
+                });
+            if (attempt < STORE_ATTEMPTS) continue;
+            await endProviderJob(c);
+            throw error;
         }
-    } finally {
-        await c.var.generationExecution?.settleProviderJob?.();
     }
 }
 
@@ -417,12 +416,23 @@ export function createGenerationExecutionCache(
         const cacheKey = execution.cacheKey;
 
         try {
-            // A resumed provider job still has to be settled and billed, even
-            // if the interrupted run already stored its file.
-            const cached =
-                !execution.providerJob &&
-                (await lookup(c, adapter, cacheKey, "execution_lookup"));
-            if (cached) return cached;
+            const cached = await lookup(
+                c,
+                adapter,
+                cacheKey,
+                "execution_lookup",
+            );
+            if (cached && !execution.providerJob) return cached;
+            if (cached) {
+                // An interrupted run stored this file but did not bill it. Its
+                // usage headers are all that billing needs.
+                await cached.body?.cancel();
+                c.set("generationCache", { adapter, key: cacheKey });
+                execution.registerCacheWrite(Promise.resolve());
+                const unbilled = new Response(null, cached);
+                unbilled.headers.set("X-Cache", "MISS");
+                return unbilled;
+            }
         } catch (error) {
             throw new HTTPException(503, {
                 message: "Generation cache is temporarily unavailable",

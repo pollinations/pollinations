@@ -13,6 +13,7 @@ import {
     GENERATION_HANDOFF_PATH,
     readHandoffResponse,
 } from "@/utils/execute-generation.ts";
+import { DUBBING_MODEL, deleteDub } from "../audio/dubbing.ts";
 import { deleteSession } from "../routes/elevenRealtimeSession.ts";
 import {
     recoverElevenSession,
@@ -28,8 +29,11 @@ const REALTIME_KEY = "realtime";
 const REALTIME_CHECK_MS = 5 * 60_000;
 // Without a final record, a session is billed as measured after this long.
 const REALTIME_ESTIMATE_MS = 24 * 60 * 60_000;
-const REALTIME_DELETE_RETRY_MS = 60 * 60_000;
+const DELETE_RETRY_MS = 60 * 60_000;
 const REALTIME_TTL_MS = 7 * 24 * 60 * 60_000;
+const DUB_KEY_PREFIX = "delete-dub:";
+const JOB_TTL_MS = 60 * 60_000;
+const UNBILLED_RETRY_MS = 5 * 60_000;
 const BODY_KEY_PREFIX = "body:";
 const BODY_CHUNK_BYTES = 1_000_000;
 
@@ -221,7 +225,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 ...(cachePresent && { completedAt: Date.now() }),
             });
             if (cachePresent) {
-                await this.ctx.storage.setAlarm(Date.now() + ASYNC_TTL_MS);
+                await this.releaseOrExpire();
                 this.resolveWaiters({ status: "cached" });
             }
         });
@@ -273,6 +277,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         const writes = [this.ctx.storage.put(JOB_KEY, { ...job, providerJob })];
         if (providerJob)
             writes.push(this.ctx.storage.setAlarm(this.step.endsAt));
+        else writes.push(this.queueDubDeletion(job.providerJob));
         await Promise.all(writes);
         return true;
     }
@@ -309,8 +314,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         let final = Boolean(session.final);
         // Armed first, so any failure below is tried again.
         await this.ctx.storage.setAlarm(
-            Date.now() +
-                (billed ? REALTIME_DELETE_RETRY_MS : REALTIME_CHECK_MS),
+            Date.now() + (billed ? DELETE_RETRY_MS : REALTIME_CHECK_MS),
         );
         if (!billed || !final) {
             ({ billed, final } = await withD1Calls(
@@ -348,17 +352,53 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         await this.forgetRealtime();
     }
 
+    /** Saved with the write that ends the job, so no recording is forgotten. */
+    private async queueDubDeletion(job: ProviderJob | undefined) {
+        if (job?.model === DUBBING_MODEL)
+            await this.ctx.storage.put(
+                `${DUB_KEY_PREFIX}${job.id}`,
+                Date.now(),
+            );
+    }
+
+    /** Returns whether a dub is left to delete later. */
+    private async deleteDubs(): Promise<boolean> {
+        const queued = await this.ctx.storage.list<number>({
+            prefix: DUB_KEY_PREFIX,
+        });
+        let left = false;
+        for (const [key, since] of queued) {
+            const id = key.slice(DUB_KEY_PREFIX.length);
+            const deleted = await deleteDub(this.env.ELEVENLABS_API_KEY, id);
+            if (!deleted && Date.now() - since < REALTIME_TTL_MS) {
+                left = true;
+                continue;
+            }
+            if (!deleted)
+                console.error(`ElevenLabs dub not deleted after 7 days: ${id}`);
+            await this.ctx.storage.delete(key);
+        }
+        return left;
+    }
+
     async alarm(): Promise<void> {
         const realtime =
             await this.ctx.storage.get<SavedElevenSession>(REALTIME_KEY);
         if (realtime) return this.checkRealtime(realtime);
 
         let stored: PersistedJob | undefined;
+        // Provider I/O must stay outside the gate. A waiting job goes first.
+        const dubsLeft =
+            !(await this.ctx.storage.get(JOB_KEY)) && (await this.deleteDubs());
 
         await this.ctx.blockConcurrencyWhile(async () => {
             const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
             if (!job) {
-                await this.releaseOrExpire(true);
+                if (dubsLeft)
+                    await this.ctx.storage.setAlarm(
+                        Date.now() + DELETE_RETRY_MS,
+                    );
+                else await this.releaseOrExpire(true);
                 return;
             }
 
@@ -413,15 +453,29 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         } catch {
             this.step = undefined;
             const pending = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
-            if (
-                pending?.providerJob &&
-                pending.admittedAt &&
-                Date.now() - pending.admittedAt < 60 * 60_000
-            ) {
-                await this.ctx.storage.setAlarm(Date.now() + 2000);
-                return;
+            if (pending?.providerJob && pending.admittedAt) {
+                const age = Date.now() - pending.admittedAt;
+                if (age < JOB_TTL_MS) {
+                    await this.ctx.storage.setAlarm(Date.now() + 2000);
+                    return;
+                }
+                // A delivered file is still owed, so its debit gets a day.
+                if (
+                    age < ASYNC_TTL_MS &&
+                    (await cacheExists(this.env, pending.cache).catch(
+                        () => true,
+                    ))
+                ) {
+                    await this.ctx.storage.setAlarm(
+                        Date.now() + UNBILLED_RETRY_MS,
+                    );
+                    return;
+                }
+                await this.queueDubDeletion(pending.providerJob);
             }
-            console.error("Detached generation failed");
+            console.error(
+                `Detached generation failed: request=${job.requestId} hold=${pending?.providerJob?.hold?.id}`,
+            );
             await this.finish(
                 unavailable("Detached generation failed"),
                 bodyChunks,
@@ -570,7 +624,13 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
      */
     private async releaseOrExpire(reclaimNow = false): Promise<void> {
         const record = await this.readRecord();
-        if (record) {
+        const dubs = await this.ctx.storage.list({
+            prefix: DUB_KEY_PREFIX,
+            limit: 1,
+        });
+        if (dubs.size > 0) {
+            await this.ctx.storage.setAlarm(Date.now());
+        } else if (record) {
             await this.ctx.storage.setAlarm(
                 (record.completedAt ?? record.createdAt) + ASYNC_TTL_MS,
             );

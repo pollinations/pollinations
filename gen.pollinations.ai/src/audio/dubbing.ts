@@ -18,7 +18,7 @@ import { streamForm } from "../utils/stream-form.ts";
 import { type CleanAudio, cleanAudio } from "./clean-audio.ts";
 import { audioUploadCost } from "./stem-separation.ts";
 
-const MODEL = "elevenlabs/dubbing-v2.5";
+export const DUBBING_MODEL = "elevenlabs/dubbing-v2.5";
 const ENDPOINT = "https://api.elevenlabs.io/v1/dubbing/project";
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 // Ten minutes, plus the silence MP3 encoders add at the ends.
@@ -61,23 +61,29 @@ function refuse(message: string): never {
 export const voiceChangerCost = createMiddleware<Env>(async (c, next) => {
     const form = c.get("formData");
     const targetLanguage = form?.get("target_language");
-    if (!fallbackCandidates(c.var.model).some(({ id }) => id === MODEL)) {
+    if (
+        !fallbackCandidates(c.var.model).some(({ id }) => id === DUBBING_MODEL)
+    ) {
         if (targetLanguage)
-            refuse(`target_language requires the ${MODEL} model.`);
+            refuse(`target_language requires the ${DUBBING_MODEL} model.`);
         return audioUploadCost(c, next);
     }
     // No other model accepts these fields, so a list could never fall back.
     if (c.var.model.requested.includes(","))
-        refuse(`${MODEL} cannot be combined with other models.`);
+        refuse(`${DUBBING_MODEL} cannot be combined with other models.`);
     if (typeof targetLanguage !== "string" || !targetLanguage)
-        refuse(`${MODEL} requires target_language, such as es or pt-BR.`);
+        refuse(
+            `${DUBBING_MODEL} requires target_language, such as es or pt-BR.`,
+        );
     for (const field of ["voice", "mode"])
         if (form?.get(field))
-            refuse(`${MODEL} keeps the original voices and takes no ${field}.`);
+            refuse(
+                `${DUBBING_MODEL} keeps the original voices and takes no ${field}.`,
+            );
     const format = form?.get("response_format");
     if (format && format !== "flac")
         refuse(
-            `${MODEL} returns flac. Remove response_format or set it to flac.`,
+            `${DUBBING_MODEL} returns flac. Remove response_format or set it to flac.`,
         );
     const file = form?.get("file") ?? form?.get("audio");
     if (!(file instanceof File)) refuse("Missing required audio file.");
@@ -109,7 +115,7 @@ export async function handleDubbing(
     if (!apiKey)
         throw new UpstreamError(500, { message: "Dubbing is not configured." });
     // A resumed run already paid for its dub and still has its hold.
-    const resume = c.var.generationExecution?.providerJob;
+    const resumed = !!c.var.generationExecution?.providerJob;
     return withModelFallbackResponse(
         c.var.model,
         async ({ id }) => {
@@ -133,8 +139,7 @@ export async function handleDubbing(
         },
         c.var.track.attempts,
         async (candidate) => {
-            if (resume) c.set("walletHold", resume.hold);
-            else await requireModelAttemptAccess(c, candidate);
+            if (!resumed) await requireModelAttemptAccess(c, candidate);
         },
         () => false,
     );
@@ -165,24 +170,6 @@ async function createDub(
     }
     const [projectId, languageId] = saved.split("/");
     const projectUrl = `${ENDPOINT}/${projectId}`;
-    if (job)
-        // The project keeps the caller's recording until it is deleted.
-        job.onSettled = () =>
-            c.executionCtx.waitUntil(
-                fetchUpstream(projectUrl, {
-                    method: "DELETE",
-                    headers,
-                    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-                }).catch((error) =>
-                    log.error(
-                        "Dubbing project {projectId} not deleted: {error}",
-                        {
-                            projectId,
-                            error: String(error),
-                        },
-                    ),
-                ),
-            );
 
     const read = async <T>(url: string): Promise<T> =>
         (
@@ -199,7 +186,7 @@ async function createDub(
         ]);
 
     const deadline = (job?.admittedAt ?? Date.now()) + MAX_WAIT_MS;
-    let renewed = c.var.generationExecution?.providerJob ? 0 : Date.now();
+    let renewed = job?.id ? 0 : Date.now();
     let seconds: number | undefined;
     while (seconds === undefined) {
         if (Date.now() >= deadline)
@@ -269,6 +256,26 @@ async function createDub(
         reopen: download,
         seconds,
     };
+}
+
+/**
+ * A project keeps the caller's recording until it is deleted. The coordinator
+ * calls this once the dub is billed or failed, and again until it is gone.
+ */
+export async function deleteDub(
+    apiKey: string,
+    saved: string,
+): Promise<boolean> {
+    try {
+        const response = await fetch(`${ENDPOINT}/${saved.split("/")[0]}`, {
+            method: "DELETE",
+            headers: { "xi-api-key": apiKey },
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        return response.ok || response.status === 404;
+    } catch {
+        return false;
+    }
 }
 
 function isDefiniteRefusal(error: unknown): boolean {

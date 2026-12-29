@@ -7,12 +7,13 @@ import {
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { settleWalletHold } from "@shared/billing/wallet-holds.ts";
 import { AUDIO_SERVICES } from "@shared/registry/audio.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { GenerationJob } from "@/middleware/generation-deduplication.ts";
 import worker from "../src/index.ts";
 import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
@@ -40,6 +41,7 @@ function mockElevenLabs() {
         calls: [] as string[],
         form: undefined as FormData | undefined,
         completed: true,
+        down: false,
         seconds: 2,
         error: undefined as { code: string; message: string } | undefined,
         create: undefined as (() => Response) | undefined,
@@ -69,6 +71,7 @@ function mockElevenLabs() {
         }
         if (url.host === "api.elevenlabs.io") {
             upstream.calls.push(`${request.method} ${url.pathname}`);
+            if (upstream.down) return new Response(null, { status: 503 });
             if (request.method === "DELETE")
                 return new Response(null, { status: 204 });
             if (request.method === "POST") {
@@ -251,83 +254,182 @@ describe("ElevenLabs Dubbing", () => {
         expect(await balanceOf(userId)).toBeCloseTo(100 - PER_SECOND * 1.99, 6);
     }, 60_000);
 
+    /** Waits until the running request saved its dub, and returns its job. */
+    async function savedJob(existing: DurableObjectId[]) {
+        let id!: DurableObjectId;
+        let job!: GenerationJob;
+        await vi.waitFor(
+            async () => {
+                [id] = await newJobCoordinatorIds(existing);
+                const stored = await runInDurableObject(
+                    env.GENERATION_COORDINATOR.get(id),
+                    (_, state) => state.storage.get<GenerationJob>("job"),
+                );
+                expect(stored?.providerJob?.id).toBe("proj_1/lang_1");
+                job = stored as GenerationJob;
+            },
+            { timeout: 15_000 },
+        );
+        return { id, job };
+    }
+    const interrupt = (id: DurableObjectId) =>
+        expect(
+            runInDurableObject(env.GENERATION_COORDINATOR.get(id), (_, state) =>
+                state.abort("test interruption"),
+            ),
+        ).rejects.toThrow("test interruption");
+    const runAlarm = (id: DurableObjectId) =>
+        runInDurableObject(env.GENERATION_COORDINATOR.get(id), (coordinator) =>
+            coordinator.alarm(),
+        );
+
+    it("resumes a run interrupted while the dub waits", async () => {
+        const { upstream, billed } = mockElevenLabs();
+        upstream.completed = false;
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const existing = await listDurableObjectIds(env.GENERATION_COORDINATOR);
+        SELF.fetch(dubRequest(key)).catch(() => {});
+        const { id } = await savedJob(existing);
+        await interrupt(id);
+        // Most of the hold's 20 minutes have passed in ElevenLabs' queue.
+        await drizzle(env.DB).run(
+            sql`UPDATE wallet_hold SET created_at = unixepoch() - 1100 WHERE user_id = ${userId}`,
+        );
+        const polls = upstream.count(`GET ${LANGUAGE}`);
+        const resumed = runAlarm(id);
+        await vi.waitFor(
+            () =>
+                expect(upstream.count(`GET ${LANGUAGE}`)).toBeGreaterThan(
+                    polls + 1,
+                ),
+            { timeout: 15_000 },
+        );
+        expect((await holdsOf(userId))[0].age).toBeLessThan(60);
+        upstream.completed = true;
+        await resumed;
+
+        const cached = await send(dubRequest(key));
+        expect(cached.response.headers.get("x-cache")).toBe("HIT");
+        expect(cached.body).toEqual(FLAC);
+        expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
+        await vi.waitFor(() => expect(billed()).toHaveLength(1));
+        expect(await balanceOf(userId)).toBeCloseTo(100 - PER_SECOND * 2, 6);
+        expect(await holdsOf(userId)).toEqual([]);
+        await vi.waitFor(() =>
+            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
+        );
+    }, 60_000);
+
     it.each([
-        ["while the dub waits", false],
-        ["after its file was stored", true],
+        ["before its debit", false],
+        ["between its debit and the end of its job", true],
     ])(
-        "resumes a run interrupted %s",
-        async (_, stored) => {
+        "bills a stored dub once, without ElevenLabs, when interrupted %s",
+        async (_, debited) => {
             const { upstream, billed } = mockElevenLabs();
-            upstream.completed = false;
             const { key, userId } = await createTestApiKey({
                 user: { packBalance: 100 },
+            });
+            const price = PER_SECOND * 2;
+            const db = drizzle(env.DB);
+            // The debit removes the hold, so this fails all of it.
+            await db.run(
+                sql`CREATE TRIGGER block_debit BEFORE DELETE ON wallet_hold BEGIN SELECT RAISE(ABORT, 'debit blocked'); END`,
+            );
+            const unblock = () =>
+                db.run(sql`DROP TRIGGER IF EXISTS block_debit`);
+            onTestFinished(async () => {
+                await unblock();
             });
             const existing = await listDurableObjectIds(
                 env.GENERATION_COORDINATOR,
             );
-            const response = SELF.fetch(dubRequest(key));
-            response.catch(() => {});
-            let id!: DurableObjectId;
-            let job: GenerationJob | undefined;
+            SELF.fetch(dubRequest(key)).catch(() => {});
+            const { id, job } = await savedJob(existing);
             await vi.waitFor(
-                async () => {
-                    [id] = await newJobCoordinatorIds(existing);
-                    job = await runInDurableObject(
-                        env.GENERATION_COORDINATOR.get(id),
-                        (_, state) => state.storage.get<GenerationJob>("job"),
-                    );
-                    expect(job?.providerJob?.id).toBe("proj_1/lang_1");
-                },
+                async () =>
+                    expect(await env.MEDIA.has(job.cache.key)).toBe(true),
                 { timeout: 15_000 },
             );
-            await expect(
-                runInDurableObject(
-                    env.GENERATION_COORDINATOR.get(id),
-                    (_, state) => state.abort("test interruption"),
-                ),
-            ).rejects.toThrow("test interruption");
-            if (stored)
-                await env.MEDIA.putBytes(
-                    (job as GenerationJob).cache.key,
-                    FLAC,
-                    new Headers({ "content-type": "audio/flac" }),
-                    "test",
+            // Long enough for the blocked debit to fail and be tried again.
+            await new Promise((resolve) => setTimeout(resolve, 3_000));
+            expect(billed()).toEqual([]);
+            expect(await balanceOf(userId)).toBe(100);
+            expect(await holdsOf(userId)).toHaveLength(1);
+            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(0);
+            await interrupt(id);
+
+            upstream.down = true;
+            upstream.calls.length = 0;
+            await unblock();
+            if (debited)
+                await settleWalletHold(
+                    db,
+                    userId,
+                    job.providerJob?.hold?.id ?? "",
+                    price,
                 );
-            // Most of the hold's 20 minutes have passed in ElevenLabs' queue.
-            await drizzle(env.DB).run(
-                sql`UPDATE wallet_hold SET created_at = unixepoch() - 1100 WHERE user_id = ${userId}`,
-            );
-            const polls = upstream.count(`GET ${LANGUAGE}`);
-            const resumed = runInDurableObject(
-                env.GENERATION_COORDINATOR.get(id),
-                (coordinator) => coordinator.alarm(),
-            );
-            await vi.waitFor(
-                () =>
-                    expect(upstream.count(`GET ${LANGUAGE}`)).toBeGreaterThan(
-                        polls + 1,
-                    ),
-                { timeout: 15_000 },
-            );
-            expect((await holdsOf(userId))[0].age).toBeLessThan(60);
-            upstream.completed = true;
-            await resumed;
+            await runAlarm(id);
+            await vi.waitFor(() => expect(billed()).toHaveLength(1));
+            expect(billed()[0]).toMatchObject({
+                modelUsed: MODEL,
+                requestId: job.requestId,
+                selectedMeterSlug: "v1:meter:pack",
+            });
+            expect(billed()[0].totalPrice).toBeCloseTo(price, 8);
+            expect(await balanceOf(userId)).toBeCloseTo(100 - price, 6);
+            expect(await holdsOf(userId)).toEqual([]);
+            expect(
+                upstream.calls.filter((call) => !call.startsWith("DELETE")),
+            ).toEqual([]);
 
             const cached = await send(dubRequest(key));
             expect(cached.response.headers.get("x-cache")).toBe("HIT");
             expect(cached.body).toEqual(FLAC);
-            expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
-            await vi.waitFor(() => expect(billed()).toHaveLength(1));
-            await vi.waitFor(async () =>
-                expect(await balanceOf(userId)).toBeCloseTo(
-                    100 - PER_SECOND * 2,
-                    6,
-                ),
+            expect(billed()).toHaveLength(1);
+            await vi.waitFor(() =>
+                expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
             );
-            expect(await holdsOf(userId)).toEqual([]);
         },
         60_000,
     );
+
+    it("deletes the recording later when ElevenLabs refuses at first", async () => {
+        const { upstream, billed } = mockElevenLabs();
+        const { key } = await createTestApiKey({ user: { packBalance: 100 } });
+        const existing = await listDurableObjectIds(env.GENERATION_COORDINATOR);
+        upstream.download = () => {
+            upstream.down = true;
+            return new Response(FLAC, {
+                headers: { "content-length": String(FLAC.length) },
+            });
+        };
+        const sent = send(dubRequest(key));
+        const { id } = await savedJob(existing);
+        expect((await sent).response.status).toBe(200);
+        await vi.waitFor(() => expect(billed()).toHaveLength(1));
+        const stored = () =>
+            runInDurableObject(
+                env.GENERATION_COORDINATOR.get(id),
+                async (_, state) => ({
+                    keys: [...(await state.storage.list()).keys()],
+                    alarm: await state.storage.getAlarm(),
+                }),
+            );
+        await vi.waitFor(async () => {
+            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1);
+            const { keys, alarm } = await stored();
+            expect(keys).toEqual(["delete-dub:proj_1/lang_1"]);
+            expect(alarm).toBeGreaterThan(Date.now() + 50 * 60_000);
+        });
+        upstream.down = false;
+        await runAlarm(id);
+        expect(upstream.count(`DELETE ${PROJECT}`)).toBe(2);
+        expect(await stored()).toEqual({ keys: [], alarm: null });
+        expect(billed()).toHaveLength(1);
+    }, 30_000);
 
     it("finds the project when the answer to its purchase is lost", async () => {
         const { upstream, billed } = mockElevenLabs();
@@ -338,6 +440,9 @@ describe("ElevenLabs Dubbing", () => {
         expect(body).toEqual(FLAC);
         expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
         await vi.waitFor(() => expect(billed()).toHaveLength(1));
+        await vi.waitFor(() =>
+            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
+        );
     }, 30_000);
 
     it("names the language ElevenLabs refused", async () => {

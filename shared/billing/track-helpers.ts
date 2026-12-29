@@ -182,6 +182,8 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
     postDeductionPackBalance: number | null;
     lastPackPollen: number | null;
     billedPrice: number;
+    /** Set when an earlier call already settled this hold for this much. */
+    alreadyBilled?: number;
 }> {
     const {
         db,
@@ -265,6 +267,7 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
                 postDeductionPackBalance: null,
                 lastPackPollen: null,
                 billedPrice: 0,
+                alreadyBilled: billedPrice,
             };
         }
         payerBucket = deduction.bucket;

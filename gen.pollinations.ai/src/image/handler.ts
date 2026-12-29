@@ -61,7 +61,7 @@ import {
     readImageDimensions,
 } from "./utils/imageDownload.ts";
 import { setImagesBinding } from "./utils/imageTransform.ts";
-import { runProviderAttempt } from "./utils/providerJob.ts";
+import { endProviderJob, runProviderAttempt } from "./utils/providerJob.ts";
 import { buildTrackingHeaders } from "./utils/trackingHeaders.ts";
 
 type ImageContext = Context<Env>;
@@ -355,7 +355,10 @@ async function generateMediaWithFallback(
     const start = resume
         ? candidates.findIndex((candidate) => candidate.id === resume.model)
         : 0;
-    if (start < 0) throw new Error("Submitted model is no longer available");
+    if (start < 0) {
+        await endProviderJob(c);
+        throw new Error("Submitted model is no longer available");
+    }
     const { result, index } = await withModelFallback(
         candidates.slice(start),
         async (attempt) => {

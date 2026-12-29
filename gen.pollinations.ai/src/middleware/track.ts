@@ -126,6 +126,7 @@ import {
     fallbackCandidates,
     upstreamStatus,
 } from "../fallback.ts";
+import { endProviderJob } from "../image/utils/providerJob.ts";
 import { cloudflare530Code } from "../utils/upstream-response.ts";
 import { releaseRequestHold } from "../utils/wallet-hold.ts";
 
@@ -459,6 +460,21 @@ export const track = (eventType: EventType) =>
                 // the settlement row below carries it — under the name only the
                 // loop can supply. So a request emits one row per upstream call.
                 const servedHold = c.var.walletHold;
+                // A saved job keeps its hold until the debit commits, so an
+                // interrupted run can bill it again: a hold is debited once.
+                // The run that ends the job sends its one event.
+                const savedJob = c.var.generationExecution?.providerJob;
+                const endJob = () =>
+                    endProviderJob(c).then(
+                        () => true,
+                        () => false,
+                    );
+                if (savedJob) {
+                    c.set("walletHold", undefined);
+                    if (!response.ok) return;
+                    // Without a hold a second debit would charge twice.
+                    if (!servedHold && !(await endJob())) return;
+                }
                 let failedBackupCost = 0;
                 for (const attempt of attempts) {
                     if (attempt.settled) continue;
@@ -572,6 +588,7 @@ export const track = (eventType: EventType) =>
                 let billedPrice = 0;
                 let packBalanceBeforeCharge: number | null = null;
                 let shouldRunAutoTopUp = false;
+                let debited = false;
                 billingStarted = true;
                 try {
                     const requestedCommunityEndpoint =
@@ -611,6 +628,7 @@ export const track = (eventType: EventType) =>
                             responseTracking.servedPrice,
                         ),
                     });
+                    debited = true;
                     // A settled hold is gone, so it needs no release below.
                     if (servedHold && deduction.payerBucket)
                         c.set("walletHold", undefined);
@@ -618,6 +636,10 @@ export const track = (eventType: EventType) =>
                     communityModelReward = deduction.communityModelReward;
                     payerBucket = deduction.payerBucket;
                     billedPrice = deduction.billedPrice;
+                    if (savedJob && deduction.alreadyBilled) {
+                        payerBucket = servedHold?.bucket ?? null;
+                        billedPrice = deduction.alreadyBilled;
+                    }
                     const totalPrice = responseTracking.price?.totalPrice ?? 0;
                     const packBalance = deduction.postDeductionPackBalance;
                     packBalanceBeforeCharge =
@@ -645,6 +667,10 @@ export const track = (eventType: EventType) =>
                     log.error(
                         "Billing deduction failed after response; continuing tracking",
                     );
+                }
+                if (savedJob && servedHold) {
+                    if (!debited || !(await endJob())) return;
+                    if (!payerBucket) c.set("walletHold", servedHold);
                 }
                 // One reservation covers the whole backup chain. Providers can
                 // charge for empty completions even when the caller owes nothing.

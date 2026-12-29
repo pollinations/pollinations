@@ -9,6 +9,7 @@ import {
     CreateResponseResponseSchema,
 } from "@shared/schemas/openai.ts";
 import { createParser } from "eventsource-parser";
+import { CONTENT_POLICY_STATUS } from "../../image/utils/contentModeration.ts";
 import {
     type BedrockCredentials,
     bedrockCredentials,
@@ -433,12 +434,15 @@ export async function callDirectResponses(
         }
         error.requestUrl = requestUrl;
         error.upstreamHeaders = collectUpstreamHeaders(response.headers);
-        if (!target.callerFacingStatus)
-            Object.assign(
-                error,
-                textProviderRejection(failure, response.status) ??
-                    textProviderRejection(details, response.status),
-            );
+        const rejection =
+            textProviderRejection(failure, response.status) ??
+            textProviderRejection(details, response.status);
+        // Agent statuses are already public, but a refusal still needs its code.
+        if (
+            !target.callerFacingStatus ||
+            rejection?.status === CONTENT_POLICY_STATUS
+        )
+            Object.assign(error, rejection);
         throw error;
     }
     if (request.stream && !response.body) {

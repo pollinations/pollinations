@@ -1184,6 +1184,35 @@ describe("generateTextPortkey", () => {
         expect(fetcher).toHaveBeenCalledOnce();
     });
 
+    it.each([
+        [402, "Agent request rejected", undefined],
+        [429, "Rate limit reached on requests per min", undefined],
+        [422, "Invalid input", undefined],
+        [422, "Content flagged", "content_policy_violation"],
+    ] as const)(
+        "preserves managed agent HTTP %i through Chat for %s",
+        async (status, message, errorCode) => {
+            const responsesFetcher = vi.fn(async () =>
+                Response.json(
+                    { error: { message, code: "agent_error" } },
+                    { status },
+                ),
+            );
+            const error = await generateTextPortkey(
+                [{ role: "user", content: "hello" }],
+                {
+                    model: "community-responses-model",
+                    modelConfig: azureModelConfig,
+                    responsesFetcher,
+                },
+                vi.fn(),
+            ).catch((error) => error);
+            expect(error).toMatchObject({ status, upstreamStatus: status });
+            expect(error.errorCode).toBe(errorCode);
+            expect(responsesFetcher).toHaveBeenCalledOnce();
+        },
+    );
+
     it("still rejects stop for a Responses-backed model", async () => {
         const portkeyFetcher = vi.fn();
         const responsesFetcher = vi.spyOn(globalThis, "fetch");

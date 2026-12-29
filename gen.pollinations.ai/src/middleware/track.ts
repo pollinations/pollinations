@@ -1456,7 +1456,7 @@ function streamError(raw: unknown): StreamError {
     };
     if (
         code === "agent_error" &&
-        (agentStatus === 400 || agentStatus === 429)
+        (agentStatus === 400 || agentStatus === 402 || agentStatus === 429)
     ) {
         return { status: agentStatus, code };
     }

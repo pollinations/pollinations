@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Paper Crown",
+    "url": "https://paper-crown.pollinations.app",
+    "description": "Paper Crown is a tiny writing contest: three short prompts judged by Pollinations AI on wit, persuasion and craft, with a written verdict. Sign in and pay from your own Pollinations balance.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "giel-arch",
+    "githubUserId": "207438009",
+    "repositoryUrl": "https://github.com/giel-arch/paper-crown",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24340",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/9493083e-9887-4001-bdd7-6606cd34a971"
+  },
+  {
     "emoji": "🖼️",
     "name": "WET EASEL",
     "url": "https://armin-git.github.io/wet-easel",

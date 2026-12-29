@@ -142,7 +142,12 @@ function StandingRowView({ row, isYou }: { row: StandingRow; isYou: boolean }) {
                 isYou ? "bg-theme-bg-active" : ""
             }`}
         >
-            <span className="w-6 shrink-0 text-right text-sm font-semibold tabular-nums text-theme-text-muted">
+            <span
+                // Muted text is too faint on the viewer row's accent fill.
+                className={`w-6 shrink-0 text-right text-sm font-semibold tabular-nums ${
+                    isYou ? "text-theme-text-strong" : "text-theme-text-muted"
+                }`}
+            >
                 {medal ? (
                     <span
                         role="img"

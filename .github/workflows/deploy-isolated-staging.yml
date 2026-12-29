@@ -8,6 +8,10 @@ on:
         description: "Trusted PR number to preview on pollinations.dev (leave blank for main)"
         type: string
         required: false
+      upload_benchmark:
+        description: "Run the private Gen multipart benchmark only"
+        type: boolean
+        default: false
       dry_run:
         description: Build and validate without migrations or publishing
         type: boolean
@@ -64,6 +68,7 @@ jobs:
             core.info(source + ' · ' + sha);
 
   deploy:
+    if: ${{ !inputs.upload_benchmark }}
     needs: preview
     name: Deploy ${{ needs.preview.outputs.label }}
     runs-on: ubuntu-latest
@@ -88,3 +93,25 @@ jobs:
         env:
           STAGING_SMOKE_API_KEY: ${{ secrets.STAGING_SMOKE_API_KEY }}
         run: node operations/infrastructure/deployment/check-invited-staging.mjs
+
+  upload-benchmark:
+    if: ${{ inputs.upload_benchmark && inputs.pr }}
+    needs: preview
+    name: Audio upload benchmark · ${{ needs.preview.outputs.label }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.preview.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Run private staging benchmark
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ !inputs.dry_run && secrets.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING || '' }}
+          STAGING_AUDIO_BENCHMARK_KEY: ${{ !inputs.dry_run && secrets.STAGING_AUDIO_BENCHMARK_KEY || '' }}
+        run: node operations/infrastructure/deployment/upload-benchmark/run.mjs ${{ inputs.dry_run && '--dry-run' || '' }}

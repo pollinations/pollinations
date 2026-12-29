@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Night Shift at Dispatch 9",
+    "url": "https://nightshift-mmbm.surge.sh",
+    "description": "You work the night shift for an AI dispatcher that gives strange orders. Report what you did and it grades you against its secret quirks. Keep its trust up until dawn. Sign in with Pollinations.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "mickymontaz-star",
+    "githubUserId": "328016661",
+    "repositoryUrl": "https://github.com/mickymontaz-star/night-shift-dispatch-9",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24406",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/d5999fc9-2fcc-420a-8bf6-860e261843c0"
+  },
+  {
+    "emoji": "🎮",
     "name": "Lanternford",
     "url": "https://koustavx08.github.io/lanternford",
     "description": "A village game: pass a rule and watch five AI residents live with it, with side effects you can undo. Built on Pollinations text models; you sign in and pay with your own credits.",

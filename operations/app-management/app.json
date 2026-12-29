@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "The Prompt Office",
+    "url": "https://the-prompt-office.vercel.app",
+    "description": "It's 1974 and the computers got promoted. Write memos for Director ORACLE-9, get marked by a Pollinations text model and chase your quarterly review. Paid in credits.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "GekkeTovie",
+    "githubUserId": "143883097",
+    "repositoryUrl": "https://github.com/GekkeTovie/the-prompt-office",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24393",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/09978bcb-c614-44f9-a08d-d7ee8399c4d4"
+  },
+  {
     "emoji": "🖼️",
     "name": "Slow Brush",
     "url": "https://slow-brush.vercel.app",

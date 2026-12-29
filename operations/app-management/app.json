@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Paint Along",
+    "url": "https://paintalong-mmbm.surge.sh",
+    "description": "Give it a subject and watch an AI paint it stroke by stroke. After each round it looks at its own canvas and decides what to add or fix. Sign in with Pollinations; runs on a free model.",
+    "language": "en",
+    "category": "image",
+    "platform": "web",
+    "githubUsername": "mickymontaz-star",
+    "githubUserId": "328016661",
+    "repositoryUrl": "https://github.com/mickymontaz-star/paint-along",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24408",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/c0836a98-1216-4d76-99a9-610000271278"
+  },
+  {
     "emoji": "🎬",
     "name": "Claim Check",
     "url": "https://koustavx08.github.io/claim-check",

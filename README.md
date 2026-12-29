@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 FactLens](https://factlens-mmbm.surge.sh) | Drop in a video or podcast clip, or paste a transcript. FactLens picks out the checkable claims and gives each a true, false or mixed verdict with linked sources. Sign in with Pollinations. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
 | [📚 The Question Garden](https://the-question-garden.vercel.app) | A tutor that only asks questions. Quill turns your topic into one question at a time and helps you harvest a takeaway, using Pollinations text models on your credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🎮 The Rarity Room](https://the-rarity-room.vercel.app) | A midnight trivia game where the most ordinary right answer scores least. Pollinations text models check answers and simulate the 24-person panel; paid in credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🎮 Bramble's Parlour](https://brambles-parlour.vercel.app) | Type a one-line answer or draw a doodle; Headmaster Bramble marks it out of ten and says why using Pollinations vision and text models, paid in credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
@@ -31,7 +32,6 @@
 | [🖼️ Wet Paint](https://wet-paint.pollinations.app) | Give the painter a subject and a style. A Pollinations model plans a loose painting as simple strokes, then you watch it appear one at a time on canvas. Sign in and pay from your own balance. | [@giel-arch](https://github.com/giel-arch) |
 | [📚 Pip's Lesson](https://pips-lesson.pollinations.app) | Teach Pip something small in your own words. Pip asks one question, then tries it back with a confidence score and an honest note on what is still fuzzy. Sign in with Pollinations. | [@giel-arch](https://github.com/giel-arch) |
 | [💬 Four Chairs](https://four-chairs.pollinations.app) | Four Chairs asks one real-life question and four distinct AI voices answer it, then the table names a shared conclusion and one next step. Sign in and pay from your own Pollinations balance. | [@giel-arch](https://github.com/giel-arch) |
-| [🖼️ Shelf Fit](https://rekty.github.io/shelf-fit) | Try clothes on before you buy. A browser extension sends a product photo from any shop tab to a fitting room, where Pollinations image editing shows it on you. Pay from your own balance. | [@rekty](https://github.com/rekty) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

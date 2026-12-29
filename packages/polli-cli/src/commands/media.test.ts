@@ -255,6 +255,7 @@ describe("media command", () => {
 
     it("shell-quotes search text for the More items hint", () => {
         expect(shellQuote("cat")).toBe("cat");
+        expect(shellQuote("=cat")).toBe("'=cat'");
         expect(shellQuote('say "hi" $HOME')).toBe(`'say "hi" $HOME'`);
         expect(shellQuote("it's me")).toBe(`'it'\\''s me'`);
     });

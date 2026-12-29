@@ -95,6 +95,29 @@ describe("resolveModelConfig", () => {
         }
     });
 
+    it("routes Hy4.1 Flash to Fireworks, then DeepInfra, at high effort", () => {
+        for (const [name, upstream] of [
+            ["tencent/hy4.1-flash", "accounts/fireworks/models/hy4p1-flash"],
+            ["tencent/hy4.1-flash:deepinfra", "tencent/Hy4.1-flash"],
+        ]) {
+            const result = resolveModelConfig(messages, {
+                model: name,
+                reasoning_effort: "low",
+            });
+            expect(result.options.model).toBe(upstream);
+            expect(result.options.reasoning_effort).toBe("high");
+            expect(
+                resolveModelConfig(messages, {
+                    model: name,
+                    reasoning_effort: "minimal",
+                }).options.reasoning_effort,
+            ).toBe("none");
+        }
+        expect(TEXT_SERVICES["tencent/hy4.1-flash"].fallbacks).toEqual([
+            "tencent/hy4.1-flash:deepinfra",
+        ]);
+    });
+
     it("routes Hy4 Flash to Fireworks with a DeepInfra fallback", () => {
         const result = resolveModelConfig(messages, {
             model: "tencent/hy4-flash",

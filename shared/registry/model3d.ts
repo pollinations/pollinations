@@ -43,6 +43,57 @@ const paidSandflow = {
 // new UsageType, which would require new fields in
 // shared/schemas/generation-event.ts and a Tinybird schema change.
 const MODEL3D_BASE_SERVICES = {
+    "inferenceport-ai/ip3d-v1.0": {
+        aliases: [],
+        provider: "inferenceport",
+        publisher: "InferencePort AI",
+        category: "3d",
+        addedDate: new Date("2026-12-27").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        flatRate: true,
+        cost: {
+            // One output mesh plus $0.03 per optional reference image.
+            completionImageTokens: 0.49,
+            promptImageTokens: 0.03,
+        },
+        ...defineCostVariants(
+            {
+                low: { completionImageTokens: 0.45 },
+                high: { completionImageTokens: 0.59 },
+            },
+            matchResolution("low", "high"),
+            {
+                low: {
+                    label: "Low resolution",
+                    description: "Lower-cost output detail.",
+                },
+                high: {
+                    label: "High resolution",
+                    description: "Higher output detail.",
+                },
+            },
+            "Medium resolution",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "Medium",
+                        "low": "Low",
+                        "high": "High",
+                    },
+                },
+            ],
+        ),
+        title: "IP3D v1.0",
+        description:
+            "Generate a textured GLB from text and optional reference images with image planning and visual review.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["3d"],
+        maxReferenceImages: 4,
+        resolutions: ["medium", "low", "high"],
+    },
     "sandflow/dust-v1-9b": {
         ...freeSandflow,
         title: "Dust 9B",

@@ -858,10 +858,11 @@ describe("Messages stream translation", () => {
         });
     });
 
+    const call = (index: number, fields: object) => ({
+        choices: [{ delta: { tool_calls: [{ index, ...fields }] } }],
+    });
+
     it("emits interleaved parallel tool calls as separate blocks", async () => {
-        const call = (index: number, fields: object) => ({
-            choices: [{ delta: { tool_calls: [{ index, ...fields }] } }],
-        });
         const events = await translateStream([
             call(0, {
                 id: "call_a",
@@ -895,6 +896,89 @@ describe("Messages stream translation", () => {
             delta: { stop_reason: "tool_use" },
         });
     });
+
+    function toolBlock(index: number, id: string, name: string, input: string) {
+        return [
+            {
+                type: "content_block_start",
+                index,
+                content_block: { type: "tool_use", id, name },
+            },
+            {
+                type: "content_block_delta",
+                index,
+                delta: { type: "input_json_delta", partial_json: input },
+            },
+            { type: "content_block_stop", index },
+        ];
+    }
+
+    it.each([
+        ["whole", ['{"path":"b.txt"}']],
+        ["fragmented", ['{"path":', '"b.txt"}']],
+    ] as const)(
+        "keeps distinct calls at index 0 with %s arguments",
+        async (_, parts) => {
+            const events = await translateStream([
+                call(0, {
+                    id: "call_a",
+                    function: {
+                        name: "save_file",
+                        arguments: '{"path":"a.txt"}',
+                        thought_signature: "AY8/+=",
+                    },
+                }),
+                call(0, {
+                    id: "call_b",
+                    function: { name: "save_file", arguments: parts[0] },
+                }),
+                ...parts
+                    .slice(1)
+                    .map((args) => call(0, { function: { arguments: args } })),
+                { choices: [{ delta: {}, finish_reason: "stop" }], usage },
+                "[DONE]",
+            ]);
+            expect(events.slice(1, -2)).toMatchObject([
+                { index: 0, content_block: { type: "thinking" } },
+                {
+                    index: 0,
+                    delta: {
+                        type: "signature_delta",
+                        signature: "gemini:AY8/+=",
+                    },
+                },
+                { index: 0, type: "content_block_stop" },
+                ...toolBlock(1, "call_a", "save_file", '{"path":"a.txt"}'),
+                ...toolBlock(2, "call_b", "save_file", '{"path":"b.txt"}'),
+            ]);
+            expect(events.at(-2)).toMatchObject({
+                delta: { stop_reason: "tool_use" },
+            });
+            expect(events.at(-1)?.type).toBe("message_stop");
+        },
+    );
+
+    it.each([
+        ["late", "call_a", "call_a"],
+        ["absent", undefined, "toolu_0"],
+    ] as const)(
+        "keeps argument fragments together when the ID is %s",
+        async (_, id, expectedId) => {
+            const events = await translateStream([
+                call(0, { function: { name: "Read", arguments: '{"x":' } }),
+                call(0, { id, function: { arguments: "1}" } }),
+                {
+                    choices: [{ delta: {}, finish_reason: "tool_calls" }],
+                    usage,
+                },
+                "[DONE]",
+            ]);
+            expect(events.slice(1, -2)).toMatchObject(
+                toolBlock(0, expectedId, "Read", '{"x":1}'),
+            );
+            expect(events.at(-1)?.type).toBe("message_stop");
+        },
+    );
 
     it("streams a Gemini tool-call signature in a thinking block", async () => {
         const events = await translateStream([
@@ -1044,6 +1128,7 @@ describe("POST /v1/messages", () => {
             withUsage?: boolean;
             withThinking?: boolean;
             failCompletion?: boolean;
+            failModel?: string;
         } = {},
     ): {
         events: TinybirdEvent[];
@@ -1065,6 +1150,7 @@ describe("POST /v1/messages", () => {
                     return Response.json({});
                 }
                 const body = (await upstream.json().catch(() => null)) as {
+                    model?: string;
                     messages?: unknown;
                     input?: unknown;
                     stream?: boolean;
@@ -1093,6 +1179,8 @@ describe("POST /v1/messages", () => {
                 }
                 if (!body?.messages) return Response.json({ data: [] });
                 providerBodies.push(body);
+                if (options.failModel && body.model === options.failModel)
+                    return new Response("unavailable", { status: 503 });
                 const finishReason = options.failCompletion ? "error" : "stop";
                 if (body.stream) {
                     return new Response(
@@ -1175,6 +1263,66 @@ describe("POST /v1/messages", () => {
         await waitOnExecutionContext(ctx);
         return { response, text };
     }
+
+    const hy41 = "accounts/fireworks/models/hy4p1-flash";
+    const hy4 = "accounts/fireworks/models/hy4-flash";
+    it.each([
+        ["alone", "tencent/hy4.1-flash", undefined, [[hy41, "high"]]],
+        [
+            // Hy4 takes paid balance only, so this caller's list skips it.
+            "after a skipped model",
+            "tencent/hy4,tencent/hy4.1-flash",
+            undefined,
+            [[hy41, "high"]],
+        ],
+        [
+            "after a failed model",
+            "tencent/hy4-flash,tencent/hy4.1-flash",
+            hy4,
+            [
+                [hy4, undefined],
+                [hy41, "high"],
+            ],
+        ],
+        [
+            "before another model",
+            "tencent/hy4.1-flash,tencent/hy4-flash",
+            hy41,
+            [
+                [hy41, "high"],
+                [hy4, undefined],
+            ],
+        ],
+    ])(
+        "turns adaptive thinking on for Hy4.1 Flash only: %s",
+        async (_label, models, failModel, expected) => {
+            const caller = await createTestApiKey({
+                user: { tierBalance: 100 },
+            });
+            const { providerBodies } = mockUpstream({ failModel });
+            const { response, text } = await call(
+                "/v1/messages",
+                {
+                    model: models,
+                    max_tokens: 256,
+                    messages: [{ role: "user", content: `adaptive ${models}` }],
+                    thinking: { type: "adaptive" },
+                },
+                caller.key,
+            );
+            expect(response.status, text).toBe(200);
+            expect(
+                providerBodies.map((body) => [
+                    body.model,
+                    body.reasoning_effort,
+                ]),
+            ).toEqual(expected);
+            for (const body of providerBodies) {
+                expect(body).not.toHaveProperty("thinking");
+                expect(body).not.toHaveProperty("adaptiveThinking");
+            }
+        },
+    );
 
     it.each([false, true])(
         "bills like Chat Completions with stream=%s",

@@ -71,7 +71,7 @@ export function retryAfterMs(
 
 /** Wrap a value so a shell runs it as one word, whatever it contains. */
 export function shellQuote(value: string): string {
-    if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(value)) return value;
+    if (/^[A-Za-z0-9_@%+:,./-]+$/.test(value)) return value;
     return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 

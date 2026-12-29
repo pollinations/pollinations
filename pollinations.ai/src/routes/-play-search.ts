@@ -23,6 +23,7 @@ export const PLAY_SEARCH_KEYS = [
     "length",
     "seed",
     "voice",
+    "instructions",
     "language",
     "stems",
     "sound",

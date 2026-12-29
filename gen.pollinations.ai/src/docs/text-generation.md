@@ -123,6 +123,8 @@ Use `reasoning_effort` to control reasoning on models that advertise reasoning s
 
 DeepSeek V4.1 Flash 1017 (`deepseek`) defaults to `"high"`. Reasoning shares the output token budget with the answer. If reasoning uses up the budget before an answer appears, raise `max_tokens` or set `"reasoning_effort": "none"` to skip reasoning. A low `max_tokens` value does not disable reasoning automatically.
 
+Hy4.1 Flash (`tencent/hy4.1-flash`) does not reason by default. Set `"reasoning_effort": "high"` to turn reasoning on; it has no other level and no reasoning token budget. With reasoning on, it can return parallel tool calls as text instead of `tool_calls`.
+
 ```bash
 # POST /v1/chat/completions — OpenAI-compatible response
 curl https://gen.pollinations.ai/v1/chat/completions \

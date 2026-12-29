@@ -16,12 +16,13 @@ describe("streamForm", () => {
         const bytes = new Uint8Array(600_000).map((_, i) => i % 251);
         const form = new FormData();
         form.append("model", "scribe_v2");
+        form.append("part\\name", "value");
         form.append("prompt", 'Zürich, "quoted" 🎧\nsecond line');
         form.append("timestamp_granularities[]", "word");
         form.append("timestamp_granularities[]", "segment");
         form.append(
             "file",
-            new File([bytes], 'réc "1"\n.wav', {
+            new File([bytes], 'audio\\réc "1"\n.wav', {
                 type: "audio/wav",
             }),
         );
@@ -36,6 +37,19 @@ describe("streamForm", () => {
             ),
         );
     });
+
+    it.each([
+        ["part\\", "clip.wav"],
+        ["file", "clip\\\\"],
+    ])(
+        "rejects a trailing backslash like native FormData (%j, %j)",
+        (name, filename) => {
+            const form = new FormData();
+            form.append(name, new File(["audio"], filename));
+            expect(() => new Response(form)).toThrow(TypeError);
+            expect(() => streamForm(form)).toThrow(TypeError);
+        },
+    );
 
     it("fails the request when the file cannot be read", async () => {
         const file = new File(["audio"], "a.wav");

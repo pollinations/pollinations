@@ -7,8 +7,9 @@ import { getUserBalance } from "@shared/billing/balance.ts";
 import { calculatePrice } from "@shared/registry/registry.ts";
 import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import worker from "../../src/index.ts";
 import { CreateModerationResponseSchema } from "../../src/schemas/moderations.ts";
 import googleCloudAuth from "../../src/text/auth/googleCloudAuth.ts";
@@ -185,14 +186,16 @@ async function chatThroughHandler(
         path: string;
         body: Record<string, unknown>;
         expectSettlementBeforeRead?: boolean;
+        pollenBudget?: number;
         packBalance?: number;
         allowedModels?: string[];
     },
     tierBalance = 0,
 ) {
-    const { key, userId } = await createTestApiKey({
+    const { key, userId, id } = await createTestApiKey({
         expiresIn: 600,
         allowedModels: request?.allowedModels,
+        pollenBudget: request?.pollenBudget,
         user: { tierBalance, packBalance: request?.packBalance ?? 100 },
     });
     let calls = 0;
@@ -271,7 +274,7 @@ async function chatThroughHandler(
     const text = await response.text();
     await waitOnExecutionContext(context);
     const balance = await getUserBalance(drizzle(env.DB), userId);
-    return { response, text, calls, balance, events };
+    return { response, text, calls, balance, events, userId, id };
 }
 
 it.each([
@@ -1394,6 +1397,161 @@ const deepSeekFlash = {
     host: "myceli-prod-swedencentral.openai.azure.com",
     limit: 16,
 } as const;
+
+it.each([
+    { name: "implicit reasoning", stream: false, waived: true },
+    { name: "implicit reasoning stream", stream: true, waived: true },
+    { name: "Quest wallet", tier: 100, waived: true },
+    { name: "exhausted global allowance", exhausted: true },
+    { name: "unavailable allowance", unavailable: true },
+    { name: "small caller limit", options: { max_tokens: 16 } },
+    {
+        name: "unknown provider controls",
+        options: { thinking: { type: "enabled" } },
+    },
+    { name: "refusal", output: { refusal: "Declined" } },
+    { name: "search citations", extra: { citations: ["https://example.com"] } },
+    { name: "reasoning in an earlier delta", stream: true, earlierTrace: true },
+    {
+        name: "visible reasoning",
+        output: { reasoning_content: "useful trace" },
+    },
+    {
+        name: "streamed reasoning",
+        stream: true,
+        output: { reasoning: "useful trace" },
+    },
+    { name: "explicit effort", options: { reasoning_effort: "high" } },
+    { name: "nested effort", options: { reasoning: { effort: "high" } } },
+    { name: "caller stop", options: { stop: ["x"] } },
+    { name: "partial text", output: { content: "partial" } },
+    {
+        name: "tool call",
+        output: {
+            tool_calls: [
+                {
+                    index: 0,
+                    id: "call_1",
+                    type: "function",
+                    function: { name: "lookup", arguments: "{}" },
+                },
+            ],
+        },
+    },
+])(
+    "settles an exhausted budget once for $name",
+    async ({
+        stream = false,
+        waived = false,
+        options,
+        output,
+        tier = 0,
+        exhausted = false,
+        unavailable = false,
+        earlierTrace = false,
+        extra,
+    }) => {
+        const { model, host } = deepSeekFlash;
+        const db = drizzle(env.DB);
+        if (exhausted)
+            await db.run(
+                sql`INSERT INTO empty_answer_spend VALUES (date('now'),1000000000)`,
+            );
+        if (unavailable) {
+            await db.run(sql`CREATE TRIGGER reject_test_spend BEFORE INSERT ON empty_answer_spend
+                BEGIN SELECT RAISE(ABORT,'spend unavailable'); END`);
+            onTestFinished(async () => {
+                await db.run(sql`DROP TRIGGER reject_test_spend`);
+            });
+        }
+        const receipt = {
+            prompt_tokens: 50,
+            completion_tokens: 3000,
+            total_tokens: 3050,
+            completion_tokens_details: { reasoning_tokens: 3000 },
+        };
+        const message = { role: "assistant", content: null, ...output };
+        const choice = {
+            index: 0,
+            finish_reason: "length",
+            [stream ? "delta" : "message"]: message,
+        };
+        const prefix = earlierTrace
+            ? 'data: {"choices":[{"index":0,"delta":{"reasoning_content":"useful trace"}}]}\n\n'
+            : "";
+        const wire = stream
+            ? `${prefix}data: ${JSON.stringify({ choices: [choice] })}\n\ndata: ${JSON.stringify({ choices: [], usage: receipt })}\n\ndata: [DONE]\n\n`
+            : JSON.stringify({
+                  id: "exhausted",
+                  ...extra,
+                  object: "chat.completion",
+                  model,
+                  choices: [choice],
+                  usage: receipt,
+              });
+        const { response, text, calls, balance, events, id, userId } =
+            await chatThroughHandler(
+                model,
+                host,
+                wire,
+                stream,
+                undefined,
+                {
+                    path: "/v1/chat/completions",
+                    pollenBudget: 1,
+                    body: {
+                        model,
+                        stream,
+                        max_tokens: 3000,
+                        messages: [
+                            { role: "user", content: crypto.randomUUID() },
+                        ],
+                        ...options,
+                    },
+                },
+                tier,
+            );
+        expect(response.status, text).toBe(200);
+        expect(text).toContain('"length"');
+        if (stream) expect(text).toContain("[DONE]");
+        expect(calls).toBe(1);
+        const final = events.filter((e) => e.isFinal);
+        expect(final).toHaveLength(1);
+        expect(final[0]).toMatchObject({
+            isBilledUsage: !waived,
+            tokenCountCompletionReasoning: 3000,
+        });
+        expect(final[0].totalCost).toBeGreaterThan(0);
+        const price = waived
+            ? 0
+            : calculatePrice(model, {
+                  promptTextTokens: 50,
+                  completionReasoningTokens: 3000,
+              }).totalPrice;
+        expect(final[0].totalPrice).toBeCloseTo(price, 8);
+        expect(balance.packBalance).toBeCloseTo(100 - price, 8);
+        expect(balance.tierBalance).toBe(tier);
+        const claims = await db.get<{ count: number }>(
+            sql`SELECT COUNT(*) AS count FROM empty_answer_waiver WHERE user_id=${userId}`,
+        );
+        expect(claims?.count).toBe(waived ? 1 : 0);
+        const key = await db.get<{ remaining: number }>(
+            sql`SELECT pollen_balance AS remaining FROM apikey WHERE id=${id}`,
+        );
+        expect(key?.remaining).toBeCloseTo(1 - price, 8);
+        expect(
+            await db.get(
+                sql`SELECT id FROM wallet_hold WHERE user_id=${userId}`,
+            ),
+        ).toBeFalsy();
+        if (waived)
+            expect(final[0]).toMatchObject({
+                errorResponseCode: "empty_answer",
+                errorMessage: "chat_empty_length",
+            });
+    },
+);
+
 it.each([
     ...chatProtocolCases,
     {

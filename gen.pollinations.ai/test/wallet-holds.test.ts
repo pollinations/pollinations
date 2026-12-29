@@ -46,6 +46,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
 import * as modelRegistry from "../src/model-registry.ts";
+import { claimEmptyAnswerWaiver } from "../src/utils/empty-answer-waiver.ts";
 import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
@@ -104,6 +105,80 @@ const hold = (userId: string, bucket: "tier" | "pack", amount: number) => ({
     userId,
     bucket,
     amount,
+});
+
+describe("empty answer allowance", () => {
+    it("allows three concurrent claims across both wallets per account per UTC day", async () => {
+        const { userId } = await account({ pack: 10, tier: 10, bought: 2 });
+        await db.run(
+            sql`INSERT INTO empty_answer_waiver VALUES ('old',date('now','-1 day'),${userId},10000000)`,
+        );
+        const holds = Array.from({ length: 6 }, (_, i) =>
+            hold(userId, i % 2 ? "tier" : "pack", 0.1),
+        );
+        for (const h of holds)
+            expect(await reserveWalletHold(db, h)).toBe(true);
+        const granted = await Promise.all(
+            holds.map((h) =>
+                claimEmptyAnswerWaiver(db, userId, h.id, 0.01, 0.01),
+            ),
+        );
+        expect(granted.filter(Boolean)).toHaveLength(3);
+    });
+
+    it("requires a matching live hold and counts the higher of cost and price once", async () => {
+        const { userId } = await account({ pack: 10, tier: 10, bought: 2 });
+        const a = hold(userId, "pack", 0.1);
+        const b = hold(userId, "tier", 0.1);
+        for (const h of [a, b])
+            expect(await reserveWalletHold(db, h)).toBe(true);
+        expect(
+            await claimEmptyAnswerWaiver(db, "other", a.id, 0.01, 0.01),
+        ).toBe(false);
+        expect(
+            await claimEmptyAnswerWaiver(db, userId, "missing", 0.01, 0.01),
+        ).toBe(false);
+        expect(
+            await claimEmptyAnswerWaiver(db, userId, a.id, 0.10000001, 0.01),
+        ).toBe(false);
+        expect(await claimEmptyAnswerWaiver(db, userId, a.id, 0.06, 0.01)).toBe(
+            true,
+        );
+        expect(await claimEmptyAnswerWaiver(db, userId, a.id, 0.01, 0.01)).toBe(
+            false,
+        );
+        expect(
+            await claimEmptyAnswerWaiver(db, userId, b.id, 0.01, 0.04000001),
+        ).toBe(false);
+        expect(await claimEmptyAnswerWaiver(db, userId, b.id, 0.01, 0.04)).toBe(
+            true,
+        );
+    });
+
+    it("allows only one account to use the last cent of the shared daily cap", async () => {
+        const holds = await Promise.all(
+            [1, 2].map(async () => {
+                const { userId } = await account({ pack: 10 });
+                const h = hold(userId, "pack", 0.1);
+                expect(await reserveWalletHold(db, h)).toBe(true);
+                return h;
+            }),
+        );
+        await db.run(
+            sql`INSERT INTO empty_answer_spend VALUES (date('now'),999000000)`,
+        );
+        const granted = await Promise.all(
+            holds.map((h) =>
+                claimEmptyAnswerWaiver(db, h.userId, h.id, 0.01, 0.01),
+            ),
+        );
+        expect(granted.filter(Boolean)).toHaveLength(1);
+        expect(
+            await db.get(
+                sql`SELECT units FROM empty_answer_spend WHERE day=date('now')`,
+            ),
+        ).toEqual({ units: 1000000000 });
+    });
 });
 
 describe("wallet hold ledger", () => {
@@ -1378,6 +1453,88 @@ describe("text requests through the gateway", () => {
             model: TEXT_MODEL,
             ...data,
         })}\n\n`;
+
+    it("charges the fourth empty completion even on a fresh key for the same payer", async () => {
+        const { key, userId } = await account({ pack: 10 });
+        const other = await createTestApiKey({ userId });
+        const calls = mockProvider(async () =>
+            Response.json({
+                id: "empty",
+                object: "chat.completion",
+                model: TEXT_MODEL,
+                choices: [
+                    {
+                        index: 0,
+                        message: { role: "assistant", content: null },
+                        finish_reason: "length",
+                    },
+                ],
+                usage: {
+                    ...usage(512),
+                    completion_tokens_details: { reasoning_tokens: 512 },
+                },
+            }),
+        );
+        for (const caller of [key, key, key, other.key]) {
+            const result = await chat(caller, request({ max_tokens: 512 }));
+            expect(result.status, result.text).toBe(200);
+            const { packBalance } = await getUserBalance(db, userId);
+            if (caller === key) expect(packBalance).toBe(10);
+            else expect(packBalance).toBeLessThan(10);
+        }
+        expect(calls).toHaveLength(4);
+        expect(await heldTotal(userId)).toBe(0);
+    });
+
+    it("charges hidden reasoning if the caller cancelled before the length finish", async () => {
+        const { key, userId } = await account({ pack: 10 });
+        const stream = new TextEncoderStream();
+        const provider = stream.writable.getWriter();
+        mockProvider(
+            async () =>
+                new Response(stream.readable, {
+                    headers: { "content-type": "text/event-stream" },
+                }),
+        );
+        const started = startChat(
+            key,
+            request({ stream: true, max_tokens: 512 }),
+        );
+        await provider.write(
+            chunk({
+                choices: [
+                    {
+                        index: 0,
+                        delta: { role: "assistant" },
+                        finish_reason: null,
+                    },
+                ],
+            }),
+        );
+        const { response, ctx } = await started;
+        if (!response.body) throw new Error("Missing stream");
+        const reader = response.body.getReader();
+        await reader.read();
+        const cancelled = reader.cancel();
+        await provider.write(
+            chunk({
+                choices: [{ index: 0, delta: {}, finish_reason: "length" }],
+            }) +
+                chunk({
+                    choices: [],
+                    usage: {
+                        ...usage(512),
+                        completion_tokens_details: { reasoning_tokens: 512 },
+                    },
+                }) +
+                "data: [DONE]\n\n",
+        );
+        await provider.close();
+        await cancelled;
+        await waitOnExecutionContext(ctx);
+        expect((await getUserBalance(db, userId)).packBalance).toBeLessThan(10);
+        expect(await heldTotal(userId)).toBe(0);
+    });
 
     it("settles a streamed answer from its final usage", async () => {
         const body = request({ stream: true });

@@ -5,7 +5,10 @@ import {
     LOW_BALANCE_SHARE,
 } from "@shared/billing/auto-top-up.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
-import { mayOverdraw } from "@shared/billing/internal-automation.ts";
+import {
+    isLegacyApiKey,
+    mayOverdraw,
+} from "@shared/billing/internal-automation.ts";
 import { MARKUP_PCT } from "@shared/billing/markup.ts";
 import {
     isPaidBackup,
@@ -18,7 +21,10 @@ import {
     paidBalanceBeforeCharge,
     selectCommunityModelReward,
 } from "@shared/billing/track-helpers.ts";
-import { noteDisconnect } from "@shared/caller-disconnect.ts";
+import {
+    disconnectedAt as callerLeftAt,
+    noteDisconnect,
+} from "@shared/caller-disconnect.ts";
 import {
     getRealClientIp,
     hashIp,
@@ -126,6 +132,12 @@ import {
     fallbackCandidates,
     upstreamStatus,
 } from "../fallback.ts";
+import {
+    claimEmptyAnswerWaiver,
+    emptyChatChoice,
+    isPlainChat,
+    reasoningOnlyUsage,
+} from "../utils/empty-answer-waiver.ts";
 import { cloudflare530Code } from "../utils/upstream-response.ts";
 import { releaseRequestHold } from "../utils/wallet-hold.ts";
 
@@ -158,6 +170,7 @@ type RequestTrackingData = {
 export type StreamProtocol = "chat" | "responses";
 
 type ResponseTrackingData = {
+    hiddenReasoningExhausted?: boolean;
     responseStatus: number;
     cacheHit: boolean;
     isBilledUsage: boolean;
@@ -551,12 +564,32 @@ export const track = (eventType: EventType) =>
                                   errorUpstreamRequestId(c.get("error")),
                           };
                 if (responseTracking.cacheHit) return;
-                // trackResponse consumes SSE text and the JSON bodies it reads
-                // (not timestamped TTS), so for those endTime marks actual
-                // response completion — not time-to-first-byte. Tracking never reads binary media;
-                // a new one is billed once stored, so endTime includes the
-                // storage write.
+                // Measure response completion before either billing write.
                 const endTime = new Date();
+                if (
+                    responseTracking.hiddenReasoningExhausted &&
+                    responseTracking.responseStatus === 200 &&
+                    !responseTracking.adjustments?.length &&
+                    servedHold &&
+                    !modelInfo.communityEndpoint &&
+                    !billingModel.communityEndpoint &&
+                    !finalCandidate.communityEndpoint &&
+                    !c.var.auth?.agentRun &&
+                    !isLegacyApiKey(userId, c.var.auth?.apiKey?.id) &&
+                    !c.req.raw.signal.aborted &&
+                    callerLeftAt(c.req.raw.signal) == null &&
+                    isPlainChat(c.req) &&
+                    (await claimEmptyAnswerWaiver(
+                        db,
+                        userId,
+                        servedHold.id,
+                        responseTracking.cost?.totalCost ?? 0,
+                        responseTracking.price?.totalPrice ?? 0,
+                    ))
+                ) {
+                    responseTracking.isBilledUsage = false;
+                    responseTracking.price = undefined;
+                }
 
                 // Deduct payer + credit dev before emitting the event so billing
                 // telemetry reflects the committed ledger state.
@@ -1243,14 +1276,12 @@ export async function trackResponse(
         modelProviderUsed,
         usage: modelUsage.usage,
         contentFilterResults,
-        errorTracking:
-            eventType === "generate.text"
-                ? (zeroUsageNote(
-                      modelProviderUsed,
-                      modelUsage.usage,
-                      modelUsage.output,
-                  ) ?? emptyAnswerNote(modelUsage.output))
-                : undefined,
+        ...(eventType === "generate.text" &&
+            textOutcome(
+                modelProviderUsed,
+                modelUsage.usage,
+                modelUsage.output,
+            )),
     };
 }
 
@@ -1317,14 +1348,27 @@ const FinishReason = z.enum([
     "content_filter",
 ]);
 
-// An empty answer is passed through and billed like any other. Note the
+// An empty answer is passed through, even when its charge is waived. Note the
 // provider's finish reason on its row, without the content, so empty answers
 // stay traceable by cause.
-function emptyAnswerNote(output: unknown): ErrorData | undefined {
-    const stream = output as { streamEvents?: unknown[] } | undefined;
+function textOutcome(
+    provider: string | undefined,
+    usage: Usage,
+    output: unknown,
+):
+    | Pick<ResponseTrackingData, "errorTracking" | "hiddenReasoningExhausted">
+    | undefined {
+    const zeroUsage = zeroUsageNote(provider, usage, output);
+    if (zeroUsage) return { errorTracking: zeroUsage };
+    const stream = output as
+        | { streamEvents?: unknown[]; doneSeen?: boolean }
+        | undefined;
     const events = (
         Array.isArray(stream?.streamEvents) ? stream.streamEvents : [output]
     ) as {
+        error?: unknown;
+        citations?: unknown[];
+        search_results?: unknown[];
         choices?: (ChoiceFinish & {
             index?: number;
             message?: Record<string, unknown>;
@@ -1332,11 +1376,22 @@ function emptyAnswerNote(output: unknown): ErrorData | undefined {
         })[];
     }[];
     const finishes = new Map<number, ChoiceFinish>();
+    let hiddenOnly =
+        (!stream?.streamEvents || stream.doneSeen === true) &&
+        reasoningOnlyUsage(usage);
     for (const event of events) {
+        if (
+            event?.error ||
+            event?.citations?.length ||
+            event?.search_results?.length
+        )
+            hiddenOnly = false;
         const choices = Array.isArray(event?.choices) ? event.choices : [];
         for (const choice of choices) {
             if (hasChatOutput(choice?.message ?? choice?.delta))
                 return undefined;
+            if (hiddenOnly && (!choice || !emptyChatChoice(choice)))
+                hiddenOnly = false;
             if (choice?.finish_reason == null) continue;
             const index = choice.index ?? 0;
             finishes.set(index, {
@@ -1357,9 +1412,13 @@ function emptyAnswerNote(output: unknown): ErrorData | undefined {
     ) {
         return undefined;
     }
+    const errorMessage = emptyChatDiagnostic(ended);
     return {
-        errorResponseCode: "empty_answer",
-        errorMessage: emptyChatDiagnostic(ended),
+        errorTracking: { errorResponseCode: "empty_answer", errorMessage },
+        hiddenReasoningExhausted:
+            hiddenOnly &&
+            errorMessage === "chat_empty_length" &&
+            ended.every((choice) => choice.finish_reason === "length"),
     };
 }
 

@@ -61,7 +61,11 @@ Other routes can reject the output token limit itself, for example a limit below
 
 If the error specifies a minimum, set the limit to at least that value or omit it. The minimum applies even when you ask for a one-word reply.
 
-An answer the provider completes is returned as the provider sent it, with its `finish_reason` and usage, and billed from the usage it reports. This includes an answer with no text, for example one that reached its output limit (`finish_reason: "length"`) during reasoning. Such an answer is not retried on a fallback model.
+Completed answers retain the provider's `finish_reason` and usage. An empty answer does not trigger a retry or fallback. Normal usage charges apply unless the request qualifies for an automatic waiver.
+
+For standard Chat requests to Pollinations models, a waiver can cover a completed answer when default reasoning exhausts the output budget (`finish_reason: "length"`). All completion tokens must be hidden reasoning, with at least 128 tokens consumed and no caller limit below 128. Visible reasoning, partial output, refusals, tools, explicit reasoning controls, stop sequences, provider extensions and disconnected requests are excluded.
+
+Each account can receive up to three waivers totaling $0.10 per UTC day across all API keys and both Paid and Quest balances. The service-wide limit is $10 per UTC day. Each waiver counts the higher of provider cost and base price. If the full amount does not fit or the allowance cannot be verified, normal billing applies.
 
 ### Timeouts and retries
 

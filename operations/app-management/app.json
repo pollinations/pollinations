@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Shelf Fit",
+    "url": "https://rekty.github.io/shelf-fit",
+    "description": "Try clothes on before you buy. A browser extension sends a product photo from any shop tab to a fitting room, where Pollinations image editing shows it on you. Pay from your own balance.",
+    "language": "en",
+    "category": "image",
+    "platform": "browser-ext",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/shelf-fit",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24357",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/6c4e5403-95ae-41c6-a72d-ed04ff66d220"
+  },
+  {
     "emoji": "📚",
     "name": "Why Ladder",
     "url": "https://rekty.github.io/why-ladder",

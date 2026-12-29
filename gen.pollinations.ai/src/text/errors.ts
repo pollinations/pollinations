@@ -79,12 +79,9 @@ export function textProviderRejection(details: unknown, status?: number) {
     // OpenRouter types a provider's refusal of the request as a 403, whatever
     // the provider's own status. Its permission and budget 403s use other types.
     const refusal = typedContentRefusal(details);
+    const reason = providerReason(error, status);
     // A typed permission or guardrail 403 can quote a filter without being one.
-    if (
-        refusal ||
-        (refusal === undefined &&
-            isContentPolicyViolation(providerReason(error, status)))
-    )
+    if (refusal || (refusal === undefined && isContentPolicyViolation(reason)))
         return CONTENT_REFUSAL;
     if (INPUT_ERROR_CODES.includes(code)) return { status: 400 } as const;
     if (
@@ -105,7 +102,7 @@ export function textProviderRejection(details: unknown, status?: number) {
     if (
         code === "insufficient_quota" ||
         /request too large|insufficient[_ ]quota|exceeded your current quota/i.test(
-            text,
+            reason,
         )
     )
         return;

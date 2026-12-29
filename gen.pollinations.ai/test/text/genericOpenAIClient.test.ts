@@ -1470,18 +1470,30 @@ describe("genericOpenAIClient", () => {
     );
 
     it.each([
-        ["Rate limit exceeded", 503],
-        ["You exceeded your current quota", 502],
-        ["Request too large", 502],
+        ["Rate limit exceeded", 503, undefined],
+        ["You exceeded your current quota", 502, undefined],
+        ["Request too large", 502, undefined],
+        [
+            "Provider returned error",
+            502,
+            JSON.stringify({
+                error: { message: "You exceeded your current quota" },
+            }),
+        ],
+        ["Provider returned error", 502, "insufficient_quota"],
+        ["Provider returned error", 503, "Please wait before retrying"],
     ])(
-        "classifies HTTP 429 with rate limit metadata and %s",
-        async (message, status) => {
+        "classifies HTTP 429 with rate limit metadata and %s as %i (raw: %s)",
+        async (message, status, raw) => {
             vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
                 Response.json(
                     {
                         error: {
                             message,
-                            metadata: { error_type: "rate_limit_exceeded" },
+                            metadata: {
+                                error_type: "rate_limit_exceeded",
+                                raw,
+                            },
                         },
                     },
                     { status: 429 },

@@ -1,0 +1,162 @@
+{
+  "date": "2026-12-28",
+  "period_start": "2026-12-28",
+  "period_end": "2026-12-28",
+  "title": "More ways to make speech and design voices",
+  "summary": "A lot of audio arrived: new speech, transcription, voice-changing and realtime models, plus a searchable Play model picker and four community apps.\n\nThree ElevenLabs models joined the audio options for accounts with a paid balance. Eleven v3 Conversational supports speech in over 70 languages, Eleven Flash v2 adds English speech with phoneme pronunciation tags, and Voice Design v4 turns a voice description into a spoken preview. Play gained a Voice description field, and `polli gen audio` gained `--instructions`.\n\nScribe v2 Medical adds transcription with language hints, word timestamps and speaker labels, with a warning not to submit real patient records. Voice Changer v2 accepts recorded speech or singing; its REST `mode=singing` option preserves a sung melody. Eleven Realtime v1 Mini and Max add text and voice sessions with tool calls. These models require a paid balance.\n\nPlay’s model picker now searches the current tab by name, ID, alias or publisher and scrolls the selected model into view. The app directory offers a retry after a failed request without losing search or sort settings, and app rows spell out New, Popular and Pollinations Pay. Legal pages can also retry a failed load without a page refresh.",
+  "pr_count": 19,
+  "prs": [
+    {
+      "number": 23804,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 23814,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 23824,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 23866,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 23890,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 23926,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 24339,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 24376,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 24453,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 24454,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 24455,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 24456,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 24457,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 24459,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 24464,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 24514,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 24533,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 24534,
+      "date": "2026-12-28"
+    },
+    {
+      "number": 24535,
+      "date": "2026-12-28"
+    }
+  ],
+  "generated_at": "2026-12-29T06:06:37.794668+00:00",
+  "daily": [
+    {
+      "emoji": "🎯",
+      "title": "Search models in Play",
+      "text": "Search the model picker by name, model ID, alias or publisher within the current tab. Opening it also scrolls your selected model into view. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        23804
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Scribe v2 Medical transcription",
+      "text": "Transcribe audio with `elevenlabs/scribe-v2-medical`, including language hints, word timestamps and speaker labels. It requires a paid balance. **Do not submit real patient records.** [View the model](https://enter.pollinations.ai/models?q=elevenlabs/scribe-v2-medical).",
+      "prs": [
+        24453
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Eleven v3 Conversational speech",
+      "text": "Generate speech in over 70 languages with `elevenlabs/eleven-v3-conversational`. It supports script cues, 35 preset voices and character timestamps, and requires a paid balance. [View the model](https://enter.pollinations.ai/models?q=elevenlabs/eleven-v3-conversational).",
+      "prs": [
+        24454
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Change a singing voice",
+      "text": "Send recorded speech or singing to `elevenlabs/eleven-voice-changer-v2`. In the REST API, `mode=singing` preserves a sung melody; SDK, CLI, MCP and Play do not yet offer a mode control. A paid balance is required. [View the model](https://enter.pollinations.ai/models?q=elevenlabs/eleven-voice-changer-v2).",
+      "prs": [
+        24455
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Eleven Flash v2 speech",
+      "text": "Generate English speech with `elevenlabs/eleven-flash-v2`, including phoneme pronunciation tags, 35 preset voices and a timestamps endpoint. It requires a paid balance. [View the model](https://enter.pollinations.ai/models?q=elevenlabs/eleven-flash-v2).",
+      "prs": [
+        24456
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Design a voice",
+      "text": "Describe a voice in `instructions` and provide text for `elevenlabs/voice-design-v4` to read. It returns one voice preview and requires a paid balance. [View the model](https://enter.pollinations.ai/models?q=elevenlabs/voice-design-v4).",
+      "prs": [
+        24457
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "✨",
+      "title": "Voice descriptions in Play",
+      "text": "Play has a Voice description field for Voice Design v4 and checks the description and spoken-text length limits before generation. The CLI also accepts `--instructions` with `polli gen audio`. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        24457
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Eleven Realtime Mini and Max",
+      "text": "Use Eleven Realtime v1 Mini or Max for text or voice sessions with selectable voices and tool calls. Max also supports reasoning. A paid balance is required; voice sessions are charged for connected time, including silence, plus tokens, and a peak surcharge can apply. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        24459
+      ],
+      "kind": "model"
+    }
+  ],
+  "changelog": []
+}

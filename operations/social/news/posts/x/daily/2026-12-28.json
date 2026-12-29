@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-28",
+  "period_start": "2026-12-28",
+  "period_end": "2026-12-28",
+  "generated_at": "2026-12-29T06:06:37.794668+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/25f0ab2e89a81c71caf30d9b41ae910e16111f4b0bea62dc815cc7f7e3f9c55a"
+    }
+  ],
+  "text": "Merged: malformed image responses follow the missing-image path, so configured retries and fallbacks can run. Content-policy refusals return HTTP 422 with `content_policy_violation`, distinct from input-validation errors. Even errors need routing."
+}

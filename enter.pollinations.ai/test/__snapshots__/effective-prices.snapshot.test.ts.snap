@@ -1702,14 +1702,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptAudioSeconds": 0.0000555555555555556,
     },
   },
-  "elevenlabs/scribe-v2-medical": {
-    "cost": {
-      "promptAudioSeconds": 0.0000555555555555556,
-    },
-    "price": {
-      "promptAudioSeconds": 0.0000555555555555556,
-    },
-  },
   "elevenlabs/scribe-v2-realtime": {
     "cost": {
       "promptAudioSeconds": 0.0000611111111111111,

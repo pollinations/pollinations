@@ -21,7 +21,6 @@ describe("transcribeWithElevenLabs", () => {
 
     it.each([
         ["elevenlabs/scribe-v2", "scribe_v2"],
-        ["elevenlabs/scribe-v2-medical", "scribe_v2_medical"],
         ["elevenlabs/scribe-v3", "scribe_v3"],
     ] as const)(
         "routes %s with diarized responses and full input usage",

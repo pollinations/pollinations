@@ -928,25 +928,6 @@ const AUDIO_BASE_SERVICES = {
         outputModalities: ["text"],
         supportedEndpoints: ["/v1/audio/transcriptions"],
     },
-    "elevenlabs/scribe-v2-medical": {
-        aliases: [],
-        provider: "elevenlabs",
-        publisher: "ElevenLabs",
-        category: "audio",
-        addedDate: new Date("2026-12-28").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        // https://elevenlabs.io/pricing/api — base transcription, no paid extras.
-        cost: { promptAudioSeconds: 0.2 / 3600 },
-        title: "Scribe v2 Medical",
-        // ElevenLabs forbids patient data without a signed agreement; keep the warning.
-        description:
-            "Transcribe clinical dictation with drug names, anatomy and speaker labels. Do not submit real patient records.",
-        inputModalities: ["audio"],
-        transcriptionOptions: ["language"],
-        outputModalities: ["text"],
-        supportedEndpoints: ["/v1/audio/transcriptions"],
-    },
     "elevenlabs/scribe-v2": {
         aliases: ["scribe_v2", "scribe-v2", "scribe"],
         provider: "elevenlabs",

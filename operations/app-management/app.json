@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Claim Check",
+    "url": "https://koustavx08.github.io/claim-check",
+    "description": "Fact-checks claims in a video, podcast or transcript and shows each verdict with sources, using Pollinations speech, text and web search. You sign in and pay with your own credits.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "web",
+    "githubUsername": "koustavx08",
+    "githubUserId": "188374553",
+    "repositoryUrl": "https://github.com/koustavx08/claim-check",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24415",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/266ee481-17da-440e-b2e2-83ac98830d8b"
+  },
+  {
     "emoji": "🖼️",
     "name": "Quiet Canvas",
     "url": "https://30behesht.github.io/quiet-canvas",

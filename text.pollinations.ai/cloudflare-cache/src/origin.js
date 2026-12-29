@@ -33,9 +33,8 @@ import { prepareForwardedHeaders } from "./index.js";
 const GEN_URL = "https://gen.pollinations.ai/v1/chat/completions";
 const FREE_INTERVAL_MS = 45_000;
 // Free replies per network (IPv4 /24, IPv6 /64) and UTC day. Replies past the
-// 100th were ~31% of the gpt-oss cost, from ~300 IPs a day, almost all scripts
-// (Tinybird, Nov 2026)
-const FREE_PER_DAY = 100;
+// 30th were ~34% of the cost, from ~6% of networks (Tinybird, 28 Dec 2026)
+const FREE_PER_DAY = 30;
 const CLASSIC_PER_MINUTE = 300;
 const MAX_BODY_BYTES = 20 * 1024 * 1024; // body-parser's "20mb"
 // Prompts over ~4k tokens were 13% of requests but 60% of the cost, and 8.8%
@@ -848,10 +847,9 @@ async function generate(env, job, cacheControl, ended) {
         });
 
         if (!response.ok) {
-            const failed =
-                response.status === 502 && (await regionBlocked(response))
-                    ? genAnswer(502, REFUSED.region)
-                    : failure(response.status);
+            const failed = (await regionBlocked(response.clone()))
+                ? genAnswer(403, REFUSED.region)
+                : failure(response.status);
             if (failed) {
                 logFailure(job.route, {
                     error: "gen",
@@ -914,7 +912,7 @@ async function generate(env, job, cacheControl, ended) {
 }
 
 /**
- * Whether gen's 502 is the provider refusing the Cloudflare location the call
+ * Whether gen's error is the provider refusing the Cloudflare location the call
  * left from: a 403 with an HTML page, which the gateway wraps in
  * "html-message", where its other refusals are JSON
  */

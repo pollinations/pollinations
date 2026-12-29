@@ -269,14 +269,14 @@ async function quotaOf(ip, used) {
 }
 
 const DAILY_NOTICE =
-    /^Free limit reached: 100 replies a day per network\. It resets at 00:00 UTC, in \d+ hours?, or \[get unlimited replies\]\(https:\/\/enter\.pollinations\.ai\/\?ref=text\) now\./;
+    /^Free limit reached: 30 replies a day per network\. It resets at 00:00 UTC, in \d+ hours?, or \[get unlimited replies\]\(https:\/\/enter\.pollinations\.ai\/\?ref=text\) now\./;
 
-test("the 100th free reply of the day is served and counted, the 101st goes to the paywall until midnight", async () => {
+test("the 30th free reply of the day is served and counted, the 31st goes to the paywall until midnight", async () => {
     const ip = nextIp();
-    await quotaOf(ip, 99);
-    const last = await call("/quota%2099", { ip, headers: CURL });
+    await quotaOf(ip, 29);
+    const last = await call("/quota%2029", { ip, headers: CURL });
     expect(last.response.status).toBe(200);
-    expect(await quotaOf(ip)).toBe(100);
+    expect(await quotaOf(ip)).toBe(30);
     // 45 seconds later: the slot is free again
     await runInDurableObject(
         env.IP_SLOT.getByName(slotKey(ip)),
@@ -288,8 +288,8 @@ test("the 100th free reply of the day is served and counted, the 101st goes to t
 
     events.length = 0;
     for (const [path, headers] of [
-        ["/quota%20100?stream=true", CURL],
-        ["/quota%20100", CURL],
+        ["/quota%2030?stream=true", CURL],
+        ["/quota%2030", CURL],
     ]) {
         const { response, text } = await call(path, { ip, headers });
         expect(response.status, path).toBe(402);
@@ -304,12 +304,12 @@ test("the 100th free reply of the day is served and counted, the 101st goes to t
         expect(response.headers.get("payment-required")).not.toBeNull();
     }
     // A browser gets the daily page, which does not reload until midnight
-    const page = await call("/quota%20100", { ip, headers: BROWSER });
+    const page = await call("/quota%2030", { ip, headers: BROWSER });
     expect(page.response.status).toBe(402);
     expect(page.response.headers.get("content-type")).toBe(
         "text/html; charset=utf-8",
     );
-    expect(page.text).toContain("That's today's 100 free replies");
+    expect(page.text).toContain("That's today's 30 free replies");
     expect(page.text).toMatch(
         /Free replies are back at 00:00 UTC, in \d+ hours?\./,
     );
@@ -326,7 +326,7 @@ test("the 100th free reply of the day is served and counted, the 101st goes to t
 
 test("the addresses of one /24 share its daily quota", async () => {
     const ip = nextIp();
-    await quotaOf(ip, 100);
+    await quotaOf(ip, 30);
     const neighbour = ip.replace(/\.\d+$/, ".2");
     const refused = await call("/quota%20neighbour", {
         ip: neighbour,
@@ -365,10 +365,10 @@ test("a stream that fails after it opens gives its count back", async () => {
     expect(await quotaOf(done)).toBe(6);
 });
 
-test("a retry while the 100th reply is in flight is refused once, not until midnight", async () => {
+test("a retry while the 30th reply is in flight is refused once, not until midnight", async () => {
     const ip = nextIp();
-    // The 100th reply is running: the count is 100 until it fails
-    await quotaOf(ip, 100);
+    // The 30th reply is running: the count is 30 until it fails
+    await quotaOf(ip, 30);
     const refused = await call("/quota%20retry", { ip, headers: CURL });
     expect(refused.response.status).toBe(402);
     // It fails and gives its count back
@@ -377,9 +377,9 @@ test("a retry while the 100th reply is in flight is refused once, not until midn
     expect(retried.response.status).toBe(200);
 });
 
-test("the 101st request within the 45 seconds gets the daily limit, not the interval", async () => {
+test("the 31st request within the 45 seconds gets the daily limit, not the interval", async () => {
     const ip = nextIp();
-    await quotaOf(ip, 99);
+    await quotaOf(ip, 29);
     const last = await call("/quota%20cooldown", { ip, headers: CURL });
     expect(last.response.status).toBe(200);
 
@@ -390,13 +390,13 @@ test("the 101st request within the 45 seconds gets the daily limit, not the inte
 
 test("a model we don't serve uses no quota", async () => {
     const ip = nextIp();
-    await quotaOf(ip, 99);
+    await quotaOf(ip, 29);
     const { response } = await call("/quota?model=gpt-5", {
         ip,
         headers: CURL,
     });
     expect(response.status).toBe(404);
-    expect(await quotaOf(ip)).toBe(99);
+    expect(await quotaOf(ip)).toBe(29);
 });
 
 test("a reply booked on either side of midnight counts on its own UTC day", async () => {
@@ -409,16 +409,16 @@ test("a reply booked on either side of midnight counts on its own UTC day", asyn
             ),
             (_quota, state) => state.storage.get("used"),
         );
-    await takeQuota(env.DAILY_QUOTA, ip, 100, midnight - 1);
-    await takeQuota(env.DAILY_QUOTA, ip, 100, midnight);
-    await takeQuota(env.DAILY_QUOTA, ip, 100, midnight + 1);
+    await takeQuota(env.DAILY_QUOTA, ip, 30, midnight - 1);
+    await takeQuota(env.DAILY_QUOTA, ip, 30, midnight);
+    await takeQuota(env.DAILY_QUOTA, ip, 30, midnight + 1);
     expect(await used(midnight - 1)).toBe(1);
     expect(await used(midnight)).toBe(2);
 });
 
 test("a JSON request past the daily quota gets gen's error body", async () => {
     const ip = nextIp();
-    await quotaOf(ip, 100);
+    await quotaOf(ip, 30);
     const { response, text } = await call("/quota?json=true", {
         ip,
         headers: CURL,
@@ -428,13 +428,13 @@ test("a JSON request past the daily quota gets gen's error body", async () => {
     const { error } = JSON.parse(text);
     expect(error.code).toBe("FREE_LIMIT");
     expect(error.message).toMatch(
-        /^Free limit reached: 100 replies a day per network\. It resets at 00:00 UTC, in \d+ hours?\. Get unlimited replies with a Pollinations API key at /,
+        /^Free limit reached: 30 replies a day per network\. It resets at 00:00 UTC, in \d+ hours?\. Get unlimited replies with a Pollinations API key at /,
     );
 });
 
 test("a request paid past the daily quota is answered", async () => {
     const ip = nextIp();
-    await quotaOf(ip, 100);
+    await quotaOf(ip, 30);
     const challenge = await call("/quota%20paid", { ip, headers: CURL });
     expect(challenge.response.status).toBe(402);
     const paid = await call("/quota%20paid", {
@@ -447,7 +447,7 @@ test("a request paid past the daily quota is answered", async () => {
         },
     });
     expect(paid.response.status).toBe(200);
-    expect(await quotaOf(ip)).toBe(100);
+    expect(await quotaOf(ip)).toBe(30);
 });
 
 test("browsers get the free limit's page, which reloads when the wait is over, and the VM's challenge", async () => {

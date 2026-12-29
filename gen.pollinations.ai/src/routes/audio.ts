@@ -82,6 +82,7 @@ import {
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
+import { streamForm } from "../utils/stream-form.ts";
 import { audioAttemptCost } from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
 import {
@@ -1023,13 +1024,17 @@ export async function transcribeWithGpt(opts: {
     const endpoint = direct
         ? "https://api.openai.com/v1/audio/transcriptions"
         : AZURE_GPT_TRANSCRIBE_ENDPOINT;
+    const upload = streamForm(formData);
     const response = await ensureUpstreamOk(
         await fetch(endpoint, {
             method: "POST",
-            headers: direct
-                ? { Authorization: `Bearer ${apiKey}` }
-                : { "api-key": apiKey },
-            body: formData,
+            headers: {
+                ...(direct
+                    ? { Authorization: `Bearer ${apiKey}` }
+                    : { "api-key": apiKey }),
+                "Content-Type": upload.contentType,
+            },
+            body: upload.body,
         }),
         endpoint,
     );
@@ -1153,11 +1158,15 @@ export async function transcribeWithXai(opts: {
     formData.append("file", file, file.name || "audio");
 
     const xaiUrl = "https://api.x.ai/v1/stt";
+    const upload = streamForm(formData);
     const response = await ensureUpstreamOk(
         await fetch(xaiUrl, {
             method: "POST",
-            headers: { Authorization: `Bearer ${apiKey}` },
-            body: formData,
+            headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Content-Type": upload.contentType,
+            },
+            body: upload.body,
         }),
         xaiUrl,
     );
@@ -1631,12 +1640,14 @@ export async function transcribeWithElevenLabs(opts: {
     }
 
     const elevenLabsUrl = "https://api.elevenlabs.io/v1/speech-to-text";
+    const upload = streamForm(formData);
     const rawResponse = await fetch(elevenLabsUrl, {
         method: "POST",
         headers: {
             "xi-api-key": apiKey,
+            "Content-Type": upload.contentType,
         },
-        body: formData,
+        body: upload.body,
     });
     const response = await ensureUpstreamOk(rawResponse, elevenLabsUrl);
 
@@ -4849,13 +4860,15 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
             "vtt",
         ]);
 
-        const whisperFormData = buildWhisperForm({
-            file,
-            language,
-            prompt,
-            temperature,
-            ...upstream,
-        });
+        const upload = streamForm(
+            buildWhisperForm({
+                file,
+                language,
+                prompt,
+                temperature,
+                ...upstream,
+            }),
+        );
 
         const whisperUrl = isDeepInfra
             ? "https://api.deepinfra.com/v1/audio/transcriptions"
@@ -4863,8 +4876,11 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
         const response = await ensureUpstreamOk(
             await fetch(whisperUrl, {
                 method: "POST",
-                headers: { Authorization: `Bearer ${providerApiKey}` },
-                body: whisperFormData,
+                headers: {
+                    Authorization: `Bearer ${providerApiKey}`,
+                    "Content-Type": upload.contentType,
+                },
+                body: upload.body,
             }),
             whisperUrl,
         );

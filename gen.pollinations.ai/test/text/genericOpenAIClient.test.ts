@@ -622,6 +622,47 @@ describe("genericOpenAIClient", () => {
         });
     });
 
+    it.each([
+        [
+            "a blocked region",
+            "https://api.fireworks.ai/inference/v1",
+            { "html-message": "<!DOCTYPE html><html>Forbidden</html>" },
+            403,
+        ],
+        [
+            "a Fireworks key error",
+            "https://api.fireworks.ai/inference/v1",
+            { error: { message: "Forbidden" } },
+            502,
+        ],
+        [
+            "another host's HTML 403",
+            "https://community.test/v1",
+            { "html-message": "<!DOCTYPE html><html>Forbidden</html>" },
+            502,
+        ],
+    ])(
+        "answers %s with its own status and keeps the fallback",
+        async (_name, customHost, body, status) => {
+            const failure = await genericOpenAIClient(
+                [{ role: "user", content: "hello" }],
+                {
+                    model: "provider-model",
+                    modelConfig: {
+                        provider: "openai",
+                        "custom-host": customHost,
+                    },
+                },
+                {
+                    endpoint: "https://portkey.test/chat",
+                    fetcher: async () => Response.json(body, { status: 403 }),
+                },
+            ).catch((error) => error);
+            expect(failure).toMatchObject({ status, upstreamStatus: 403 });
+            expect(isRetryableFallbackError(failure)).toBe(true);
+        },
+    );
+
     it("reports Portkey's timeout as a 504 that starts a fallback", async () => {
         const details = {
             error: {

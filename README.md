@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ Slow Brush](https://slow-brush.vercel.app) | Watch an AI paint stroke by stroke. A Pollinations text model writes a drawing script and the canvas renders each brushstroke; sign in and pay with Pollinations credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🖼️ Wet Paint](https://wet-paint.pollinations.app) | Give the painter a subject and a style. A Pollinations model plans a loose painting as simple strokes, then you watch it appear one at a time on canvas. Sign in and pay from your own balance. | [@giel-arch](https://github.com/giel-arch) |
 | [📚 Pip's Lesson](https://pips-lesson.pollinations.app) | Teach Pip something small in your own words. Pip asks one question, then tries it back with a confidence score and an honest note on what is still fuzzy. Sign in with Pollinations. | [@giel-arch](https://github.com/giel-arch) |
 | [💬 Four Chairs](https://four-chairs.pollinations.app) | Four Chairs asks one real-life question and four distinct AI voices answer it, then the table names a shared conclusion and one next step. Sign in and pay from your own Pollinations balance. | [@giel-arch](https://github.com/giel-arch) |
@@ -31,7 +32,6 @@
 | [🎮 Paper Crown](https://paper-crown.pollinations.app) | Paper Crown is a tiny writing contest: three short prompts judged by Pollinations AI on wit, persuasion and craft, with a written verdict. Sign in and pay from your own Pollinations balance. | [@giel-arch](https://github.com/giel-arch) |
 | [🖼️ WET EASEL](https://armin-git.github.io/wet-easel) | Watch AI models paint layer by layer with procedural oil, watercolor, charcoal, and ink brushes — Studio, Guess Mode, and Model Duel on quest credit. | [@armin-git](https://github.com/armin-git) |
 | [💬 SWING VOTE](https://armin-git.github.io/swing-vote) | A brass decision table where 4 AI advisors vote YES/WAIT/NO and re-vote live when you cross-examine them using Pollinations text models on quest credit. | [@armin-git](https://github.com/armin-git) |
-| [🎮 Museum of Maybe](https://30behesht.github.io/museum-of-maybe) | Invent whimsical objects for three challenges; a Pollinations AI curator scores and explains each idea. Players use their own Quest credit. English and Persian. | [@30behesht](https://github.com/30behesht) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

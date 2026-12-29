@@ -636,6 +636,27 @@ describe("runReplicatePrediction", () => {
         });
     });
 
+    it("keeps the backoff delay for a temporary Replicate throttle", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            Response.json(
+                { detail: "Request was throttled" },
+                { status: 429, headers: { "Retry-After": "12" } },
+            ),
+        );
+        const error = await runReplicatePrediction({
+            model: MODEL,
+            input: {},
+        }).catch((error) =>
+            toReplicateUpstreamError(error, "generation failed"),
+        );
+        expect(error).toMatchObject({
+            status: 503,
+            errorCode: "provider_rate_limit",
+            upstreamStatus: 429,
+            upstreamHeaders: { "retry-after": "12" },
+        });
+    });
+
     it("passes through Replicate 429 rate-limit errors", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(JSON.stringify({ detail: "Rate limited" }), {

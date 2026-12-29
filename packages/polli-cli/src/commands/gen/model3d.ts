@@ -20,7 +20,7 @@ export function createModel3dCommand() {
         )
         .option(
             "--resolution <res>",
-            "low/medium/high (microsoft/trellis-2 only)",
+            "Model-specific resolution tier (low/medium/high; see models --type 3d)",
         )
         .option("--seed <n>", "Seed for varied generations")
         .option("--safe", "Enable safety filters")

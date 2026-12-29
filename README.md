@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Pip's Lesson](https://pips-lesson.pollinations.app) | Teach Pip something small in your own words. Pip asks one question, then tries it back with a confidence score and an honest note on what is still fuzzy. Sign in with Pollinations. | [@giel-arch](https://github.com/giel-arch) |
 | [💬 Four Chairs](https://four-chairs.pollinations.app) | Four Chairs asks one real-life question and four distinct AI voices answer it, then the table names a shared conclusion and one next step. Sign in and pay from your own Pollinations balance. | [@giel-arch](https://github.com/giel-arch) |
 | [🖼️ Shelf Fit](https://rekty.github.io/shelf-fit) | Try clothes on before you buy. A browser extension sends a product photo from any shop tab to a fitting room, where Pollinations image editing shows it on you. Pay from your own balance. | [@rekty](https://github.com/rekty) |
 | [📚 Why Ladder](https://rekty.github.io/why-ladder) | A Socratic tutor that never explains. Each Pollinations reply is cut down to one question in code, so the learner climbs with their own thinking and their own Pollen. | [@rekty](https://github.com/rekty) |
@@ -31,7 +32,6 @@
 | [💬 SWING VOTE](https://armin-git.github.io/swing-vote) | A brass decision table where 4 AI advisors vote YES/WAIT/NO and re-vote live when you cross-examine them using Pollinations text models on quest credit. | [@armin-git](https://github.com/armin-git) |
 | [🎮 Museum of Maybe](https://30behesht.github.io/museum-of-maybe) | Invent whimsical objects for three challenges; a Pollinations AI curator scores and explains each idea. Players use their own Quest credit. English and Persian. | [@30behesht](https://github.com/30behesht) |
 | [📚 Claim Atlas](https://30behesht.github.io/claim-atlas) | Trace claims in short audio, video or transcripts to searchable evidence. Pollinations transcribes and assesses claims using your own quest credit. | [@30behesht](https://github.com/30behesht) |
-| [🎮 One in a Hundred](https://faisalshah0.github.io/one-in-a-hundred) | Daily history game: five open questions, the same for everyone, and the rarest right answer scores most. A Pollinations model judges answers. Players sign in and pay from their own balance. | [@faisalshah0](https://github.com/faisalshah0) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

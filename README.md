@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 The Rarity Room](https://the-rarity-room.vercel.app) | A midnight trivia game where the most ordinary right answer scores least. Pollinations text models check answers and simulate the 24-person panel; paid in credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🎮 Bramble's Parlour](https://brambles-parlour.vercel.app) | Type a one-line answer or draw a doodle; Headmaster Bramble marks it out of ten and says why using Pollinations vision and text models, paid in credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🎮 Between Two Words](https://between-two-words.vercel.app) | A daily word game played with embeddings: find the word between two anchors, then dig for a buried word. Pollinations embeddings score every guess; paid in credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🎮 The Prompt Office](https://the-prompt-office.vercel.app) | It's 1974 and the computers got promoted. Write memos for Director ORACLE-9, get marked by a Pollinations text model and chase your quarterly review. Paid in credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
@@ -31,7 +32,6 @@
 | [💬 Four Chairs](https://four-chairs.pollinations.app) | Four Chairs asks one real-life question and four distinct AI voices answer it, then the table names a shared conclusion and one next step. Sign in and pay from your own Pollinations balance. | [@giel-arch](https://github.com/giel-arch) |
 | [🖼️ Shelf Fit](https://rekty.github.io/shelf-fit) | Try clothes on before you buy. A browser extension sends a product photo from any shop tab to a fitting room, where Pollinations image editing shows it on you. Pay from your own balance. | [@rekty](https://github.com/rekty) |
 | [📚 Why Ladder](https://rekty.github.io/why-ladder) | A Socratic tutor that never explains. Each Pollinations reply is cut down to one question in code, so the learner climbs with their own thinking and their own Pollen. | [@rekty](https://github.com/rekty) |
-| [🎮 Yukemuri Sketch Judge](https://kycodeclaude.github.io/yukemuri-sketch-judge) | A 30-second daily doodle-or-words game judged by Pollinations vision/text models. Players connect via Pollinations Pay and pay from their own balance; the default judge works with quest credit. | [@kycodeclaude](https://github.com/kycodeclaude) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

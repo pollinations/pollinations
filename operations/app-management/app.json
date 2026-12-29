@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "The Rarity Room",
+    "url": "https://the-rarity-room.vercel.app",
+    "description": "A midnight trivia game where the most ordinary right answer scores least. Pollinations text models check answers and simulate the 24-person panel; paid in credits.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "GekkeTovie",
+    "githubUserId": "143883097",
+    "repositoryUrl": "https://github.com/GekkeTovie/the-rarity-room",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24400",
+    "approvedDate": "2026-12-29",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/04a97ee7-c1e5-456a-86e0-09617d22504f"
+  },
+  {
+    "emoji": "🎮",
     "name": "Bramble's Parlour",
     "url": "https://brambles-parlour.vercel.app",
     "description": "Type a one-line answer or draw a doodle; Headmaster Bramble marks it out of ten and says why using Pollinations vision and text models, paid in credits.",

@@ -912,6 +912,13 @@ export const portkeyConfig: PortkeyConfigMap = {
         createVercelAIGatewayModelConfig({
             model: "alibaba/qwen4-35b-a3b",
         }),
+    "qwen4-max-fireworks": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/qwen4-max",
+            defaultOptions: { max_tokens: 64000 },
+            // Keep the existing Chat-based Responses adapter.
+            responsesEndpoint: undefined,
+        }),
     "qwen4-max-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen4-max",

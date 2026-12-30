@@ -774,6 +774,11 @@ const models: ModelDefinition[] = [
     },
     {
         name: "qwen/qwen4-max",
+        config: portkeyConfig["qwen4-max-fireworks"],
+        transform: forcedToolWithoutReasoning,
+    },
+    {
+        name: "qwen/qwen4-max:alibaba",
         config: portkeyConfig["qwen4-max-alibaba"],
         transform: forcedToolWithoutReasoning,
     },

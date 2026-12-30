@@ -16,7 +16,7 @@ Every change starts with [model change approval](change-approval.md). Test the e
 | Image size/aspect/format | Every supported value returns the claimed dimensions/format; unsupported values are 4xx |
 | Video duration/resolution/fps/audio | Every supported combination needed by the public contract is verified with media inspection and exact billing |
 | Voice/format/timestamps/dialogue | Every advertised voice and output mode is called through its public endpoint and media integrity is checked |
-| `paidOnly` | No-pack account is rejected and pack-funded account succeeds; catalog visibility/permissions match |
+| `paidOnly` | Verify catalog visibility and permissions. Paid-only models must reject Quest-only accounts and accept pack-funded accounts. Quest-eligible models must accept both. Force each fallback and compare the shared Quest backup spend before and after settlement against the [access policy](operating-policy.md#access-and-economics). |
 | Remove model | Remove registry/config/handler code that has no remaining consumer; catalog omits it; canonical and aliases return model-not-found; search for orphan references |
 
 ## Text, reasoning, coding, and vision

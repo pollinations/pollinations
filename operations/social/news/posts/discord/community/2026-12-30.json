@@ -1,0 +1,60 @@
+{
+  "platform": "discord",
+  "scope": "community_weekly",
+  "date": "2026-12-30",
+  "previous_date": "2026-12-23",
+  "generated_at": "2026-12-30T14:03:05.675044+00:00",
+  "messages": [
+    {
+      "content": "## Community model updates\n### ✨ New",
+      "embeds": [
+        {
+          "description": "**👤 Catniti · 92.9% success**\n- **GPT-6 Luna** · text · reasoning, tool calling · 🌱 Quest\n\n**👤 MarcosFRG · 89.3% success**\n- **Nemotron 3.5 Lightning** · text · reasoning, tool calling · 🌱 Quest\n\n**👤 scriptsnsenses-sys · 87.8% success**\n- **DeepSeek V4.1 Flash 1214** · text · reasoning · 🌱 Quest\n\n**👤 tomdacatto · 78.4% success**\n- **Mistral 5 Flash \\(Cheap\\)** · text · reasoning, tool calling · 💳 Paid\n- **Mistral 5 Nano \\(Cheap\\)** · text · reasoning, tool calling · 💳 Paid",
+          "color": 11104483
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🔄 Updated",
+      "embeds": [
+        {
+          "description": "**👤 MarcosFRG · 89.3% success**\n- **FLUX.1 Schnell \\(Paid\\)** 🟢 16.7% cheaper\n- **GLM 5.3 Flash \\(Paid\\)** 🔴 Reasoning 200% more expensive; Text output 200% more expensive; Cached input now charged; Image input 200% more expensive; Text input 200% more expensive\n- **Qwen4-35B-A3B** 🟢 Text output 6.4% cheaper; Cache writes 1.8% cheaper; Cached input 8.8% cheaper; Image input 3.5% cheaper; Text input 3.5% cheaper\n\n**👤 tomdacatto · 78.4% success**\n- **Kimi k3.1 pro** 🟢 Reasoning 80% cheaper; Text output 80% cheaper",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🗑️ Removed",
+      "embeds": [
+        {
+          "description": "**👤 AkshayCoder48 · 21.9% success**\nClaude \\(auto + search\\), DeepSeek V3 \\(FreeChat\\), Gemini \\(auto + search\\)\n\n**👤 Brybod123 · 96.0% success**\nNemotron 3 Nano 30B, Nemotron Cascade 2 30B\n\n**👤 Davizigjojo · 66.4% success**\nFreeLLMAPI - Fusion, FREELLMAPI - Paid\n\n**👤 gggff123 · No recent samples**\ndeepseek-v4-flash:free, Gemini-3.7-Flash, qwen3.8-27b:free\n\n**👤 Lorodn4x · 0.0% success**\nQwen3.8 Max\n\n**👤 MarcosFRG · 89.3% success**\nGemma 4 31B, GLM 5.3 Flash, MiniMax M3 \\(Paid\\)\n\n**👤 morriszdweck · No recent samples**\nMinico M2\n\n**👤 pegalink · 89.6% success**\nJimmy\n\n**👤 scriptsnsenses-sys · 87.8% success**\nDeepSeek V4 Flash 0731, DeepSeek V4.1 Flash 1017, Gemini 3.1 Pro \\(FREE\\), MiniMax M3.1 Flash \\(FREE\\), Nexus Small V1\n\n**👤 Spit-fires · 100.0% success**\nStep 3.5 Flash \\(Free, Slow\\)\n\n**👤 tomdacatto · 78.4% success**\nGemma 4 31B \\(Ultra Fast\\), Nano Banana\n\n**👤 vendouple · 21.5% success**\nDeepseek v4.1 Flash 1017, Nano Banana Pro\n\n**👤 YoannDev90 · 98.9% success**\nMistral Large 4, Qwen 3.7 Flash",
+          "color": 14981968
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "## Community agent updates\n### 🔄 Updated",
+      "embeds": [
+        {
+          "description": "**👤 Catniti · 92.9% success**\n- **Catniti AI Agent** 🔵 Base model: openai/gpt-6.1-sol → openai/gpt-6.2-sol; Mcp servers: ask-jev, calculators, computer, exa, ffmpeg, machines, network, news, packages, pollinations, research → ask-jev, calculators, composio, computer, exa, ffmpeg, machines, network, news, packages, pollinations, pollinations-code, repo, research, visuals\n\n**👤 Davizigjojo · 66.4% success**\n- **Orchestration Agent** 🔵 Base model: community/Davizigjojo/FreeLLMAPI-Fusion → unspecified\n\n**👤 fabricetayou · 91.6% success**\n- **Fabel** 🔵 Input added: image; Base model: nvidia/nemotron-3.5-lightning → openai/gpt-5.4-mini; Context: 262144 → 400000\n- **Pica** 🔵 Input added: image; Base model: nvidia/nemotron-3.5-lightning → openai/gpt-5.4-mini; Context: 262144 → 400000\n\n**👤 iotserver24 · 0.0% success**\n- **supercharge** 🔵 Base model: community/MarcosFRG/glm-5.3-flash → unspecified\n\n**👤 MarcosFRG · 89.3% success**\n- **MetraxAI** 🔵 Base model: community/MarcosFRG/glm-5.3-flash → community/vendouple/glm-5.3-flash; Context: 1048576 → 1000000; Mcp servers: ask-jev, computer, exa, ffmpeg, machines, pollinations → ask-jev, calculators, computer, exa, ffmpeg, machines, network, packages, pollinations, pollinations-code, research, visuals\n\n**👤 pollinations-ai · 98.3% success**\n- **Polli** 🔵 Safety required: privacy, secrets, sexual, shield, violence → secrets, sexual, shield, violence\n\n[Explore community models](https://enter.pollinations.ai/models?q=source%3Acommunity)",
+          "color": 5793266,
+          "footer": {
+            "text": "Publisher success over the last 7 days"
+          }
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    }
+  ]
+}

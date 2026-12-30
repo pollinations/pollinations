@@ -1,0 +1,45 @@
+{
+  "platform": "discord",
+  "scope": "models_weekly",
+  "date": "2026-12-30",
+  "previous_date": "2026-12-23",
+  "generated_at": "2026-12-30T14:02:59.543878+00:00",
+  "messages": [
+    {
+      "content": "## Official model updates\n### ✨ New",
+      "embeds": [
+        {
+          "description": "**🧠 Text**\n- **Google - Gemini Helium** · text, image, audio, video → text · reasoning, tool calling, web search · 💳 Paid\n- **Moonshot AI - Kimi K3.2 Flash** · text, image → text · reasoning, tool calling · 💳 Paid\n- **Tencent - Hy4.1 Flash** · text, image → text · reasoning, tool calling · 🌱 Quest\n\n**🎨 Image**\n- **Sourceful - Riverflow 2.7 Pro** · text, image → image · 💳 Paid\n\n**🎬 Video**\n- **ByteDance - Seedance 2.6 Flash** · text, image, video, audio → video, audio · 💳 Paid\n\n**🔊 Audio**\n- **ElevenLabs - Eleven Flash v2** · text → audio · 💳 Paid\n- **ElevenLabs - Eleven v3 Conversational** · text → audio · 💳 Paid\n- **ElevenLabs - Voice Changer v2** · audio → audio · 💳 Paid\n- **ElevenLabs - Voice Design v4** · text → audio · 💳 Paid\n- **Qwen - Qwen-Audio 3.1 TTS Flash** · text, audio → audio · 💳 Paid\n- **Qwen - Qwen-Audio 3.1 TTS Plus** · text, audio → audio · 💳 Paid\n\n**🧊 3D**\n- **InferencePort AI - IP3D v1.0** · text, image → 3d · 💳 Paid\n\n**🎙️ Realtime**\n- **ElevenLabs - Eleven Realtime v1 Max** · text, audio → text, audio · reasoning, tool calling · 💳 Paid\n- **ElevenLabs - Eleven Realtime v1 Mini** · text, audio → text, audio · tool calling · 💳 Paid",
+          "color": 11104483
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🔄 Updated",
+      "embeds": [
+        {
+          "description": "**🧠 Text**\n- **DeepSeek - DeepSeek V4 Pro 0813** 🟢 Text output 26.8% cheaper; Cached input 15.5% cheaper · 🔴 Text input 9.8% more expensive · 🔵 Safety required: unspecified → none\n- **DeepSeek - DeepSeek V4.1 Flash 1017** 🔴 50% more expensive\n- **Google - Gemini 2.5 Flash Lite** 🔴 Audio input 200% more expensive\n- **Google - Gemma 4 26B A4B** 🔴 Text output 24.8% more expensive; Cached input 25% more expensive; Image input 25% more expensive; Text input 25% more expensive\n- **Google - Gemma 4 31B** 🟢 Text output 19.4% cheaper; Cached input 66.1% cheaper; Image input 39.1% cheaper; Text input 39.1% cheaper · 🔵 Parameters added: n, reasoning\\_effort; Parameters removed: include\\_reasoning, logprobs, top\\_logprobs; Aliases: gemma-4-31b, gemma-4-31b-it, gemma-large → gemma-4-31b, gemma-4-31b-it, gemma-large, google/gemma-4-31b-it:turbo\n- **inclusionAI - Ling 3.2 Flash** 🟢 5.2% cheaper · 🔵 Parameters added: logprobs, max\\_completion\\_tokens, n, reasoning\\_effort, top\\_logprobs; Context: 1048576 → 262144; Safety required: unspecified → none\n- **Meta - Muse Ember 1.1** 🔵 Parameters removed: stop\n- **Meta - Muse Wonder 1.0** 🟢 5.2% cheaper · 🔵 Parameters removed: repetition\\_penalty, top\\_k, top\\_p\n- **Mistral - Mistral Small 3.2** 🟢 20% cheaper\n- **Moonshot AI - Kimi K2.6** 🟢 25% cheaper\n- **Moonshot AI - Kimi K3.1 Pro Highspeed** 🔴 50% more expensive\n- **OpenAI - GPT-5 Nano** 🟢 25% cheaper\n- **OpenAI - GPT-6.3 Astra** 🔵 Reference images: 10 → 50\n- **Qwen - Qwen3.7 Flash** 🔵 Parameters added: reasoning\\_effort\n- **Qwen - Qwen3.7 Plus** 🔴 Base: Text output 37.7% more expensive; Base: Cache writes 37.8% more expensive; Base: Cached input 35.4% more expensive; Base: Image input 37.4% more expensive; Base: Text input 37.4% more expensive; long context: Text output 37.8% more expensive; long context: Cache writes 37.8% more expensive; long context: Cached input 37% more expensive; long context: Image input 37.7% more expensive; long context: Text input 37.7% more expensive · 🔵 explicit\\_cache pricing option added; long\\_context\\_explicit\\_cache pricing option added; Pricing dimensions changed; see model details; Pricing default label changed; see model details\n- **Qwen - Qwen3.8 27B** 🔴 Text output 24.8% more expensive; Cached input 25% more expensive; Image input 25% more expensive; Text input 25% more expensive; promptVideoTokens 25% more expensive\n- **Subquadratic - SubQ Savant 1.4** 🟢 50% cheaper\n- **Tencent - Hy4 Flash** 🔵 Parameters removed: parallel\\_tool\\_calls\n- **Thinking Machines - Inkling Small** 🟢 Text output 5.2% cheaper; Cached input 43.1% cheaper; Text input 36.8% cheaper · 🔵 Parameters removed: frequency\\_penalty, logit\\_bias, min\\_p, presence\\_penalty, repetition\\_penalty, top\\_k, top\\_p; Context: 524288 → 262144\n- **Z.ai - GLM-5.2** 🟢 Text output 61.2% cheaper; Cached input 61.7% cheaper; Text input 61.9% cheaper\n- **Z.ai - GLM-5.3-FlashX** 🟢 5.2% cheaper · 🔵 Safety required: unspecified → none\n- **Z.ai - GLM-5.4** 🟢 Cached input 30.8% cheaper\n\n**🎨 Image**\n- **Black Forest Labs - FLUX.3 Image** 🟢 5.2% cheaper · 🔵 Safety required: unspecified → none\n- **Black Forest Labs - FLUX.3.1 Image** 🟢 28.9% cheaper\n- **ByteDance - Seedream 4.5** 🟢 5.2% cheaper · 🔵 Safety required: unspecified → none\n- **ByteDance - Seedream 5.0 Pro** 🔴 Image output 157.1% more expensive · 🔵 Image input price added\n- **OpenAI - GPT Image 1 Mini** 🟢 25% cheaper\n- **OpenAI - GPT Image 1.5** 🟢 25% cheaper\n- **OpenAI - GPT Image 2** 🟢 25% cheaper\n- **OpenMOSS - MOSS Image** 🔵 Requests/min: 60 → 20\n\n**🎬 Video**\n- **Alibaba - HappyWan** 🟢 50% cheaper\n- **Alibaba - HappyWan Prime** 🟢 50% cheaper\n- **Black Forest Labs - FLUX 3.1 Video** 🔴 Base: 50% more expensive; 1080p: 50% more expensive; 1080p reference: 44.7% more expensive; reference: 50% more expensive\n\n**🔊 Audio**\n- **OpenAI - TTS-1** 🟢 25% cheaper\n- **OpenAI - TTS-1 HD** 🟢 25% cheaper\n- **Stability AI - Stable Audio 3 Large** 🟢 69.2% cheaper",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "",
+      "embeds": [
+        {
+          "description": "**🛡️ Safety**\n- **Amazon - Bedrock Guardrails** 🔵 Category: text → safety\n- **Qwen - Qwen3Guard 8B** 🔵 Category: text → safety\n\n[Browse models](https://enter.pollinations.ai/models) · [API docs](https://gen.pollinations.ai/docs)",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    }
+  ]
+}

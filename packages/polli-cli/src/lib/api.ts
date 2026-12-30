@@ -1,5 +1,5 @@
 import { POLLI_CLIENT } from "./client.js";
-import { BASE_URL, ENTER_URL, resolveApiKey } from "./config.js";
+import { BASE_URL, ENTER_URL, MEDIA_URL, resolveApiKey } from "./config.js";
 import { fail, printError } from "./output.js";
 
 export class ApiError extends Error {
@@ -106,6 +106,9 @@ const request = async <T>(
     const res = await send(baseUrl, path, options);
     return res.json() as Promise<T>;
 };
+
+export const media = <T>(path: string, options?: RequestOptions) =>
+    request<T>(MEDIA_URL, path, { ...options, apiKey: requireKey() });
 
 export const gen = <T>(path: string, options?: RequestOptions) =>
     request<T>(BASE_URL, path, options);

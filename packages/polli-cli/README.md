@@ -135,10 +135,17 @@ polli usage --daily          # daily spend
 polli usage --daily --key polli-harness-claude --days 1   # what one harness key cost in the last day
 polli earnings               # developer earnings (default 30 days, --days <n>)
 polli quests --claimable     # only rewards ready to claim
+polli media list             # uploads and generated files with expiry
+polli media list --all       # every page (also --search, --source, --type)
+polli media extend <id>      # renew a file with 15 days or less left
+polli media delete <id>      # permanently delete an upload
+polli media remove <id>      # hide a generated file from your library
 polli agents list            # managed prompt agents
 polli my-models list         # your community models: private by default, unlisted by id, public needs publisher access
 polli my-models health <id>  # success rate, listed/hidden, 7 days, failures
 ```
+
+`polli media` takes an upload or generated file id from `polli media list`; append `--json` for scripts. `extend` keeps the public URL and adds 15 days in the file's last 15 days; deleting an upload removes its URL, while `remove` hides a generated file that stays at its URL until expiry. The media commands need a user-owned secret (`sk_`) key and share a 60 requests per minute limit per account.
 
 Manage agents with API-shaped JSON config files:
 

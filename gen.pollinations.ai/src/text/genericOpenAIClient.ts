@@ -3,6 +3,7 @@ import { extractProviderErrorMessage } from "@shared/http/chat-completion-error.
 import debug from "debug";
 import { createParser } from "eventsource-parser";
 import { bedrockCredentials, signBedrockHeaders } from "./auth/bedrock.js";
+import { FIREWORKS_BASE_URL } from "./configs/providerConfigs.js";
 import { classifyTextApiError, textProviderRejection } from "./errors.ts";
 import { withoutGatewayOptions } from "./requestUtils.js";
 import { prepareMessages } from "./textGenerationUtils.js";
@@ -282,6 +283,11 @@ function assertCompletionOk(
     error.model = modelName;
     error.requestUrl = requestUrl;
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
+    // Error bodies can be returned to callers. Keep accounting private.
+    if (completion.unbilledUsage) {
+        delete error.responseBody;
+        Object.assign(error, { unbilledUsage: completion.unbilledUsage });
+    }
     throw Object.assign(
         error,
         textProviderRejection(details.details) ??
@@ -290,7 +296,7 @@ function assertCompletionOk(
 }
 
 /** Catch an opening error while fallback is still possible; replay every byte. */
-async function checkStreamStart(
+export async function checkStreamStart(
     body: ReadableStream<Uint8Array>,
     response: Response,
     modelName: string,
@@ -540,13 +546,27 @@ export async function genericOpenAIClient(
                 `[${requestId}] API error (${response.status}):`,
                 errorDetails,
             );
-            throw createApiError(
+            const error = createApiError(
                 response,
                 errorText,
                 errorDetails,
                 modelName,
                 requestUrl,
             );
+            // Fireworks refuses some Cloudflare locations with an HTML 403,
+            // which the gateway wraps; its key and account 403s are JSON. Not a
+            // server failure. upstreamStatus still starts a declared fallback.
+            if (
+                response.status === 403 &&
+                options.modelConfig?.["custom-host"] === FIREWORKS_BASE_URL &&
+                isPlainObject(errorDetails) &&
+                typeof errorDetails["html-message"] === "string"
+            ) {
+                error.status = 403;
+                error.message =
+                    "This model's provider doesn't accept requests from your region. Try another model.";
+            }
+            throw error;
         }
 
         if (options.stream) {

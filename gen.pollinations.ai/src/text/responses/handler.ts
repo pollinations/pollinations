@@ -37,7 +37,7 @@ import {
     limitCommunityBody,
 } from "../communityEndpoint.js";
 import { syncTextEnvironment } from "../environment.js";
-import { throwTextError } from "../errors.js";
+import { textProviderRejection, throwTextError } from "../errors.js";
 import {
     supportsTextRouteRequest,
     textCapabilityError,
@@ -45,6 +45,7 @@ import {
 import { generateChatAttempt } from "../handler.ts";
 import { mapInputParts } from "../omitOldestImages.ts";
 import type { RequestData, ServiceError } from "../types.js";
+import { isPlainObject } from "../utils/objectCleaners.js";
 import {
     chatCompletionToResponse,
     chatStreamToResponsesStream,
@@ -65,6 +66,7 @@ import {
 } from "./request.js";
 import { applySafetyToResponseRequest } from "./safety.js";
 import { requireResponsesStreamUsage, validFunctionOutput } from "./stream.js";
+import { failureUsage, reportedFailure, responsesRefusal } from "./tracking.js";
 
 type ResponsesContext = Context<Env>;
 
@@ -77,6 +79,7 @@ type DirectResponsesCandidate = FallbackCandidate & {
 
 type DirectResponsesResult = Awaited<ReturnType<typeof callDirectResponses>> & {
     usage: ResponseUsage | null;
+    failed?: boolean;
     /** Unfiltered body for billing. Adapted routes track the Chat body. */
     trackingBody?: ReadableStream | string;
 };
@@ -370,11 +373,27 @@ async function handleDirectResponse(
                 }
                 const parsed = CreateResponseResponseSchema.safeParse(data);
                 if (!parsed.success) {
-                    throw new UpstreamError(502, {
-                        message:
+                    const failure =
+                        isPlainObject(data) &&
+                        (data.status === "failed" || data.error)
+                            ? reportedFailure({ response: data })
+                            : undefined;
+                    throw Object.assign(
+                        new Error(
                             "Responses provider returned an invalid response or omitted usage",
-                        requestUrl: result.requestUrl,
-                    });
+                        ),
+                        {
+                            status: 502,
+                            requestUrl: result.requestUrl,
+                            ...(isPlainObject(data) && {
+                                unbilledUsage: failureUsage(data),
+                                details: failure,
+                            }),
+                        },
+                        // An incomplete envelope can still name the reason.
+                        responsesRefusal(data) ??
+                            textProviderRejection(failure ?? data),
+                    );
                 }
                 if (
                     parsed.data.status !== "completed" &&
@@ -391,10 +410,7 @@ async function handleDirectResponse(
                     parsed.data.status !== "failed" &&
                     !validFunctionOutput(parsed.data.output)
                 ) {
-                    throw invalidFunctionOutput(
-                        result.requestUrl,
-                        parsed.data.usage,
-                    );
+                    throw invalidFunctionOutput(result.requestUrl, parsed.data);
                 }
                 if (buffered) {
                     // Billing reads usage from the replayed terminal event.
@@ -404,10 +420,14 @@ async function handleDirectResponse(
                     );
                     return { ...result, response, usage: null };
                 }
+                const failed = parsed.data.status === "failed";
                 return {
                     ...result,
                     response: Response.json(publicResponse(data)),
-                    usage: parsed.data.usage,
+                    usage: failed
+                        ? (failureUsage(parsed.data) ?? null)
+                        : parsed.data.usage,
+                    failed,
                     trackingBody,
                 };
             },
@@ -439,6 +459,11 @@ async function handleDirectResponse(
             );
         }
 
+        const trackingHeaders = new Headers(headers);
+        // A failed response is not charged, so only tracking sees its usage.
+        const usageHeaders = result.failed
+            ? [trackingHeaders]
+            : [headers, trackingHeaders];
         if (!request.stream && result.usage) {
             for (const [name, value] of Object.entries(
                 buildUsageHeaders(
@@ -446,16 +471,17 @@ async function handleDirectResponse(
                     responsesUsageToUsage(result.usage),
                 ),
             )) {
-                headers.set(name, value);
+                for (const target of usageHeaders) target.set(name, value);
             }
             if (hasExplicitPromptCacheHit(result.usage)) {
-                headers.set(PROMPT_CACHE_TYPE_HEADER, "ephemeral");
+                for (const target of usageHeaders)
+                    target.set(PROMPT_CACHE_TYPE_HEADER, "ephemeral");
             }
         }
 
         let responseBody = result.response.body;
         let trackingResponse = result.trackingBody
-            ? new Response(result.trackingBody, { headers })
+            ? new Response(result.trackingBody, { headers: trackingHeaders })
             : undefined;
         let streamProtocol: StreamProtocol | undefined;
         if (request.stream && responseBody && !trackingResponse) {

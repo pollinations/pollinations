@@ -15,6 +15,7 @@ import {
     analyzeImageSafety,
     requireSafePrompt,
 } from "../utils/azureContentSafety.ts";
+import { readImageJson } from "../utils/fetchUpstream.ts";
 import {
     base64ToBuffer,
     bufferToUint8Array,
@@ -168,7 +169,7 @@ export async function callAzureMaiImage(
     const response = await fetch(endpoint, { method: "POST", headers, body });
     await ensureAzureImageOk(response, endpoint);
 
-    const data = ((await response.json()) ?? {}) as AzureMaiResponse;
+    const data = (await readImageJson(response)) as AzureMaiResponse;
     const encodedImage = data.data?.[0]?.b64_json;
     const responseSummary = JSON.stringify({
         responseKeys: Object.keys(data).sort(),

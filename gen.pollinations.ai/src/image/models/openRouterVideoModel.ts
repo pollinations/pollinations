@@ -240,7 +240,7 @@ export async function callHeyGenVideoAPI(
 export function seedanceFlashShape(params: ImageParams) {
     const task = params.task_type;
     const callerShape =
-        !!params.aspectRatio ||
+        (params.aspectRatio ?? "adaptive") !== "adaptive" ||
         params.dimensionsExplicit ||
         params.duration !== undefined;
     if (task === "edit") return { duration: -1 };

@@ -126,6 +126,12 @@ echo "long script" | polli gen audio --voice nova --output out.mp3
 ```
 Without `--voice`, the API uses the model's default voice. Voices differ per model: `polli models --type audio --voices` lists each model's voices, so pass the matching `--model` with `--voice`. Format defaults to mp3; `--format opus|aac|flac|wav` to change. Accepts stdin (same as `gen text`). Add `--play` to save and then play the audio back (handy for narration/demos). Playback starts after the file is fully written, and the command blocks until playback finishes — if you want fire-and-forget, wrap in a subshell: `( polli gen audio "..." --play & )`. Player on macOS: `afplay`; on Linux it tries `ffplay`, then `mpv`, then `mpg123` in that order.
 
+### Design a voice (elevenlabs/voice-design-v4)
+```bash
+polli gen audio "<100-1000 characters to read>" --model elevenlabs/voice-design-v4 --instructions "A calm older sailor with a low, gravelly voice" --output voice.mp3
+```
+An identical request returns the same cached audio; change `--seed` for another voice. `--instructions` describes the voice (20-1000 characters); `--voice` is not supported. Formats: mp3, opus, pcm.
+
 ### Generate music (elevenlabs/music-v2)
 ```bash
 polli gen audio "lofi hip-hop beat" --model elevenlabs/music-v2 --duration 30 --instrumental --output track.mp3

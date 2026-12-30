@@ -1,10 +1,11 @@
 import type { GenerationModelEntry } from "../model-registry.ts";
 
-/** Text-input media with a reachable native generation route. */
+/** Media with a native generation route that a text prompt alone can run. */
 export function mediaPromptRoute(
     entry: Pick<GenerationModelEntry, "definition" | "supportedEndpoints">,
 ): string | undefined {
     if (!entry.definition.inputModalities?.includes("text")) return;
+    if (entry.definition.requiresInstructions) return;
     switch (entry.definition.category) {
         case "image":
         case "video":

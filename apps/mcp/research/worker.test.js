@@ -2832,7 +2832,7 @@ test("archive_search queries the Internet Archive and formats item links", async
         seen.push(url);
         assert.equal(url.hostname, "archive.org");
         assert.equal(url.pathname, "/advancedsearch.php");
-        assert.equal(url.searchParams.get("q"), "moon AND mediatype:(texts)");
+        assert.equal(url.searchParams.get("q"), "(moon) AND mediatype:(texts)");
         assert.deepEqual(url.searchParams.getAll("fl[]"), [
             "identifier",
             "title",
@@ -2909,6 +2909,28 @@ test("archive_search queries the Internet Archive and formats item links", async
     assert.equal(seen.length, 1);
 });
 
+test("archive_search wraps OR queries before adding the mediatype filter", async (t) => {
+    const queries = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        queries.push(new URL(String(input)).searchParams.get("q"));
+        return Response.json({ response: { numFound: 0, docs: [] } });
+    });
+    const c = await client(t);
+    const filtered = await call(c, "archive_search", {
+        query: "moon OR sun",
+        mediatype: "texts",
+    });
+    assert.notEqual(filtered.isError, true, JSON.stringify(filtered));
+    const unfiltered = await call(c, "archive_search", {
+        query: "moon OR sun",
+    });
+    assert.notEqual(unfiltered.isError, true, JSON.stringify(unfiltered));
+    assert.deepEqual(queries, [
+        "(moon OR sun) AND mediatype:(texts)",
+        "moon OR sun",
+    ]);
+});
+
 test("archive_search reports an Internet Archive query error", async (t) => {
     mock.method(globalThis, "fetch", async () =>
         Response.json({
@@ -2949,7 +2971,7 @@ test("archive_item returns metadata, capped files and download links", async (t)
                 collection: ["nasa", "apollo"],
                 subject: ["Apollo 11", "Moon"],
                 description:
-                    "<p>Film of the <b>Moon</b>.</p><p>Second line</p>",
+                    "<p>Film of the <b>Moon</b>.</p><p>Second line!</p>",
                 downloads: "500",
             },
             files,
@@ -2971,7 +2993,7 @@ test("archive_item returns metadata, capped files and download links", async (t)
         item.licenseUrl,
         "https://creativecommons.org/publicdomain/mark/1.0/",
     );
-    assert.equal(item.description, "Film of the Moon . Second line");
+    assert.equal(item.description, "Film of the Moon. Second line!");
     assert.equal(item.downloads, 500);
     assert.equal(
         item.url,

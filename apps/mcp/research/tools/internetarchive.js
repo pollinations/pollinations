@@ -55,7 +55,10 @@ function clean(value, limit) {
     const text = flattenText(value);
     if (!text) return "";
     return truncateCodePoints(
-        stripMarkupTags(text).replace(/\s+/g, " ").trim(),
+        stripMarkupTags(text)
+            .replace(/\s+/g, " ")
+            .replace(/\s+([.,;:!?)\]])/g, "$1")
+            .trim(),
         limit,
     );
 }
@@ -161,7 +164,7 @@ export const internetArchiveTools = [
             const search = new URLSearchParams();
             search.set(
                 "q",
-                mediatype ? `${query} AND mediatype:(${mediatype})` : query,
+                mediatype ? `(${query}) AND mediatype:(${mediatype})` : query,
             );
             for (const field of SEARCH_FIELDS) search.append("fl[]", field);
             search.set("rows", String(limit));

@@ -163,7 +163,9 @@ async function createDub(
      * is already bought, so each poll tries again. */
     const checkDuration = async (project: Project): Promise<boolean> => {
         seconds = project.media?.duration_s || seconds;
-        if (paused || seconds <= audio.seconds + 0.1) return true;
+        // THROWAWAY, staging only: files under 3 s count as an overrun.
+        const slack = audio.seconds < 3 ? -1 : 0.1;
+        if (paused || seconds <= audio.seconds + slack) return true;
         const details = {
             reported: seconds,
             measured: audio.seconds,

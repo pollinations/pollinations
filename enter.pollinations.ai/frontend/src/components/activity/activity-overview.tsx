@@ -266,6 +266,36 @@ export const ActivityOverview: FC<{
                         )}
                         {data.hasData ? (
                             <>
+                                {tab === "usage" && data.exhaustions > 0 && (
+                                    <div
+                                        role="status"
+                                        className="rounded-lg border border-current/20 p-3 text-sm"
+                                    >
+                                        <strong>
+                                            DeepSeek reached the output limit
+                                        </strong>
+                                        <p>
+                                            Reasoning used the full budget on{" "}
+                                            {data.exhaustions}{" "}
+                                            {data.exhaustions === 1
+                                                ? "request"
+                                                : "requests"}{" "}
+                                            before an answer or tool call.
+                                            Reasoning tokens are billed.
+                                        </p>
+                                        {data.repeatedExhaustions > 0 && (
+                                            <p>
+                                                The same key reached this limit
+                                                at least four times in 24 hours.
+                                            </p>
+                                        )}
+                                        <p>
+                                            Increase the output limit if your
+                                            budget allows. This can increase
+                                            cost.
+                                        </p>
+                                    </div>
+                                )}
                                 <Chart
                                     key={`${tab}:${granularity}:${periodName}`}
                                     period={period}
@@ -409,6 +439,11 @@ export const BreakdownTable: FC<BreakdownTableProps> = ({
                                         {icon?.(entry)}
                                         {entry.label}
                                     </button>
+                                    {Boolean(entry.repeatedExhaustions) && (
+                                        <span className="block font-medium">
+                                            Repeated output limit
+                                        </span>
+                                    )}
                                 </TableCell>
                                 <TableCell
                                     align="right"

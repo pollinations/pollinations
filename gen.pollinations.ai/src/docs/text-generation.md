@@ -123,6 +123,10 @@ Use `reasoning_effort` to control reasoning on models that advertise reasoning s
 
 DeepSeek V4.1 Flash 1017 (`deepseek`) defaults to `"high"`. Reasoning shares the output token budget with the answer. If reasoning uses up the budget before an answer appears, raise `max_tokens` or set `"reasoning_effort": "none"` to skip reasoning. A low `max_tokens` value does not disable reasoning automatically.
 
+For Azure DeepSeek Flash 1017, including aliases, check the JSON records in `/account/usage` or `/account/key/usage`. A `warning` of `reasoning_exhausted` means the request reached the output limit with reasoning tokens and no final text or tool call. `output_token_limit` is the effective limit when known. This warning does not trigger a retry or change the charge.
+
+Activity shows a repeat warning when three earlier requests on the same key, model and known limit exhausted their reasoning budget in the preceding 24 hours. The daily usage endpoint reports `reasoning_exhaustions` and `repeated_reasoning_exhaustions`. Historical requests without these observations do not count.
+
 Hy4.1 Flash (`tencent/hy4.1-flash`) does not reason by default. Set `"reasoning_effort": "high"` to turn reasoning on; it has no other level and no reasoning token budget. With reasoning on, it can return parallel tool calls as text instead of `tool_calls`.
 
 ```bash

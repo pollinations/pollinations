@@ -33,7 +33,9 @@ SQL >
         token_count_completion_video_seconds AS output_video_seconds,
         total_price AS price_usd,
         response_time AS response_time_ms,
-        token_count_prompt_video AS input_video_tokens
+        token_count_prompt_video AS input_video_tokens,
+        is_final AND is_billed_usage AND response_status = 200 AND generation_event_v2.reasoning_exhausted AS reasoning_exhausted,
+        effective_output_limit
     FROM generation_event_v2
     WHERE total_price > 0
       AND start_time >= toDateTime('2026-01-01 00:00:00')

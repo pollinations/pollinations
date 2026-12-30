@@ -534,6 +534,10 @@ console.log(result.actualModel); // actual model used
 
 ## Chat
 
+For DeepSeek Flash 1017, the SDK warns once per client if reasoning consumes the output limit before an answer or tool call. This applies to text, Chat and Responses, including streams read to completion. The SDK preserves the response and makes no automatic retry.
+
+To handle each warning yourself, pass `onWarning` to `new Pollinations()`. The callback receives `{ code: "reasoning_exhausted", message, reasoningTokens }`. Raise `maxTokens` (or `maxOutputTokens` for Responses) only if the extra cost fits your budget.
+
 `chat()` and `client.chat()` wait for the whole response. Use `chatStream()`
 or `client.chatStream()` to iterate over completion chunks.
 

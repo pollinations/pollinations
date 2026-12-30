@@ -753,6 +753,18 @@ const earningsTransactionsQuerySchema = usageQuerySchema
 
 // Response schema for daily usage OpenAPI documentation
 const dailyUsageRecordSchema = z.object({
+    reasoning_exhaustions: z
+        .number()
+        .optional()
+        .describe(
+            "Requests where reasoning consumed the output budget before a final answer or tool call.",
+        ),
+    repeated_reasoning_exhaustions: z
+        .number()
+        .optional()
+        .describe(
+            "Such requests after three prior occurrences within 24 hours on the same API key, model and token limit.",
+        ),
     date: z
         .string()
         .describe(
@@ -1173,6 +1185,18 @@ function formatReward(
 }
 
 const usageRecordSchema = z.object({
+    warning: z
+        .literal("reasoning_exhausted")
+        .nullish()
+        .describe(
+            "Reasoning consumed the output budget. Increase the output limit if your budget allows. No automatic retry was made.",
+        ),
+    output_token_limit: z
+        .number()
+        .nullish()
+        .describe(
+            "Effective DeepSeek output limit when known, including reasoning tokens.",
+        ),
     timestamp: z
         .string()
         .describe("Request timestamp in UTC (YYYY-MM-DD HH:mm:ss format)"),

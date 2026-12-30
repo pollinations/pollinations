@@ -274,3 +274,41 @@ it.each([null, 42, [], {}, { type: 123 }])(
         });
     },
 );
+
+it("warns on a reasoning-only incomplete response in JSON and SSE without hiding output", async () => {
+    const onWarning = vi.fn();
+    const sdk = new Pollinations({ apiKey: "sk_test", onWarning });
+    const options = { model: "deepseek", input: "test", maxOutputTokens: 64 };
+    const exhausted = {
+        ...result,
+        model: "deepseek",
+        status: "incomplete",
+        incomplete_details: { reason: "max_output_tokens" },
+        output: [{ type: "reasoning" }],
+        usage: {
+            input_tokens: 2,
+            output_tokens: 64,
+            total_tokens: 66,
+            output_tokens_details: { reasoning_tokens: 64 },
+        },
+    };
+    const event = { type: "response.incomplete", response: exhausted };
+    fetchMock
+        .mockResolvedValueOnce(Response.json(exhausted))
+        .mockResolvedValueOnce(sse(event))
+        .mockResolvedValueOnce(
+            Response.json({ ...exhausted, output: [message] }),
+        );
+    expect(await sdk.responses(options)).toEqual(exhausted);
+    const received = [];
+    for await (const packet of sdk.responsesStream(options))
+        received.push(packet);
+    expect(received).toEqual([event]);
+    await sdk.responses(options);
+    expect(onWarning).toHaveBeenCalledTimes(2);
+    expect(onWarning).toHaveBeenCalledWith({
+        code: "reasoning_exhausted",
+        message: expect.stringContaining("maxOutputTokens"),
+        reasoningTokens: 64,
+    });
+});

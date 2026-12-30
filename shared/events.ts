@@ -31,17 +31,11 @@ export async function sendToTinybird(
     return (await postTinybirdEvent(...args))?.ok ?? false;
 }
 
-/** Durable senders distinguish a rejected write from a lost reply. */
-export async function postTinybirdEvent(
-    event: TinybirdEvent,
-    tinybirdIngestUrl: string,
-    tinybirdIngestToken: string,
-    log: Logger,
-    signal?: AbortSignal,
-): Promise<Response | undefined> {
+/** The event as the one line Tinybird ingests. */
+export function tinybirdEventRow(event: TinybirdEvent): string {
     // Tinybird's historical image columns are UInt32. Fractional usage belongs
     // in Float64 unit columns; never round it or send it to an integer column.
-    const body = JSON.stringify(
+    return JSON.stringify(
         removeUnset({
             ...event,
             usagePromptImageUnits: event.tokenCountPromptImage,
@@ -56,7 +50,16 @@ export async function postTinybirdEvent(
                 : undefined,
         }),
     );
+}
 
+/** Durable senders distinguish a rejected write from a lost reply. */
+export async function postTinybirdEvent(
+    event: TinybirdEvent,
+    tinybirdIngestUrl: string,
+    tinybirdIngestToken: string,
+    log: Logger,
+    signal?: AbortSignal,
+): Promise<Response | undefined> {
     try {
         const response = await fetch(tinybirdIngestUrl, {
             method: "POST",
@@ -64,7 +67,7 @@ export async function postTinybirdEvent(
                 Authorization: `Bearer ${tinybirdIngestToken}`,
                 "Content-Type": "application/x-ndjson",
             },
-            body,
+            body: tinybirdEventRow(event),
             signal,
         });
 

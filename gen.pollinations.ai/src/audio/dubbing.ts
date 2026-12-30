@@ -17,6 +17,7 @@ import { type CleanAudio, cleanAudio } from "./clean-audio.ts";
 import { audioUploadCost } from "./stem-separation.ts";
 
 export const DUBBING_MODEL = "elevenlabs/dubbing-v2.5";
+/** The one coordinator object that keeps `dubbing_review`. */
 export const DUBBING_GUARD = "elevenlabs:dubbing";
 const ENDPOINT = "https://api.elevenlabs.io/v1/dubbing/project";
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -158,28 +159,31 @@ async function createDub(
     // Keep the provider's last reported duration even if a later poll omits it.
     let seconds = audio.seconds;
     let paused = false;
-    const checkDuration = async (project: Project) => {
-        const reported = project.media?.duration_s;
-        if (!reported) return;
-        seconds = reported;
-        if (paused || reported <= audio.seconds + 0.1) return;
+    /** Returns false while a needed pause is not saved. Never throws: the dub
+     * is already bought, so each poll tries again. */
+    const checkDuration = async (project: Project): Promise<boolean> => {
+        seconds = project.media?.duration_s || seconds;
+        if (paused || seconds <= audio.seconds + 0.1) return true;
+        const details = {
+            reported: seconds,
+            measured: audio.seconds,
+            projectId: project.project_id,
+        };
+        paused = await guard()
+            .addDubbingReview("pause", JSON.stringify(details))
+            .then(
+                () => true,
+                () => false,
+            );
         log.error(
-            "Pausing dubbing: ElevenLabs reported {reported} s for audio measured as {measured} s",
-            {
-                reported,
-                measured: audio.seconds,
-                projectId: project.project_id,
-            },
+            "ElevenLabs reported {reported} s for audio measured as {measured} s. New dubs paused: {paused}",
+            { ...details, paused },
         );
-        // Setting the flag is idempotent. Retry a lost reply on a fresh stub.
-        await guard()
-            .setDubbingPaused(true)
-            .catch(() => guard().setDubbingPaused(true));
-        paused = true;
+        return paused;
     };
     let saved = job?.id;
     if (!saved) {
-        if (await guard().isDubbingPaused())
+        if ((await guard().dubbingReview()).paused)
             throw new UpstreamError(503, {
                 message: "New dubs are temporarily paused.",
             });
@@ -208,11 +212,15 @@ async function createDub(
         read<Language>(`${projectUrl}/language/${languageId}`);
 
     const deadline = (job?.admittedAt ?? Date.now()) + MAX_WAIT_MS;
+    let completed = false;
     while (true) {
-        if (Date.now() >= deadline)
+        if (Date.now() >= deadline) {
+            // Without a saved pause the paid dub is still delivered.
+            if (completed) break;
             throw UpstreamError.fromProvider(504, {
                 message: "ElevenLabs dubbing timed out.",
             });
+        }
         await sleep(POLL_INTERVAL_MS);
         const [project, language] = await Promise.all([
             read<Project>(projectUrl),
@@ -224,7 +232,8 @@ async function createDub(
             return [];
         });
         if (!project || !language) continue;
-        await checkDuration(project);
+        completed = language.status === "completed";
+        if (!(await checkDuration(project))) continue;
         const failed =
             ["failed", "rejected"].includes(project.status) ||
             language.status === "failed";
@@ -239,7 +248,7 @@ async function createDub(
                 { message: error?.message ?? "ElevenLabs dubbing failed." },
             );
         }
-        if (language.status === "completed") break;
+        if (completed) break;
     }
 
     // Its signed link lasts an hour, so each download asks for a new one.
@@ -264,6 +273,17 @@ async function createDub(
         reopen: download,
         seconds,
     };
+}
+
+/** Copies the guard's state to KV, where Infra Watch reads it for its alert. */
+export async function reportDubbingReview(
+    env: Pick<CloudflareBindings, "KV" | "GENERATION_COORDINATOR">,
+): Promise<void> {
+    const review =
+        await env.GENERATION_COORDINATOR.getByName(
+            DUBBING_GUARD,
+        ).dubbingReview();
+    await env.KV.put("dubbing-review", JSON.stringify(review));
 }
 
 /**

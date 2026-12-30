@@ -15,7 +15,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { GenerationJob } from "@/middleware/generation-deduplication.ts";
-import { DUBBING_GUARD } from "../src/audio/dubbing.ts";
+import { DUBBING_GUARD, reportDubbingReview } from "../src/audio/dubbing.ts";
 import { GenerationCoordinatorV2 } from "../src/durable-objects/GenerationCoordinator.ts";
 import worker from "../src/index.ts";
 import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
@@ -27,6 +27,14 @@ const FLAC = new TextEncoder().encode("fLaC dubbed audio");
 const PROJECT = "/v1/dubbing/project/proj_1";
 const LANGUAGE = `${PROJECT}/language/lang_1`;
 const guard = () => env.GENERATION_COORDINATOR.getByName(DUBBING_GUARD);
+/** Runs SQL on the guard, as a maintainer does in Cloudflare Data Studio. */
+const guardSql = (query: string) =>
+    runInDurableObject(guard(), (_, state) =>
+        state.storage.sql.exec(query).toArray(),
+    );
+const resetPause = () =>
+    guardSql("DELETE FROM dubbing_review WHERE id = 'pause'");
+const isPaused = async () => (await guard().dubbingReview()).paused;
 
 beforeEach(() => {
     const previous = env.ELEVENLABS_API_KEY;
@@ -50,6 +58,7 @@ function mockElevenLabs() {
             | "stores"
             | "uncertain"
             | "accepted"
+            | "quarantined"
             | undefined,
         lookup: undefined as (() => Response) | undefined,
         wait: null as string | null,
@@ -133,6 +142,11 @@ function mockElevenLabs() {
                 return new Response(null, { status: 503 });
             if (upstream.tinybird === "accepted")
                 return new Response(null, { status: 202 });
+            if (upstream.tinybird === "quarantined")
+                return Response.json({
+                    successful_rows: 0,
+                    quarantined_rows: 1,
+                });
             if (upstream.tinybird === "stores") await handler(request);
             throw new Error("Network connection lost.");
         }
@@ -225,7 +239,9 @@ describe("ElevenLabs Dubbing", () => {
 
     it("caps a duration overrun and pauses only new purchases until reset", async () => {
         const { upstream, billed } = mockElevenLabs();
-        onTestFinished(() => guard().setDubbingPaused(false));
+        onTestFinished(async () => {
+            await resetPause();
+        });
         const { key, userId } = await createTestApiKey({
             user: { packBalance: 100 },
         });
@@ -235,7 +251,7 @@ describe("ElevenLabs Dubbing", () => {
         upstream.seconds = 0;
         vi.spyOn(
             GenerationCoordinatorV2.prototype,
-            "setDubbingPaused",
+            "addDubbingReview",
         ).mockRejectedValueOnce(new Error("Connection lost"));
         const first = await send(dubRequest(key));
         expect(first.response.status).toBe(200);
@@ -252,17 +268,44 @@ describe("ElevenLabs Dubbing", () => {
         expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
         expect(await balanceOf(other.userId)).toBe(100);
         expect(await holdsOf(other.userId)).toEqual([]);
-        await guard().setDubbingPaused(false);
+        await resetPause();
         upstream.purchaseSeconds = null;
         upstream.seconds = 2.1;
         expect((await another()).response.status).toBe(200);
-        expect(await guard().isDubbingPaused()).toBe(false);
+        expect(await isPaused()).toBe(false);
         expect(upstream.count("POST /v1/dubbing/project")).toBe(2);
         await vi.waitFor(() => {
             expect(billed()).toHaveLength(2);
             expect(upstream.count(`DELETE ${PROJECT}`)).toBe(2);
         });
     }, 30_000);
+
+    it("keeps a completed dub until its failed pause is saved", async () => {
+        const { upstream, billed } = mockElevenLabs();
+        onTestFinished(async () => {
+            await resetPause();
+        });
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        upstream.seconds = 12;
+        const pause = vi.spyOn(
+            GenerationCoordinatorV2.prototype,
+            "addDubbingReview",
+        );
+        for (let failures = 0; failures < 4; failures++)
+            pause.mockRejectedValueOnce(new Error("Connection lost"));
+        const { response, body } = await send(dubRequest(key));
+        expect(response.status).toBe(200);
+        expect(body).toEqual(FLAC);
+        expect(await isPaused()).toBe(true);
+        expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
+        await vi.waitFor(() => expect(billed()).toHaveLength(1));
+        expect(await balanceOf(userId)).toBeCloseTo(100 - PER_SECOND * 2, 6);
+        await vi.waitFor(() =>
+            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
+        );
+    }, 60_000);
 
     it("buys one dub for a disconnected, rejoined and broken-download request", async () => {
         const { upstream, billed } = mockElevenLabs();
@@ -359,6 +402,41 @@ describe("ElevenLabs Dubbing", () => {
             coordinator.alarm(),
         );
 
+    it("delivers a paid dub at its time limit when the pause cannot be saved", async () => {
+        const { upstream, billed } = mockElevenLabs();
+        upstream.completed = false;
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const existing = await listDurableObjectIds(env.GENERATION_COORDINATOR);
+        SELF.fetch(dubRequest(key)).catch(() => {});
+        const { id } = await savedJob(existing);
+        await interrupt(id);
+        upstream.completed = true;
+        upstream.seconds = 12;
+        const pause = vi
+            .spyOn(GenerationCoordinatorV2.prototype, "addDubbingReview")
+            .mockRejectedValue(new Error("Connection lost"));
+        await runInDurableObject(
+            env.GENERATION_COORDINATOR.get(id),
+            async (_, { storage }) =>
+                storage.put("job", {
+                    ...(await storage.get<GenerationJob>("job")),
+                    admittedAt: Date.now() - 60 * 60_000 + 5_000,
+                }),
+        );
+        await runAlarm(id);
+        expect(pause.mock.calls.length).toBeGreaterThan(1);
+        expect(await isPaused()).toBe(false);
+
+        const cached = await send(dubRequest(key));
+        expect(cached.response.headers.get("x-cache")).toBe("HIT");
+        expect(cached.body).toEqual(FLAC);
+        await vi.waitFor(() => expect(billed()).toHaveLength(1));
+        expect(await balanceOf(userId)).toBeCloseTo(100 - PER_SECOND * 2, 6);
+        expect(await holdsOf(userId)).toEqual([]);
+    }, 60_000);
+
     it("resumes an already bought dub despite a pause and another job's cache entry", async () => {
         const { upstream, billed } = mockElevenLabs();
         upstream.completed = false;
@@ -369,8 +447,10 @@ describe("ElevenLabs Dubbing", () => {
         SELF.fetch(dubRequest(key)).catch(() => {});
         const { id, job } = await savedJob(existing);
         await interrupt(id);
-        onTestFinished(() => guard().setDubbingPaused(false));
-        await guard().setDubbingPaused(true);
+        onTestFinished(async () => {
+            await resetPause();
+        });
+        await guard().addDubbingReview("pause", "{}");
         await env.MEDIA.putStream(
             job.cache.key,
             new Blob(["other"]).stream(),
@@ -431,7 +511,9 @@ describe("ElevenLabs Dubbing", () => {
             const price = PER_SECOND * 2;
             // Only polling reveals this overrun. Recovery must keep the cap.
             upstream.seconds = 12;
-            onTestFinished(() => guard().setDubbingPaused(false));
+            onTestFinished(async () => {
+                await resetPause();
+            });
             const db = drizzle(env.DB);
             // The debit removes the hold, so this fails all of it.
             await db.run(
@@ -459,7 +541,7 @@ describe("ElevenLabs Dubbing", () => {
             expect(billed()).toEqual([]);
             expect(await balanceOf(userId)).toBe(100);
             expect(await holdsOf(userId)).toHaveLength(1);
-            expect(await guard().isDubbingPaused()).toBe(true);
+            expect(await isPaused()).toBe(true);
             expect(upstream.count(`DELETE ${PROJECT}`)).toBe(0);
             await interrupt(id);
 
@@ -555,7 +637,13 @@ describe("ElevenLabs Dubbing", () => {
         30_000,
     );
 
-    it.each(["refuses", "stores", "uncertain", "accepted"] as const)(
+    it.each([
+        "refuses",
+        "stores",
+        "uncertain",
+        "accepted",
+        "quarantined",
+    ] as const)(
         "retries deletion and reconciles the billing event (Tinybird outcome: %s)",
         async (failure) => {
             const { upstream, billed } = mockElevenLabs();
@@ -650,16 +738,35 @@ describe("ElevenLabs Dubbing", () => {
                     });
                     return saved?.event;
                 });
+                // The event stays here until the guard has it.
+                vi.spyOn(
+                    GenerationCoordinatorV2.prototype,
+                    "addDubbingReview",
+                ).mockRejectedValueOnce(new Error("Connection lost"));
+                await runAlarm(id);
+                expect((await stored()).keys).toEqual([key]);
                 await runAlarm(id);
                 await runAlarm(id);
-                const retained = `reconcile:${event?.id}`;
-                expect(await stored()).toEqual({
-                    keys: [retained],
-                    alarm: null,
+                expect(await stored()).toEqual({ keys: [], alarm: null });
+
+                const row = `dubbing_review WHERE id = '${event?.id}'`;
+                const [{ details }] = await guardSql(`SELECT * FROM ${row}`);
+                expect(JSON.parse(String(details))).toMatchObject({
+                    id: event?.id,
+                    isBilledUsage: true,
+                    modelUsed: MODEL,
                 });
-                expect(
-                    await inStorage((storage) => storage.get(retained)),
-                ).toEqual(event);
+                await reportDubbingReview(env);
+                expect(await env.KV.get("dubbing-review", "json")).toEqual({
+                    paused: false,
+                    events: 1,
+                });
+                await guardSql(`DELETE FROM ${row}`);
+                await reportDubbingReview(env);
+                expect(await env.KV.get("dubbing-review", "json")).toEqual({
+                    paused: false,
+                    events: 0,
+                });
                 expect(upstream.writes).toBe(1);
                 return;
             }

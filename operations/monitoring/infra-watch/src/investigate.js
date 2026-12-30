@@ -165,6 +165,7 @@ export const investigates = (key, kind) =>
         "LOCKOUT",
         "SOURCE_DOWN",
         "GPU_BACKUP",
+        "DUBBING_REVIEW",
         "RATE_LIMIT_FLOOD",
     ].includes(kind);
 

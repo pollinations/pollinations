@@ -58,6 +58,7 @@ import {
     conditions,
     d1Health,
     dailyDigest,
+    dubbingAlert,
     duration,
     GEN_HEARTBEATS,
     GPU_POOLS,
@@ -356,6 +357,7 @@ export class Watch extends DurableObject {
             payments,
             gpuPools,
             backups,
+            dubbing,
             signIn,
             signInProbes,
             memory,
@@ -374,6 +376,7 @@ export class Watch extends DurableObject {
             this.env.GEN_KV.get(gpuBackupKey("production"), "json").catch(
                 () => null,
             ),
+            this.env.GEN_KV.get("dubbing-review", "json").catch(() => null),
             // GitHub and Google sign-ins over the last 30 minutes.
             this.tinybird("infra_watch_sign_in"),
             this.signInProbes(now),
@@ -446,6 +449,7 @@ export class Watch extends DurableObject {
         if (freshness) Object.assign(found, jobsStale(freshness));
         if (payments) Object.assign(found, paymentsFailing(payments));
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
+        Object.assign(found, dubbingAlert(dubbing, saved.open));
         if (signIn || Object.keys(signInProbes).length)
             Object.assign(found, signInFailing(signIn ?? [], signInProbes));
         if (memory) Object.assign(found, memoryKills(memory));

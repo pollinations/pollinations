@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { getLogger } from "@logtape/logtape";
 import { rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
-import { postTinybirdEvent } from "@shared/events.ts";
+import { postTinybirdEvent, tinybirdEventRow } from "@shared/events.ts";
 import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import { fetchStatsPipe } from "@shared/utils/model-stats.ts";
 import type {
@@ -17,7 +17,7 @@ import {
     GENERATION_HANDOFF_PATH,
     readHandoffResponse,
 } from "@/utils/execute-generation.ts";
-import { DUBBING_MODEL, deleteDub } from "../audio/dubbing.ts";
+import { DUBBING_GUARD, DUBBING_MODEL, deleteDub } from "../audio/dubbing.ts";
 import { deleteSession } from "../routes/elevenRealtimeSession.ts";
 import {
     recoverElevenSession,
@@ -37,7 +37,6 @@ const DELETE_RETRY_MS = 60 * 60_000;
 const FOLLOW_UP_RETRY_MS = 5 * 60_000;
 const REALTIME_TTL_MS = 7 * 24 * 60 * 60_000;
 const FOLLOW_UP_PREFIX = "after:";
-const RECONCILE_PREFIX = "reconcile:";
 const JOB_TTL_MS = 60 * 60_000;
 const UNBILLED_RETRY_MS = 5 * 60_000;
 const BODY_KEY_PREFIX = "body:";
@@ -130,13 +129,35 @@ function errorMessage(body: Uint8Array): string {
  * deleteAll() and nothing would wake them to free their storage.
  */
 export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
-    // Only the environment's singleton dubbing guard uses this flag.
-    async isDubbingPaused(): Promise<boolean> {
-        return (await this.ctx.storage.get<boolean>("dubbingPaused")) ?? false;
+    /**
+     * What waits for a maintainer: a `pause` row stops new dubs, any other row
+     * is a billing event Tinybird never confirmed. Only the DUBBING_GUARD
+     * object has this table. It is SQL because maintainers read and delete its
+     * rows in Cloudflare Data Studio (operations/README.md).
+     */
+    private dubbingReviewTable(): SqlStorage {
+        const { sql } = this.ctx.storage;
+        sql.exec(
+            "CREATE TABLE IF NOT EXISTS dubbing_review (id TEXT PRIMARY KEY, added_at TEXT DEFAULT CURRENT_TIMESTAMP, details TEXT)",
+        );
+        return sql;
     }
 
-    async setDubbingPaused(paused: boolean): Promise<void> {
-        await this.ctx.storage.put("dubbingPaused", paused);
+    async addDubbingReview(id: string, details: string): Promise<void> {
+        this.dubbingReviewTable().exec(
+            "INSERT OR IGNORE INTO dubbing_review (id, details) VALUES (?, ?)",
+            id,
+            details,
+        );
+    }
+
+    async dubbingReview(): Promise<{ paused: boolean; events: number }> {
+        const { paused, events } = this.dubbingReviewTable()
+            .exec<{ paused: number; events: number }>(
+                "SELECT count(*) FILTER (WHERE id = 'pause') AS paused, count(*) FILTER (WHERE id != 'pause') AS events FROM dubbing_review",
+            )
+            .one();
+        return { paused: paused > 0, events };
     }
 
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
@@ -414,7 +435,11 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         // recover a 403. A timeout, 202 or partial insert stays lookup-only.
         if (response && [403, 429, 503].includes(response.status))
             await this.ctx.storage.put(key, followUp);
-        return response?.status === 200;
+        if (response?.status !== 200) return false;
+        const { successful_rows, quarantined_rows } = await response
+            .json<{ successful_rows?: number; quarantined_rows?: number }>()
+            .catch(() => ({ successful_rows: 0, quarantined_rows: 0 }));
+        return successful_rows === 1 && quarantined_rows === 0;
     }
 
     private async isEventRecorded(event: TinybirdEvent): Promise<boolean> {
@@ -446,19 +471,24 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         let left = false;
         for (const [key, followUp] of saved) {
             const { since, event, dub } = followUp;
-            const done = event
+            let done = event
                 ? await this.sendEventOnce(key, followUp, event)
                 : await deleteDub(this.env.ELEVENLABS_API_KEY, dub ?? "");
-            if (!done && Date.now() - since < REALTIME_TTL_MS) {
+            const expired = Date.now() - since >= REALTIME_TTL_MS;
+            if (!done && expired && event)
+                done = await this.env.GENERATION_COORDINATOR.getByName(
+                    DUBBING_GUARD,
+                )
+                    .addDubbingReview(event.id, tinybirdEventRow(event))
+                    .then(
+                        () => true,
+                        () => false,
+                    );
+            if (!done && (event || !expired)) {
                 left = true;
                 continue;
             }
-            if (!done && event) {
-                await this.ctx.storage.put(RECONCILE_PREFIX + event.id, event);
-                console.error(
-                    `Billing event needs reconciliation: request=${event.requestId} event=${event.id} coordinator=${this.ctx.id}`,
-                );
-            } else if (!done)
+            if (!done)
                 console.error(
                     `Given up after 7 days: deletion of ElevenLabs dub=${dub}`,
                 );
@@ -733,11 +763,6 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             // Before the 2026-02-24 compatibility date, deleteAll() keeps
             // the alarm.
             await this.ctx.storage.deleteAlarm();
-            const retained = await this.ctx.storage.list({
-                prefix: RECONCILE_PREFIX,
-                limit: 1,
-            });
-            if (retained.size) return;
             await this.ctx.storage.deleteAll();
         }
     }

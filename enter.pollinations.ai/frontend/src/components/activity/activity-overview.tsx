@@ -272,7 +272,7 @@ export const ActivityOverview: FC<{
                                         className="rounded-lg border border-current/20 p-3 text-sm"
                                     >
                                         <strong>
-                                            DeepSeek reached the output limit
+                                            Reasoning reached the output limit
                                         </strong>
                                         <p>
                                             Reasoning used the full budget on{" "}
@@ -285,14 +285,21 @@ export const ActivityOverview: FC<{
                                         </p>
                                         {data.repeatedExhaustions > 0 && (
                                             <p>
-                                                The same key reached this limit
-                                                at least four times in 24 hours.
+                                                The same key and model used the
+                                                same number of reasoning tokens
+                                                on at least four affected
+                                                requests within 24 hours.
                                             </p>
                                         )}
                                         <p>
-                                            Increase the output limit if your
-                                            budget allows. This can increase
-                                            cost.
+                                            For complex tasks, raise the output
+                                            limit if your budget allows. This
+                                            can cost more. For simple tasks, try{" "}
+                                            <code>
+                                                reasoning_effort: "none"
+                                            </code>{" "}
+                                            where supported to save tokens. This
+                                            can reduce accuracy.
                                         </p>
                                     </div>
                                 )}
@@ -441,7 +448,7 @@ export const BreakdownTable: FC<BreakdownTableProps> = ({
                                     </button>
                                     {Boolean(entry.repeatedExhaustions) && (
                                         <span className="block font-medium">
-                                            Repeated output limit
+                                            Repeated reasoning cutoff
                                         </span>
                                     )}
                                 </TableCell>

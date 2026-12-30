@@ -208,29 +208,6 @@ async function fetchWithTimeout<T>(
     }
 }
 
-// The standalone SDK has no registry dependency. Include the retired aliases
-// that still resolve to Flash 1017, without matching other publishers' models.
-const deepSeekFlash = new Set([
-    "deepseek",
-    "deepseek-flash",
-    "deepseek-lite",
-    "deepseek-v4",
-    "deepseek-v4-lite",
-    "deepseek-v4-flash",
-    "deepseek/deepseek-v4-flash",
-    "deepseek/deepseek-v4.1-flash",
-    "deepseek/deepseek-v4.1-flash-1017",
-]);
-
-function isDeepSeek(model?: string, effort?: string) {
-    return (
-        typeof model === "string" &&
-        deepSeekFlash.has(model.toLowerCase()) &&
-        effort !== "none" &&
-        effort !== "minimal"
-    );
-}
-
 function usedBudget(
     reasoning: number | null | undefined,
     output: number | undefined,
@@ -1157,7 +1134,11 @@ export class Pollinations {
         tokens: number,
         option: "maxTokens" | "maxOutputTokens",
     ) {
-        const message = `DeepSeek used the output budget for reasoning before returning an answer. Increase ${option} if your budget allows. More tokens can cost more.`;
+        const setting =
+            option === "maxTokens"
+                ? 'reasoningEffort: "none" in Chat'
+                : 'reasoning: { effort: "none" }';
+        const message = `Reasoning reached the output limit before an answer. Raising ${option} can cost more. For simple tasks, try ${setting} where supported to save tokens. This can reduce accuracy.`;
         if (this.onWarning) {
             // Diagnostics must never turn a billed response into a retry.
             try {
@@ -1182,7 +1163,7 @@ export class Pollinations {
         if (
             result.status !== "incomplete" ||
             result.incomplete_details?.reason !== "max_output_tokens" ||
-            !isDeepSeek(options.model, options.reasoning?.effort) ||
+            options.reasoning?.effort === "none" ||
             options.signal?.aborted ||
             result.error ||
             !Array.isArray(result.output) ||
@@ -1203,7 +1184,7 @@ export class Pollinations {
     // Observe the public Chat protocol without buffering any content or traces.
     private reasoningWarning(options: ChatOptions) {
         if (
-            !isDeepSeek(options.model, options.reasoningEffort) ||
+            options.reasoningEffort === "none" ||
             (!this.onWarning && this.warnedAboutReasoning)
         )
             return;
@@ -1561,6 +1542,7 @@ export class Pollinations {
     async *responsesStream(
         options: ResponsesOptions,
     ): AsyncGenerator<ResponsesEvent> {
+        let hasOutput = false;
         // Gen sends `error` and then `response.failed` for one failure.
         let failure: PollinationsError | undefined;
         for await (const data of this.streamEvents(
@@ -1574,7 +1556,14 @@ export class Pollinations {
                 failure = responsesError(event.error ?? event);
             if (event.type === "response.failed")
                 failure ??= responsesError(event.response.error);
-            if (!failure && event.type === "response.incomplete")
+            if (
+                ("item" in event && event.item?.type !== "reasoning") ||
+                event.type === "response.output_text.delta" ||
+                event.type === "response.function_call_arguments.delta" ||
+                event.type === "response.refusal.delta"
+            )
+                hasOutput = true;
+            if (!hasOutput && !failure && event.type === "response.incomplete")
                 this.checkResponseBudget(options, event.response);
             yield event;
             if (

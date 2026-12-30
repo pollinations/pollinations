@@ -763,7 +763,7 @@ const dailyUsageRecordSchema = z.object({
         .number()
         .optional()
         .describe(
-            "Such requests after three prior occurrences within 24 hours on the same API key, model and token limit.",
+            "Such requests after three prior occurrences within 24 hours on the same API key and model with the same reasoning token count.",
         ),
     date: z
         .string()
@@ -1189,13 +1189,7 @@ const usageRecordSchema = z.object({
         .literal("reasoning_exhausted")
         .nullish()
         .describe(
-            "Reasoning consumed the output budget. Increase the output limit if your budget allows. No automatic retry was made.",
-        ),
-    output_token_limit: z
-        .number()
-        .nullish()
-        .describe(
-            "Effective DeepSeek output limit when known, including reasoning tokens.",
+            'Reasoning reached the output limit before an answer. Raising the limit can cost more. For simpler tasks, set reasoning_effort to "none" where supported to save tokens, at a possible cost to accuracy.',
         ),
     timestamp: z
         .string()

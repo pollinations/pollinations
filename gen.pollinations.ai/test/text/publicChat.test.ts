@@ -1494,17 +1494,8 @@ it.each([
             responseStatus: 200,
             errorResponseCode: "empty_answer",
             errorMessage: "chat_empty_length",
-            ...(model === deepSeekFlash.model
-                ? {
-                      requestedOutputLimit: limit,
-                      effectiveOutputLimit: limit,
-                      effectiveReasoningEffort: "high",
-                      chatFinishReason: "length",
-                      chatHasOutput: false,
-                      chatHasToolCall: false,
-                      reasoningExhausted: true,
-                  }
-                : {}),
+            tokenCountCompletionReasoning: completionTokens,
+            tokenCountCompletionText: 0,
             resolvedModelRequested: model,
             modelUsed: model,
         });
@@ -2299,16 +2290,14 @@ it.each([
         expect(billed).toMatchObject([
             {
                 isFinal: true,
-                requestedOutputLimit: 3000,
-                effectiveOutputLimit: 3000,
-                requestedReasoningEffort: "medium",
-                effectiveReasoningEffort: "high",
-                chatFinishReason: finish,
-                chatHasToolCall: "tool_calls" in delta,
-                chatHasOutput: !("reasoning_content" in delta),
-                reasoningExhausted: exhausted,
+                responseStatus: 200,
+                resolvedModelRequested: deepSeekFlash.model,
+                tokenCountCompletionReasoning: 3000,
+                tokenCountCompletionText: 0,
             },
         ]);
+        expect(billed[0].errorMessage === "chat_empty_length").toBe(exhausted);
+        if (exhausted) expect(billed[0].errorResponseCode).toBe("empty_answer");
         expect(JSON.stringify(billed)).not.toContain("private reasoning");
         const { totalPrice } = calculatePrice(deepSeekFlash.model, {
             promptTextTokens: 50,

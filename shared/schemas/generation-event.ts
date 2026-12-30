@@ -34,14 +34,6 @@ export type TinybirdEvent = {
     // the provider names in a support or abuse notice maps to an account.
     upstreamRequestId?: string;
     requestPath?: string;
-    requestedOutputLimit?: number;
-    effectiveOutputLimit?: number;
-    requestedReasoningEffort?: string;
-    effectiveReasoningEffort?: string;
-    chatFinishReason?: string;
-    chatHasOutput?: boolean;
-    chatHasToolCall?: boolean;
-    reasoningExhausted?: boolean;
     startTime: Date;
     endTime?: Date;
     responseTime?: number;

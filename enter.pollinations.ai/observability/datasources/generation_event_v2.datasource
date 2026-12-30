@@ -182,17 +182,7 @@ SCHEMA >
 
 -- The provider's own ID for the call (Azure: apim-request-id), so a request the
 -- provider names in a support or abuse notice maps to an account. Azure routes.
-`upstream_request_id` String            `json:$.upstreamRequestId` DEFAULT '',
-
--- Azure DeepSeek Chat observations. Zero means no known explicit token limit.
-`requested_output_limit` UInt32 `json:$.requestedOutputLimit` DEFAULT 0,
-`effective_output_limit` UInt32 `json:$.effectiveOutputLimit` DEFAULT 0,
-`requested_reasoning_effort` LowCardinality(String) `json:$.requestedReasoningEffort` DEFAULT '',
-`effective_reasoning_effort` LowCardinality(String) `json:$.effectiveReasoningEffort` DEFAULT '',
-`chat_finish_reason` LowCardinality(String) `json:$.chatFinishReason` DEFAULT '',
-`chat_has_output` Bool `json:$.chatHasOutput` DEFAULT false,
-`chat_has_tool_call` Bool `json:$.chatHasToolCall` DEFAULT false,
-`reasoning_exhausted` Bool `json:$.reasoningExhausted` DEFAULT false
+`upstream_request_id` String            `json:$.upstreamRequestId` DEFAULT ''
 
 ENGINE "MergeTree"
 ENGINE_PARTITION_KEY "toYYYYMM(start_time)"

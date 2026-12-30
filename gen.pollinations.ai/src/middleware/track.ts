@@ -18,10 +18,7 @@ import {
     paidBalanceBeforeCharge,
     selectCommunityModelReward,
 } from "@shared/billing/track-helpers.ts";
-import {
-    disconnectedAt as callerLeftAt,
-    noteDisconnect,
-} from "@shared/caller-disconnect.ts";
+import { noteDisconnect } from "@shared/caller-disconnect.ts";
 import {
     getRealClientIp,
     hashIp,
@@ -139,36 +136,7 @@ export type ModelUsage = {
     pricingInput?: PricingInput;
 };
 
-type ChatOptions = {
-    max_tokens?: number;
-    max_completion_tokens?: number;
-    reasoning_effort?: string;
-};
-
-function outputLimit(options: ChatOptions) {
-    const n = options.max_tokens ?? options.max_completion_tokens;
-    return n && Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
-        ? n
-        : undefined;
-}
-
-// Never persist caller-controlled strings or provider response text.
-function effort(options: ChatOptions) {
-    const value = options.reasoning_effort;
-    return typeof value === "string" &&
-        /^(none|minimal|low|medium|high|xhigh|max)$/.test(value)
-        ? value
-        : undefined;
-}
-
 type RequestTrackingData = {
-    chatOptions?: Pick<
-        InsertGenerationEvent,
-        | "requestedOutputLimit"
-        | "effectiveOutputLimit"
-        | "requestedReasoningEffort"
-        | "effectiveReasoningEffort"
-    >;
     modelRequested: string | null;
     resolvedModelRequested: string;
     modelProvider?: string;
@@ -219,13 +187,6 @@ type ResponseTrackingData = {
     // error data when the settlement row is emitted.
     errorTracking?: ErrorData;
     streamSummary?: ReturnType<typeof summarizeStreamForLog>;
-    chatOutcome?: Pick<
-        InsertGenerationEvent,
-        | "chatFinishReason"
-        | "chatHasOutput"
-        | "chatHasToolCall"
-        | "reasoningExhausted"
-    >;
 };
 
 export type TrackVariables = {
@@ -234,10 +195,6 @@ export type TrackVariables = {
         resolvedModelRequested: string;
         streamRequested: boolean;
         detachedExecutionTracked?: boolean;
-        recordChatOptions?: (
-            requested: ChatOptions,
-            resolved: ChatOptions,
-        ) => void;
         overrideResponseTracking: (
             response: Response,
             streamProtocol?: StreamProtocol,
@@ -394,14 +351,6 @@ export const track = (eventType: EventType) =>
             modelRequested: requestTracking.modelRequested,
             resolvedModelRequested: requestTracking.resolvedModelRequested,
             streamRequested: requestTracking.streamRequested,
-            recordChatOptions(requested, resolved) {
-                requestTracking.chatOptions = {
-                    requestedOutputLimit: outputLimit(requested),
-                    effectiveOutputLimit: outputLimit(resolved),
-                    requestedReasoningEffort: effort(requested),
-                    effectiveReasoningEffort: effort(resolved),
-                };
-            },
             overrideResponseTracking: (
                 response: Response,
                 streamProtocol?: StreamProtocol,
@@ -741,14 +690,6 @@ export const track = (eventType: EventType) =>
                       }
                     : admission;
 
-                if (
-                    responseTracking.chatOutcome &&
-                    (disconnectedAt != null ||
-                        c.req.raw.signal.aborted ||
-                        callerLeftAt(c.req.raw.signal) != null)
-                ) {
-                    responseTracking.chatOutcome.reasoningExhausted = false;
-                }
                 const finalEvent = await emitRow({
                     startTime,
                     endTime,
@@ -1287,37 +1228,6 @@ export async function trackResponse(
         priceDefinition,
         costVariant,
     } = billing;
-    const chatOutcome: ResponseTrackingData["chatOutcome"] =
-        eventType === "generate.text" &&
-        response.status === 200 &&
-        requestTracking.chatOptions &&
-        modelUsed === "deepseek/deepseek-v4.1-flash-1017" &&
-        modelUsed === resolvedModelRequested &&
-        modelProviderUsed === "azure"
-            ? {}
-            : undefined;
-    const errorTracking =
-        eventType === "generate.text"
-            ? (zeroUsageNote(
-                  modelProviderUsed,
-                  modelUsage.usage,
-                  modelUsage.output,
-              ) ?? emptyAnswerNote(modelUsage.output, chatOutcome))
-            : undefined;
-    if (chatOutcome) {
-        const reasoning = modelUsage.usage.completionReasoningTokens ?? 0;
-        const limit = requestTracking.chatOptions?.effectiveOutputLimit;
-        chatOutcome.reasoningExhausted =
-            !chatOutcome.chatHasOutput &&
-            chatOutcome.chatFinishReason === "length" &&
-            errorTracking?.errorMessage === "chat_empty_length" &&
-            reasoning > 0 &&
-            (!limit || reasoning === limit) &&
-            !modelUsage.usage.completionTextTokens &&
-            !modelUsage.usage.completionAudioTokens &&
-            !modelUsage.usage.completionImageTokens &&
-            requestTracking.chatOptions?.effectiveReasoningEffort !== "none";
-    }
     return {
         responseStatus: response.status,
         cacheHit,
@@ -1333,8 +1243,14 @@ export async function trackResponse(
         modelProviderUsed,
         usage: modelUsage.usage,
         contentFilterResults,
-        errorTracking,
-        chatOutcome,
+        errorTracking:
+            eventType === "generate.text"
+                ? (zeroUsageNote(
+                      modelProviderUsed,
+                      modelUsage.usage,
+                      modelUsage.output,
+                  ) ?? emptyAnswerNote(modelUsage.output))
+                : undefined,
     };
 }
 
@@ -1404,19 +1320,11 @@ const FinishReason = z.enum([
 // An empty answer is passed through and billed like any other. Note the
 // provider's finish reason on its row, without the content, so empty answers
 // stay traceable by cause.
-function emptyAnswerNote(
-    output: unknown,
-    outcome?: ResponseTrackingData["chatOutcome"],
-): ErrorData | undefined {
-    const stream = output as
-        | { streamEvents?: unknown[]; doneSeen?: boolean }
-        | undefined;
+function emptyAnswerNote(output: unknown): ErrorData | undefined {
+    const stream = output as { streamEvents?: unknown[] } | undefined;
     const events = (
         Array.isArray(stream?.streamEvents) ? stream.streamEvents : [output]
     ) as {
-        error?: unknown;
-        citations?: unknown[];
-        search_results?: unknown[];
         choices?: (ChoiceFinish & {
             index?: number;
             message?: Record<string, unknown>;
@@ -1424,30 +1332,11 @@ function emptyAnswerNote(
         })[];
     }[];
     const finishes = new Map<number, ChoiceFinish>();
-    let hasOutput = false;
-    let hasTool = false;
-    let complete = !stream?.streamEvents || stream.doneSeen === true;
-    const indices = new Set<number>();
     for (const event of events) {
-        if (event?.error) complete = false;
-        if (
-            outcome &&
-            (event?.citations?.length || event?.search_results?.length)
-        )
-            outcome.chatHasOutput = true;
         const choices = Array.isArray(event?.choices) ? event.choices : [];
         for (const choice of choices) {
-            const message = choice?.message ?? choice?.delta;
-            if (hasChatOutput(message)) {
-                if (!outcome) return undefined;
-                hasOutput = true;
-                hasTool ||= Boolean(
-                    message?.function_call ||
-                        (Array.isArray(message?.tool_calls) &&
-                            message.tool_calls.length),
-                );
-            }
-            if (outcome) indices.add(choice?.index ?? 0);
+            if (hasChatOutput(choice?.message ?? choice?.delta))
+                return undefined;
             if (choice?.finish_reason == null) continue;
             const index = choice.index ?? 0;
             finishes.set(index, {
@@ -1462,20 +1351,6 @@ function emptyAnswerNote(
         }
     }
     const ended = [...finishes.values()];
-    if (outcome) {
-        outcome.chatHasOutput ||= hasOutput;
-        outcome.chatHasToolCall = hasTool;
-        const finish = FinishReason.safeParse(ended[0]?.finish_reason);
-        if (
-            complete &&
-            ended.length === indices.size &&
-            finish.success &&
-            ended.every((choice) => choice.finish_reason === finish.data)
-        ) {
-            outcome.chatFinishReason = finish.data;
-        }
-    }
-    if (hasOutput) return undefined;
     if (
         !ended.length ||
         ended.some(({ finish_reason }) => finish_reason === "content_filter")
@@ -1953,8 +1828,6 @@ function createTrackingEvent({
                 requestTracking.modelPriceDefinition,
         ),
         ...usageToEventParams(responseTracking.usage),
-        ...(responseTracking.chatOutcome && requestTracking.chatOptions),
-        ...responseTracking.chatOutcome,
 
         totalCost: responseTracking.cost?.totalCost || 0,
         totalPrice: billedPrice,

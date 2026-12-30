@@ -107,7 +107,6 @@ export async function generateTextPortkey(
     options: TransformOptions = {},
     portkeyFetcher?: OpenAIClientConfig["fetcher"],
     inlineFileBytes?: number,
-    onResolvedOptions?: (options: TransformOptions) => void,
 ): Promise<ChatCompletion> {
     let state: TransformResult = {
         messages,
@@ -157,7 +156,6 @@ export async function generateTextPortkey(
         );
         state = pdfFileParts(state.messages, state.options);
         state = await processParameters(state.messages, state.options);
-        onResolvedOptions?.(state.options);
     }
 
     const directEndpoint = state.options.modelConfig?.directEndpoint;

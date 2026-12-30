@@ -449,7 +449,6 @@ test("GET /api/account/usage forwards stable cursor and returns event cursor", a
         {
             cursor_event_id: "event-2",
             warning: "reasoning_exhausted",
-            output_token_limit: 3000,
             timestamp: "2026-04-14 12:10:00",
             type: "generate.text",
             model: "deepseek/deepseek-v4.1-flash-1017",
@@ -484,7 +483,7 @@ test("GET /api/account/usage forwards stable cursor and returns event cursor", a
     };
     expect(body.usage[0]).toMatchObject({
         warning: "reasoning_exhausted",
-        output_token_limit: 3000,
+        output_reasoning_tokens: 3000,
     });
     expect(body.usage[0].cursor_event_id).toBe("event-2");
     expect(body.usage[0].api_key_id).toBe("key_abc123");

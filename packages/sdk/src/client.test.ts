@@ -3425,7 +3425,7 @@ it("forwards the video reference on synchronous and asynchronous audio GETs", as
     }
 });
 
-describe("DeepSeek reasoning budget warnings", () => {
+describe("reasoning budget warnings", () => {
     const usage = {
         prompt_tokens: 2,
         completion_tokens: 16,
@@ -3503,11 +3503,24 @@ describe("DeepSeek reasoning budget warnings", () => {
         });
         const client = new Pollinations({ apiKey: "sk_test", onWarning });
         fetchMock.mockImplementation(async () => Response.json(answer));
-        await client.chat(messages, { ...options, model: "other" });
+        fetchMock.mockResolvedValueOnce(
+            Response.json({
+                ...answer,
+                usage: { ...usage, completion_tokens: 17 },
+            }),
+        );
+        await client.chat(messages, { model: "other" });
         await client.chat(messages, { ...options, maxTokens: 100 });
         await client.chat(messages, { ...options, reasoningEffort: "none" });
         expect(onWarning).not.toHaveBeenCalled();
-        expect(await client.chat(messages, options)).toEqual(answer);
+        expect(
+            await client.chat(messages, { ...options, model: "new-alias" }),
+        ).toEqual(answer);
         expect(onWarning).toHaveBeenCalledTimes(1);
+        expect(onWarning).toHaveBeenCalledWith(
+            expect.objectContaining({
+                message: expect.stringContaining('reasoningEffort: "none"'),
+            }),
+        );
     });
 });

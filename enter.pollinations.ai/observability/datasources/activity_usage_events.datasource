@@ -29,8 +29,7 @@ SCHEMA >
     `price_usd` Float64,
     `response_time_ms` Float32,
     `input_video_tokens` UInt32 DEFAULT 0,
-    `reasoning_exhausted` Bool DEFAULT false,
-    `effective_output_limit` UInt32 DEFAULT 0
+    `reasoning_exhausted` Bool DEFAULT false
 
 ENGINE MergeTree
 ENGINE_PARTITION_KEY toYYYYMM(timestamp)

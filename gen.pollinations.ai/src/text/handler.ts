@@ -154,10 +154,6 @@ export async function generateChatAttempt(
         await gatewayContext(c, attemptData, candidate),
         portkey ? (input, init) => portkey.fetch(input, init) : undefined,
         inlineFileBytes,
-        candidate.id === "deepseek/deepseek-v4.1-flash-1017"
-            ? (resolved) =>
-                  c.var.track?.recordChatOptions?.(attemptData, resolved)
-            : undefined,
     );
     // An empty answer is returned as the provider sent it and billed from
     // the usage it reported, like any other answer. A provider error finish

@@ -1,5 +1,5 @@
 export interface PollinationsConfig {
-    /** Called for each DeepSeek completion that exhausts its budget on reasoning. By default the SDK warns once per client. */
+    /** Called for each completion that exhausts its budget on reasoning. By default the SDK warns once per client. */
     onWarning?: (warning: {
         code: "reasoning_exhausted";
         message: string;
@@ -1162,7 +1162,6 @@ export interface AccountQuestsResponse {
 /** Usage record */
 export interface UsageRecord {
     warning?: "reasoning_exhausted" | null;
-    output_token_limit?: number | null;
     /** API key id for this request, if returned by the server. */
     api_key_id?: string | null;
     timestamp: string;
@@ -1235,7 +1234,7 @@ export interface DailyUsageOptions {
 /** Daily usage summary */
 export interface DailyUsageRecord {
     reasoning_exhaustions?: number;
-    /** After three prior cases on the same key, model and limit within 24 hours. */
+    /** After three prior cases on the same key and model with the same reasoning token count within 24 hours. */
     repeated_reasoning_exhaustions?: number;
     /** API key id for this usage bucket, if returned by the server. */
     api_key_id?: string;

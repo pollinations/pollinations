@@ -123,9 +123,9 @@ Use `reasoning_effort` to control reasoning on models that advertise reasoning s
 
 DeepSeek V4.1 Flash 1017 (`deepseek`) defaults to `"high"`. Reasoning shares the output token budget with the answer. If reasoning uses up the budget before an answer appears, raise `max_tokens` or set `"reasoning_effort": "none"` to skip reasoning. A low `max_tokens` value does not disable reasoning automatically.
 
-For Azure DeepSeek Flash 1017, including aliases, check the JSON records in `/account/usage` or `/account/key/usage`. A `warning` of `reasoning_exhausted` means the request reached the output limit with reasoning tokens and no final text or tool call. `output_token_limit` is the effective limit when known. This warning does not trigger a retry or change the charge.
+For billed Chat requests, including Messages and Responses routed through Chat, `/account/usage` and `/account/key/usage` report `warning: "reasoning_exhausted"` when the output limit is reached with reasoning tokens and no answer or tool call. Native Responses calls lack this Chat diagnostic. The warning leaves retries and billing unchanged. Raising the limit can increase cost. For simple tasks, disabling reasoning where supported can save tokens but reduce accuracy.
 
-Activity shows a repeat warning when three earlier requests on the same key, model and known limit exhausted their reasoning budget in the preceding 24 hours. The daily usage endpoint reports `reasoning_exhaustions` and `repeated_reasoning_exhaustions`. Historical requests without these observations do not count.
+Activity flags a repeat after three earlier occurrences within 24 hours on the same API key and model with the same `output_reasoning_tokens`. This count measures actual usage. The requested limit may differ. Daily usage reports `reasoning_exhaustions` and `repeated_reasoning_exhaustions` for newly recorded events.
 
 Hy4.1 Flash (`tencent/hy4.1-flash`) does not reason by default. Set `"reasoning_effort": "high"` to turn reasoning on; it has no other level and no reasoning token budget. With reasoning on, it can return parallel tool calls as text instead of `tool_calls`.
 

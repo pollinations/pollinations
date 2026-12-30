@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-29T06:08:03.052505+00:00",
+  "generated_at": "2026-12-30T06:09:25.806140+00:00",
   "models": [
     {
       "id": "2026-11-30:tencent/hy3",
@@ -6943,6 +6943,96 @@
           }
         }
       }
+    },
+    {
+      "id": "2026-12-29:inferenceport-ai/ip3d-v1.0",
+      "model_id": "inferenceport-ai/ip3d-v1.0",
+      "title": "IP3D v1.0",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "3d",
+      "date": "2026-12-29",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 4
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "3d"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionImageTokens": "0.49",
+            "promptImageTokens": "0.03"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-29:elevenlabs/scribe-v2-medical",
+      "model_id": "elevenlabs/scribe-v2-medical",
+      "title": "Scribe v2 Medical",
+      "previous_title": null,
+      "action": "RETIRE",
+      "category": "audio",
+      "date": "2026-12-29",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": [],
+          "after": null
+        },
+        "input_modalities": {
+          "before": [
+            "audio"
+          ],
+          "after": null
+        },
+        "output_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "paid_only": {
+          "before": true,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptAudioSeconds": "0.000055555556"
+          },
+          "after": null
+        }
+      }
     }
   ],
   "api": [
@@ -7554,9 +7644,84 @@
       "date": "2026-12-26",
       "pr": 24314,
       "url": "https://github.com/pollinations/pollinations/pull/24314"
+    },
+    {
+      "id": "pr-24544:POST /v1/audio/speech/with-timestamps",
+      "endpoint": "POST /v1/audio/speech/with-timestamps",
+      "summary": "Generate Speech with Timestamps",
+      "action": "CHANGE",
+      "breaking": true,
+      "changes": [
+        {
+          "field": "body:model",
+          "before": {
+            "type": "\"elevenlabs/eleven-v4\"|\"elevenlabs/eleven-v4-turbo\"|\"elevenlabs/eleven-v3\"|\"elevenlabs/eleven-flash-v2.5\"|\"elevenlabs/eleven-multilingual-v2\"",
+            "required": false
+          },
+          "after": {
+            "type": "enum",
+            "required": false
+          },
+          "breaking": true
+        }
+      ],
+      "date": "2026-12-29",
+      "pr": 24544,
+      "url": "https://github.com/pollinations/pollinations/pull/24544"
+    },
+    {
+      "id": "pr-24544:POST /v1/audio/voice-changer",
+      "endpoint": "POST /v1/audio/voice-changer",
+      "summary": "Transform a Voice",
+      "action": "CHANGE",
+      "breaking": false,
+      "changes": [
+        {
+          "field": "body:mode",
+          "before": null,
+          "after": {
+            "type": "\"speech\"|\"singing\"",
+            "required": false
+          },
+          "breaking": false
+        }
+      ],
+      "date": "2026-12-29",
+      "pr": 24544,
+      "url": "https://github.com/pollinations/pollinations/pull/24544"
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-29",
+      "emoji": "🤖",
+      "title": "Exact splits for agents",
+      "text": "The Calculators MCP server has `allocate_units` for dividing a whole total across weighted entries. Its integer shares add up exactly, including when the division leaves a remainder. [MCP server docs](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24350
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-29",
+      "emoji": "🎨",
+      "title": "IP3D model entry added",
+      "text": "`inferenceport-ai/ip3d-v1.0` was added for textured GLBs from a text prompt and up to four reference images. It requires paid credits and charges per GLB plus per reference image; its availability date is TBD. [View the model](https://enter.pollinations.ai/models?q=inferenceport-ai/ip3d-v1.0).",
+      "prs": [
+        24429
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-29",
+      "emoji": "🤖",
+      "title": "Tencent Hy4.1 Flash added",
+      "text": "`tencent/hy4.1-flash` accepts text and image input, with tools and optional `high` reasoning. Fireworks accepts Quest balance; its DeepInfra backup requires paid balance. With reasoning on, parallel tool calls may arrive as text. [View the model](https://enter.pollinations.ai/models?q=tencent/hy4.1-flash).",
+      "prs": [
+        24520
+      ],
+      "kind": "model"
+    },
     {
       "date": "2026-12-28",
       "emoji": "🎯",
@@ -9310,26 +9475,6 @@
       "prs": [
         20898,
         20899
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-29",
-      "emoji": "🔗",
-      "title": "Search the Pollinations repo",
-      "text": "The Repo MCP can search Pollinations code, docs, and config, then read files from main. Its tools work with a Pollinations key even at zero balance; search is limited to 30 calls per minute per account. [See the MCP docs](https://gen.pollinations.ai/docs#tag/mcp-servers).",
-      "prs": [
-        20751
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-29",
-      "emoji": "🎨",
-      "title": "Render charts and diagrams",
-      "text": "The alpha Visuals MCP renders Vega-Lite charts, Mermaid diagrams, and tables as hosted PNGs. Tables can have up to 60 rows and 12 columns; rendering is charged by time and can use a Quest balance. [See the MCP docs](https://gen.pollinations.ai/docs#tag/mcp-servers).",
-      "prs": [
-        20865
       ],
       "kind": "product"
     }

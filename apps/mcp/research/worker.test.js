@@ -927,6 +927,8 @@ for (const modern of [false, true]) {
                 "datacite_search",
                 "datacite_doi",
                 "cve_record",
+                "archive_search",
+                "archive_item",
             ].sort(),
         );
     });
@@ -2820,4 +2822,202 @@ test("cve_record lists affected products from other publishers like CVE-2023-444
     assert.equal(other.total, 12);
     assert.equal(other.truncated, true);
     assert.equal(other.items.length, 10);
+});
+
+test("archive_search queries the Internet Archive and formats item links", async (t) => {
+    const longDescription = "moon ".repeat(200);
+    const seen = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        seen.push(url);
+        assert.equal(url.hostname, "archive.org");
+        assert.equal(url.pathname, "/advancedsearch.php");
+        assert.equal(url.searchParams.get("q"), "moon AND mediatype:(texts)");
+        assert.deepEqual(url.searchParams.getAll("fl[]"), [
+            "identifier",
+            "title",
+            "creator",
+            "year",
+            "date",
+            "mediatype",
+            "downloads",
+            "licenseurl",
+            "description",
+        ]);
+        assert.equal(url.searchParams.get("rows"), "2");
+        assert.equal(url.searchParams.get("page"), "2");
+        assert.equal(url.searchParams.get("sort[]"), "downloads desc");
+        return Response.json({
+            response: {
+                numFound: 12,
+                docs: [
+                    {
+                        identifier: "moon_item",
+                        title: "The <b>Moon</b>",
+                        creator: ["Ada Lovelace", "Charles Babbage"],
+                        year: 1843,
+                        date: "1843-01-01T00:00:00Z",
+                        mediatype: "texts",
+                        downloads: 4321,
+                        licenseurl:
+                            "http://creativecommons.org/licenses/by/4.0/",
+                        description: `<p>${longDescription}</p>`,
+                    },
+                    {
+                        identifier: "second_item",
+                        title: "Second",
+                        creator: "Grace Hopper",
+                        mediatype: "texts",
+                        licenseurl: "javascript:alert(1)",
+                    },
+                ],
+            },
+        });
+    });
+    const result = await call(await client(t), "archive_search", {
+        query: "moon",
+        mediatype: "texts",
+        sort: "downloads",
+        limit: 2,
+        page: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const data = value(result);
+    assert.equal(data.query, "moon");
+    assert.equal(data.mediatype, "texts");
+    assert.equal(data.sort, "downloads");
+    assert.equal(data.page, 2);
+    assert.equal(data.total, 12);
+    assert.equal(data.results.length, 2);
+    const first = data.results[0];
+    assert.equal(first.identifier, "moon_item");
+    assert.equal(first.title, "The Moon");
+    assert.deepEqual(first.creators, ["Ada Lovelace", "Charles Babbage"]);
+    assert.equal(first.year, 1843);
+    assert.equal(first.downloads, 4321);
+    assert.equal(
+        first.licenseUrl,
+        "https://creativecommons.org/licenses/by/4.0/",
+    );
+    assert.equal(first.url, "https://archive.org/details/moon_item");
+    assert.equal(first.description.length, 600);
+    const second = data.results[1];
+    assert.equal(second.creator, undefined);
+    assert.deepEqual(second.creators, ["Grace Hopper"]);
+    assert.equal(second.licenseUrl, null);
+    assert.equal(second.downloads, null);
+    assert.equal(seen.length, 1);
+});
+
+test("archive_search reports an Internet Archive query error", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            error: "a structure was opened but not closed (group open at position 7)",
+        }),
+    );
+    const result = await call(await client(t), "archive_search", {
+        query: "title:(",
+    });
+    assert.equal(result.isError, true);
+    assert.match(
+        result.content[0].text,
+        /Internet Archive rejected the search: a structure was opened/,
+    );
+});
+
+test("archive_item returns metadata, capped files and download links", async (t) => {
+    const files = Array.from({ length: 30 }, (_, index) => ({
+        name: index === 0 ? "film/part 1.mp4" : `thumb-${index}.jpg`,
+        format: index === 0 ? "MPEG4" : "JPEG",
+        size: "1024",
+        length: index === 0 ? "01:00:00" : undefined,
+    }));
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        assert.equal(url.hostname, "archive.org");
+        assert.equal(url.pathname, "/metadata/Apollo1116mmOnboardFilm");
+        return Response.json({
+            metadata: {
+                identifier: "Apollo1116mmOnboardFilm",
+                title: "APOLLO 11 16MM ONBOARD FILM",
+                creator: "NASA/Johnson Space Center",
+                date: "1969-01-01T00:00:00Z",
+                year: 1969,
+                mediatype: "movies",
+                language: "eng",
+                licenseurl: "http://creativecommons.org/publicdomain/mark/1.0/",
+                collection: ["nasa", "apollo"],
+                subject: ["Apollo 11", "Moon"],
+                description:
+                    "<p>Film of the <b>Moon</b>.</p><p>Second line</p>",
+                downloads: "500",
+            },
+            files,
+            files_count: 30,
+            item_size: "409600",
+        });
+    });
+    const result = await call(await client(t), "archive_item", {
+        identifier: "Apollo1116mmOnboardFilm",
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const item = value(result);
+    assert.equal(item.identifier, "Apollo1116mmOnboardFilm");
+    assert.equal(item.title, "APOLLO 11 16MM ONBOARD FILM");
+    assert.deepEqual(item.creators, ["NASA/Johnson Space Center"]);
+    assert.deepEqual(item.collections, ["nasa", "apollo"]);
+    assert.deepEqual(item.subjects, ["Apollo 11", "Moon"]);
+    assert.equal(
+        item.licenseUrl,
+        "https://creativecommons.org/publicdomain/mark/1.0/",
+    );
+    assert.equal(item.description, "Film of the Moon . Second line");
+    assert.equal(item.downloads, 500);
+    assert.equal(
+        item.url,
+        "https://archive.org/details/Apollo1116mmOnboardFilm",
+    );
+    assert.equal(item.filesCount, 30);
+    assert.equal(item.itemSize, 409600);
+    assert.equal(item.files.length, 25);
+    assert.equal(item.filesTruncated, true);
+    assert.equal(item.files[0].format, "MPEG4");
+    assert.equal(item.files[0].size, 1024);
+    assert.equal(item.files[0].length, "01:00:00");
+    assert.equal(
+        item.files[0].downloadUrl,
+        "https://archive.org/download/Apollo1116mmOnboardFilm/film/part%201.mp4",
+    );
+});
+
+test("archive_item rejects missing items and bad identifiers before fetch", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({});
+    });
+    const c = await client(t);
+    const missing = await call(c, "archive_item", {
+        identifier: "missing_item",
+    });
+    assert.equal(missing.isError, true);
+    assert.match(
+        missing.content[0].text,
+        /Internet Archive has no item with identifier missing_item/,
+    );
+    assert.equal(requests, 1);
+    const traversal = await call(c, "archive_item", {
+        identifier: "../etc/passwd",
+    });
+    assert.equal(traversal.isError, true);
+    assert.match(
+        traversal.content[0].text,
+        /Invalid Internet Archive identifier/,
+    );
+    const tooMany = await call(c, "archive_search", {
+        query: "moon",
+        limit: 21,
+    });
+    assert.equal(tooMany.isError, true);
+    assert.equal(requests, 1);
 });

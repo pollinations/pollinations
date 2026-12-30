@@ -197,9 +197,13 @@ export class Computer extends withWorkspace(
         const workspace = await getWorkspace(this);
         await seedReadme(workspace);
         let executed = 0;
-        const server = createComputerMcpServer(workspace, () => {
-            executed += 1;
-        });
+        const server = createComputerMcpServer(
+            workspace,
+            () => {
+                executed += 1;
+            },
+            this,
+        );
         // JSON responses (not SSE) so the usage receipt can be attached once
         // the tool has finished.
         const transport = new WebStandardStreamableHTTPServerTransport({

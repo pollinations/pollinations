@@ -352,6 +352,26 @@ describe("computer MCP worker", () => {
         await client.close();
     });
 
+    it("keeps /tmp until the last concurrent call finishes", async () => {
+        const firstClient = await connect("user-tmp-concurrent");
+        const secondClient = await connect("user-tmp-concurrent");
+        const first = bash(
+            firstClient,
+            "echo kept > /tmp/kept.txt && sleep 2 && cat /tmp/kept.txt",
+        );
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const second = await bash(secondClient, "ls /workspace");
+        expect(second.isError).toBe(false);
+        const firstResult = await first;
+        expect(firstResult.isError).toBe(false);
+        expect(firstResult.text.trim()).toBe("kept");
+        const after = await bash(secondClient, "ls /tmp");
+        expect(after.isError).toBe(false);
+        expect(after.text.trim()).toBe("");
+        await firstClient.close();
+        await secondClient.close();
+    });
+
     it("reports stderr and non-zero exit codes as errors", async () => {
         const client = await connect("user-errors");
         const result = await bash(client, "cat /workspace/missing.txt");

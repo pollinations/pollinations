@@ -3772,8 +3772,7 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 0.75,
         cost: {
             // Azure Fireworks Models, Data Zone Standard (Azure retail prices,
-            // 2026-11-09): $0.66/$0.13/$2.64 per million. Fireworks drops its
-            // own serverless endpoint on 2026-11-07.
+            // 2026-11-09): $0.66/$0.13/$2.64 per million.
             promptTextTokens: perMillion(0.66),
             promptCachedTokens: perMillion(0.13),
             completionTextTokens: perMillion(2.64),
@@ -3800,8 +3799,7 @@ const TEXT_BASE_SERVICES = {
         perUserRpm: 60,
         cost: {
             // Azure Fireworks Models, Data Zone Standard (Azure retail prices,
-            // 2026-11-09): $0.06/$0.01/$0.22 per million. Fireworks drops its
-            // own serverless endpoint on 2026-11-07.
+            // 2026-11-09): $0.06/$0.01/$0.22 per million.
             promptTextTokens: perMillion(0.06),
             promptCachedTokens: perMillion(0.01),
             completionTextTokens: perMillion(0.22),
@@ -4361,14 +4359,14 @@ const TEXT_BASE_SERVICES = {
     "minimax/minimax-m4": {
         supportedParameters: CHAT_PARAMETERS.vercelReasoningSampled,
         aliases: ["minimax-m4"],
-        provider: "vercel",
+        provider: "fireworks",
         publisher: "MiniMax",
         category: "text",
         addedDate: new Date("2026-12-03").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // Vercel AI Gateway list rates (2026-12-03), with no added fee.
+            // Fireworks Standard and Vercel AI Gateway share these rates (2026-12-29).
             promptTextTokens: perMillion(0.8),
             promptCachedTokens: perMillion(0.05),
             completionTextTokens: perMillion(3.1),
@@ -4914,16 +4912,17 @@ const TEXT_BASE_SERVICES = {
     "qwen/qwen4-max": {
         supportedParameters: CHAT_PARAMETERS.alibabaQwenReasoning,
         aliases: [],
-        provider: "alibaba",
+        provider: "fireworks",
+        supportsExplicitPromptCache: false,
+        supportsCombinedPenalties: false,
         publisher: "Qwen",
         category: "text",
         addedDate: new Date("2026-11-16").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // Alibaba Model Studio pay-as-you-go list rates, 0-1M tier (CNY 10 in,
-            // CNY 0.5 cached, CNY 12.5 5-minute write, CNY 30 out per 1M tokens),
-            // converted at the rate Vercel's listing implies (6.67 CNY per USD).
+            // Fireworks Standard matches Alibaba's input, cache read and output
+            // rates. Only the Alibaba and Vercel routes charge for cache writes.
             promptImageTokens: perMillion(1.5),
             promptTextTokens: perMillion(1.5),
             promptCachedTokens: perMillion(0.075),

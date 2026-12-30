@@ -6,10 +6,10 @@ These are strategic defaults. The user's explicit, confirmed contract for a spec
 
 - Prefer managed serverless inference.
 - Offer the best price on the market without losing money. Compare routes by user price: the provider cost with every fee included (OpenRouter's 5.5%, search, cache storage) times the route's `priceMultiplier`.
-- Use Microsoft Foundry as primary whenever it serves the exact model with the advertised capabilities under an offer covered by our Azure credits, including during promotions. Otherwise, use Fireworks credits before AWS credits. When only cash routes are available, choose the lowest user price.
+- For primaries and fallbacks, prefer Microsoft Foundry when Azure credits cover the exact model and its advertised capabilities, including during promotions. Use Fireworks credits next, then AWS credits, before paying cash. Among compatible cash routes, choose the lowest user price.
 - Take every discount and pass it on: the price follows the current cost. State the discount's end date and the cost after it. When the end date is known, open the PR that restores the normal rate at the same time, as a [dated hold](verification-and-prs.md#scheduled-merges-and-holds).
 - A multiplier below 1 is only for routes with spare credits: 0.75 on Azure, where the credits are largest, though not on every Azure model, and 0.75 on Anthropic direct. Fireworks and AWS use 1.
-- Fallback is the next cheapest route, on another provider where possible. A fallback that costs more than the price is an accepted loss; show it in the approval row.
+- Within the same funding priority, prefer a fallback on an independent provider when possible. A fallback that costs more than the public price is an accepted loss. Show it in the approval row.
 - Before choosing a route, enumerate the exact model across the preferred providers, the current provider, and other already-integrated providers. Compare current posted price, credit eligibility, availability, quotas, capabilities, latency, and maturity.
 - Do not route to a provider solely because an old model name matches. Verify the exact canonical checkpoint, capabilities, limits, latency, and pricing.
 - Direct providers remain valid when the preferred platforms lack an equivalent route or the direct API has a material capability advantage.
@@ -19,7 +19,10 @@ These are strategic defaults. The user's explicit, confirmed contract for a spec
 - `paidOnly: false` means the model accepts the Quest balance. Do not move such a service from a funded/credit route to a route that creates cash spend merely because its posted unit price is lower.
 - Provider credits are consumed by traffic volume, not catalog breadth. Prefer moving existing high-volume cash-spend traffic onto an equivalent credit-eligible route over adding low-volume models. When the public price should stay unchanged, set that route's multiplier explicitly.
 - InferencePort migrations are eligible only for existing `paidOnly: true` services. A new InferencePort model must also be proposed as `paidOnly: true`.
-- Confirm `paidOnly` and `priceMultiplier` for every model. Never infer either from the provider name.
+- Default to `paidOnly: true` when launching a model on direct Fireworks or switching its primary to direct Fireworks. Preserve existing Quest access until explicitly reviewed and approved for change. This includes `tencent/hy4.1-flash`, `tencent/hy4-flash`, `minimax/minimax-m3`, `meta/muse-spark-open` and the hidden `nvidia/nemotron-3.5-lightning:classic` route.
+- While prepaid credits remain, default direct Fireworks fallbacks to `paidOnly: false`. The public model still controls Quest eligibility. Quest requests served by this fallback bypass the shared daily paid-backup cap.
+- Verify Fireworks credit coverage before rollout. The gateway does not check the provider balance or change `paidOnly` automatically. Review fallback access before credits expire or run out. If coverage lapses, review the route immediately because Quest traffic can incur cash costs outside the cap.
+- Confirm `paidOnly` separately for the primary and each fallback. Confirm the model's `priceMultiplier` independently.
 - Provider cost, Pollinations multiplier, and billing mechanics are separate concepts. Do not use the multiplier to compensate for missing or inaccurate usage accounting.
 - Quality and strategic novelty come before route convenience. A paid-only model may still be worth adding when it is exceptional.
 

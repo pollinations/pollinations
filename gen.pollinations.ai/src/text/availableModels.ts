@@ -774,6 +774,11 @@ const models: ModelDefinition[] = [
     },
     {
         name: "qwen/qwen4-max",
+        config: portkeyConfig["qwen4-max-fireworks"],
+        transform: forcedToolWithoutReasoning,
+    },
+    {
+        name: "qwen/qwen4-max:alibaba",
         config: portkeyConfig["qwen4-max-alibaba"],
         transform: forcedToolWithoutReasoning,
     },
@@ -1677,6 +1682,11 @@ const models: ModelDefinition[] = [
     {
         name: "minimax/minimax-m4",
         config: portkeyConfig["minimax/minimax-m4"],
+        transform: mandatoryReasoningWithoutCacheControl,
+    },
+    {
+        name: "minimax/minimax-m4:vercel",
+        config: portkeyConfig["minimax/minimax-m4:vercel"],
         transform: mandatoryReasoning,
     },
     {
@@ -1747,6 +1757,11 @@ const models: ModelDefinition[] = [
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
+        name: "nvidia/nemotron-3-ultra:fireworks",
+        config: portkeyConfig["nvidia/nemotron-3-ultra:fireworks"],
+        transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
         name: "nvidia/nemotron-3-ultra:deepinfra",
         config: portkeyConfig["nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B"],
         transform: fireworksThinkingWithoutCacheControl,
@@ -1759,6 +1774,11 @@ const models: ModelDefinition[] = [
     {
         name: "nvidia/nemotron-3.5-lightning:classic",
         config: portkeyConfig["nvidia/nemotron-3.5-lightning:classic"],
+        transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
+        name: "nvidia/nemotron-3.5-lightning:fireworks",
+        config: portkeyConfig["nvidia/nemotron-3.5-lightning:fireworks"],
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
@@ -1996,6 +2016,11 @@ const models: ModelDefinition[] = [
     {
         name: "moonshotai/kimi-k3.1-pro",
         config: portkeyConfig["moonshotai/kimi-k3.1-pro"],
+    },
+    {
+        name: "moonshotai/kimi-k3.1-pro:fireworks",
+        config: portkeyConfig["moonshotai/kimi-k3.1-pro:fireworks"],
+        transform: pipe(reasoningAsEffort, fireworksThinking),
     },
     {
         name: "moonshotai/kimi-k3.1-pro:vercel",

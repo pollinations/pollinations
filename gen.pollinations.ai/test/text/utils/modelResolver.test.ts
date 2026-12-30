@@ -160,12 +160,27 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("routes Qwen 4 Max to Alibaba with a Vercel fallback", () => {
+    it("routes Qwen 4 Max to Fireworks, then Alibaba and Vercel", () => {
         const primary = resolveModelConfig(messages, {
             model: "qwen/qwen4-max",
         });
-        expect(primary.options.model).toBe("qwen4-max");
+        expect(primary.options.model).toBe(
+            "accounts/fireworks/models/qwen4-max",
+        );
+        expect(primary.options.max_tokens).toBe(64000);
         expect(primary.options.modelConfig).toMatchObject({
+            provider: "openai",
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+        });
+        expect(TEXT_SERVICES["qwen/qwen4-max"].fallbacks).toEqual([
+            "qwen/qwen4-max:alibaba",
+            "qwen/qwen4-max:vercel",
+        ]);
+        const alibaba = resolveModelConfig(messages, {
+            model: "qwen/qwen4-max:alibaba",
+        });
+        expect(alibaba.options.model).toBe("qwen4-max");
+        expect(alibaba.options.modelConfig).toMatchObject({
             provider: "openai",
             directEndpoint:
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -875,14 +890,30 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("routes MiniMax M4 directly to Vercel AI Gateway", () => {
-        const result = resolveModelConfig(messages, {
-            model: "minimax/minimax-m4",
+    it("routes MiniMax M4 through Fireworks, then Vercel and OpenRouter", () => {
+        const model = "minimax/minimax-m4";
+        const vercel = "minimax/minimax-m4:vercel";
+        const openrouter = "minimax/minimax-m4:openrouter";
+        expect(resolveModelName("minimax-m4")).toBe(model);
+        expect(TEXT_SERVICES[model].fallbacks).toEqual([vercel, openrouter]);
+        expect(
+            resolveModelConfig(messages, { model }).options.modelConfig,
+        ).toMatchObject({
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+            model: "accounts/fireworks/models/minimax-m4",
         });
-
-        expect(result.options.modelConfig).toMatchObject({
-            provider: "openai",
-            model: "minimax/minimax-m4",
+        expect(
+            resolveModelConfig(messages, { model: vercel }).options.modelConfig,
+        ).toMatchObject({
+            "custom-host": "https://ai-gateway.vercel.sh/v1",
+            model,
+        });
+        expect(
+            resolveModelConfig(messages, { model: openrouter }).options
+                .modelConfig,
+        ).toMatchObject({
+            provider: "openrouter",
+            model,
         });
     });
 
@@ -1273,6 +1304,15 @@ describe("resolveModelConfig", () => {
             "azure-resource-name": "myceli-prod-eastus",
             "azure-deployment-id": "Nemotron-3-Ultra",
         });
+        const [first, second] =
+            TEXT_SERVICES["nvidia/nemotron-3-ultra"].fallbacks;
+        expect(second).toBe("nvidia/nemotron-3-ultra:deepinfra");
+        expect(
+            resolveModelConfig(messages, { model: first }).options.modelConfig,
+        ).toMatchObject({
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+            model: "accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+        });
     });
 
     it("routes Nemotron 3.5 Lightning to its Azure deployment", () => {
@@ -1285,6 +1325,15 @@ describe("resolveModelConfig", () => {
             provider: "azure-openai",
             "azure-resource-name": "myceli-prod-eastus",
             "azure-deployment-id": "Nemotron-3.5-Lightning",
+        });
+        const [first, second] =
+            TEXT_SERVICES["nvidia/nemotron-3.5-lightning"].fallbacks;
+        expect(second).toBe("nvidia/nemotron-3.5-lightning:deepinfra");
+        expect(
+            resolveModelConfig(messages, { model: first }).options.modelConfig,
+        ).toMatchObject({
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+            model: "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
         });
         expect(result.options.provider).toBeUndefined();
     });

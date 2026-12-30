@@ -37,17 +37,20 @@ const DELETE_RETRY_MS = 60 * 60_000;
 const FOLLOW_UP_RETRY_MS = 5 * 60_000;
 const REALTIME_TTL_MS = 7 * 24 * 60 * 60_000;
 const FOLLOW_UP_PREFIX = "after:";
+const PAUSE_PREFIX = `${FOLLOW_UP_PREFIX}pause:`;
 const JOB_TTL_MS = 60 * 60_000;
 const UNBILLED_RETRY_MS = 5 * 60_000;
 const BODY_KEY_PREFIX = "body:";
 const BODY_CHUNK_BYTES = 1_000_000;
 
-/** Work that outlives its job: an ended job's event, or a dub to delete. */
+/** Work that outlives its job: its event, a dub to delete, or a pause. */
 type FollowUp = {
     since: number;
     event?: TinybirdEvent;
     sentAt?: number;
     dub?: string;
+    /** Why this dub must pause new ones. */
+    overrun?: string;
 };
 
 type PersistedJob = GenerationJob & {
@@ -130,23 +133,29 @@ function errorMessage(body: Uint8Array): string {
  */
 export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     /**
-     * What waits for a maintainer: a `pause` row stops new dubs, any other row
-     * is a billing event Tinybird never confirmed. Only the DUBBING_GUARD
-     * object has this table. It is SQL because maintainers read and delete its
-     * rows in Cloudflare Data Studio (operations/README.md).
+     * What waits for a maintainer: an open `pause` stops new dubs, an open
+     * `event` is a billing event Tinybird never confirmed. Only the
+     * DUBBING_GUARD object has this table. It is SQL because maintainers
+     * resolve its rows in Cloudflare Data Studio (operations/README.md).
+     * Resolved rows stay, so a late retry cannot open one again.
      */
     private dubbingReviewTable(): SqlStorage {
         const { sql } = this.ctx.storage;
         sql.exec(
-            "CREATE TABLE IF NOT EXISTS dubbing_review (id TEXT PRIMARY KEY, added_at TEXT DEFAULT CURRENT_TIMESTAMP, details TEXT)",
+            "CREATE TABLE IF NOT EXISTS dubbing_review (id TEXT PRIMARY KEY, kind TEXT, resolved INTEGER DEFAULT 0, added_at TEXT DEFAULT CURRENT_TIMESTAMP, details TEXT)",
         );
         return sql;
     }
 
-    async addDubbingReview(id: string, details: string): Promise<void> {
+    async addDubbingReview(
+        id: string,
+        kind: "pause" | "event",
+        details: string,
+    ): Promise<void> {
         this.dubbingReviewTable().exec(
-            "INSERT OR IGNORE INTO dubbing_review (id, details) VALUES (?, ?)",
+            "INSERT OR IGNORE INTO dubbing_review (id, kind, details) VALUES (?, ?, ?)",
             id,
+            kind,
             details,
         );
     }
@@ -154,7 +163,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     async dubbingReview(): Promise<{ paused: boolean; events: number }> {
         const { paused, events } = this.dubbingReviewTable()
             .exec<{ paused: number; events: number }>(
-                "SELECT count(*) FILTER (WHERE id = 'pause') AS paused, count(*) FILTER (WHERE id != 'pause') AS events FROM dubbing_review",
+                "SELECT count(*) FILTER (WHERE kind = 'pause') AS paused, count(*) FILTER (WHERE kind = 'event') AS events FROM dubbing_review WHERE resolved = 0",
             )
             .one();
         return { paused: paused > 0, events };
@@ -323,7 +332,20 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         if (providerJob)
             writes.push(this.ctx.storage.setAlarm(this.step.endsAt));
         else writes.push(this.saveFollowUps(job.providerJob, billed));
+        if (providerJob?.overrun) {
+            const { id: dub, overrun } = providerJob;
+            writes.push(
+                this.ctx.storage.put<FollowUp>(PAUSE_PREFIX + dub, {
+                    since: Date.now(),
+                    dub,
+                    overrun,
+                }),
+            );
+        }
         await Promise.all(writes);
+        // Not awaited: the dub must not wait for the guard.
+        if (providerJob?.overrun)
+            this.ctx.waitUntil(this.runFollowUps(PAUSE_PREFIX));
         return true;
     }
 
@@ -464,27 +486,28 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     }
 
     /** Returns whether some are left to try again later. */
-    private async runFollowUps(): Promise<boolean> {
-        const saved = await this.ctx.storage.list<FollowUp>({
-            prefix: FOLLOW_UP_PREFIX,
-        });
+    private async runFollowUps(prefix = FOLLOW_UP_PREFIX): Promise<boolean> {
+        const saved = await this.ctx.storage.list<FollowUp>({ prefix });
+        const review = (...row: [string, "pause" | "event", string]) =>
+            this.env.GENERATION_COORDINATOR.getByName(DUBBING_GUARD)
+                .addDubbingReview(...row)
+                .then(
+                    () => true,
+                    () => false,
+                );
         let left = false;
         for (const [key, followUp] of saved) {
-            const { since, event, dub } = followUp;
+            const { since, event, dub = "", overrun } = followUp;
             let done = event
                 ? await this.sendEventOnce(key, followUp, event)
-                : await deleteDub(this.env.ELEVENLABS_API_KEY, dub ?? "");
+                : overrun
+                  ? await review(dub, "pause", overrun)
+                  : await deleteDub(this.env.ELEVENLABS_API_KEY, dub);
             const expired = Date.now() - since >= REALTIME_TTL_MS;
             if (!done && expired && event)
-                done = await this.env.GENERATION_COORDINATOR.getByName(
-                    DUBBING_GUARD,
-                )
-                    .addDubbingReview(event.id, tinybirdEventRow(event))
-                    .then(
-                        () => true,
-                        () => false,
-                    );
-            if (!done && (event || !expired)) {
+                done = await review(event.id, "event", tinybirdEventRow(event));
+            // Only a deletion is given up.
+            if (!done && (event || overrun || !expired)) {
                 left = true;
                 continue;
             }
@@ -504,9 +527,10 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
 
         let stored: PersistedJob | undefined;
         // External I/O must stay outside the gate. A waiting job goes first.
-        const followUpsLeft =
-            !(await this.ctx.storage.get(JOB_KEY)) &&
-            (await this.runFollowUps());
+        // Its pause of new dubs does not wait for it.
+        const waiting = await this.ctx.storage.get(JOB_KEY);
+        if (waiting) this.ctx.waitUntil(this.runFollowUps(PAUSE_PREFIX));
+        const followUpsLeft = !waiting && (await this.runFollowUps());
 
         await this.ctx.blockConcurrencyWhile(async () => {
             const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);

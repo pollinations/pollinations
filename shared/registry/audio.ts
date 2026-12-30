@@ -392,6 +392,7 @@ const AUDIO_BASE_SERVICES = {
             // https://elevenlabs.io/pricing/api — regular rate after the launch offer.
             completionAudioTokens: 0.08 / 1000,
         },
+        billsUnicodeCharacters: true,
         title: "Eleven v4",
         description:
             "Read a script in over 90 languages, using cues in the text to shape the performance.",
@@ -416,6 +417,7 @@ const AUDIO_BASE_SERVICES = {
             // https://elevenlabs.io/pricing/api — regular rate after the launch offer.
             completionAudioTokens: 0.04 / 1000,
         },
+        billsUnicodeCharacters: true,
         title: "Eleven v4 Turbo",
         description:
             "Generate speech quickly in over 90 languages, with cues in the script to guide delivery.",
@@ -452,6 +454,32 @@ const AUDIO_BASE_SERVICES = {
             "/v1/audio/speech/with-timestamps",
         ],
     },
+    "elevenlabs/eleven-v3-conversational": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: {
+            // https://elevenlabs.io/pricing/api — $0.04 per 1K characters
+            // (2026-12-28); a 500-character probe metered 0.24 credits/char.
+            completionAudioTokens: 0.04 / 1000,
+        },
+        billsUnicodeCharacters: true,
+        title: "Eleven v3 Conversational",
+        description:
+            "Give voice agents lively, natural speech in over 70 languages, with cues in the script to guide delivery.",
+        inputModalities: ["text"],
+        outputModalities: ["audio"],
+        voices: ELEVENLABS_VOICES as string[],
+        supportedEndpoints: [
+            "/audio/{text}",
+            "/v1/audio/speech",
+            "/v1/audio/speech/with-timestamps",
+        ],
+    },
     "elevenlabs/eleven-flash-v2.5": {
         aliases: ["tts-flash", "eleven-flash", "flash", "elevenflash"],
         provider: "elevenlabs",
@@ -469,6 +497,33 @@ const AUDIO_BASE_SERVICES = {
         title: "Eleven Flash v2.5",
         description:
             "Read text aloud with little delay in any of 32 languages.",
+        inputModalities: ["text"],
+        outputModalities: ["audio"],
+        voices: ELEVENLABS_VOICES as string[],
+        supportedEndpoints: [
+            "/audio/{text}",
+            "/v1/audio/speech",
+            "/v1/audio/speech/with-timestamps",
+        ],
+    },
+    "elevenlabs/eleven-flash-v2": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        paidOnly: true,
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        cost: {
+            // https://elevenlabs.io/pricing/api — Flash/Turbo $0.04 per 1K
+            // characters (2026-12-28); a 500-character probe metered 0.24
+            // credits/char.
+            completionAudioTokens: 0.04 / 1000,
+        },
+        billsUnicodeCharacters: true,
+        title: "Eleven Flash v2",
+        description:
+            "Read English text aloud with little delay, and set exact pronunciations with phoneme tags.",
         inputModalities: ["text"],
         outputModalities: ["audio"],
         voices: ELEVENLABS_VOICES as string[],
@@ -547,6 +602,47 @@ const AUDIO_BASE_SERVICES = {
         outputModalities: ["audio"],
         voices: ELEVENLABS_VOICES as string[],
         supportedEndpoints: ["/v1/audio/voice-changer"],
+    },
+    "elevenlabs/eleven-voice-changer-v2": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        paidOnly: true,
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        cost: {
+            // ElevenLabs Voice Changer: $0.12 per input minute.
+            promptAudioSeconds: 0.12 / 60,
+        },
+        title: "Voice Changer v2",
+        description:
+            "Change the voice in a recording while keeping its delivery. For sung vocals, `mode=singing` in the API keeps the melody.",
+        inputModalities: ["audio"],
+        outputModalities: ["audio"],
+        voices: ELEVENLABS_VOICES as string[],
+        supportedEndpoints: ["/v1/audio/voice-changer"],
+    },
+    "elevenlabs/voice-design-v4": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        paidOnly: true,
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        cost: {
+            // No price is published. Workspace analytics (2026-12-28): 1 credit
+            // per character of spoken text, $0.1661 per 1K credits.
+            completionAudioTokens: 0.1661 / 1000,
+        },
+        title: "Voice Design v4",
+        description: "Describe a voice and hear it read your text.",
+        requiresInstructions: true,
+        billsUnicodeCharacters: true,
+        inputModalities: ["text"],
+        outputModalities: ["audio"],
+        supportedEndpoints: ["/audio/{text}", "/v1/audio/speech"],
     },
     "elevenlabs/voice-isolator": {
         aliases: ["voice-isolator", "audio-cleanup", "eleven-voice-isolator"],

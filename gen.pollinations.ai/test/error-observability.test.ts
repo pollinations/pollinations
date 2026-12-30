@@ -13,6 +13,7 @@ import {
     errorCategory,
     getErrorCodesForStatus,
     handleError,
+    RESPONSE_ERROR_CODES,
     UpstreamError,
 } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
@@ -25,6 +26,8 @@ import type { Env } from "@/env.ts";
 import { balance } from "@/middleware/balance.ts";
 import { logger } from "@/middleware/logger.ts";
 import { handleChatCompletionLocal } from "@/text/handler.ts";
+import earlyErrorsPipe from "../../enter.pollinations.ai/observability/endpoints/infra_watch_early_errors.pipe?raw";
+import modelSamplePipe from "../../enter.pollinations.ai/observability/endpoints/infra_watch_model_sample.pipe?raw";
 import { isRetryableFallbackError } from "../src/fallback.ts";
 import { throwImageError } from "../src/image/handler.ts";
 import { throw3dError } from "../src/model3d/handler.ts";
@@ -239,6 +242,30 @@ describe("error observability", () => {
                     responseBody,
                 });
             }
+        },
+    );
+
+    it.each([
+        ["moderation_blocked", "Request rejected"],
+        [null, "Your request was rejected by the safety system."],
+    ])(
+        "returns a GPT Image 400 refusal (code %s) as a content-policy 422",
+        async (code, message) => {
+            const error = await ensureUpstreamOk(
+                Response.json({ error: { code, message } }, { status: 400 }),
+                "https://provider.test",
+            ).catch((error) => error);
+            let caught: unknown;
+            try {
+                throwImageError(error);
+            } catch (thrown) {
+                caught = thrown;
+            }
+            expect(caught).toMatchObject({
+                status: 422,
+                errorCode: "content_policy_violation",
+                upstreamStatus: 400,
+            });
         },
     );
 
@@ -1002,6 +1029,17 @@ describe("error observability", () => {
         expect(errorCategory(error)).toBe("upstream_error");
     });
 
+    it("labels our concurrency limit as a rate limit, not billing", () => {
+        const error = new PaymentRequiredError(
+            "CONCURRENCY_LIMIT",
+            "Wait for one to finish, or buy a credit pack.",
+            "https://enter.pollinations.ai/top-up",
+            true,
+            429,
+        );
+        expect(errorCategory(error)).toBe("rate_limited");
+    });
+
     it("keeps an empty GPU pool an outage, not a full queue", () => {
         const error = UpstreamError.fromProvider(503, {
             message: "No active flux servers available",
@@ -1727,4 +1765,13 @@ describe("published 400 error schema", () => {
         });
         expect(result.success).toBe(true);
     });
+});
+
+it.each([
+    ["infra_watch_early_errors", earlyErrorsPipe],
+    ["infra_watch_model_sample", modelSamplePipe],
+])("%s keeps every recorded Responses failure code", (_name, pipe) => {
+    expect(
+        RESPONSE_ERROR_CODES.filter((code) => !pipe.includes(`'${code}'`)),
+    ).toEqual([]);
 });

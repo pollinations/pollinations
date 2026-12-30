@@ -918,7 +918,9 @@ it.each([false, true])(
         const final = events.filter((event) => event.isFinal);
         expect(final).toHaveLength(1);
         if (policy) {
-            expect(JSON.parse(text).error.code).toBe("UNPROCESSABLE_ENTITY");
+            expect(JSON.parse(text).error.code).toBe(
+                "content_policy_violation",
+            );
             expect(balance.packBalance).toBe(100);
             expect(final[0].isBilledUsage).toBe(false);
         } else {

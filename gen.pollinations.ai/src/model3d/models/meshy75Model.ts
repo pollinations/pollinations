@@ -20,11 +20,6 @@ export async function callMeshy75(
             message: "This model accepts text only, up to 800 characters",
         });
     }
-    if (params.seed !== undefined) {
-        throw new UpstreamError(400, {
-            message: "This model does not support a seed",
-        });
-    }
 
     try {
         const response = await runFalJobResponse({

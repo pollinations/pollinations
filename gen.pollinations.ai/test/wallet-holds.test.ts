@@ -11,6 +11,7 @@ import {
 } from "@shared/billing/hold-limits.ts";
 import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import {
     recordQuestBackupSpend,
     reserveQuestBackupSpend,
@@ -34,6 +35,7 @@ import {
     getPriceDefinitionForModel,
     getRegistryModelDefinition,
     type ModelDefinition,
+    type ModelName,
 } from "@shared/registry/registry.ts";
 import { CreateChatCompletionRequestSchema } from "@shared/schemas/openai.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
@@ -2151,7 +2153,11 @@ describe("text requests through the gateway", () => {
                 },
                 ctx,
             );
-            expect(response.status).toBe(200);
+            // Here the reset discards the output before anyone reads it, so the
+            // request fails before its stream starts and tries the fallback.
+            const neverStarted =
+                name === "chat via responses" && outcome === "provisional";
+            expect(response.status).toBe(neverStarted ? 502 : 200);
             if (gate) {
                 if (!response.body) throw new Error("Missing stream");
                 const reader = response.body.getReader();
@@ -2169,7 +2175,8 @@ describe("text requests through the gateway", () => {
             }
             await waitOnExecutionContext(ctx);
 
-            expect(providerPaths).toHaveLength(1);
+            const calls = neverStarted ? 2 : 1;
+            expect(providerPaths).toHaveLength(calls);
             expect(providerPaths[0]).toMatch(
                 route.upstream === "responses"
                     ? /\/responses$/
@@ -2196,7 +2203,7 @@ describe("text requests through the gateway", () => {
                 .mocked(fetch)
                 .mock.calls.filter(([url]) => url === env.TINYBIRD_INGEST_URL)
                 .map(([, init]) => JSON.parse(String(init?.body)));
-            expect(rows).toHaveLength(1);
+            expect(rows).toHaveLength(calls);
             const [row] = rows;
             expect(row.totalPrice).toBeCloseTo(charge, 7);
             if (billed) {
@@ -2214,7 +2221,9 @@ describe("text requests through the gateway", () => {
             } else {
                 expect(row).toMatchObject({
                     responseStatus: 502,
-                    errorResponseCode: "upstream_stream_error",
+                    errorResponseCode: neverStarted
+                        ? "BAD_GATEWAY"
+                        : "upstream_stream_error",
                     isBilledUsage: false,
                     tokenCountPromptText: 0,
                     tokenCountCompletionText: 0,
@@ -2577,6 +2586,13 @@ describe("priced media and tools", () => {
             cost: { completionAudioTokens: 0.001 },
         } as ModelDefinition;
         expect(audioAttemptCost(speech, { input: "x".repeat(1000) })).toBe(1);
+        expect(audioAttemptCost(speech, { input: "😀" })).toBe(0.002);
+        expect(
+            audioAttemptCost(
+                { ...speech, billsUnicodeCharacters: true },
+                { input: "😀" },
+            ),
+        ).toBe(0.001);
         expect(
             audioAttemptCost(speech, {
                 input: "hi",
@@ -2590,6 +2606,7 @@ describe("priced media and tools", () => {
         const speechEnv = withInlineGenerationCoordinator({
             ...env,
             AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
+            ELEVENLABS_API_KEY: "test_elevenlabs_key",
         });
         /** Resolves once per call the speech provider receives. */
         function mockSpeechProvider() {
@@ -2607,16 +2624,21 @@ describe("priced media and tools", () => {
             );
             return calls;
         }
-        async function speak(key: string, input: string) {
+        async function speak(
+            key: string,
+            input: string,
+            model: string = SPEECH_MODEL,
+            path = "/v1/audio/speech",
+        ) {
             const ctx = createExecutionContext();
             const response = await worker.fetch(
-                new Request("https://gen.pollinations.ai/v1/audio/speech", {
+                new Request(`https://gen.pollinations.ai${path}`, {
                     method: "POST",
                     headers: {
                         authorization: `Bearer ${key}`,
                         "content-type": "application/json",
                     },
-                    body: JSON.stringify({ model: SPEECH_MODEL, input }),
+                    body: JSON.stringify({ model, input }),
                 }),
                 speechEnv,
                 ctx,
@@ -2659,6 +2681,57 @@ describe("priced media and tools", () => {
             const { tierBalance } = await getUserBalance(db, userId);
             expect(tierBalance).toBeCloseTo(tier - price, 8);
         });
+
+        it.each(
+            [
+                "elevenlabs/eleven-v4",
+                "elevenlabs/eleven-v4-turbo",
+                "elevenlabs/eleven-v3-conversational",
+                "elevenlabs/eleven-flash-v2",
+            ].flatMap((model) => [
+                [model, "/v1/audio/speech"],
+                [model, "/v1/audio/speech/with-timestamps"],
+            ]),
+        )(
+            "lets %s spend an exact budget on emoji through %s",
+            async (model, path) => {
+                const input = `${crypto.randomUUID()} 😀🎉`;
+                const { completionAudioTokens: rate = 0 } =
+                    getPriceDefinitionForModel(
+                        getRegistryModelDefinition(model as ModelName),
+                    );
+                const price = roundPollenLedgerAmount([...input].length * rate);
+                const { key, id, userId } = await createTestApiKey({
+                    expiresIn: 600,
+                    user: { tierBalance: 0, packBalance: price },
+                    pollenBudget: price,
+                });
+                let providerCalls = 0;
+                vi.spyOn(globalThis, "fetch").mockImplementation(
+                    async (request, init) => {
+                        const { url } = new Request(request, init);
+                        if (new URL(url).hostname !== "api.elevenlabs.io")
+                            return Response.json({ data: [] });
+                        providerCalls++;
+                        return path.endsWith("with-timestamps")
+                            ? Response.json({ audio_base64: "SUQz" })
+                            : new Response(new Uint8Array([1, 2, 3]), {
+                                  headers: { "content-type": "audio/mpeg" },
+                              });
+                    },
+                );
+                expect((await speak(key, input, model, path)).status).toBe(200);
+                expect(providerCalls).toBe(1);
+                expect(await heldTotal(userId)).toBe(0);
+                expect(
+                    (await getUserBalance(db, userId)).packBalance,
+                ).toBeCloseTo(0, 8);
+                const row = await db.get<{ balance: number }>(
+                    sql`SELECT pollen_balance AS balance FROM apikey WHERE id = ${id}`,
+                );
+                expect(row?.balance).toBeCloseTo(0, 8);
+            },
+        );
     });
 });
 

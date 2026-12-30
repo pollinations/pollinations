@@ -110,6 +110,88 @@ describe("generateTextPortkey", () => {
         },
     );
 
+    const hy41 = {
+        primary: "tencent/hy4.1-flash",
+        upstreams: [
+            "accounts/fireworks/models/hy4p1-flash",
+            "tencent/Hy4.1-flash",
+        ],
+    } as const;
+    const hy4 = {
+        primary: "tencent/hy4-flash",
+        upstreams: ["accounts/fireworks/models/hy4-flash", "tencent/Hy4-flash"],
+    } as const;
+    it.each([
+        [hy41, {}, "none"],
+        [hy41, { reasoning: { exclude: true } }, "none"],
+        [hy41, { reasoning: { enabled: false } }, "none"],
+        [hy41, { reasoning_effort: "minimal" }, "none"],
+        [hy41, { reasoning_effort: "low" }, "high"],
+        [hy41, { reasoning: { effort: "high" } }, "high"],
+        [hy41, { reasoning: { enabled: true } }, "high"],
+        // Fireworks already thinks here; only DeepInfra has to be asked.
+        [hy4, {}, undefined, "high"],
+        [hy4, { reasoning_effort: "none" }, "none"],
+        [hy4, { reasoning_effort: "minimal" }, "none"],
+        [hy4, { reasoning_effort: "low" }, "low"],
+    ])(
+        "keeps thinking the same when Fireworks fails over: %j %j",
+        async ({
+            primary,
+            upstreams,
+        }, options, effort, fallbackEffort = effort) => {
+            const sent: unknown[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (_input, init) => {
+                    const body = JSON.parse(String(init?.body));
+                    sent.push([body.model, body.reasoning_effort]);
+                    if (sent.length === 1)
+                        return new Response("unavailable", { status: 503 });
+                    return Response.json({
+                        choices: [
+                            {
+                                message: { role: "assistant", content: "Hi" },
+                                finish_reason: "stop",
+                            },
+                        ],
+                        usage: {
+                            prompt_tokens: 1000,
+                            completion_tokens: 1000,
+                            total_tokens: 2000,
+                            prompt_tokens_details: { cached_tokens: 400 },
+                        },
+                    });
+                },
+            );
+            const { result, candidate } = await withModelFallback(
+                [primary, ...TEXT_SERVICES[primary].fallbacks].map((id) => ({
+                    id,
+                    definition: TEXT_SERVICES[id as keyof typeof TEXT_SERVICES],
+                })),
+                ({ id }) =>
+                    generateTextPortkey([{ role: "user", content: "Hello" }], {
+                        model: id,
+                        ...options,
+                    }),
+            );
+            expect(sent).toEqual([
+                [upstreams[0], effort],
+                [upstreams[1], fallbackEffort],
+            ]);
+            const billing = calculateUsageBilling({
+                model: primary,
+                usage: openaiUsageToUsage(
+                    result.usage as Parameters<typeof openaiUsageToUsage>[0],
+                ),
+                servedBy: candidate.definition,
+                quotedBy: TEXT_SERVICES[primary],
+            });
+            // 600 input at $0.07, 400 cached at $0.003, 1000 output at $0.281.
+            expect(billing.cost.totalCost).toBeCloseTo(0.0003242, 12);
+            expect(billing.price.totalPrice).toBeCloseTo(0.0003242, 12);
+        },
+    );
+
     it("keeps Muse Spark Open on Fireworks Standard", async () => {
         const bodies: Record<string, unknown>[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
@@ -1101,6 +1183,35 @@ describe("generateTextPortkey", () => {
 
         expect(fetcher).toHaveBeenCalledOnce();
     });
+
+    it.each([
+        [402, "Agent request rejected", undefined],
+        [429, "Rate limit reached on requests per min", undefined],
+        [422, "Invalid input", undefined],
+        [422, "Content flagged", "content_policy_violation"],
+    ] as const)(
+        "preserves managed agent HTTP %i through Chat for %s",
+        async (status, message, errorCode) => {
+            const responsesFetcher = vi.fn(async () =>
+                Response.json(
+                    { error: { message, code: "agent_error" } },
+                    { status },
+                ),
+            );
+            const error = await generateTextPortkey(
+                [{ role: "user", content: "hello" }],
+                {
+                    model: "community-responses-model",
+                    modelConfig: azureModelConfig,
+                    responsesFetcher,
+                },
+                vi.fn(),
+            ).catch((error) => error);
+            expect(error).toMatchObject({ status, upstreamStatus: status });
+            expect(error.errorCode).toBe(errorCode);
+            expect(responsesFetcher).toHaveBeenCalledOnce();
+        },
+    );
 
     it("still rejects stop for a Responses-backed model", async () => {
         const portkeyFetcher = vi.fn();

@@ -70,6 +70,17 @@ test("parseApiError displays gateway 402 error message unchanged", () => {
     );
 });
 
+test("parseApiError gives moderation guidance only for a 422 refusal", () => {
+    const body = (code) =>
+        JSON.stringify({ error: { code, message: "Provider reason" } });
+    const refusal = parseApiError(422, body("content_policy_violation"));
+    assert.match(refusal, /^Content blocked .*rephrasing.* Provider reason$/);
+    assert.equal(
+        parseApiError(422, body("UNPROCESSABLE_ENTITY")),
+        "Request failed (422): Provider reason",
+    );
+});
+
 test("parseApiError provides generic fallback when 402 body has no details", () => {
     const message = parseApiError(402, "");
     assert.equal(message, "Check the account balance and key budget.");

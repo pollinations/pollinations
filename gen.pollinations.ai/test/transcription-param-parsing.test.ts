@@ -9,7 +9,7 @@ import {
     teardownFetchMock,
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index.ts";
 import { parsePositiveInt } from "../src/routes/audio.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
@@ -116,23 +116,32 @@ test("transcription refuses an upload over 50 MB before parsing it", async ({
     ).toHaveLength(0);
 });
 
+const WHISPER = "openai/whisper-large-v3";
+const RETIRED_MEDICAL = "elevenlabs/scribe-v2-medical";
+
 test.for([
-    ["abc", "temperature must be a number"],
-    ["0.5abc", "temperature must be a number"],
-    ["5", "temperature must be between 0 and 1"],
-    ["-1", "temperature must be between 0 and 1"],
+    [WHISPER, "temperature", "abc", "temperature must be a number"],
+    [WHISPER, "temperature", "0.5abc", "temperature must be a number"],
+    [WHISPER, "temperature", "5", "temperature must be between 0 and 1"],
+    [WHISPER, "temperature", "-1", "temperature must be between 0 and 1"],
+    [
+        RETIRED_MEDICAL,
+        "temperature",
+        "0",
+        `Invalid model or alias: "${RETIRED_MEDICAL}". Must be a valid model name or alias.`,
+    ],
 ])(
-    "transcription rejects temperature=%s before calling the provider",
-    async ([value, message], { paidApiKey }) => {
+    "%s rejects %s=%s before calling the provider",
+    async ([model, field, value, message], { paidApiKey }) => {
         const mocks = createFetchMock({ tinybird: createMockTinybird() });
         await mocks.enable("tinybird");
         const form = new FormData();
-        form.set("model", "openai/whisper-large-v3");
+        form.set("model", model);
         form.set(
             "file",
             new File(["audio"], "test.mp3", { type: "audio/mpeg" }),
         );
-        form.set("temperature", value);
+        form.set(field, value);
         const ctx = createExecutionContext();
         const response = await worker.fetch(
             new Request("https://gen.pollinations.ai/v1/audio/transcriptions", {
@@ -148,6 +157,16 @@ test.for([
             error: { message },
         });
         await waitOnExecutionContext(ctx);
+        const calledUrls = vi
+            .mocked(fetch)
+            .mock.calls.map(([input]) =>
+                input instanceof Request ? input.url : String(input),
+            );
+        expect(
+            calledUrls.filter((url) =>
+                /speech-to-text|audio\/transcriptions/.test(url),
+            ),
+        ).toEqual([]);
         expect(
             mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
         ).toHaveLength(0);

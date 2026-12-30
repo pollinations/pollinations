@@ -1757,6 +1757,11 @@ const models: ModelDefinition[] = [
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
+        name: "nvidia/nemotron-3-ultra:fireworks",
+        config: portkeyConfig["nvidia/nemotron-3-ultra:fireworks"],
+        transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
         name: "nvidia/nemotron-3-ultra:deepinfra",
         config: portkeyConfig["nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B"],
         transform: fireworksThinkingWithoutCacheControl,

@@ -1304,6 +1304,15 @@ describe("resolveModelConfig", () => {
             "azure-resource-name": "myceli-prod-eastus",
             "azure-deployment-id": "Nemotron-3-Ultra",
         });
+        const [first, second] =
+            TEXT_SERVICES["nvidia/nemotron-3-ultra"].fallbacks;
+        expect(second).toBe("nvidia/nemotron-3-ultra:deepinfra");
+        expect(
+            resolveModelConfig(messages, { model: first }).options.modelConfig,
+        ).toMatchObject({
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+            model: "accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+        });
     });
 
     it("routes Nemotron 3.5 Lightning to its Azure deployment", () => {

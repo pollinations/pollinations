@@ -448,9 +448,10 @@ test("GET /api/account/usage forwards stable cursor and returns event cursor", a
     mocks.tinybird.state.usageResponse = [
         {
             cursor_event_id: "event-2",
+            warning: "reasoning_exhausted",
             timestamp: "2026-04-14 12:10:00",
             type: "generate.text",
-            model: "openai/gpt-5-nano",
+            model: "deepseek/deepseek-v4.1-flash-1017",
             api_key_id: "key_abc123",
             api_key: "alpha",
             api_key_type: "secret",
@@ -460,8 +461,8 @@ test("GET /api/account/usage forwards stable cursor and returns event cursor", a
             input_audio_tokens: 0,
             input_audio_seconds: 0,
             input_image_tokens: 0,
-            output_text_tokens: 20,
-            output_reasoning_tokens: 0,
+            output_text_tokens: 0,
+            output_reasoning_tokens: 3000,
             output_audio_tokens: 0,
             output_audio_seconds: 0,
             output_image_tokens: 0,
@@ -480,6 +481,10 @@ test("GET /api/account/usage forwards stable cursor and returns event cursor", a
     const body = (await response.json()) as {
         usage: Array<Record<string, unknown>>;
     };
+    expect(body.usage[0]).toMatchObject({
+        warning: "reasoning_exhausted",
+        output_reasoning_tokens: 3000,
+    });
     expect(body.usage[0].cursor_event_id).toBe("event-2");
     expect(body.usage[0].api_key_id).toBe("key_abc123");
 

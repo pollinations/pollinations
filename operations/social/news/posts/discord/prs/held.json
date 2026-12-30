@@ -20,41 +20,6 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (image)"
       ]
-    },
-    "24612": {
-      "merge_sha": "e7f715e51c1ad5f1d3f4e55a80a52b24fe740506",
-      "merged_at": "2026-12-30T11:16:22Z",
-      "required": []
-    },
-    "24613": {
-      "merge_sha": "47685ed2fc8c2a344004586a2587865f3139e953",
-      "merged_at": "2026-12-30T11:15:17Z",
-      "required": []
-    },
-    "24615": {
-      "merge_sha": "3d1e1dfcbf84a96ef2912e79a0d81c6f7ee2411b",
-      "merged_at": "2026-12-30T11:15:17Z",
-      "required": []
-    },
-    "24616": {
-      "merge_sha": "872d8849bd5339a7ef24b69a0ee0148943dd0579",
-      "merged_at": "2026-12-30T11:15:17Z",
-      "required": []
-    },
-    "24617": {
-      "merge_sha": "b9f1b689ba654f1725ce3f9516feaa07e0fc39f5",
-      "merged_at": "2026-12-30T11:15:17Z",
-      "required": []
-    },
-    "24647": {
-      "merge_sha": "e0d88b6cc78aa073c727163eb2605cb9b5679478",
-      "merged_at": "2026-12-30T11:44:54Z",
-      "required": []
-    },
-    "24648": {
-      "merge_sha": "e905286eaf916dac198af312466aff60528f8023",
-      "merged_at": "2026-12-30T11:06:51Z",
-      "required": []
     }
   },
   "production": "6951c5439675f53d8fd1ec3b3bfbf171aa09c3bb",

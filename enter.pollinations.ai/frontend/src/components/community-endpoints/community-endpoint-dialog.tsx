@@ -985,7 +985,22 @@ export function CommunityEndpointDialog({
                             )}
                             <ModelFormRow
                                 label="Per-user RPM"
-                                help={`Set a per-account limit for this model. ${FREE_MODEL_LIMITS} Lower limits still apply.`}
+                                help={
+                                    <ul className="list-disc space-y-1 pl-4">
+                                        <li>
+                                            Requests per minute each account can
+                                            make to this model. Leave empty for
+                                            no limit.
+                                        </li>
+                                        {!isEndpointAgent && (
+                                            <li>
+                                                <strong>Free models:</strong>{" "}
+                                                {FREE_MODEL_LIMITS} You can set
+                                                a lower limit, not a higher one.
+                                            </li>
+                                        )}
+                                    </ul>
+                                }
                             >
                                 <Input
                                     name="community-per-user-rpm"

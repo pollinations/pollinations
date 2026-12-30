@@ -89,6 +89,24 @@ polli gen chat --model openai/gpt-5.4-nano            # interactive multi-turn
 
 On Windows, `cmd.exe` ends a quoted argument at the first newline, so a multi-line `polli gen text "..."` prompt can lose every flag after the first line. Pipe multi-line prompts through stdin instead (`echo ... | polli gen text "question" --image <url>`), or call `polli` from a wrapper that passes an argv array without a shell.
 
+## Media library
+
+Sign in with `polli auth login`. Use a file ID from the list or the URL printed by `polli upload`.
+
+```bash
+polli media list
+polli media list --source uploaded --type image --search cover --limit 10 --json
+polli media extend <id>
+polli media delete <upload-id> --yes
+polli media hide <generated-id> --yes
+```
+
+The list shows the expiry in UTC. Repeat your filters with `--cursor <nextCursor>` for the next page, even after an empty page. All four commands support `--json`. The JSON list includes `items`, `hasMore` and `nextCursor`.
+
+Extend renews a file in its last 15 days and prints the confirmed expiry. Pass `--stored-at <storedAt>` from the JSON item to target that exact version without paging through the library.
+
+Deleting an upload breaks its public link and removes its gallery entries. Hiding a generated file only removes it from your list. Neither operation runs without `--yes`.
+
 ## Discover
 
 ```bash

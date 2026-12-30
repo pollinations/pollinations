@@ -19,6 +19,10 @@ import { COMMUNITY_MODEL_ALLOWED_GITHUB_IDS } from "@shared/auth/github-id-list.
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import {
+    reserveWalletHold,
+    UNPAID_REQUESTS_AT_ONCE,
+} from "@shared/billing/wallet-holds.ts";
+import {
     communityAudioSpeechUrl,
     communityAudioTranscriptionsUrl,
     communityChatCompletionsUrl,
@@ -5049,6 +5053,12 @@ fixtureTest.each(
 );
 
 fixtureTest.each([
+    ...[false, true].map((stream) => ({
+        route: "chat/completions",
+        stream,
+        outcome: "limited",
+        visibility: "public" as const,
+    })),
     // An unlisted agent bills its non-owner caller exactly like a public one.
     {
         route: "responses",
@@ -5100,6 +5110,18 @@ fixtureTest.each([
             user: { tierBalance: 0, packBalance: 100 },
         });
         const balanceBefore = await getUserBalance(db, caller.userId);
+        if (outcome === "limited") {
+            for (let i = 0; i < UNPAID_REQUESTS_AT_ONCE; i++) {
+                expect(
+                    await reserveWalletHold(db, {
+                        id: crypto.randomUUID(),
+                        userId: caller.userId,
+                        bucket: "pack",
+                        amount: 0.01,
+                    }),
+                ).toBe(true);
+            }
+        }
         const expectedInnerPrice = calculateUsageBilling({
             model: "openai/gpt-5-nano",
             usage: { promptTextTokens: 10, completionTextTokens: 5 },
@@ -5346,6 +5368,25 @@ fixtureTest.each([
             }),
         );
         const body = await response.text();
+        if (outcome === "limited") {
+            expect(response.status, body).toBe(429);
+            expect(response.headers.get("retry-after")).toBe("2");
+            expect(modelCalls).toBe(0);
+            expect(await getUserBalance(db, caller.userId)).toEqual(
+                balanceBefore,
+            );
+            expect(
+                tinybirdEvents.filter((event) => event.responseStatus),
+            ).toMatchObject([
+                { responseStatus: 429, isBilledUsage: false },
+                {
+                    responseStatus: 429,
+                    upstreamStatus: 429,
+                    isBilledUsage: false,
+                },
+            ]);
+            return;
+        }
         if (outcome === "failed") {
             expect(response.status, body).toBe(stream ? 200 : 502);
             expect(body).toContain(

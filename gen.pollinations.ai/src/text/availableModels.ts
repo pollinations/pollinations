@@ -34,6 +34,15 @@ const maxToHigh = { max: "high" };
 const minimalToLow = { minimal: "low" };
 const maxToXhighAndMinimalToLow = { ...maxToXhigh, ...minimalToLow };
 const noneAndMinimalToLow = { none: "low", ...minimalToLow };
+// Hy4.1 Flash has two modes: `high` and off.
+// https://huggingface.co/tencent/Hy4.1-flash
+const onlyHigh = {
+    minimal: "none", // As on Chat; native Responses skips the transform.
+    low: "high",
+    medium: "high",
+    xhigh: "high",
+    ...maxToHigh,
+};
 const effortMaxToXhigh = remapReasoningEffort(maxToXhigh);
 const gptOssEffort = remapReasoningEffort({
     none: "low",
@@ -172,6 +181,22 @@ const stripFireworksCacheControl: TransformFn = (messages, options) => ({
 const fireworksThinkingWithoutCacheControl = pipe(
     stripFireworksCacheControl,
     fireworksThinking,
+);
+// Hy4.1 Flash thinks by default on Fireworks but not on DeepInfra, so both get
+// `none` unless the caller turns thinking on. With thinking on, either route can
+// return parallel tool calls as plain text (probed 2026-12-29).
+const hy41FlashThinking = pipe(
+    gemmaReasoning,
+    (messages, options) => ({
+        messages,
+        options: {
+            ...options,
+            reasoning_effort:
+                options.reasoning_effort ??
+                (options.adaptiveThinking ? "high" : "none"),
+        },
+    }),
+    fireworksThinkingWithoutCacheControl,
 );
 const mandatoryReasoningWithoutCacheControl = pipe(
     stripFireworksCacheControl,
@@ -1668,6 +1693,18 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["reflection/beam-1.0:openrouter"],
         transform: reasoningOffAsEffort,
         reasoningEffortMap: noneToLow,
+    },
+    {
+        name: "tencent/hy4.1-flash",
+        config: portkeyConfig["accounts/fireworks/models/hy4p1-flash"],
+        transform: hy41FlashThinking,
+        reasoningEffortMap: onlyHigh,
+    },
+    {
+        name: "tencent/hy4.1-flash:deepinfra",
+        config: portkeyConfig["tencent/Hy4.1-flash"],
+        transform: hy41FlashThinking,
+        reasoningEffortMap: onlyHigh,
     },
     {
         name: "tencent/hy4-flash",

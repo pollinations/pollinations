@@ -1737,6 +1737,10 @@ export const portkeyConfig: PortkeyConfigMap = {
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/Nemotron-3.5-Lightning/chat/completions?api-version=2024-12-01-preview",
         ),
+    "nvidia/nemotron-3.5-lightning:fireworks": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+        }),
     "nvidia/NVIDIA-Nemotron-3.5-Lightning": () =>
         createDeepInfraModelConfig({
             model: "nvidia/NVIDIA-Nemotron-3.5-Lightning",

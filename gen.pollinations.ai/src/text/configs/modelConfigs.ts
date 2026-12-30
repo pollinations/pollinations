@@ -1445,6 +1445,10 @@ export const portkeyConfig: PortkeyConfigMap = {
         "mistralai/mistral-5-nano",
         "mistral/zdr",
     ),
+    "particle-ai/particle-1": createPinnedOpenRouterConfig(
+        "particle-ai/particle-1",
+        "particle-ai/fp8",
+    ),
 
     // -- Azure (Myceli Prod — eastus, Mistral Large) -------------------------
     "Mistral-Large-3": () =>

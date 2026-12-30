@@ -39,6 +39,8 @@ Thinking Machines hosts Inkling Small requests routed by Vercel AI Gateway.
 
 Sourceful hosts Riverflow 2.7 Pro requests routed by OpenRouter.
 
+Particle AI hosts Particle-1 requests routed by OpenRouter.
+
 Inference.net hosts MiniMax M3.1 Flash fallback requests routed by Vercel AI Gateway.
 
 Moonshot AI hosts Kimi K3.2 Flash requests routed by Vercel AI Gateway and OpenRouter. Vercel AI Gateway may also route Kimi K3.1 Pro and Kimi K3.1 Pro Highspeed fallback requests to Moonshot AI.

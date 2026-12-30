@@ -5334,6 +5334,36 @@ const TEXT_BASE_SERVICES = {
         supportsStreaming: false,
         isSpecialized: true,
     },
+    "particle-ai/particle-1": {
+        supportedParameters: CHAT_PARAMETERS.openRouterParticle1,
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Particle AI",
+        category: "text",
+        addedDate: new Date("2026-12-30").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        perUserRpm: 60,
+        cost: {
+            // OpenRouter's Particle AI endpoint at its posted rates
+            // (2026-12-30), plus the 5.5% credit fee. The quoted rates are
+            // estimates; OpenRouter's receipt settles the debit.
+            promptTextTokens: perMillion(0.07) * 1.055,
+            promptCachedTokens: perMillion(0.03) * 1.055,
+            promptImageTokens: perMillion(0.07) * 1.055,
+            completionTextTokens: perMillion(0.5) * 1.055,
+        },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
+        title: "Particle-1",
+        description:
+            "Particle-1 is a token-efficient agentic coding model from Particle AI, post-trained on DeepSeek V4.1 Flash. It is suited for software engineering work such as terminal workflows, codebase changes, and data engineering tasks, and is trained to complete them with substantially fewer reasoning and tool-call tokens while keeping accuracy close to its base model.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
 } as const satisfies Record<string, ModelDefinition>;
 
 export const TEXT_SERVICES = mergeFallbacks(TEXT_BASE_SERVICES, TEXT_FALLBACKS);

@@ -51,9 +51,17 @@ export function pending(state, runs, repo) {
     const attempts = new Map();
     for (const [id, attempt] of judged.map((t) => t.split(":").map(Number)))
         attempts.set(id, Math.max(attempt, attempts.get(id) ?? 0));
+    // A failure listed after the newer run that fixed it: judge that one again.
+    const fixes = (run) =>
+        run.conclusion === "success" &&
+        run.run_attempt === attempts.get(run.id) &&
+        run.id > (state.failing?.[keyOf(run)] ?? Infinity);
     return {
         todo: deciding
-            .filter((run) => run.run_attempt > (attempts.get(run.id) ?? 0))
+            .filter(
+                (run) =>
+                    run.run_attempt > (attempts.get(run.id) ?? 0) || fixes(run),
+            )
             .sort((a, b) => a.updated_at.localeCompare(b.updated_at)),
         state: { ...state, judged, latest },
     };

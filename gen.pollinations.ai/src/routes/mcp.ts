@@ -54,6 +54,7 @@ import {
     settleAfterDisconnect,
     type WalletHold,
 } from "../utils/wallet-hold.ts";
+import catalogTools from "./mcp-tools.json";
 
 function requestForMcp(
     request: Request,
@@ -287,8 +288,9 @@ const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
 export const mcpRoutes = new Hono<Env>()
     .use("/mcp", edgeRateLimit)
     .use("/mcp/*", edgeRateLimit)
-    .get("/mcp", (c) =>
-        c.json({
+    .get("/mcp", (c) => {
+        c.header("Cache-Control", "public, max-age=300");
+        return c.json({
             data: MCP_SERVERS.map((server) => ({
                 id: server.id,
                 name: server.name,
@@ -296,9 +298,10 @@ export const mcpRoutes = new Hono<Env>()
                 alpha: server.alpha,
                 url: `${getPublicOrigin(c)}/mcp/${server.id}`,
                 pricing: getMcpPricingInfo(server),
+                tools: catalogTools[server.id],
             })),
-        }),
-    )
+        });
+    })
     .use("/mcp/:serverId", auth())
     // The cap must cover every method that can carry a body, not only POST:
     // the proxy handler below forwards request.body for PUT/PATCH/DELETE too

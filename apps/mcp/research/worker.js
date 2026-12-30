@@ -14,6 +14,7 @@ import { rfcTools } from "./tools/rfc.js";
 import { uniProtTools } from "./tools/uniprot.js";
 import { wikidataTools } from "./tools/wikidata.js";
 import { wikipediaTools } from "./tools/wikipedia.js";
+import { wikisourceTools } from "./tools/wikisource.js";
 import { wiktionaryTools } from "./tools/wiktionary.js";
 import { worldBankTools } from "./tools/worldbank.js";
 
@@ -26,6 +27,7 @@ const handler = () =>
             });
             for (const [name, description, schema, run] of [
                 ...wikipediaTools,
+                ...wikisourceTools,
                 ...wiktionaryTools,
                 ...rfcTools,
                 ...wikidataTools,

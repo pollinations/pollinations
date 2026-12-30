@@ -17,6 +17,7 @@ import { type CleanAudio, cleanAudio } from "./clean-audio.ts";
 import { audioUploadCost } from "./stem-separation.ts";
 
 export const DUBBING_MODEL = "elevenlabs/dubbing-v2.5";
+export const DUBBING_GUARD = "elevenlabs:dubbing";
 const ENDPOINT = "https://api.elevenlabs.io/v1/dubbing/project";
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 // Ten minutes, plus the silence MP3 encoders add at the ends.
@@ -29,7 +30,11 @@ const DOWNLOAD_TIMEOUT_MS = 4 * 60_000;
 // Includes ElevenLabs' queue: it runs three dubs at once for our account.
 const MAX_WAIT_MS = 60 * 60_000;
 
-export type DubbingInput = { audio: CleanAudio; targetLanguage: string };
+export type DubbingInput = {
+    audio: CleanAudio;
+    targetLanguage: string;
+    priceCap: number;
+};
 
 type DubbingError = { code: string; message: string } | null;
 type Project = {
@@ -89,17 +94,13 @@ export const voiceChangerCost = createMiddleware<Env>(async (c, next) => {
         });
 
     const audio = await cleanAudio(file, MAX_SECONDS);
-    c.set("dubbing", { audio, targetLanguage });
-    c.set(
-        "attemptCost",
-        ({ id, definition }) =>
-            definition &&
-            calculateUsageBilling({
-                model: id,
-                usage: createAudioSecondsUsage(audio.seconds),
-                servedBy: definition,
-            }).price.totalPrice,
-    );
+    const priceCap = calculateUsageBilling({
+        model: DUBBING_MODEL,
+        usage: createAudioSecondsUsage(audio.seconds),
+        servedBy: c.var.model.definition,
+    }).price.totalPrice;
+    c.set("dubbing", { audio, targetLanguage, priceCap });
+    c.set("attemptCost", () => priceCap);
     await next();
 });
 
@@ -148,13 +149,40 @@ export async function handleDubbing(
 async function createDub(
     c: Context<Env>,
     apiKey: string,
-    { audio, targetLanguage }: DubbingInput,
+    { audio, targetLanguage, priceCap }: DubbingInput,
 ) {
     const log = c.get("log").getChild("dubbing");
     const headers = { "xi-api-key": apiKey };
     const job = providerJob.getStore();
+    const guard = () => c.env.GENERATION_COORDINATOR.getByName(DUBBING_GUARD);
+    // Keep the provider's last reported duration even if a later poll omits it.
+    let seconds = audio.seconds;
+    let paused = false;
+    const checkDuration = async (project: Project) => {
+        const reported = project.media?.duration_s;
+        if (!reported) return;
+        seconds = reported;
+        if (paused || reported <= audio.seconds + 0.1) return;
+        log.error(
+            "Pausing dubbing: ElevenLabs reported {reported} s for audio measured as {measured} s",
+            {
+                reported,
+                measured: audio.seconds,
+                projectId: project.project_id,
+            },
+        );
+        // Setting the flag is idempotent. Retry a lost reply on a fresh stub.
+        await guard()
+            .setDubbingPaused(true)
+            .catch(() => guard().setDubbingPaused(true));
+        paused = true;
+    };
     let saved = job?.id;
     if (!saved) {
+        if (await guard().isDubbingPaused())
+            throw new UpstreamError(503, {
+                message: "New dubs are temporarily paused.",
+            });
         const project = await createProject(
             headers,
             audio,
@@ -162,7 +190,8 @@ async function createDub(
             c.get("requestId"),
         );
         saved = `${project.project_id}/${project.language_ids[0]}`;
-        await job?.onSubmitted(saved);
+        await job?.onSubmitted(saved, priceCap);
+        await checkDuration(project);
     }
     const [projectId, languageId] = saved.split("/");
     const projectUrl = `${ENDPOINT}/${projectId}`;
@@ -175,27 +204,27 @@ async function createDub(
                 errorLabel: "ElevenLabs dubbing status check failed",
             })
         ).json();
-    const readDub = () =>
-        Promise.all([
-            read<Project>(projectUrl),
-            read<Language>(`${projectUrl}/language/${languageId}`),
-        ]);
+    const readLanguage = () =>
+        read<Language>(`${projectUrl}/language/${languageId}`);
 
     const deadline = (job?.admittedAt ?? Date.now()) + MAX_WAIT_MS;
-    let seconds: number | undefined;
-    while (seconds === undefined) {
+    while (true) {
         if (Date.now() >= deadline)
             throw UpstreamError.fromProvider(504, {
                 message: "ElevenLabs dubbing timed out.",
             });
         await sleep(POLL_INTERVAL_MS);
-        const [project, language] = await readDub().catch((error: unknown) => {
+        const [project, language] = await Promise.all([
+            read<Project>(projectUrl),
+            readLanguage(),
+        ]).catch((error: unknown) => {
             // The dub keeps running and is charged, so only a definite
             // refusal ends the wait.
             if (isDefiniteRefusal(error)) throw error;
             return [];
         });
         if (!project || !language) continue;
+        await checkDuration(project);
         const failed =
             ["failed", "rejected"].includes(project.status) ||
             language.status === "failed";
@@ -210,20 +239,12 @@ async function createDub(
                 { message: error?.message ?? "ElevenLabs dubbing failed." },
             );
         }
-        if (language.status !== "completed") continue;
-        // ElevenLabs charges exactly the seconds it reports.
-        const reported = project.media?.duration_s;
-        if (reported && reported > audio.seconds + 0.1)
-            log.error(
-                "ElevenLabs charged {reported} s for audio measured as {measured} s",
-                { reported, measured: audio.seconds, projectId },
-            );
-        seconds = reported || audio.seconds;
+        if (language.status === "completed") break;
     }
 
     // Its signed link lasts an hour, so each download asks for a new one.
     const download = async () => {
-        const url = (await readDub())[1].outputs?.lossless_audio;
+        const url = (await readLanguage()).outputs?.lossless_audio;
         const response = url
             ? await fetchUpstream(url, {
                   signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),

@@ -26,12 +26,19 @@ export type TinybirdErrorEvent = {
 };
 
 export async function sendToTinybird(
+    ...args: Parameters<typeof postTinybirdEvent>
+): Promise<boolean> {
+    return (await postTinybirdEvent(...args))?.ok ?? false;
+}
+
+/** Durable senders distinguish a rejected write from a lost reply. */
+export async function postTinybirdEvent(
     event: TinybirdEvent,
     tinybirdIngestUrl: string,
     tinybirdIngestToken: string,
     log: Logger,
     signal?: AbortSignal,
-): Promise<boolean> {
+): Promise<Response | undefined> {
     // Tinybird's historical image columns are UInt32. Fractional usage belongs
     // in Float64 unit columns; never round it or send it to an integer column.
     const body = JSON.stringify(
@@ -66,10 +73,10 @@ export async function sendToTinybird(
                 status: response.status,
             });
         }
-        return response.ok;
+        return response;
     } catch {
         log.error("Failed to send event to Tinybird");
-        return false;
+        return undefined;
     }
 }
 

@@ -40,14 +40,18 @@ const viewOf = (bytes: Uint8Array) =>
 function windowReader(file: Blob) {
     let base = 0;
     let bytes = new Uint8Array(0);
-    return async (at: number, length: number): Promise<Uint8Array> => {
-        if (at < base || at + length > base + bytes.length) {
+    return async (at: number, length?: number): Promise<Uint8Array> => {
+        if (at < base || at + (length ?? 1) > base + bytes.length) {
             base = at;
             bytes = new Uint8Array(
                 await file.slice(at, at + READ_BYTES).arrayBuffer(),
             );
         }
-        return bytes.subarray(at - base, at - base + length);
+        // Padding can be scanned up to the end of the current window.
+        return bytes.subarray(
+            at - base,
+            length === undefined ? undefined : at - base + length,
+        );
     };
 }
 
@@ -233,13 +237,16 @@ async function skipTags(
     start: number,
 ): Promise<number> {
     let at = start;
+    let tags = 0;
     while (at < file.size) {
         const head = await read(at, 32);
         if (head[0] === 0) {
-            const bytes = await read(at, READ_BYTES);
+            const bytes = await read(at);
             const next = bytes.findIndex((byte) => byte !== 0);
             at += next < 0 ? bytes.length : next;
-        } else if (ascii(head, 0, 3) === "ID3" && head.length >= 10)
+            continue;
+        }
+        if (ascii(head, 0, 3) === "ID3" && head.length >= 10)
             at +=
                 10 +
                 ((head[6] & 127) << 21) +
@@ -251,6 +258,7 @@ async function skipTags(
         else if (ascii(head, 0, 8) === "APETAGEX" && head.length === 32)
             at += 32 + viewOf(head).getUint32(12, true);
         else break;
+        if (++tags > 100) refuse("Too many MP3 metadata tags.");
     }
     return at;
 }
@@ -364,6 +372,12 @@ function mp3Decoder() {
             frame,
             wasm.decoder_mp3_data_offset(),
         );
+        // The decoder can report a full frame without writing any samples.
+        new Int16Array(
+            wasm.memory.buffer,
+            wasm.decoder_pcm_data_offset(),
+            output.length,
+        ).fill(0);
         // A negative length means everything it was given.
         wasm.decoder_decode(-1);
         const samples = new Int16Array(

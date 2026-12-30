@@ -53,6 +53,8 @@ export type ProviderJob = {
     id: string;
     model: string;
     hold?: WalletHold;
+    /** Maximum customer price before markup, including on billing recovery. */
+    priceCap?: number;
 };
 
 /** Without a job it ends the saved one, whose billing event is saved with it. */

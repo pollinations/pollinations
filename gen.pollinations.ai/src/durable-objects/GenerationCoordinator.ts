@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { getLogger } from "@logtape/logtape";
 import { rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
-import { sendToTinybird } from "@shared/events.ts";
+import { postTinybirdEvent } from "@shared/events.ts";
 import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import { fetchStatsPipe } from "@shared/utils/model-stats.ts";
 import type {
@@ -37,6 +37,7 @@ const DELETE_RETRY_MS = 60 * 60_000;
 const FOLLOW_UP_RETRY_MS = 5 * 60_000;
 const REALTIME_TTL_MS = 7 * 24 * 60 * 60_000;
 const FOLLOW_UP_PREFIX = "after:";
+const RECONCILE_PREFIX = "reconcile:";
 const JOB_TTL_MS = 60 * 60_000;
 const UNBILLED_RETRY_MS = 5 * 60_000;
 const BODY_KEY_PREFIX = "body:";
@@ -129,6 +130,15 @@ function errorMessage(body: Uint8Array): string {
  * deleteAll() and nothing would wake them to free their storage.
  */
 export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
+    // Only the environment's singleton dubbing guard uses this flag.
+    async isDubbingPaused(): Promise<boolean> {
+        return (await this.ctx.storage.get<boolean>("dubbingPaused")) ?? false;
+    }
+
+    async setDubbingPaused(paused: boolean): Promise<void> {
+        await this.ctx.storage.put("dubbingPaused", paused);
+    }
+
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
     private step?: {
         nonce: string;
@@ -380,31 +390,31 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         await this.ctx.storage.put(followUps);
     }
 
-    /**
-     * Tinybird counts a repeated event twice, so one that was sent before is
-     * looked up first, once it had time to appear. While the lookup gives no
-     * answer, the event waits.
-     */
+    /** A lookup miss cannot prove that an uncertain write won't arrive later. */
     private async sendEventOnce(
         key: string,
         followUp: FollowUp,
         event: TinybirdEvent,
     ): Promise<boolean> {
-        if (followUp.sentAt) {
+        if (followUp.sentAt !== undefined) {
             if (Date.now() - followUp.sentAt < FOLLOW_UP_RETRY_MS) return false;
-            const recorded = await this.isEventRecorded(event).catch(
-                () => undefined,
-            );
-            if (recorded !== false) return !!recorded;
+            return this.isEventRecorded(event).catch(() => false);
         }
+        const url = new URL(this.env.TINYBIRD_INGEST_URL);
+        url.searchParams.set("wait", "true");
         await this.ctx.storage.put(key, { ...followUp, sentAt: Date.now() });
-        return sendToTinybird(
+        const response = await postTinybirdEvent(
             event,
-            this.env.TINYBIRD_INGEST_URL,
+            url.href,
             this.env.TINYBIRD_INGEST_TOKEN,
             getLogger(["durable", "generation"]),
             AbortSignal.timeout(30_000),
         );
+        // Only a definite rejection permits a new POST. A repaired token can
+        // recover a 403. A timeout, 202 or partial insert stays lookup-only.
+        if (response && [403, 429, 503].includes(response.status))
+            await this.ctx.storage.put(key, followUp);
+        return response?.status === 200;
     }
 
     private async isEventRecorded(event: TinybirdEvent): Promise<boolean> {
@@ -425,7 +435,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         const { data } = await response.json<{
             data: { recorded: number }[];
         }>();
-        return Boolean(data[0].recorded);
+        return data.length === 1 && data[0].recorded === 1;
     }
 
     /** Returns whether some are left to try again later. */
@@ -443,9 +453,14 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 left = true;
                 continue;
             }
-            if (!done)
+            if (!done && event) {
+                await this.ctx.storage.put(RECONCILE_PREFIX + event.id, event);
                 console.error(
-                    `Given up after 7 days: ${event ? `billing event of request=${event.requestId}` : `deletion of ElevenLabs dub=${dub}`}`,
+                    `Billing event needs reconciliation: request=${event.requestId} event=${event.id} coordinator=${this.ctx.id}`,
+                );
+            } else if (!done)
+                console.error(
+                    `Given up after 7 days: deletion of ElevenLabs dub=${dub}`,
                 );
             await this.ctx.storage.delete(key);
         }
@@ -718,6 +733,11 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             // Before the 2026-02-24 compatibility date, deleteAll() keeps
             // the alarm.
             await this.ctx.storage.deleteAlarm();
+            const retained = await this.ctx.storage.list({
+                prefix: RECONCILE_PREFIX,
+                limit: 1,
+            });
+            if (retained.size) return;
             await this.ctx.storage.deleteAll();
         }
     }

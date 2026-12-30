@@ -1,7 +1,7 @@
 DESCRIPTION >
-Whether one generation event is stored: 1 or 0. Gen asks before it sends an
-event again after a lost answer, because generation_event_v2 keeps repeated
-rows. `start_time` is the event's own start in Unix seconds; it is the first
+Whether one generation event is stored: 1 or 0. Gen checks uncertain writes
+without resending them, because generation_event_v2 keeps repeated rows.
+`start_time` is the event's own start in Unix seconds; it is the first
 primary key column, so a lookup reads one granule.
 
 TOKEN tinybird_gen_stats_read READ

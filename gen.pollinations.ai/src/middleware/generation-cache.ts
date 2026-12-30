@@ -422,16 +422,14 @@ export function createGenerationExecutionCache(
                 cacheKey,
                 "execution_lookup",
             );
-            if (cached && !execution.providerJob) return cached;
             if (cached) {
-                // An interrupted run stored this file but did not bill it. Its
-                // usage headers are all that billing needs.
-                await cached.body?.cancel();
+                if (!execution.providerJob) return cached;
+                // Media matched this job's private metadata and returned only
+                // the headers needed to settle its interrupted debit.
                 c.set("generationCache", { adapter, key: cacheKey });
                 execution.registerCacheWrite(Promise.resolve());
-                const unbilled = new Response(null, cached);
-                unbilled.headers.set("X-Cache", "MISS");
-                return unbilled;
+                cached.headers.set("X-Cache", "MISS");
+                return cached;
             }
         } catch (error) {
             throw new HTTPException(503, {

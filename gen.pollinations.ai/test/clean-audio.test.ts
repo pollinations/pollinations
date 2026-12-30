@@ -152,6 +152,33 @@ describe("cleanAudio MP3", () => {
         );
     });
 
+    it("does not repeat the last audible frame over damaged frames", async () => {
+        const tone = Uint8Array.from(atob(TONE_MP3), (c) => c.charCodeAt(0));
+        const damaged = new Uint8Array(72).fill(255);
+        damaged.set(tone.subarray(0, 4));
+        const { bytes } = await read(
+            join(tone.subarray(0, 4 * 72), damaged, damaged),
+        );
+        const end = HEADER + 4 * 576 * 4;
+        expect(bytes.subarray(end - 576 * 4, end).some(Boolean)).toBe(true);
+        expect(bytes.subarray(end).some(Boolean)).toBe(false);
+    });
+
+    it("reuses the read window across padded tags and bounds tag parsing", async () => {
+        const tag = "\0ID3\x04\0\0\0\0\0\0";
+        const file = join(tag.repeat(64), frame(), new Uint8Array(1024 * 1024));
+        let copied = 0;
+        const slice = file.slice.bind(file);
+        file.slice = (...args) => {
+            const part = slice(...args);
+            copied += part.size;
+            return part;
+        };
+        expect((await read(file)).seconds).toBe(1152 / 44_100);
+        expect(copied).toBeLessThan(3 * file.size);
+        await refusal(join(tag.repeat(101), frame()), /too many/i);
+    });
+
     it("keeps the length of frames it cannot decode", async () => {
         const damaged = frames(250).map((bytes, index) => bytes.fill(index, 4));
         const { bytes, seconds } = await read(join(...damaged));
@@ -211,6 +238,20 @@ describe("cleanAudio MP3", () => {
         await refusal(join("not audio"), /valid WAV or MP3/);
         await refusal(new Blob([]), /valid WAV or MP3/);
     });
+
+    it("streams ten minutes of 48 kHz stereo in bounded chunks", async () => {
+        const stereo = frame([0xff, 0xfb, 0x94, 0], 384);
+        const file = new Blob(Array(25_000).fill(stereo));
+        const clean = await cleanAudio(file, 600.1);
+        expect(clean.seconds).toBe(600);
+        let bytes = 0;
+        for await (const chunk of clean.chunks()) {
+            expect(chunk.byteLength).toBeLessThan(1024 * 1024);
+            bytes += chunk.byteLength;
+        }
+        expect(bytes).toBe(HEADER + 600 * 48_000 * 2 * 4);
+        expect(bytes).toBe(clean.size);
+    }, 15_000);
 
     it("stops counting at the limit", async () => {
         await expect(cleanAudio(join(...frames(40)), 1)).rejects.toMatchObject({

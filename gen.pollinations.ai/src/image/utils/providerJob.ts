@@ -10,7 +10,7 @@ export const providerJob = new AsyncLocalStorage<{
     id?: string;
     /** Price looked up before submitting, saved with the job. */
     unitPrice?: number;
-    onSubmitted: (id: string) => Promise<void>;
+    onSubmitted: (id: string, priceCap?: number) => Promise<void>;
 }>();
 
 type JobContext = {
@@ -56,8 +56,8 @@ export async function runProviderAttempt<T>(
     const job: NonNullable<ReturnType<typeof providerJob.getStore>> = {
         admittedAt: execution.admittedAt ?? Date.now(),
         id: execution.providerJob?.id,
-        async onSubmitted(id) {
-            const submitted = { id, model, hold: c.var.walletHold };
+        async onSubmitted(id, priceCap) {
+            const submitted = { id, model, hold: c.var.walletHold, priceCap };
             const saved = await update(
                 execution.providerJob?.id,
                 submitted,

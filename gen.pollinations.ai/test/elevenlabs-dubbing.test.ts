@@ -15,6 +15,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { GenerationJob } from "@/middleware/generation-deduplication.ts";
+import { DUBBING_GUARD } from "../src/audio/dubbing.ts";
 import { GenerationCoordinatorV2 } from "../src/durable-objects/GenerationCoordinator.ts";
 import worker from "../src/index.ts";
 import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
@@ -25,6 +26,7 @@ const PER_SECOND = AUDIO_SERVICES[MODEL].cost.promptAudioSeconds;
 const FLAC = new TextEncoder().encode("fLaC dubbed audio");
 const PROJECT = "/v1/dubbing/project/proj_1";
 const LANGUAGE = `${PROJECT}/language/lang_1`;
+const guard = () => env.GENERATION_COORDINATOR.getByName(DUBBING_GUARD);
 
 beforeEach(() => {
     const previous = env.ELEVENLABS_API_KEY;
@@ -43,9 +45,17 @@ function mockElevenLabs() {
         form: undefined as FormData | undefined,
         completed: true,
         down: false,
-        // How Tinybird fails: it refuses the event, or stores it and hangs up.
-        tinybird: undefined as "refuses" | "stores" | undefined,
+        tinybird: undefined as
+            | "refuses"
+            | "stores"
+            | "uncertain"
+            | "accepted"
+            | undefined,
+        lookup: undefined as (() => Response) | undefined,
+        wait: null as string | null,
+        writes: 0,
         lookups: 0,
+        purchaseSeconds: null as number | null,
         seconds: 2,
         error: undefined as { code: string; message: string } | undefined,
         create: undefined as (() => Response) | undefined,
@@ -53,11 +63,11 @@ function mockElevenLabs() {
         count: (call: string) =>
             upstream.calls.filter((made) => made === call).length,
     };
-    const project = () => ({
+    const project = (seconds: number | null = upstream.seconds) => ({
         project_id: "proj_1",
         status: upstream.error ? "failed" : "ready",
         reference: upstream.form?.get("reference"),
-        media: { duration_s: upstream.seconds },
+        media: { duration_s: seconds },
         language_ids: ["lang_1"],
         error: upstream.error ?? null,
     });
@@ -82,7 +92,9 @@ function mockElevenLabs() {
                 upstream.form = await request.formData();
                 return (
                     upstream.create?.() ??
-                    Response.json(project(), { status: 201 })
+                    Response.json(project(upstream.purchaseSeconds), {
+                        status: 201,
+                    })
                 );
             }
             if (url.pathname === PROJECT) return Response.json(project());
@@ -108,13 +120,20 @@ function mockElevenLabs() {
         const handler = tinybird.handlerMap[url.host];
         if (url.pathname === "/v0/pipes/generation_event_recorded.json") {
             upstream.lookups++;
+            if (upstream.lookup) return upstream.lookup();
             if (upstream.tinybird) return new Response(null, { status: 503 });
         }
         if (handler) {
-            const answer =
-                upstream.tinybird !== "refuses" && (await handler(request));
-            if (answer && !upstream.tinybird) return answer;
-            upstream.calls.push("event sent");
+            if (url.searchParams.get("name") === "generation_event_v2") {
+                upstream.writes++;
+                upstream.wait = url.searchParams.get("wait");
+            }
+            if (!upstream.tinybird) return handler(request);
+            if (upstream.tinybird === "refuses")
+                return new Response(null, { status: 503 });
+            if (upstream.tinybird === "accepted")
+                return new Response(null, { status: 202 });
+            if (upstream.tinybird === "stores") await handler(request);
             throw new Error("Network connection lost.");
         }
         throw new Error(`Unexpected outbound host: ${url.host}`);
@@ -203,6 +222,47 @@ describe("ElevenLabs Dubbing", () => {
         expect(response.status).toBe(402);
         expect(upstream.calls).toEqual([]);
     });
+
+    it("caps a duration overrun and pauses only new purchases until reset", async () => {
+        const { upstream, billed } = mockElevenLabs();
+        onTestFinished(() => guard().setDubbingPaused(false));
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const other = await createTestApiKey({ user: { packBalance: 100 } });
+        // The purchase reports the overrun, but the next poll omits duration.
+        upstream.purchaseSeconds = 12;
+        upstream.seconds = 0;
+        vi.spyOn(
+            GenerationCoordinatorV2.prototype,
+            "setDubbingPaused",
+        ).mockRejectedValueOnce(new Error("Connection lost"));
+        const first = await send(dubRequest(key));
+        expect(first.response.status).toBe(200);
+        await vi.waitFor(() => expect(billed()).toHaveLength(1));
+        expect(billed()[0].totalCost).toBeCloseTo(PER_SECOND * 12, 8);
+        expect(billed()[0].totalPrice).toBeCloseTo(PER_SECOND * 2, 8);
+        expect(await balanceOf(userId)).toBeCloseTo(100 - PER_SECOND * 2, 6);
+        expect(
+            (await send(dubRequest(key))).response.headers.get("x-cache"),
+        ).toBe("HIT");
+        const another = () =>
+            send(dubRequest(other.key, { target_language: "de" }));
+        expect((await another()).response.status).toBe(503);
+        expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
+        expect(await balanceOf(other.userId)).toBe(100);
+        expect(await holdsOf(other.userId)).toEqual([]);
+        await guard().setDubbingPaused(false);
+        upstream.purchaseSeconds = null;
+        upstream.seconds = 2.1;
+        expect((await another()).response.status).toBe(200);
+        expect(await guard().isDubbingPaused()).toBe(false);
+        expect(upstream.count("POST /v1/dubbing/project")).toBe(2);
+        await vi.waitFor(() => {
+            expect(billed()).toHaveLength(2);
+            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(2);
+        });
+    }, 30_000);
 
     it("buys one dub for a disconnected, rejoined and broken-download request", async () => {
         const { upstream, billed } = mockElevenLabs();
@@ -299,7 +359,7 @@ describe("ElevenLabs Dubbing", () => {
             coordinator.alarm(),
         );
 
-    it("resumes a run interrupted while the dub waits", async () => {
+    it("resumes an already bought dub despite a pause and another job's cache entry", async () => {
         const { upstream, billed } = mockElevenLabs();
         upstream.completed = false;
         const { key, userId } = await createTestApiKey({
@@ -307,8 +367,17 @@ describe("ElevenLabs Dubbing", () => {
         });
         const existing = await listDurableObjectIds(env.GENERATION_COORDINATOR);
         SELF.fetch(dubRequest(key)).catch(() => {});
-        const { id } = await savedJob(existing);
+        const { id, job } = await savedJob(existing);
         await interrupt(id);
+        onTestFinished(() => guard().setDubbingPaused(false));
+        await guard().setDubbingPaused(true);
+        await env.MEDIA.putStream(
+            job.cache.key,
+            new Blob(["other"]).stream(),
+            5,
+            new Headers({ "content-type": "audio/flac" }),
+            "another_project/lang_1",
+        );
         // Most of the hold's 20 minutes have passed in ElevenLabs' queue.
         await drizzle(env.DB).run(
             sql`UPDATE wallet_hold SET created_at = unixepoch() - 1100 WHERE user_id = ${userId}`,
@@ -360,6 +429,9 @@ describe("ElevenLabs Dubbing", () => {
                 user: { packBalance: 100 },
             });
             const price = PER_SECOND * 2;
+            // Only polling reveals this overrun. Recovery must keep the cap.
+            upstream.seconds = 12;
+            onTestFinished(() => guard().setDubbingPaused(false));
             const db = drizzle(env.DB);
             // The debit removes the hold, so this fails all of it.
             await db.run(
@@ -387,6 +459,7 @@ describe("ElevenLabs Dubbing", () => {
             expect(billed()).toEqual([]);
             expect(await balanceOf(userId)).toBe(100);
             expect(await holdsOf(userId)).toHaveLength(1);
+            expect(await guard().isDubbingPaused()).toBe(true);
             expect(upstream.count(`DELETE ${PROJECT}`)).toBe(0);
             await interrupt(id);
 
@@ -415,6 +488,10 @@ describe("ElevenLabs Dubbing", () => {
                 selectedMeterSlug: "v1:meter:pack",
             });
             expect(billed()[0].totalPrice).toBeCloseTo(price, 8);
+            expect(billed()[0].totalCost).toBeCloseTo(
+                PER_SECOND * upstream.seconds,
+                8,
+            );
             expect(await balanceOf(userId)).toBeCloseTo(100 - price, 6);
             expect(await holdsOf(userId)).toEqual([]);
             expect(
@@ -478,8 +555,8 @@ describe("ElevenLabs Dubbing", () => {
         30_000,
     );
 
-    it.each(["refuses", "stores"] as const)(
-        "retries the deletion and records one event when Tinybird %s it without an answer",
+    it.each(["refuses", "stores", "uncertain", "accepted"] as const)(
+        "retries deletion and reconciles the billing event (Tinybird outcome: %s)",
         async (failure) => {
             const { upstream, billed } = mockElevenLabs();
             const { key } = await createTestApiKey({
@@ -530,23 +607,65 @@ describe("ElevenLabs Dubbing", () => {
                 expect(alarm).toBeGreaterThan(Date.now() + 4 * 60_000);
             });
             const recorded = failure === "stores" ? 1 : 0;
-            expect(upstream.count("event sent")).toBe(1);
+            expect(upstream.wait).toBe("true");
+            expect(upstream.writes).toBe(1);
             expect(billed()).toHaveLength(recorded);
 
+            upstream.down = false;
+            if (failure === "refuses") {
+                upstream.tinybird = undefined;
+                await runAlarm(id);
+                expect(upstream.writes).toBe(2);
+                expect(upstream.lookups).toBe(0);
+                expect(billed()).toHaveLength(1);
+                expect(await stored()).toEqual({ keys: [], alarm: null });
+                return;
+            }
             // Too early to tell, then no answer: it is not sent again.
             await runAlarm(id);
             expect(upstream.lookups).toBe(0);
             await wait();
             await runAlarm(id);
             expect(upstream.lookups).toBe(1);
-            expect((await stored()).keys).toHaveLength(2);
+            expect((await stored()).keys).toHaveLength(1);
             expect(billed()).toHaveLength(recorded);
 
-            upstream.down = false;
             upstream.tinybird = undefined;
+            for (const recorded of [0, "0", undefined]) {
+                upstream.lookup = () => Response.json({ data: [{ recorded }] });
+                await runAlarm(id);
+                expect((await stored()).keys).toHaveLength(1);
+                expect(upstream.writes).toBe(1);
+            }
+            upstream.lookup = undefined;
+            if (failure !== "stores") {
+                const [key] = (await stored()).keys;
+                const event = await inStorage(async (storage) => {
+                    const saved = await storage.get<{ event: { id: string } }>(
+                        key,
+                    );
+                    await storage.put(key, {
+                        ...saved,
+                        since: Date.now() - 8 * 86400_000,
+                    });
+                    return saved?.event;
+                });
+                await runAlarm(id);
+                await runAlarm(id);
+                const retained = `reconcile:${event?.id}`;
+                expect(await stored()).toEqual({
+                    keys: [retained],
+                    alarm: null,
+                });
+                expect(
+                    await inStorage((storage) => storage.get(retained)),
+                ).toEqual(event);
+                expect(upstream.writes).toBe(1);
+                return;
+            }
             await runAlarm(id);
-            expect(upstream.lookups).toBe(2);
-            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(4);
+            expect(upstream.writes).toBe(1);
+            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(2);
             expect(await stored()).toEqual({ keys: [], alarm: null });
             expect(billed()).toHaveLength(1);
         },

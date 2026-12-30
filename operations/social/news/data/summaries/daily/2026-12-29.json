@@ -1,0 +1,228 @@
+{
+  "date": "2026-12-29",
+  "period_start": "2026-12-29",
+  "period_end": "2026-12-29",
+  "title": "Nineteen community apps join the catalog",
+  "summary": "Nineteen community apps joined the catalog, alongside new model entries, an exact-split MCP tool, and steadier generation requests.\n\nThe catalog added games, tutors, painting tools and claim checkers from community builders. Lanternford lets players set rules for an AI village. Quiet Canvas and Paint Along draw a mark at a time. FactLens and Claim Check examine claims in clips and transcripts.\n\nCommunity contributions added `inferenceport-ai/ip3d-v1.0` for textured GLB generation from a prompt and up to four reference images, and `tencent/hy4.1-flash` for text and image input with optional reasoning. IP3D's PR is marked DATE TBD, so its availability is unconfirmed. Separate model changes kept Hy4 Flash reasoning on during failover and retired `elevenlabs/scribe-v2-medical`; Scribe v2 and v3 remain.\n\nA community contribution added `allocate_units` to the Calculators MCP server. It divides a whole total across weighted entries and returns integer shares that add up exactly, with a fixed rule for leftover units. App-submission reviews also avoid re-checking entries when a quest reopens during the review wait.",
+  "pr_count": 35,
+  "prs": [
+    {
+      "number": 24350,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24355,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24429,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24513,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24520,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24537,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24539,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24542,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24544,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24550,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24556,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24557,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24558,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24562,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24563,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24564,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24568,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24569,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24571,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24572,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24573,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24574,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24575,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24579,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24580,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24583,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24584,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24586,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24594,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24603,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24604,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24605,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24606,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24607,
+      "date": "2026-12-29"
+    },
+    {
+      "number": 24609,
+      "date": "2026-12-29"
+    }
+  ],
+  "generated_at": "2026-12-30T06:08:08.502439+00:00",
+  "daily": [
+    {
+      "emoji": "🤖",
+      "title": "Exact splits for agents",
+      "text": "The Calculators MCP server has `allocate_units` for dividing a whole total across weighted entries. Its integer shares add up exactly, including when the division leaves a remainder. [MCP server docs](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24350
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎨",
+      "title": "IP3D model entry added",
+      "text": "`inferenceport-ai/ip3d-v1.0` was added for textured GLBs from a text prompt and up to four reference images. It requires paid credits and charges per GLB plus per reference image; its availability date is TBD. [View the model](https://enter.pollinations.ai/models?q=inferenceport-ai/ip3d-v1.0).",
+      "prs": [
+        24429
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Tencent Hy4.1 Flash added",
+      "text": "`tencent/hy4.1-flash` accepts text and image input, with tools and optional `high` reasoning. Fireworks accepts Quest balance; its DeepInfra backup requires paid balance. With reasoning on, parallel tool calls may arrive as text. [View the model](https://enter.pollinations.ai/models?q=tencent/hy4.1-flash).",
+      "prs": [
+        24520
+      ],
+      "kind": "model"
+    }
+  ],
+  "changelog": [
+    {
+      "pr_number": 24544,
+      "url": "https://github.com/pollinations/pollinations/pull/24544",
+      "merged_at": "2026-12-29T16:20:15Z",
+      "api_changes": [
+        {
+          "id": "pr-24544:POST /v1/audio/speech/with-timestamps",
+          "endpoint": "POST /v1/audio/speech/with-timestamps",
+          "summary": "Generate Speech with Timestamps",
+          "action": "CHANGE",
+          "breaking": true,
+          "changes": [
+            {
+              "field": "body:model",
+              "before": {
+                "type": "\"elevenlabs/eleven-v4\"|\"elevenlabs/eleven-v4-turbo\"|\"elevenlabs/eleven-v3\"|\"elevenlabs/eleven-flash-v2.5\"|\"elevenlabs/eleven-multilingual-v2\"",
+                "required": false
+              },
+              "after": {
+                "type": "enum",
+                "required": false
+              },
+              "breaking": true
+            }
+          ]
+        },
+        {
+          "id": "pr-24544:POST /v1/audio/voice-changer",
+          "endpoint": "POST /v1/audio/voice-changer",
+          "summary": "Transform a Voice",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "body:mode",
+              "before": null,
+              "after": {
+                "type": "\"speech\"|\"singing\"",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -19,7 +19,8 @@ These are strategic defaults. The user's explicit, confirmed contract for a spec
 - `paidOnly: false` means the model accepts the Quest balance. Do not move such a service from a funded/credit route to a route that creates cash spend merely because its posted unit price is lower.
 - Provider credits are consumed by traffic volume, not catalog breadth. Prefer moving existing high-volume cash-spend traffic onto an equivalent credit-eligible route over adding low-volume models. When the public price should stay unchanged, set that route's multiplier explicitly.
 - InferencePort migrations are eligible only for existing `paidOnly: true` services. A new InferencePort model must also be proposed as `paidOnly: true`.
-- Confirm `paidOnly` and `priceMultiplier` for every model. Never infer either from the provider name.
+- Set `paidOnly: true` for a direct Fireworks primary and `paidOnly: false` for a direct Fireworks fallback. The fallback can serve Quest requests without drawing on the shared paid-backup budget. The public model still controls whether the caller can use Quest credit.
+- Confirm `paidOnly` separately for the primary and each fallback. Confirm the model's `priceMultiplier` independently.
 - Provider cost, Pollinations multiplier, and billing mechanics are separate concepts. Do not use the multiplier to compensate for missing or inaccurate usage accounting.
 - Quality and strategic novelty come before route convenience. A paid-only model may still be worth adding when it is exceptional.
 

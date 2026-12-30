@@ -3424,3 +3424,16 @@ it("forwards the video reference on synchronous and asynchronous audio GETs", as
         );
     }
 });
+
+it("rejects primitive and invalid JSON GET bodies with a typed response error", async () => {
+    const client = newClient();
+    for (const body of ["42", "true", '"text"', "not JSON"]) {
+        fetchMock.mockResolvedValueOnce(new Response(body));
+        await expect(client.models()).rejects.toMatchObject({
+            code: "INVALID_RESPONSE",
+            status: 502,
+        });
+    }
+    fetchMock.mockResolvedValueOnce(makeResponse([]));
+    await expect(client.models()).resolves.toEqual([]);
+});

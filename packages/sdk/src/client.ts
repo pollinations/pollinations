@@ -394,10 +394,9 @@ export class Pollinations {
         url: string,
         signal?: AbortSignal,
         read: (response: Response) => Promise<T> = async (response) => {
-            const body = (await response.json()) as T;
-            // Every default-read caller expects an object or array; a null
-            // body is a malformed envelope, not a value of type T.
-            if (body === null) {
+            const body = (await response.json().catch(() => null)) as T;
+            // Default-read callers expect an object or array.
+            if (body === null || typeof body !== "object") {
                 throw new PollinationsError(
                     "Invalid response",
                     "INVALID_RESPONSE",

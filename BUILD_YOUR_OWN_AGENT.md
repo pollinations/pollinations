@@ -104,6 +104,20 @@ To deploy the newest default-branch revision after a push, save an API key with 
 
 The sync route accepts only the agent's owner. It redeploys the current commit with the latest bundled runtime even when the source is unchanged, and is limited to once every 30 seconds.
 
+### Run a code agent locally
+
+In a Pollinations checkout with workspace dependencies installed, save your trusted `agent.ts` in `enter.pollinations.ai/`. For autocomplete and return-type checking, annotate it with the exported contract. The type import is erased before deployment.
+
+```ts
+import type { CodeAgent } from "./scripts/run-code-agent.ts";
+
+const agent: CodeAgent = async ({ model, respond, mcp }) =>
+    respond({ model: model("openai-fast"), tools: await mcp.tools("pollinations") });
+export default agent;
+```
+
+From `enter.pollinations.ai/`, set `POLLINATIONS_API_KEY` in your environment and run `node --import tsx scripts/run-code-agent.ts ./agent.ts "Describe a sundial"`. Model and tool calls use your balance. The runner uses the hosted SDK loop and tool limits and caps fetch at 64 requests, with redirects returned to the agent. Local Node has access to your machine and does not enforce the Worker's CPU or process isolation. Only run code you trust.
+
 ## Code agent examples
 
 Fork an example, then enter **your fork's URL** when creating a code agent in the dashboard. Each example is a separate repository with `agent.ts` at its root:

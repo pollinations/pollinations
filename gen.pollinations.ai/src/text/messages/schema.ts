@@ -228,6 +228,13 @@ export const CreateMessageRequestSchema = z
                 // Anthropic adds effort levels over time and unknown values
                 // fall through gracefully instead of failing the request.
                 effort: z.string().optional(),
+                format: z
+                    .object({
+                        type: z.string(),
+                        schema: z.record(z.string(), z.unknown()).optional(),
+                    })
+                    .passthrough()
+                    .nullish(),
             })
             .passthrough()
             .optional(),

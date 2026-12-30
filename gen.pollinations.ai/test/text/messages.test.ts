@@ -34,6 +34,17 @@ const usage = {
     prompt_tokens_details: { cached_tokens: 100, cache_write_tokens: 5 },
 };
 
+const personSchema = {
+    type: "object",
+    properties: { name: { type: "string" } },
+    required: ["name"],
+    additionalProperties: false,
+};
+const personResponseFormat = {
+    type: "json_schema",
+    json_schema: { name: "response", strict: true, schema: personSchema },
+};
+
 function sse(chunks: (object | string)[]): ReadableStream<Uint8Array> {
     return new ReadableStream({
         start(controller) {
@@ -454,6 +465,33 @@ describe("Messages request translation", () => {
             expect(chat.reasoning_effort).toBe(effort);
         },
     );
+
+    it("maps a json_schema output format to a strict response_format", () => {
+        const chat = messagesToChatRequest(
+            request({
+                messages: [{ role: "user", content: "hi" }],
+                output_config: {
+                    format: { type: "json_schema", schema: personSchema },
+                },
+            }),
+        );
+        expect(chat.response_format).toEqual(personResponseFormat);
+    });
+
+    it.each([
+        undefined,
+        { effort: "high" },
+        { format: null },
+        { format: { type: "future_format" } },
+    ])("sends no response_format for output_config %j", (outputConfig) => {
+        const chat = messagesToChatRequest(
+            request({
+                messages: [{ role: "user", content: "hi" }],
+                ...(outputConfig && { output_config: outputConfig }),
+            }),
+        );
+        expect(chat).not.toHaveProperty("response_format");
+    });
 
     it("raises Claude Code's 1-token model check to the 16 every provider accepts", () => {
         expect(
@@ -1652,6 +1690,33 @@ describe("POST /v1/messages", () => {
         });
     });
 
+    it.each([false, true])(
+        "sends the output schema to the provider (stream: %s)",
+        async (stream) => {
+            const caller = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            const { providerBodies } = mockUpstream();
+            const { response, text } = await call(
+                "/v1/messages",
+                {
+                    model,
+                    max_tokens: 32,
+                    stream,
+                    messages: [{ role: "user", content: "Who is this?" }],
+                    output_config: {
+                        format: { type: "json_schema", schema: personSchema },
+                    },
+                },
+                caller.key,
+            );
+            expect(response.status, text).toBe(200);
+            expect(providerBodies[0].response_format).toEqual(
+                personResponseFormat,
+            );
+        },
+    );
+
     it("sends a PDF document to Azure OpenAI as a Chat file part", async () => {
         const caller = await createTestApiKey({ user: { packBalance: 100 } });
         const { providerBodies } = mockUpstream();
@@ -1985,6 +2050,29 @@ describe("POST /v1/messages", () => {
         expect(text).toContain("top up");
         expect(providerBodies).toEqual([]);
         expect(events.filter((event) => event.isBilledUsage)).toEqual([]);
+    });
+
+    it("returns 402 instead of the notice when a schema is requested", async () => {
+        const caller = await createTestApiKey();
+        const { providerBodies } = mockUpstream();
+        const { response, text } = await call(
+            "/v1/messages",
+            {
+                model,
+                max_tokens: 32,
+                messages: [{ role: "user", content: "empty wallet" }],
+                output_config: {
+                    format: { type: "json_schema", schema: personSchema },
+                },
+            },
+            caller.key,
+        );
+        expect(response.status, text).toBe(402);
+        expect(JSON.parse(text)).toMatchObject({
+            type: "error",
+            error: { type: "billing_error" },
+        });
+        expect(providerBodies).toEqual([]);
     });
 
     it("preserves provider refusal text in the Messages response", async () => {

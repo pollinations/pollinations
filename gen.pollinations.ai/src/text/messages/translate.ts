@@ -223,6 +223,23 @@ function reasoningEffort(
         : undefined;
 }
 
+// Anthropic guarantees the schema and has no name for it; OpenAI needs `strict`
+// for that guarantee and rejects a schema without a name.
+function responseFormat(request: CreateMessageRequest) {
+    const format = request.output_config?.format;
+    if (format?.type !== "json_schema" || !format.schema) return {};
+    return {
+        response_format: {
+            type: "json_schema",
+            json_schema: {
+                name: "response",
+                strict: true,
+                schema: format.schema,
+            },
+        },
+    };
+}
+
 function toolChoice(choice: CreateMessageRequest["tool_choice"]) {
     if (!choice) return {};
     const parallel =
@@ -332,6 +349,7 @@ export function messagesToChatRequest(
             ? { reasoning_effort: effort }
             : // Leaves the level to the model that runs.
               request.thinking && { thinking: { type: "adaptive" } }),
+        ...responseFormat(request),
         ...tools(request),
         ...toolChoice(request.tool_choice),
     } as CreateChatCompletionRequest;

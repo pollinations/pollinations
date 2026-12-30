@@ -1677,6 +1677,11 @@ const models: ModelDefinition[] = [
     {
         name: "minimax/minimax-m4",
         config: portkeyConfig["minimax/minimax-m4"],
+        transform: mandatoryReasoningWithoutCacheControl,
+    },
+    {
+        name: "minimax/minimax-m4:vercel",
+        config: portkeyConfig["minimax/minimax-m4:vercel"],
         transform: mandatoryReasoning,
     },
     {

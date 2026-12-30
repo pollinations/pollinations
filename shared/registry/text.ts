@@ -4361,14 +4361,14 @@ const TEXT_BASE_SERVICES = {
     "minimax/minimax-m4": {
         supportedParameters: CHAT_PARAMETERS.vercelReasoningSampled,
         aliases: ["minimax-m4"],
-        provider: "vercel",
+        provider: "fireworks",
         publisher: "MiniMax",
         category: "text",
         addedDate: new Date("2026-12-03").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // Vercel AI Gateway list rates (2026-12-03), with no added fee.
+            // Fireworks Standard and Vercel AI Gateway share these rates (2026-12-29).
             promptTextTokens: perMillion(0.8),
             promptCachedTokens: perMillion(0.05),
             completionTextTokens: perMillion(3.1),

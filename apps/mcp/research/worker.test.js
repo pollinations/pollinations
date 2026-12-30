@@ -927,6 +927,7 @@ for (const modern of [false, true]) {
                 "datacite_search",
                 "datacite_doi",
                 "cve_record",
+                "dictionary_lookup",
             ].sort(),
         );
     });
@@ -1100,6 +1101,77 @@ test("dictionary matches name or language code and preserves definitions/example
     });
     assert.equal(missing.isError, true);
     assert.match(missing.content[0].text, /No Finnish definitions/);
+});
+
+test("dictionary_lookup returns phonetics, trimmed meanings and https audio", async (t) => {
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(input);
+        assert.equal(url.hostname, "api.dictionaryapi.dev");
+        assert.equal(url.pathname, "/api/v2/entries/en/serendipity");
+        assert.equal(new Headers(init.headers).get("authorization"), null);
+        return Response.json([
+            {
+                word: "serendipity",
+                phonetics: [
+                    {
+                        text: "/\u02ccs\u025b.\u0279\u0259n\u02c8d\u026a.p\u026a.ti/",
+                    },
+                    { audio: "http://audio.example/serendipity.mp3" },
+                ],
+                meanings: [
+                    {
+                        partOfSpeech: "noun",
+                        definitions: Array.from({ length: 8 }, (_, i) => ({
+                            definition: `Definition ${i}`,
+                            example: i === 0 ? "A happy accident." : undefined,
+                        })),
+                        synonyms: Array.from(
+                            { length: 15 },
+                            (_, i) => `synonym ${i}`,
+                        ),
+                        antonyms: ["misfortune"],
+                    },
+                ],
+                sourceUrls: ["https://en.wiktionary.org/wiki/serendipity"],
+            },
+        ]);
+    });
+    const result = await call(await client(t), "dictionary_lookup", {
+        word: "  serendipity ",
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const [entry] = value(result).entries;
+    assert.equal(
+        entry.phonetic,
+        "/\u02ccs\u025b.\u0279\u0259n\u02c8d\u026a.p\u026a.ti/",
+    );
+    assert.equal(entry.audio, "https://audio.example/serendipity.mp3");
+    assert.equal(entry.meanings[0].definitions.length, 6);
+    assert.equal(entry.meanings[0].definitions[0].example, "A happy accident.");
+    assert.equal(entry.meanings[0].definitions[1].example, null);
+    assert.equal(entry.meanings[0].synonyms.length, 10);
+    assert.deepEqual(entry.meanings[0].antonyms, ["misfortune"]);
+});
+
+test("dictionary_lookup reports a missing word and rejects bad input before fetch", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return new Response("Not found", { status: 404 });
+    });
+    const c = await client(t);
+    const missing = await call(c, "dictionary_lookup", {
+        word: "zzzqqqxxx",
+    });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /No English dictionary entry/);
+    for (const word of ["two/words", "123", "a?b"])
+        assert.equal(
+            (await call(c, "dictionary_lookup", { word })).isError,
+            true,
+            word,
+        );
+    assert.equal(requests, 1);
 });
 
 test("rejects malformed language, limits and empty inputs before fetch", async (t) => {

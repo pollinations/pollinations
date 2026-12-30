@@ -82,8 +82,15 @@ import {
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
+import { streamForm } from "../utils/stream-form.ts";
 import { audioAttemptCost } from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
+import {
+    generateElevenLabsVoiceDesign,
+    requireVoiceDesignLengths,
+    requireVoiceDesignRequest,
+    VOICE_DESIGN_MODEL,
+} from "./elevenlabs-voice-design.ts";
 import {
     mediaBodyLimit,
     type SimpleAudioQuery,
@@ -126,7 +133,7 @@ export const CreateSpeechRequestSchema = z
             .optional()
             .meta({
                 description:
-                    "The audio format for the output. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; MAI-Voice-2.1 and MAI-Voice-2.1 Flash support mp3 and 24 kHz pcm; Gemini TTS defaults to wav and supports wav or raw 24 kHz pcm; other explicit formats are rejected; CSM and Kokoro support mp3, opus, flac, wav, and pcm; qwen/qwen3-tts-flash and qwen/qwen-audio-3.0-tts-flash return WAV regardless of this setting; Qwen-Audio 3.1 supports mp3, opus, wav, and 24 kHz pcm; google/lyria-3.5, google/lyria-3-clip-preview, ElevenLabs sound effects, and sonilo/sonilo-1.1-sfx support mp3 only.",
+                    "The audio format for the output. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; MAI-Voice-2.1 and MAI-Voice-2.1 Flash support mp3 and 24 kHz pcm; Gemini TTS defaults to wav and supports wav or raw 24 kHz pcm; other explicit formats are rejected; CSM and Kokoro support mp3, opus, flac, wav, and pcm; qwen/qwen3-tts-flash and qwen/qwen-audio-3.0-tts-flash return WAV regardless of this setting; Qwen-Audio 3.1 supports mp3, opus, wav, and 24 kHz pcm; google/lyria-3.5, google/lyria-3-clip-preview, ElevenLabs sound effects, and sonilo/sonilo-1.1-sfx support mp3 only; elevenlabs/voice-design-v4 supports mp3, opus, and 44.1 kHz pcm.",
                 example: "mp3",
             }),
         duration: z.number().min(0.5).max(380).optional().meta({
@@ -206,7 +213,7 @@ export const CreateSpeechRequestSchema = z
             }),
         instructions: z.string().optional().meta({
             description:
-                "Emotion/style instruction (Gemini TTS and Qwen-Audio 3.0 and 3.1). e.g. 'excited and cheerful'.",
+                "Emotion/style instruction (Gemini TTS and Qwen-Audio 3.0 and 3.1), e.g. 'excited and cheerful'. For elevenlabs/voice-design-v4, the required voice description, 20-1000 characters.",
             example: "speak softly and warmly",
         }),
         speed: z.number().min(0.25).max(4).optional().meta({
@@ -449,6 +456,7 @@ const ELEVENLABS_TTS_MODEL_IDS = {
     "elevenlabs/eleven-v3": "eleven_v3",
     "elevenlabs/eleven-v3-conversational": "eleven_v3_conversational",
     "elevenlabs/eleven-flash-v2.5": "eleven_flash_v2_5",
+    "elevenlabs/eleven-flash-v2": "eleven_flash_v2",
     "elevenlabs/eleven-multilingual-v2": "eleven_multilingual_v2",
 } as const satisfies Partial<Record<AudioModelName, string>>;
 
@@ -481,6 +489,38 @@ async function ensureElevenLabsVoiceOk(response: Response, endpoint: string) {
 
 type ElevenLabsTtsModelName = keyof typeof ELEVENLABS_TTS_MODEL_IDS;
 
+const ELEVENLABS_FLASH_CREDITS_PER_CHARACTER = 0.24;
+// Any tag, not only phoneme and break: ElevenLabs does not bill the characters
+// of tags it ignores. A bare "<", as in "1 < 23", is billed as plain text.
+const ELEVENLABS_MARKUP_TAG = /<\/?[a-z][^<>]*>/i;
+
+// Text bills by the shared character count, except tagged text on Flash v2. Only
+// the character-cost header tells what that costs, because a phoneme tag bills
+// the sounds in its `ph` attribute, not the tagged word.
+// The header holds whole credits, at least 1, and no exact count exists per
+// request. Tagged text is billed at the nearest character those credits convert
+// to: at most 3 characters ($0.00012) from the exact count, over or under.
+function countBilledCharacters(
+    modelName: ElevenLabsTtsModelName,
+    text: string,
+    providerHeaders: Headers,
+): number {
+    if (
+        modelName !== "elevenlabs/eleven-flash-v2" ||
+        !ELEVENLABS_MARKUP_TAG.test(text)
+    ) {
+        return billedCharacters(getRegistryModelDefinition(modelName), text);
+    }
+    const credits = Number(providerHeaders.get("character-cost"));
+    if (!Number.isFinite(credits) || credits <= 0) {
+        throw new UpstreamError(502 as ContentfulStatusCode, {
+            message:
+                "ElevenLabs response did not include valid usage metering.",
+        });
+    }
+    return Math.round(credits / ELEVENLABS_FLASH_CREDITS_PER_CHARACTER);
+}
+
 export async function generateElevenLabsSpeech(opts: {
     modelName: ElevenLabsTtsModelName;
     text: string;
@@ -493,12 +533,6 @@ export async function generateElevenLabsSpeech(opts: {
     const { modelName, text, voice, responseFormat, apiKey, log } = opts;
     const modelId = ELEVENLABS_TTS_MODEL_IDS[modelName];
     const isV4 = ["eleven_v4", "eleven_v4_turbo"].includes(modelId);
-    // The character-cost header contains rounded credits, not exact billable
-    // characters.
-    const characters = billedCharacters(
-        getRegistryModelDefinition(modelName),
-        text,
-    );
 
     if (responseFormat === "flac") {
         throw new UpstreamError(400 as ContentfulStatusCode, {
@@ -520,7 +554,7 @@ export async function generateElevenLabsSpeech(opts: {
     log.info("TTS request: voice={voice}, format={format}, chars={chars}", {
         voice,
         format: responseFormat,
-        chars: characters,
+        chars: text.length,
     });
 
     const elevenLabsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}`;
@@ -544,6 +578,7 @@ export async function generateElevenLabsSpeech(opts: {
         body: JSON.stringify(elevenLabsBody),
     });
     const response = await ensureElevenLabsVoiceOk(rawResponse, elevenLabsUrl);
+    const characters = countBilledCharacters(modelName, text, response.headers);
 
     const usageHeaders = {
         ...buildUsageHeaders(modelName, createAudioTokenUsage(characters)),
@@ -567,12 +602,6 @@ export async function generateElevenLabsSpeechWithTimestamps(opts: {
     const { modelName, text, voice, responseFormat, seed, apiKey, log } = opts;
     const modelId = ELEVENLABS_TTS_MODEL_IDS[modelName];
     const isV4 = ["eleven_v4", "eleven_v4_turbo"].includes(modelId);
-    // The character-cost header contains rounded credits, not exact billable
-    // characters.
-    const characters = billedCharacters(
-        getRegistryModelDefinition(modelName),
-        text,
-    );
 
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
@@ -598,7 +627,7 @@ export async function generateElevenLabsSpeechWithTimestamps(opts: {
         {
             voice,
             format: responseFormat,
-            chars: characters,
+            chars: text.length,
         },
     );
 
@@ -620,6 +649,7 @@ export async function generateElevenLabsSpeechWithTimestamps(opts: {
             message: "ElevenLabs returned an invalid timestamp response.",
         });
     }
+    const characters = countBilledCharacters(modelName, text, response.headers);
 
     log.info("Timestamped TTS success: {chars} characters", {
         chars: characters,
@@ -734,10 +764,14 @@ function parseDialogueInput(input: string): { text: string; voice: string }[] {
 }
 
 const ELEVENLABS_AUDIO_CREDITS_PER_SECOND = 12;
+// $0.002 per second at the $0.16611 per 1K credits ElevenLabs reports for our
+// plan. Matches its reported cost for recorded clips from 2 to 305 seconds.
+const ELEVENLABS_VOICE_CHANGER_V2_CREDITS_PER_SECOND = 12.04;
 
 export function getElevenLabsMeteredInputSeconds(
     response: Response,
     log: Logger,
+    creditsPerSecond = ELEVENLABS_AUDIO_CREDITS_PER_SECOND,
 ): number {
     // The provider's `character-cost` header is its metering source for these
     // audio-input APIs. Direct 1s and 61s probes returned 12 and 734 units for
@@ -758,17 +792,40 @@ export function getElevenLabsMeteredInputSeconds(
                 "ElevenLabs response did not include valid input-duration metering.",
         });
     }
-    return characterCost / ELEVENLABS_AUDIO_CREDITS_PER_SECOND;
+    return characterCost / creditsPerSecond;
 }
 
+const ELEVENLABS_VOICE_CHANGER_MODEL_IDS = {
+    "elevenlabs/eleven-multilingual-sts-v2": "eleven_multilingual_sts_v2",
+    "elevenlabs/eleven-voice-changer-v2": "eleven_voice_changer_v2",
+} as const;
+
+type ElevenLabsVoiceChangerModelName =
+    keyof typeof ELEVENLABS_VOICE_CHANGER_MODEL_IDS;
+
 export async function changeVoiceWithElevenLabs(opts: {
+    modelName: ElevenLabsVoiceChangerModelName;
+    mode?: FormDataEntryValue | null;
     audio: File;
     voice: string;
     responseFormat: string;
     apiKey: string;
     log: Logger;
 }): Promise<Response> {
-    const { audio, voice, responseFormat, apiKey, log } = opts;
+    const { modelName, mode, audio, voice, responseFormat, apiKey, log } = opts;
+    if (modelName === "elevenlabs/eleven-voice-changer-v2") {
+        if (mode && mode !== "speech" && mode !== "singing") {
+            throw new UpstreamError(400 as ContentfulStatusCode, {
+                message: "mode must be speech or singing.",
+            });
+        }
+    } else if (mode === "singing") {
+        // v1 predates `mode`, so any other value stays ignored there.
+        throw new UpstreamError(400 as ContentfulStatusCode, {
+            message:
+                "mode=singing requires the elevenlabs/eleven-voice-changer-v2 model.",
+        });
+    }
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
             message:
@@ -792,7 +849,8 @@ export async function changeVoiceWithElevenLabs(opts: {
     const endpoint = `https://api.elevenlabs.io/v1/speech-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}`;
     const formData = new FormData();
     formData.append("audio", audio, audio.name || "audio");
-    formData.append("model_id", "eleven_multilingual_sts_v2");
+    formData.append("model_id", ELEVENLABS_VOICE_CHANGER_MODEL_IDS[modelName]);
+    if (mode === "singing") formData.append("voice_changer_mode", mode);
 
     log.info(
         "Voice Changer request: voice={voice}, format={format}, bytes={bytes}",
@@ -814,12 +872,15 @@ export async function changeVoiceWithElevenLabs(opts: {
         }),
         endpoint,
     );
-    const inputSeconds = getElevenLabsMeteredInputSeconds(response, log);
+    const inputSeconds = getElevenLabsMeteredInputSeconds(
+        response,
+        log,
+        modelName === "elevenlabs/eleven-voice-changer-v2"
+            ? ELEVENLABS_VOICE_CHANGER_V2_CREDITS_PER_SECOND
+            : undefined,
+    );
     const usageHeaders = {
-        ...buildUsageHeaders(
-            "elevenlabs/eleven-multilingual-sts-v2",
-            createAudioSecondsUsage(inputSeconds),
-        ),
+        ...buildUsageHeaders(modelName, createAudioSecondsUsage(inputSeconds)),
         "x-voice-changer-voice": voice,
     };
     log.info("Voice Changer success: inputSeconds={seconds}", {
@@ -963,13 +1024,17 @@ export async function transcribeWithGpt(opts: {
     const endpoint = direct
         ? "https://api.openai.com/v1/audio/transcriptions"
         : AZURE_GPT_TRANSCRIBE_ENDPOINT;
+    const upload = streamForm(formData);
     const response = await ensureUpstreamOk(
         await fetch(endpoint, {
             method: "POST",
-            headers: direct
-                ? { Authorization: `Bearer ${apiKey}` }
-                : { "api-key": apiKey },
-            body: formData,
+            headers: {
+                ...(direct
+                    ? { Authorization: `Bearer ${apiKey}` }
+                    : { "api-key": apiKey }),
+                "Content-Type": upload.contentType,
+            },
+            body: upload.body,
         }),
         endpoint,
     );
@@ -1012,7 +1077,6 @@ export async function transcribeWithGpt(opts: {
 const ELEVENLABS_SCRIBE_SECONDS_PER_CREDIT = 2.5;
 const ELEVENLABS_SCRIBE_MODELS = {
     "elevenlabs/scribe-v2": "scribe_v2",
-    "elevenlabs/scribe-v2-medical": "scribe_v2_medical",
     "elevenlabs/scribe-v3": "scribe_v3",
 } as const;
 
@@ -1094,11 +1158,15 @@ export async function transcribeWithXai(opts: {
     formData.append("file", file, file.name || "audio");
 
     const xaiUrl = "https://api.x.ai/v1/stt";
+    const upload = streamForm(formData);
     const response = await ensureUpstreamOk(
         await fetch(xaiUrl, {
             method: "POST",
-            headers: { Authorization: `Bearer ${apiKey}` },
-            body: formData,
+            headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Content-Type": upload.contentType,
+            },
+            body: upload.body,
         }),
         xaiUrl,
     );
@@ -1572,12 +1640,14 @@ export async function transcribeWithElevenLabs(opts: {
     }
 
     const elevenLabsUrl = "https://api.elevenlabs.io/v1/speech-to-text";
+    const upload = streamForm(formData);
     const rawResponse = await fetch(elevenLabsUrl, {
         method: "POST",
         headers: {
             "xi-api-key": apiKey,
+            "Content-Type": upload.contentType,
         },
-        body: formData,
+        body: upload.body,
     });
     const response = await ensureUpstreamOk(rawResponse, elevenLabsUrl);
 
@@ -4016,6 +4086,7 @@ async function dispatchAudioGeneration(
         case "elevenlabs/eleven-v3":
         case "elevenlabs/eleven-v3-conversational":
         case "elevenlabs/eleven-flash-v2.5":
+        case "elevenlabs/eleven-flash-v2":
         case "elevenlabs/eleven-multilingual-v2":
             return withSafetyHeaders(
                 c,
@@ -4305,6 +4376,35 @@ async function generateAudioFromSpeechRequest(
                 );
         }
 
+        if (candidate.id === VOICE_DESIGN_MODEL) {
+            const instructions = requireVoiceDesignRequest(
+                request,
+                responseFormat,
+            );
+            const [text, description] = await applySafetyToInput(
+                c,
+                [input, instructions],
+                safe,
+            );
+            requireVoiceDesignLengths(
+                text,
+                description,
+                " after safety redaction",
+            );
+            return async () =>
+                withSafetyHeaders(
+                    c,
+                    await generateElevenLabsVoiceDesign({
+                        description,
+                        text,
+                        responseFormat,
+                        seed,
+                        apiKey: c.env.ELEVENLABS_API_KEY,
+                        log,
+                    }),
+                );
+        }
+
         safeInput ??= applySafetyToInput(c, input, safe);
         const text = await safeInput;
         return async () => {
@@ -4389,12 +4489,12 @@ export async function handleSimpleAudio(c: AudioContext): Promise<Response> {
     const query = c.req.valid("query" as never) as SimpleAudioQuery;
     return await generateAudioFromSpeechRequest(
         c,
-        {
+        parseCreateSpeechRequest({
             input: text,
             safe: query.safe,
             voice: query.voice,
             response_format: query.response_format,
-            seed: normalizeSeed(query.seed),
+            seed: query.seed,
             duration: query.duration,
             seconds: query.seconds,
             steps: query.steps,
@@ -4404,7 +4504,7 @@ export async function handleSimpleAudio(c: AudioContext): Promise<Response> {
             loop: query.loop,
             prompt_influence: query.prompt_influence,
             reference_video: query.reference_video,
-        },
+        }),
         log,
     );
 }
@@ -4436,8 +4536,10 @@ export async function handleVoiceChanger(c: AudioContext): Promise<Response> {
         });
     }
 
-    return withAudioFallback(c, () =>
+    return withAudioFallback(c, (candidate) =>
         changeVoiceWithElevenLabs({
+            modelName: candidate.id as ElevenLabsVoiceChangerModelName,
+            mode: formData.get("mode"),
             audio,
             voice: typeof voice === "string" && voice !== "" ? voice : "alloy",
             responseFormat: resolvedFormat,
@@ -4706,18 +4808,8 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
         }
         if (
             candidate.id === "elevenlabs/scribe-v2" ||
-            candidate.id === "elevenlabs/scribe-v2-medical" ||
             candidate.id === "elevenlabs/scribe-v3"
         ) {
-            // temperature=0 is the OpenAI default, so it asks for nothing.
-            if (
-                candidate.id === "elevenlabs/scribe-v2-medical" &&
-                (prompt || temperature)
-            ) {
-                throw new UpstreamError(400 as ContentfulStatusCode, {
-                    message: `${candidate.id} does not support prompt or temperature.`,
-                });
-            }
             return transcribeWithElevenLabs({
                 modelName: candidate.id,
                 file,
@@ -4768,13 +4860,15 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
             "vtt",
         ]);
 
-        const whisperFormData = buildWhisperForm({
-            file,
-            language,
-            prompt,
-            temperature,
-            ...upstream,
-        });
+        const upload = streamForm(
+            buildWhisperForm({
+                file,
+                language,
+                prompt,
+                temperature,
+                ...upstream,
+            }),
+        );
 
         const whisperUrl = isDeepInfra
             ? "https://api.deepinfra.com/v1/audio/transcriptions"
@@ -4782,8 +4876,11 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
         const response = await ensureUpstreamOk(
             await fetch(whisperUrl, {
                 method: "POST",
-                headers: { Authorization: `Bearer ${providerApiKey}` },
-                body: whisperFormData,
+                headers: {
+                    Authorization: `Bearer ${providerApiKey}`,
+                    "Content-Type": upload.contentType,
+                },
+                body: upload.body,
             }),
             whisperUrl,
         );
@@ -4874,6 +4971,13 @@ export const audioRoutes = new Hono<Env>()
                                     default: "alloy",
                                     description:
                                         "Target preset voice name or custom ElevenLabs voice ID.",
+                                },
+                                mode: {
+                                    type: "string",
+                                    enum: ["speech", "singing"],
+                                    default: "speech",
+                                    description:
+                                        "`singing` keeps the melody of a sung recording and requires `elevenlabs/eleven-voice-changer-v2`. Upload vocals without accompaniment; copyrighted music is refused with a 400 error. `elevenlabs/eleven-multilingual-sts-v2` (the default model) returns a 400 error for `singing` and ignores any other value; `elevenlabs/eleven-voice-changer-v2` returns a 400 error for an unknown value.",
                                 },
                                 response_format: {
                                     type: "string",
@@ -4992,6 +5096,8 @@ export const audioRoutes = new Hono<Env>()
                 "",
                 "You need the speaker's permission to clone their voice.",
                 "",
+                "**`elevenlabs/voice-design-v4`** — Creates a new voice from a description and returns one audio file in that voice. Put the voice description in `instructions` (20-1000 characters) and the text to read in `input` (100-1000 characters). Billed per character of `input`. Supports mp3, opus, or pcm output. An identical request returns the same cached audio; change `seed` for another voice. A seed does not reproduce a voice exactly. `voice` is not supported.",
+                "",
                 "For multi-speaker audio, set `model` to `elevenlabs/eleven-v3:dialogue` and put one turn per line in `input` as `<voice>: <text>`. Voice labels may be preset names or ElevenLabs voice IDs; the top-level `voice` field is ignored for this model. Dialogue supports up to 10 unique voices and 2,000 total text characters.",
                 "",
                 `**Available voices:** ${AUDIO_VOICES.join(", ")}`,
@@ -5079,7 +5185,7 @@ export const audioRoutes = new Hono<Env>()
                                 instructions: {
                                     type: "string",
                                     description:
-                                        "Emotion/style instruction for Gemini TTS and Qwen instruct speech.",
+                                        "Emotion/style instruction for Gemini TTS and Qwen instruct speech, or the voice description for `elevenlabs/voice-design-v4`.",
                                 },
                                 loop: { type: "boolean" },
                                 prompt_influence: {
@@ -5177,6 +5283,7 @@ export const audioRoutes = new Hono<Env>()
                                         "elevenlabs/eleven-v3",
                                         "elevenlabs/eleven-v3-conversational",
                                         "elevenlabs/eleven-flash-v2.5",
+                                        "elevenlabs/eleven-flash-v2",
                                         "elevenlabs/eleven-multilingual-v2",
                                     ],
                                 },

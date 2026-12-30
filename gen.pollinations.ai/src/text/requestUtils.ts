@@ -92,7 +92,7 @@ export function getChatRequestData(
         system,
         json,
         jsonMode,
-        thinking: _thinking,
+        thinking,
         thinking_budget: _thinkingBudget,
         // The route sets usage reporting, pricing and provider selection.
         stream_options: _streamOptions,
@@ -123,6 +123,8 @@ export function getChatRequestData(
         ...requestData,
         ...seed,
         ...responseFormat,
+        ...((thinking as { type?: unknown } | null | undefined)?.type ===
+            "adaptive" && { adaptiveThinking: true }),
         messages,
     }) as RequestData;
 }

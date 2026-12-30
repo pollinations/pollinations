@@ -261,6 +261,8 @@ export type ModelDefinition = {
     codeExecution?: boolean;
     contextLength?: number;
     voices?: string[];
+    /** Audio only: needs `instructions`, which Chat and Responses cannot carry, so those routes are not offered. */
+    requiresInstructions?: boolean;
     isSpecialized?: boolean;
     // Paid-only backups require paid credit unless the shared Quest budget covers them.
     paidOnly: boolean;

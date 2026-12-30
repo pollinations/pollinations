@@ -1530,6 +1530,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000015825,
     },
   },
+  "elevenlabs/eleven-flash-v2": {
+    "cost": {
+      "completionAudioTokens": 0.00004,
+    },
+    "price": {
+      "completionAudioTokens": 0.00004,
+    },
+  },
   "elevenlabs/eleven-flash-v2.5": {
     "cost": {
       "completionAudioTokens": 0.00004,
@@ -1552,6 +1560,38 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionAudioTokens": 0.00008,
+    },
+  },
+  "elevenlabs/eleven-realtime-v1-max": {
+    "cost": {
+      "completionTextTokens": 0.000009,
+      "promptAudioSeconds": 0.00133333333333333,
+      "promptCacheWriteTokens": 0.0000018,
+      "promptCachedTokens": 0.00000018,
+      "promptTextTokens": 0.0000018,
+    },
+    "price": {
+      "completionTextTokens": 0.000009,
+      "promptAudioSeconds": 0.00133333333333333,
+      "promptCacheWriteTokens": 0.0000018,
+      "promptCachedTokens": 0.00000018,
+      "promptTextTokens": 0.0000018,
+    },
+  },
+  "elevenlabs/eleven-realtime-v1-mini": {
+    "cost": {
+      "completionTextTokens": 0.000006,
+      "promptAudioSeconds": 0.00133333333333333,
+      "promptCacheWriteTokens": 0.0000002,
+      "promptCachedTokens": 0.00000002,
+      "promptTextTokens": 0.0000002,
+    },
+    "price": {
+      "completionTextTokens": 0.000006,
+      "promptAudioSeconds": 0.00133333333333333,
+      "promptCacheWriteTokens": 0.0000002,
+      "promptCachedTokens": 0.00000002,
+      "promptTextTokens": 0.0000002,
     },
   },
   "elevenlabs/eleven-text-to-sound-v2": {
@@ -1626,6 +1666,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioTokens": 0.00004,
     },
   },
+  "elevenlabs/eleven-voice-changer-v2": {
+    "cost": {
+      "promptAudioSeconds": 0.002,
+    },
+    "price": {
+      "promptAudioSeconds": 0.002,
+    },
+  },
   "elevenlabs/music-v2": {
     "cost": {
       "completionAudioSeconds": 0.0025,
@@ -1647,14 +1695,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
   },
   "elevenlabs/scribe-v2": {
-    "cost": {
-      "promptAudioSeconds": 0.0000555555555555556,
-    },
-    "price": {
-      "promptAudioSeconds": 0.0000555555555555556,
-    },
-  },
-  "elevenlabs/scribe-v2-medical": {
     "cost": {
       "promptAudioSeconds": 0.0000555555555555556,
     },
@@ -1697,6 +1737,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "promptAudioSeconds": 0.005,
+    },
+  },
+  "elevenlabs/voice-design-v4": {
+    "cost": {
+      "completionAudioTokens": 0.0001661,
+    },
+    "price": {
+      "completionAudioTokens": 0.0001661,
     },
   },
   "elevenlabs/voice-isolator": {
@@ -3105,6 +3153,24 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptCachedTokens": 0.00000002532,
       "promptImageTokens": 0.0000001266,
       "promptTextTokens": 0.0000001266,
+    },
+  },
+  "inferenceport-ai/ip3d-v1.0": {
+    "cost": {
+      "completionImageTokens": 0.49,
+      "promptImageTokens": 0.03,
+    },
+    "costVariants": {
+      "high": {
+        "completionImageTokens": 0.59,
+      },
+      "low": {
+        "completionImageTokens": 0.45,
+      },
+    },
+    "price": {
+      "completionImageTokens": 0.49,
+      "promptImageTokens": 0.03,
     },
   },
   "inferenceport-ai/ipai-3-flash": {
@@ -6988,6 +7054,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
   },
   "tencent/hy4-flash:deepinfra": {
+    "cost": {
+      "completionTextTokens": 0.000000281,
+      "promptCachedTokens": 0.000000003,
+      "promptTextTokens": 0.00000007,
+    },
+    "price": {
+      "completionTextTokens": 0.000000281,
+      "promptCachedTokens": 0.000000003,
+      "promptTextTokens": 0.00000007,
+    },
+  },
+  "tencent/hy4.1-flash": {
+    "cost": {
+      "completionTextTokens": 0.000000281,
+      "promptCachedTokens": 0.000000003,
+      "promptTextTokens": 0.00000007,
+    },
+    "price": {
+      "completionTextTokens": 0.000000281,
+      "promptCachedTokens": 0.000000003,
+      "promptTextTokens": 0.00000007,
+    },
+  },
+  "tencent/hy4.1-flash:deepinfra": {
     "cost": {
       "completionTextTokens": 0.000000281,
       "promptCachedTokens": 0.000000003,

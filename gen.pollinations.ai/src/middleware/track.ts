@@ -32,6 +32,7 @@ import {
     getDefaultErrorMessage,
     getErrorCode,
     remapUpstreamStatus,
+    responseErrorCode,
     UPSTREAM_REQUEST_ID_HEADER,
     UpstreamError,
     upstreamRequestId,
@@ -876,6 +877,11 @@ function withFinalResponseHeaders(
     if (contentType) {
         headers.set("content-type", contentType);
     }
+    // A route can keep usage out of the reply and hand it only to tracking.
+    for (const [name, value] of override.headers) {
+        if (name.startsWith("x-usage-") && !headers.has(name))
+            headers.set(name, value);
+    }
     return new Response(override.body, {
         status: override.status,
         headers,
@@ -1392,7 +1398,11 @@ function zeroUsageNote(
         reportedUsage = event?.usage ?? reportedUsage;
     }
     return {
-        errorResponseCode: "usage_zero",
+        // A provider can answer a refused prompt with its own apology, uncharged.
+        errorResponseCode:
+            finishReason === "content_filter"
+                ? CONTENT_POLICY_ERROR_CODE
+                : "usage_zero",
         errorMessage: JSON.stringify({
             streamEvents: Array.isArray(stream?.streamEvents)
                 ? stream.streamEvents.length
@@ -1446,13 +1456,13 @@ function streamError(raw: unknown): StreamError {
     };
     if (
         code === "agent_error" &&
-        (agentStatus === 400 || agentStatus === 429)
+        (agentStatus === 400 || agentStatus === 402 || agentStatus === 429)
     ) {
         return { status: agentStatus, code };
     }
     const classification = classifyTextApiError(raw ?? {}, 502);
     const { status } = classification;
-    if ("errorCode" in classification) {
+    if ("errorCode" in classification && status !== CONTENT_POLICY_STATUS) {
         return { status, code: classification.errorCode };
     }
     if (
@@ -1465,7 +1475,8 @@ function streamError(raw: unknown): StreamError {
     ) {
         return { status, code };
     }
-    return { status };
+    if (status === CONTENT_POLICY_STATUS) return { status };
+    return { status, code: responseErrorCode(raw) };
 }
 
 function finishReasonError(

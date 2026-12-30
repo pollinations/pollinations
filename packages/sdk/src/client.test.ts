@@ -3497,6 +3497,36 @@ describe("reasoning budget warnings", () => {
                 });
         },
     );
+    it.each([
+        { reasoning: 14, maxTokens: 16, expected: 1 },
+        { reasoning: 14, maxTokens: undefined, expected: 1 },
+        { reasoning: 14, maxTokens: 14, expected: 0 },
+        { reasoning: 0, maxTokens: 16, expected: 0 },
+        { reasoning: 17, maxTokens: 16, expected: 0 },
+    ])(
+        "checks total output for an empty answer with $reasoning reasoning tokens and limit $maxTokens",
+        async ({ reasoning, maxTokens, expected }) => {
+            const onWarning = vi.fn();
+            const client = new Pollinations({ apiKey: "sk_test", onWarning });
+            const completion = {
+                ...answer,
+                choices: [{ ...answer.choices[0], message: { content: "  " } }],
+                usage: {
+                    ...usage,
+                    completion_tokens_details: { reasoning_tokens: reasoning },
+                },
+            };
+            fetchMock.mockResolvedValueOnce(Response.json(completion));
+            expect(
+                await client.chat(messages, { model: "other", maxTokens }),
+            ).toEqual(completion);
+            expect(onWarning).toHaveBeenCalledTimes(expected);
+            if (expected)
+                expect(onWarning).toHaveBeenCalledWith(
+                    expect.objectContaining({ reasoningTokens: reasoning }),
+                );
+        },
+    );
     it("keeps an observer failure out of the request and ignores unrelated or ambiguous completions", async () => {
         const onWarning = vi.fn(() => {
             throw new Error("observer");
@@ -3506,7 +3536,7 @@ describe("reasoning budget warnings", () => {
         fetchMock.mockResolvedValueOnce(
             Response.json({
                 ...answer,
-                usage: { ...usage, completion_tokens: 17 },
+                choices: [{ ...answer.choices[0], finish_reason: "stop" }],
             }),
         );
         await client.chat(messages, { model: "other" });

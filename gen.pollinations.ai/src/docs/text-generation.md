@@ -125,7 +125,7 @@ DeepSeek V4.1 Flash 1017 (`deepseek`) defaults to `"high"`. Reasoning shares the
 
 For billed Chat requests, including Messages and Responses routed through Chat, `/account/usage` and `/account/key/usage` report `warning: "reasoning_exhausted"` when the output limit is reached with reasoning tokens and no answer or tool call. Native Responses calls lack this Chat diagnostic. The warning leaves retries and billing unchanged. Raising the limit can increase cost. For simple tasks, disabling reasoning where supported can save tokens but reduce accuracy.
 
-Activity flags a repeat after three earlier occurrences within 24 hours on the same API key and model with the same `output_reasoning_tokens`. This count measures actual usage. The requested limit may differ. Daily usage reports `reasoning_exhaustions` and `repeated_reasoning_exhaustions` for newly recorded events.
+Activity flags a repeat after three earlier occurrences within 24 hours on the same API key and model with the same total of `output_reasoning_tokens` and `output_text_tokens`. Providers may count text tokens even for an empty answer. The requested limit may differ. Daily usage reports `reasoning_exhaustions` and `repeated_reasoning_exhaustions` for newly recorded events.
 
 Hy4.1 Flash (`tencent/hy4.1-flash`) does not reason by default. Set `"reasoning_effort": "high"` to turn reasoning on; it has no other level and no reasoning token budget. With reasoning on, it can return parallel tool calls as text instead of `tool_calls`.
 

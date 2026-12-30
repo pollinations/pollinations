@@ -757,13 +757,13 @@ const dailyUsageRecordSchema = z.object({
         .number()
         .optional()
         .describe(
-            "Requests where reasoning consumed the output budget before a final answer or tool call.",
+            "Requests that used reasoning tokens and reached the output limit without an answer or tool call.",
         ),
     repeated_reasoning_exhaustions: z
         .number()
         .optional()
         .describe(
-            "Such requests after three prior occurrences within 24 hours on the same API key and model with the same reasoning token count.",
+            "Such requests after three prior occurrences within 24 hours on the same API key and model with the same combined count of reasoning and text tokens.",
         ),
     date: z
         .string()
@@ -1189,7 +1189,7 @@ const usageRecordSchema = z.object({
         .literal("reasoning_exhausted")
         .nullish()
         .describe(
-            'Reasoning reached the output limit before an answer. Raising the limit can cost more. For simpler tasks, set reasoning_effort to "none" where supported to save tokens, at a possible cost to accuracy.',
+            'The model used reasoning tokens and reached the output limit before answering. Raising the limit can cost more. For simpler tasks, set reasoning_effort to "none" where supported to save tokens, at a possible cost to accuracy.',
         ),
     timestamp: z
         .string()

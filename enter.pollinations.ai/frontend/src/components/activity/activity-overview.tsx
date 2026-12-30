@@ -272,23 +272,26 @@ export const ActivityOverview: FC<{
                                         className="rounded-lg border border-current/20 p-3 text-sm"
                                     >
                                         <strong>
-                                            Reasoning reached the output limit
+                                            Output limit reached before an
+                                            answer
                                         </strong>
                                         <p>
-                                            Reasoning used the full budget on{" "}
+                                            The model used reasoning tokens on{" "}
                                             {data.exhaustions}{" "}
                                             {data.exhaustions === 1
                                                 ? "request"
                                                 : "requests"}{" "}
-                                            before an answer or tool call.
+                                            that reached the output limit
+                                            without an answer or tool call.
                                             Reasoning tokens are billed.
                                         </p>
                                         {data.repeatedExhaustions > 0 && (
                                             <p>
                                                 The same key and model used the
-                                                same number of reasoning tokens
-                                                on at least four affected
-                                                requests within 24 hours.
+                                                same combined count of reasoning
+                                                and text tokens on at least four
+                                                affected requests within 24
+                                                hours.
                                             </p>
                                         )}
                                         <p>

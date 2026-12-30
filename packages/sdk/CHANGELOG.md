@@ -6,7 +6,7 @@ All notable changes to `@pollinations/sdk` will be documented in this file.
 
 ### Added
 
-- Chat, text and Responses calls warn once per client when reasoning consumes the output limit before an answer. Set `onWarning` to receive each occurrence instead. Usage records expose warning details and daily counts.
+- Chat, text and Responses calls warn once per client when a model uses reasoning tokens and reaches the output limit before an answer. Set `onWarning` to receive each occurrence instead. Usage records expose warning details and daily counts.
 
 ## [5.1.0-alpha.66] - 2026-12-26
 

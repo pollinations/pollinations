@@ -2218,6 +2218,12 @@ it.each([
         finish: "length",
         exhausted: true,
     },
+    {
+        delta: { content: "  " },
+        finish: "length",
+        exhausted: true,
+        reasoning: 2997,
+    },
     { delta: { content: "answer" }, finish: "length", exhausted: false },
     {
         delta: {
@@ -2241,7 +2247,7 @@ it.each([
     },
 ])(
     "tracks DeepSeek stream $delta with $finish without changing settlement",
-    async ({ delta, finish, exhausted }) => {
+    async ({ delta, finish, exhausted, reasoning = 3000 }) => {
         const model = "deepseek/deepseek-v4.1-flash";
         const prompt = crypto.randomUUID();
         const packets = [
@@ -2253,7 +2259,7 @@ it.each([
                     prompt_tokens: 50,
                     completion_tokens: 3000,
                     total_tokens: 3050,
-                    completion_tokens_details: { reasoning_tokens: 3000 },
+                    completion_tokens_details: { reasoning_tokens: reasoning },
                 },
             },
         ];
@@ -2292,8 +2298,8 @@ it.each([
                 isFinal: true,
                 responseStatus: 200,
                 resolvedModelRequested: deepSeekFlash.model,
-                tokenCountCompletionReasoning: 3000,
-                tokenCountCompletionText: 0,
+                tokenCountCompletionReasoning: reasoning,
+                tokenCountCompletionText: 3000 - reasoning,
             },
         ]);
         expect(billed[0].errorMessage === "chat_empty_length").toBe(exhausted);
@@ -2301,7 +2307,8 @@ it.each([
         expect(JSON.stringify(billed)).not.toContain("private reasoning");
         const { totalPrice } = calculatePrice(deepSeekFlash.model, {
             promptTextTokens: 50,
-            completionReasoningTokens: 3000,
+            completionReasoningTokens: reasoning,
+            completionTextTokens: 3000 - reasoning,
         });
         expect(billed[0].totalPrice).toBeCloseTo(totalPrice, 8);
         expect(100 - balance.packBalance).toBeCloseTo(totalPrice, 8);

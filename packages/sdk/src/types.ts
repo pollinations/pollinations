@@ -1,5 +1,5 @@
 export interface PollinationsConfig {
-    /** Called for each completion that exhausts its budget on reasoning. By default the SDK warns once per client. */
+    /** Called for each empty completion that uses reasoning tokens and reaches its output limit. By default the SDK warns once per client. */
     onWarning?: (warning: {
         code: "reasoning_exhausted";
         message: string;
@@ -1234,7 +1234,7 @@ export interface DailyUsageOptions {
 /** Daily usage summary */
 export interface DailyUsageRecord {
     reasoning_exhaustions?: number;
-    /** After three prior cases on the same key and model with the same reasoning token count within 24 hours. */
+    /** After three prior cases on the same key and model with the same combined count of reasoning and text tokens within 24 hours. */
     repeated_reasoning_exhaustions?: number;
     /** API key id for this usage bucket, if returned by the server. */
     api_key_id?: string;

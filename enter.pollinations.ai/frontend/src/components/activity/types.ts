@@ -1,6 +1,6 @@
 export type DailyUsageRecord = {
     reasoning_exhaustions?: number;
-    /** After three prior cases on the same key and model with the same reasoning token count within 24 hours. */
+    /** After three prior cases on the same key and model with the same combined count of reasoning and text tokens within 24 hours. */
     repeated_reasoning_exhaustions?: number;
     date: string;
     api_key_id: string;

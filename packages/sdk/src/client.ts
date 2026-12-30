@@ -217,8 +217,10 @@ function usedBudget(
         typeof reasoning === "number" &&
         Number.isSafeInteger(reasoning) &&
         reasoning > 0 &&
-        reasoning === output &&
-        (limit == null || reasoning === limit)
+        typeof output === "number" &&
+        Number.isSafeInteger(output) &&
+        reasoning <= output &&
+        (limit == null || output === limit)
     );
 }
 
@@ -1138,7 +1140,7 @@ export class Pollinations {
             option === "maxTokens"
                 ? 'reasoningEffort: "none" in Chat'
                 : 'reasoning: { effort: "none" }';
-        const message = `Reasoning reached the output limit before an answer. Raising ${option} can cost more. For simple tasks, try ${setting} where supported to save tokens. This can reduce accuracy.`;
+        const message = `The model used reasoning tokens and reached the output limit before answering. Raising ${option} can cost more. For simple tasks, try ${setting} where supported to save tokens. This can reduce accuracy.`;
         if (this.onWarning) {
             // Diagnostics must never turn a billed response into a retry.
             try {

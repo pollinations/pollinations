@@ -6,19 +6,20 @@ TOKEN "tinybird_enter_read" READ
 NODE repeated_exhaustions
 SQL >
     %
-    -- Group by observed reasoning length. The requested cap is unknown.
+    -- Group by total reported reasoning and text tokens. The requested cap is unknown.
     -- Keep the preceding day out of the chart totals.
     SELECT event_id
     FROM (
         SELECT
             event_id,
             count() OVER (
-                PARTITION BY api_key_id, resolved_model, output_reasoning_tokens
+                PARTITION BY api_key_id, resolved_model, output_tokens
                 ORDER BY toUInt32(timestamp)
                 RANGE BETWEEN 86400 PRECEDING AND 1 PRECEDING
             ) AS prior
         FROM (
-            SELECT event_id, timestamp, api_key_id, resolved_model, output_reasoning_tokens
+            SELECT event_id, timestamp, api_key_id, resolved_model,
+                output_reasoning_tokens + output_text_tokens AS output_tokens
             FROM activity_usage_events
             WHERE user_id = {{ String(user_id, '') }}
               AND reasoning_exhausted

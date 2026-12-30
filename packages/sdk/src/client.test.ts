@@ -3424,3 +3424,13 @@ it("forwards the video reference on synchronous and asynchronous audio GETs", as
         );
     }
 });
+
+describe("authorizeUrl", () => {
+    it("drops a trailing slash from authBaseUrl, as the client does for baseUrl", () => {
+        const url = Pollinations.authorizeUrl({
+            redirectUrl: "https://app.example/cb",
+            authBaseUrl: "https://enter.example/",
+        });
+        expect(url.startsWith("https://enter.example/authorize?")).toBe(true);
+    });
+});

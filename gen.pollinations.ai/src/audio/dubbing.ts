@@ -95,11 +95,13 @@ export const voiceChangerCost = createMiddleware<Env>(async (c, next) => {
         });
 
     const audio = await cleanAudio(file, MAX_SECONDS);
-    const priceCap = calculateUsageBilling({
+    const measuredPrice = calculateUsageBilling({
         model: DUBBING_MODEL,
         usage: createAudioSecondsUsage(audio.seconds),
         servedBy: c.var.model.definition,
     }).price.totalPrice;
+    // THROWAWAY, staging only: this language never reaches ElevenLabs.
+    const priceCap = targetLanguage === "fake" ? 0.01 : measuredPrice;
     c.set("dubbing", { audio, targetLanguage, priceCap });
     c.set("attemptCost", () => priceCap);
     await next();
@@ -155,40 +157,55 @@ async function createDub(
     const log = c.get("log").getChild("dubbing");
     const headers = { "xi-api-key": apiKey };
     const job = providerJob.getStore();
-    const guard = () => c.env.GENERATION_COORDINATOR.getByName(DUBBING_GUARD);
     // Keep the provider's last reported duration even if a later poll omits it.
     let seconds = audio.seconds;
-    let paused = false;
-    /** Returns false while a needed pause is not saved. Never throws: the dub
-     * is already bought, so each poll tries again. */
-    const checkDuration = async (project: Project): Promise<boolean> => {
+    let logged = false;
+    /** Both lengths, if ElevenLabs measured more audio than we counted. */
+    const overrunOf = (project: Project): string | undefined => {
         seconds = project.media?.duration_s || seconds;
         // THROWAWAY, staging only: files under 3 s count as an overrun.
         const slack = audio.seconds < 3 ? -1 : 0.1;
-        if (paused || seconds <= audio.seconds + slack) return true;
+        if (seconds <= audio.seconds + slack) return;
         const details = {
             reported: seconds,
             measured: audio.seconds,
             projectId: project.project_id,
         };
-        paused = await guard()
-            .addDubbingReview("pause", JSON.stringify(details))
-            .then(
-                () => true,
-                () => false,
+        if (!logged)
+            log.error(
+                "ElevenLabs reported {reported} s for audio measured as {measured} s. Pausing new dubs.",
+                details,
             );
-        log.error(
-            "ElevenLabs reported {reported} s for audio measured as {measured} s. New dubs paused: {paused}",
-            { ...details, paused },
-        );
-        return paused;
+        logged = true;
+        return JSON.stringify(details);
     };
     let saved = job?.id;
     if (!saved) {
-        if ((await guard().dubbingReview()).paused)
+        const guard = c.env.GENERATION_COORDINATOR.getByName(DUBBING_GUARD);
+        if ((await guard.dubbingReview()).paused)
             throw new UpstreamError(503, {
                 message: "New dubs are temporarily paused.",
             });
+        // THROWAWAY, staging only: the Media Worker counts the upload and it
+        // ends as a refusal. No ElevenLabs key is sent.
+        if (targetLanguage === "fake") {
+            const { body, contentType } = streamForm([["file", audio]]);
+            const response = await c.env.MEDIA.fetch("https://fake.invalid/", {
+                method: "POST",
+                headers: {
+                    "Content-Type": contentType,
+                    "X-File-Size": String(audio.size),
+                },
+                body,
+            });
+            const { bytes, sha256 } = await response.json<{
+                bytes: number;
+                sha256: string;
+            }>();
+            throw UpstreamError.fromProvider(400, {
+                message: `Simulated: ${bytes} bytes received for a ${audio.size} byte file of ${audio.seconds} s, sha256 ${sha256}`,
+            });
+        }
         const project = await createProject(
             headers,
             audio,
@@ -196,8 +213,7 @@ async function createDub(
             c.get("requestId"),
         );
         saved = `${project.project_id}/${project.language_ids[0]}`;
-        await job?.onSubmitted(saved, priceCap);
-        await checkDuration(project);
+        await job?.onSubmitted(saved, priceCap, overrunOf(project));
     }
     const [projectId, languageId] = saved.split("/");
     const projectUrl = `${ENDPOINT}/${projectId}`;
@@ -214,15 +230,11 @@ async function createDub(
         read<Language>(`${projectUrl}/language/${languageId}`);
 
     const deadline = (job?.admittedAt ?? Date.now()) + MAX_WAIT_MS;
-    let completed = false;
     while (true) {
-        if (Date.now() >= deadline) {
-            // Without a saved pause the paid dub is still delivered.
-            if (completed) break;
+        if (Date.now() >= deadline)
             throw UpstreamError.fromProvider(504, {
                 message: "ElevenLabs dubbing timed out.",
             });
-        }
         await sleep(POLL_INTERVAL_MS);
         const [project, language] = await Promise.all([
             read<Project>(projectUrl),
@@ -234,8 +246,15 @@ async function createDub(
             return [];
         });
         if (!project || !language) continue;
-        completed = language.status === "completed";
-        if (!(await checkDuration(project))) continue;
+        const overrun = overrunOf(project);
+        if (overrun)
+            try {
+                // This job's coordinator pauses new dubs, however long that
+                // takes, so this one does not wait.
+                await job?.onOverrun?.(overrun);
+            } catch {
+                continue;
+            }
         const failed =
             ["failed", "rejected"].includes(project.status) ||
             language.status === "failed";
@@ -250,7 +269,7 @@ async function createDub(
                 { message: error?.message ?? "ElevenLabs dubbing failed." },
             );
         }
-        if (completed) break;
+        if (language.status === "completed") break;
     }
 
     // Its signed link lasts an hour, so each download asks for a new one.

@@ -33,10 +33,13 @@ const guardSql = (query: string) =>
         state.storage.sql.exec(query).toArray(),
     );
 const resetPause = () =>
-    guardSql("DELETE FROM dubbing_review WHERE id = 'pause'");
+    guardSql("UPDATE dubbing_review SET resolved = 1 WHERE kind = 'pause'");
 const isPaused = async () => (await guard().dubbingReview()).paused;
 
-beforeEach(() => {
+beforeEach(async () => {
+    // Every test uses the same project ID, and the guard outlives a test.
+    await guard().dubbingReview();
+    await guardSql("DELETE FROM dubbing_review");
     const previous = env.ELEVENLABS_API_KEY;
     env.ELEVENLABS_API_KEY = "not-a-secret-workers-test-only";
     return () => {
@@ -53,6 +56,7 @@ function mockElevenLabs() {
         form: undefined as FormData | undefined,
         completed: true,
         down: false,
+        refuses: false,
         tinybird: undefined as
             | "refuses"
             | "stores"
@@ -95,6 +99,8 @@ function mockElevenLabs() {
         if (url.host === "api.elevenlabs.io") {
             upstream.calls.push(`${request.method} ${url.pathname}`);
             if (upstream.down) return new Response(null, { status: 503 });
+            if (upstream.refuses && request.method === "GET")
+                return new Response(null, { status: 404 });
             if (request.method === "DELETE")
                 return new Response(null, { status: 204 });
             if (request.method === "POST") {
@@ -239,9 +245,6 @@ describe("ElevenLabs Dubbing", () => {
 
     it("caps a duration overrun and pauses only new purchases until reset", async () => {
         const { upstream, billed } = mockElevenLabs();
-        onTestFinished(async () => {
-            await resetPause();
-        });
         const { key, userId } = await createTestApiKey({
             user: { packBalance: 100 },
         });
@@ -264,6 +267,9 @@ describe("ElevenLabs Dubbing", () => {
         ).toBe("HIT");
         const another = () =>
             send(dubRequest(other.key, { target_language: "de" }));
+        await vi.waitFor(async () => expect(await isPaused()).toBe(true), {
+            timeout: 10_000,
+        });
         expect((await another()).response.status).toBe(503);
         expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
         expect(await balanceOf(other.userId)).toBe(100);
@@ -279,33 +285,6 @@ describe("ElevenLabs Dubbing", () => {
             expect(upstream.count(`DELETE ${PROJECT}`)).toBe(2);
         });
     }, 30_000);
-
-    it("keeps a completed dub until its failed pause is saved", async () => {
-        const { upstream, billed } = mockElevenLabs();
-        onTestFinished(async () => {
-            await resetPause();
-        });
-        const { key, userId } = await createTestApiKey({
-            user: { packBalance: 100 },
-        });
-        upstream.seconds = 12;
-        const pause = vi.spyOn(
-            GenerationCoordinatorV2.prototype,
-            "addDubbingReview",
-        );
-        for (let failures = 0; failures < 4; failures++)
-            pause.mockRejectedValueOnce(new Error("Connection lost"));
-        const { response, body } = await send(dubRequest(key));
-        expect(response.status).toBe(200);
-        expect(body).toEqual(FLAC);
-        expect(await isPaused()).toBe(true);
-        expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
-        await vi.waitFor(() => expect(billed()).toHaveLength(1));
-        expect(await balanceOf(userId)).toBeCloseTo(100 - PER_SECOND * 2, 6);
-        await vi.waitFor(() =>
-            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
-        );
-    }, 60_000);
 
     it("buys one dub for a disconnected, rejoined and broken-download request", async () => {
         const { upstream, billed } = mockElevenLabs();
@@ -402,40 +381,135 @@ describe("ElevenLabs Dubbing", () => {
             coordinator.alarm(),
         );
 
-    it("delivers a paid dub at its time limit when the pause cannot be saved", async () => {
+    /** Fails every call that lists a review, until the guard is back. */
+    function takeGuardDown() {
+        const list = GenerationCoordinatorV2.prototype.addDubbingReview;
+        const state = { down: true, calls: 0 };
+        vi.spyOn(
+            GenerationCoordinatorV2.prototype,
+            "addDubbingReview",
+        ).mockImplementation(async function (
+            this: GenerationCoordinatorV2,
+            ...row
+        ) {
+            state.calls++;
+            if (state.down) throw new Error("Connection lost");
+            return list.apply(this, row);
+        });
+        return state;
+    }
+    const PAUSE = "after:pause:proj_1/lang_1";
+    const savedPause = (id: DurableObjectId) =>
+        runInDurableObject(env.GENERATION_COORDINATOR.get(id), (_, state) =>
+            state.storage.get<{ since: number }>(PAUSE),
+        );
+
+    it("delivers a dub at once and pauses new ones when the guard is back, even a week later", async () => {
         const { upstream, billed } = mockElevenLabs();
-        upstream.completed = false;
+        upstream.seconds = 12;
+        const guardState = takeGuardDown();
         const { key, userId } = await createTestApiKey({
             user: { packBalance: 100 },
         });
         const existing = await listDurableObjectIds(env.GENERATION_COORDINATOR);
-        SELF.fetch(dubRequest(key)).catch(() => {});
+        const sent = send(dubRequest(key));
         const { id } = await savedJob(existing);
-        await interrupt(id);
-        upstream.completed = true;
-        upstream.seconds = 12;
-        const pause = vi
-            .spyOn(GenerationCoordinatorV2.prototype, "addDubbingReview")
-            .mockRejectedValue(new Error("Connection lost"));
+        const { response, body } = await sent;
+        expect(response.status).toBe(200);
+        expect(body).toEqual(FLAC);
+        // The first look at the finished dub delivers it.
+        expect(upstream.count(`GET ${PROJECT}`)).toBe(1);
+        await vi.waitFor(() => {
+            expect(billed()).toHaveLength(1);
+            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1);
+        });
+        expect(await balanceOf(userId)).toBeCloseTo(100 - PER_SECOND * 2, 6);
+
+        const age = async (ms: number) => {
+            const pause = await savedPause(id);
+            expect(pause).toBeDefined();
+            await runInDurableObject(
+                env.GENERATION_COORDINATOR.get(id),
+                (_, state) =>
+                    state.storage.put(PAUSE, {
+                        ...pause,
+                        since: Date.now() - ms,
+                    }),
+            );
+            const { calls } = guardState;
+            await runAlarm(id);
+            expect(guardState.calls).toBe(calls + 1);
+        };
+        await age(61 * 60_000);
+        await age(8 * 86400_000);
+        expect(await isPaused()).toBe(false);
+        const late = await savedPause(id);
+
+        guardState.down = false;
+        await runAlarm(id);
+        expect(await isPaused()).toBe(true);
+        expect(await savedPause(id)).toBeUndefined();
+
+        // A retry whose first answer was lost must not undo the reset.
+        await resetPause();
         await runInDurableObject(
             env.GENERATION_COORDINATOR.get(id),
-            async (_, { storage }) =>
-                storage.put("job", {
-                    ...(await storage.get<GenerationJob>("job")),
-                    admittedAt: Date.now() - 60 * 60_000 + 5_000,
-                }),
+            (_, state) => state.storage.put(PAUSE, late),
         );
         await runAlarm(id);
-        expect(pause.mock.calls.length).toBeGreaterThan(1);
+        expect(await savedPause(id)).toBeUndefined();
         expect(await isPaused()).toBe(false);
-
-        const cached = await send(dubRequest(key));
-        expect(cached.response.headers.get("x-cache")).toBe("HIT");
-        expect(cached.body).toEqual(FLAC);
-        await vi.waitFor(() => expect(billed()).toHaveLength(1));
+        expect(billed()).toHaveLength(1);
         expect(await balanceOf(userId)).toBeCloseTo(100 - PER_SECOND * 2, 6);
-        expect(await holdsOf(userId)).toEqual([]);
     }, 60_000);
+
+    it.each([
+        ["is interrupted", 1],
+        ["fails", 0],
+        ["gets a refused status check", 0],
+    ])(
+        "keeps the pause for later when the dub %s",
+        async (ending, dubs) => {
+            const { upstream, billed } = mockElevenLabs();
+            upstream.completed = false;
+            upstream.seconds = 12;
+            const guardState = takeGuardDown();
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            const existing = await listDurableObjectIds(
+                env.GENERATION_COORDINATOR,
+            );
+            SELF.fetch(dubRequest(key)).catch(() => {});
+            const { id } = await savedJob(existing);
+            await vi.waitFor(
+                async () => expect(await savedPause(id)).toBeDefined(),
+                { timeout: 15_000 },
+            );
+            if (ending === "fails")
+                upstream.error = { code: "internal_error", message: "Failed" };
+            else if (ending === "is interrupted") {
+                await interrupt(id);
+                upstream.completed = true;
+                await runAlarm(id);
+            } else upstream.refuses = true;
+            await vi.waitFor(
+                () => expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
+                { timeout: 15_000 },
+            );
+            expect(await isPaused()).toBe(false);
+            guardState.down = false;
+            await runAlarm(id);
+            expect(await isPaused()).toBe(true);
+            await vi.waitFor(() => expect(billed()).toHaveLength(dubs));
+            expect(await holdsOf(userId)).toEqual([]);
+            expect(await balanceOf(userId)).toBeCloseTo(
+                100 - dubs * PER_SECOND * 2,
+                6,
+            );
+        },
+        60_000,
+    );
 
     it("resumes an already bought dub despite a pause and another job's cache entry", async () => {
         const { upstream, billed } = mockElevenLabs();
@@ -447,10 +521,7 @@ describe("ElevenLabs Dubbing", () => {
         SELF.fetch(dubRequest(key)).catch(() => {});
         const { id, job } = await savedJob(existing);
         await interrupt(id);
-        onTestFinished(async () => {
-            await resetPause();
-        });
-        await guard().addDubbingReview("pause", "{}");
+        await guard().addDubbingReview("other_project", "pause", "{}");
         await env.MEDIA.putStream(
             job.cache.key,
             new Blob(["other"]).stream(),
@@ -511,9 +582,6 @@ describe("ElevenLabs Dubbing", () => {
             const price = PER_SECOND * 2;
             // Only polling reveals this overrun. Recovery must keep the cap.
             upstream.seconds = 12;
-            onTestFinished(async () => {
-                await resetPause();
-            });
             const db = drizzle(env.DB);
             // The debit removes the hold, so this fails all of it.
             await db.run(
@@ -761,7 +829,9 @@ describe("ElevenLabs Dubbing", () => {
                     paused: false,
                     events: 1,
                 });
-                await guardSql(`DELETE FROM ${row}`);
+                await guardSql(
+                    `UPDATE dubbing_review SET resolved = 1 WHERE id = '${event?.id}'`,
+                );
                 await reportDubbingReview(env);
                 expect(await env.KV.get("dubbing-review", "json")).toEqual({
                     paused: false,

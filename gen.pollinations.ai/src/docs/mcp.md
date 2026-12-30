@@ -72,11 +72,17 @@ Send the key with every request:
 Authorization: Bearer YOUR_KEY
 ```
 
-Get current endpoints and pricing from the live catalog:
+Inspect endpoints, pricing and tool inputs without a key. Each server's
+`tools` array includes the tool name, description and JSON Schema for its
+arguments. For example, to inspect the inputs for FFmpeg:
 
 ```bash
-curl https://gen.pollinations.ai/mcp
+curl -fsS https://gen.pollinations.ai/mcp | jq '.data[] | select(.id == "ffmpeg") | .tools[] | {name, inputSchema}'
 ```
+
+This is a public snapshot. Composio lists its four router tools, with no
+connected accounts or session-specific actions. Connecting to a server at
+`/mcp/<id>` still requires authentication. Normal usage rates apply to calls.
 
 ### Install into coding agents with the Polli CLI
 

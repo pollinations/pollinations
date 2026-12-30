@@ -4380,6 +4380,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000003,
     },
   },
+  "moonshotai/kimi-k3.1-pro:fireworks": {
+    "cost": {
+      "completionTextTokens": 0.00001,
+      "promptCachedTokens": 0.0000002,
+      "promptTextTokens": 0.000002,
+    },
+    "price": {
+      "completionTextTokens": 0.0000075,
+      "promptCachedTokens": 0.00000015,
+      "promptTextTokens": 0.0000015,
+    },
+  },
   "moonshotai/kimi-k3.1-pro:vercel": {
     "cost": {
       "completionTextTokens": 0.00001,

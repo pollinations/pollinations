@@ -1061,6 +1061,17 @@ export const TEXT_FALLBACKS = {
         },
     },
     "moonshotai/kimi-k3.1-pro": {
+        "moonshotai/kimi-k3.1-pro:fireworks": {
+            provider: "fireworks",
+            paidOnly: false,
+            supportsExplicitPromptCache: false,
+            addedDate: new Date("2026-12-29").getTime(),
+            cost: {
+                promptTextTokens: perMillion(2),
+                promptCachedTokens: perMillion(0.2),
+                completionTextTokens: perMillion(10),
+            },
+        },
         "moonshotai/kimi-k3.1-pro:vercel": {
             supportedParameters: CHAT_PARAMETERS.vercelKimiK31,
             provider: "vercel",

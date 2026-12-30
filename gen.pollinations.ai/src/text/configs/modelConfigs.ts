@@ -1763,6 +1763,10 @@ export const portkeyConfig: PortkeyConfigMap = {
             // Azure Kimi rejects remote image URLs.
             { requiresBase64ImageUrls: true },
         ),
+    "moonshotai/kimi-k3.1-pro:fireworks": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/kimi-k3p1-pro",
+        }),
     // -- Azure Foundry partner models: Baseten primary, Fireworks fallback ----
     // Azure rejects remote image URLs on these deployments. Only the Fireworks
     // deployments serve native Responses; Baseten rejects reasoning.effort there.

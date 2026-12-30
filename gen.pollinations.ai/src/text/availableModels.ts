@@ -2013,6 +2013,11 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["moonshotai/kimi-k3.1-pro"],
     },
     {
+        name: "moonshotai/kimi-k3.1-pro:fireworks",
+        config: portkeyConfig["moonshotai/kimi-k3.1-pro:fireworks"],
+        transform: pipe(reasoningAsEffort, fireworksThinking),
+    },
+    {
         name: "moonshotai/kimi-k3.1-pro:vercel",
         config: portkeyConfig["moonshotai/kimi-k3.1-pro:vercel"],
     },

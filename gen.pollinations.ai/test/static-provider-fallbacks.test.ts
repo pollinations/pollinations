@@ -29,6 +29,45 @@ import {
 } from "../src/text/fallbackCompatibility.ts";
 import { resolveDirectResponsesTarget } from "../src/text/responses/client.ts";
 
+it("keeps Kimi K3.1 Pro on Azure and uses Fireworks credits before Vercel", () => {
+    const model = "moonshotai/kimi-k3.1-pro";
+    const route = "moonshotai/kimi-k3.1-pro:fireworks";
+    const quotedBy = TEXT_SERVICES[model];
+    const servedBy = TEXT_SERVICES[route];
+    expect(quotedBy.provider).toBe("azure");
+    expect(quotedBy.fallbacks).toEqual([route, `${model}:vercel`]);
+    expect(servedBy.paidOnly).toBe(false);
+    expect(findModelByName(route)?.config()).toMatchObject({
+        model: "accounts/fireworks/models/kimi-k3p1-pro",
+        "custom-host": "https://api.fireworks.ai/inference/v1",
+    });
+    const request = {
+        messages: [
+            {
+                role: "user",
+                content: "Hi",
+                cache_control: { type: "ephemeral" },
+            },
+        ],
+    };
+    expect(supportsTextFallbackRequest(servedBy, request)).toBe(false);
+    expect(
+        supportsTextFallbackRequest(TEXT_SERVICES[`${model}:vercel`], request),
+    ).toBe(true);
+    const { cost, price } = calculateUsageBilling({
+        model,
+        servedBy,
+        quotedBy,
+        usage: {
+            promptTextTokens: 1000,
+            promptCachedTokens: 1000,
+            completionTextTokens: 100,
+        },
+    });
+    expect(cost.totalCost).toBeCloseTo(0.0032, 10);
+    expect(price.totalPrice).toBeCloseTo(0.00276, 10);
+});
+
 describe("Jev 1.16 pricing", () => {
     it.each([
         ["2026-12-31T23:59:59Z", 0.021],

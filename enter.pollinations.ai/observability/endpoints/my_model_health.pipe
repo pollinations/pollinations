@@ -35,6 +35,8 @@ SQL >
     WHERE start_time >= toStartOfDay(now() - INTERVAL 6 DAY)
         AND resolved_model_requested = {{String(model, required=True)}}
         AND NOT fallback_used
+        -- Our own Terms check was down; that says nothing about the model.
+        AND error_response_code != 'safety_check_unavailable'
         AND ((response_status >= 200 AND response_status < 300) OR response_status >= 500)
     GROUP BY GROUPING SETS ((day), (status, code, host))
     HAVING failure_group = 0 OR status >= 500

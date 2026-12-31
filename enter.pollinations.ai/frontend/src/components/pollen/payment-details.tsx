@@ -1,7 +1,9 @@
 import {
     CardIcon,
     ExternalLinkButton,
+    EyeIcon,
     EyeOffIcon,
+    IconButton,
     Surface,
     WalletIcon,
 } from "@pollinations/ui";
@@ -36,14 +38,12 @@ export const BillingPanel: FC<{ billing: BillingOverview }> = ({ billing }) => {
         <>
             <div className="grid gap-3 sm:grid-cols-2">
                 <Surface className="flex flex-col gap-2">
-                    <CardHeading>Payment method</CardHeading>
                     <PaymentMethods
                         methods={billing.paymentMethods}
                         declined={declined}
                     />
                 </Surface>
                 <Surface className="flex flex-col gap-2">
-                    <CardHeading>Details</CardHeading>
                     <Details
                         details={billing.billingDetails}
                         incomplete={incomplete}
@@ -70,65 +70,132 @@ export const BillingPanel: FC<{ billing: BillingOverview }> = ({ billing }) => {
 
 // The dashboard's in-card label (as PAID / QUEST / TOTAL): the sans, not
 // the serif every h3 gets by default.
-const CardHeading: FC<{ children: ReactNode }> = ({ children }) => (
-    <h3 className="font-body text-sm font-bold uppercase tracking-wide text-theme-text-muted">
-        {children}
-    </h3>
+const CardHeading: FC<{ children: ReactNode; action?: ReactNode }> = ({
+    children,
+    action,
+}) => (
+    <div className="flex min-h-6 items-center justify-between gap-2">
+        <h3 className="font-body text-sm font-bold uppercase tracking-wide text-theme-text-muted">
+            {children}
+        </h3>
+        {action}
+    </div>
+);
+
+const RevealButton: FC<{
+    revealed: boolean;
+    label: string;
+    onToggle: () => void;
+}> = ({ revealed, label, onToggle }) => (
+    <IconButton
+        variant="ghost"
+        size="sm"
+        pressed={revealed}
+        title={revealed ? `Hide ${label}` : `Show ${label}`}
+        onClick={onToggle}
+    >
+        {revealed ? (
+            <EyeOffIcon aria-hidden="true" className="h-4 w-4" />
+        ) : (
+            <EyeIcon aria-hidden="true" className="h-4 w-4" />
+        )}
+    </IconButton>
 );
 
 const PaymentMethods: FC<{
     methods: BillingOverview["paymentMethods"];
     /** Auto top-up was declined on the default card. */
     declined?: boolean;
-}> = ({ methods, declined = false }) =>
-    methods.length === 0 ? (
-        <p className="text-sm text-theme-text-muted">
-            No payment method saved yet. Add a card using{" "}
-            <strong className="font-semibold text-theme-text-base">
-                Edit on Stripe
-            </strong>
-            , or save one at checkout.
-        </p>
-    ) : (
-        <ul className="flex flex-col gap-2">
-            {methods.map((method) => (
-                <li
-                    key={method.id}
-                    className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm tabular-nums"
-                >
-                    {method.type === "card" ? (
-                        <CardIcon
-                            aria-hidden="true"
-                            className="h-4 w-4 shrink-0 text-theme-text-muted"
+}> = ({ methods, declined = false }) => {
+    const [showEmails, setShowEmails] = useState(false);
+    const emailCount = methods.filter((method) => Boolean(method.email)).length;
+    return (
+        <>
+            <CardHeading
+                action={
+                    emailCount > 0 && (
+                        <RevealButton
+                            revealed={showEmails}
+                            label={
+                                emailCount > 1
+                                    ? "payment emails"
+                                    : "payment email"
+                            }
+                            onToggle={() => setShowEmails((open) => !open)}
                         />
-                    ) : (
-                        <WalletIcon
-                            aria-hidden="true"
-                            className="h-4 w-4 shrink-0 text-theme-text-muted"
-                        />
-                    )}
-                    <span className="font-semibold text-theme-text-strong">
-                        {describePaymentMethod(method)}
-                    </span>
-                    <span className="text-theme-text-muted">
-                        {paymentMethodDetails(method).join(" · ")}
-                    </span>
-                    {method.isDefault && methods.length > 1 && (
-                        <span className="text-xs font-semibold text-theme-text-soft">
-                            Default
-                        </span>
-                    )}
-                    {method.isDefault && declined && <Badge>Declined</Badge>}
-                </li>
-            ))}
-        </ul>
+                    )
+                }
+            >
+                Payment method
+            </CardHeading>
+            {methods.length === 0 ? (
+                <p className="text-sm text-theme-text-muted">
+                    No payment method saved yet. Add a card using{" "}
+                    <strong className="font-semibold text-theme-text-base">
+                        Edit on Stripe
+                    </strong>
+                    , or save one at checkout.
+                </p>
+            ) : (
+                <ul className="flex flex-col gap-2">
+                    {methods.map((method) => {
+                        const info = [
+                            ...paymentMethodDetails(
+                                showEmails
+                                    ? method
+                                    : { ...method, email: null },
+                            ),
+                            ...(!showEmails && method.email
+                                ? ["email hidden"]
+                                : []),
+                        ];
+                        return (
+                            <li
+                                key={method.id}
+                                className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm tabular-nums"
+                            >
+                                {method.type === "card" ? (
+                                    <CardIcon
+                                        aria-hidden="true"
+                                        className="h-4 w-4 shrink-0 text-theme-text-muted"
+                                    />
+                                ) : (
+                                    <WalletIcon
+                                        aria-hidden="true"
+                                        className="h-4 w-4 shrink-0 text-theme-text-muted"
+                                    />
+                                )}
+                                <span className="font-semibold text-theme-text-strong">
+                                    {describePaymentMethod(method)}
+                                </span>
+                                {info.length > 0 && (
+                                    <span className="text-theme-text-muted">
+                                        {info.join(" · ")}
+                                    </span>
+                                )}
+                                {method.isDefault && methods.length > 1 && (
+                                    <span className="text-xs font-semibold text-theme-text-soft">
+                                        Default
+                                    </span>
+                                )}
+                                {method.isDefault && declined && (
+                                    <Badge>Declined</Badge>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+        </>
     );
+};
 
 const Details: FC<{
     details: BillingOverview["billingDetails"];
     /** Missing the name or tax location auto top-up needs. */
     incomplete?: boolean;
 }> = ({ details, incomplete = false }) => {
+    const [showDetails, setShowDetails] = useState(false);
     const address = details ? formatAddress(details) : null;
     const lines = details
         ? [
@@ -141,24 +208,46 @@ const Details: FC<{
         : [];
     // The badge sits on the address, or alone when there is none.
     const badge = incomplete && <Badge>Incomplete</Badge>;
-    return lines.length === 0 ? (
-        <p className="flex flex-wrap items-center gap-2 text-sm text-theme-text-muted">
-            Added at your first purchase
-            {badge}
-        </p>
-    ) : (
-        <address className="flex flex-col items-start gap-0.5 text-sm not-italic text-theme-text-strong">
-            {lines.map((line) => (
-                <span
-                    key={line}
-                    className="flex flex-wrap items-center gap-x-2 break-words"
-                >
-                    {line}
-                    {line === address && badge}
-                </span>
-            ))}
-            {!address && badge}
-        </address>
+    return (
+        <>
+            <CardHeading
+                action={
+                    lines.length > 0 && (
+                        <RevealButton
+                            revealed={showDetails}
+                            label="billing details"
+                            onToggle={() => setShowDetails((open) => !open)}
+                        />
+                    )
+                }
+            >
+                Details
+            </CardHeading>
+            {lines.length === 0 ? (
+                <p className="flex flex-wrap items-center gap-2 text-sm text-theme-text-muted">
+                    Added at your first purchase
+                    {badge}
+                </p>
+            ) : !showDetails ? (
+                <p className="flex flex-wrap items-center gap-2 text-sm text-theme-text-muted">
+                    Billing details hidden
+                    {badge}
+                </p>
+            ) : (
+                <address className="flex flex-col items-start gap-0.5 text-sm not-italic text-theme-text-strong">
+                    {lines.map((line) => (
+                        <span
+                            key={line}
+                            className="flex flex-wrap items-center gap-x-2 break-words"
+                        >
+                            {line}
+                            {line === address && badge}
+                        </span>
+                    ))}
+                    {!address && badge}
+                </address>
+            )}
+        </>
     );
 };
 

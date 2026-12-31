@@ -6,6 +6,7 @@ import {
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { fetchText } from "./fetch.js";
+import { cpanModule } from "./tools/cpan.js";
 import { imageTags } from "./tools/docker.js";
 import { fdroidVersions } from "./tools/fdroid.js";
 import { lookup } from "./tools/packages.js";
@@ -222,6 +223,7 @@ for (const modern of [false, true])
             (await client.listTools()).tools.map((x) => x.name).sort(),
             [
                 "container_image_tags",
+                "cpan_module",
                 "fdroid_versions",
                 "hf_model_info",
                 "hf_search_models",
@@ -255,6 +257,105 @@ test("npm default latest and exact-version requests", async (t) => {
         "https://registry.npmjs.org/zod/4.5.4",
     ]);
 });
+test("cpan_module returns MetaCPAN metadata and maps 404", async (t) => {
+    let missing = false;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(
+            request.headers.get("user-agent"),
+            /Pollinations-Packages/,
+        );
+        if (missing) {
+            assert.equal(
+                decodeURIComponent(request.url),
+                "https://fastapi.metacpan.org/v1/module/Missing::Module",
+            );
+            return new Response("not found", { status: 404 });
+        }
+        assert.equal(
+            request.url,
+            "https://fastapi.metacpan.org/v1/module/Test%3A%3AMore",
+        );
+        return Response.json({
+            distribution: "Test-Simple",
+            version: "1.302226",
+            abstract: "yet another framework for writing test scripts",
+            description:
+                "STOP! If you're just getting started writing tests, have a look at Test2::Suite first.",
+            author: "EXODIST",
+            release: "Test-Simple-1.302226",
+            date: "2026-10-19T23:21:32",
+            status: "latest",
+            maturity: "released",
+            deprecated: false,
+            indexed: true,
+            download_url:
+                "https://cpan.metacpan.org/authors/id/E/EX/EXODIST/Test-Simple-1.302226.tar.gz",
+            dist_fav_count: 203,
+            sloc: 594,
+        });
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "cpan_module", {
+        module: "Test::More",
+    });
+    assert.deepEqual(data, {
+        module: "Test::More",
+        distribution: "Test-Simple",
+        version: "1.302226",
+        abstract: "yet another framework for writing test scripts",
+        description:
+            "STOP! If you're just getting started writing tests, have a look at Test2::Suite first.",
+        author: "EXODIST",
+        release: "Test-Simple-1.302226",
+        date: "2026-10-19T23:21:32",
+        status: "latest",
+        maturity: "released",
+        deprecated: false,
+        indexed: true,
+        downloadUrl:
+            "https://cpan.metacpan.org/authors/id/E/EX/EXODIST/Test-Simple-1.302226.tar.gz",
+        favorites: 203,
+        sloc: 594,
+        metaCpanUrl: "https://metacpan.org/pod/Test%3A%3AMore",
+    });
+    missing = true;
+    await assert.rejects(
+        () => cpanModule({ module: "Missing::Module" }),
+        /CPAN has no module with name "Missing::Module"/,
+    );
+});
+
+test("cpan_module rejects malformed responses and invalid module names without extra I/O", async (t) => {
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        calls++;
+        return Response.json({ distribution: "Test-Simple" });
+    });
+    await assert.rejects(
+        () => cpanModule({ module: "Test::More" }),
+        /MetaCPAN returned an unexpected response/,
+    );
+    for (const module of [
+        "",
+        "bad module",
+        "Foo::::Bar",
+        "Foo::",
+        "Foo/Bar",
+        "123::Bad",
+    ])
+        await assert.rejects(() => cpanModule({ module }), /Perl module name/);
+    const client = await clientFor(t);
+    const rejected = await client.callTool({
+        name: "cpan_module",
+        arguments: { module: "bad module" },
+    });
+    assert.equal(rejected.isError, true);
+    assert.equal(calls, 1);
+});
+
 test("PyPI exact/latest keeps SPDX license, dependencies, Python and yank information", async (t) => {
     const info = {
         name: "Example",

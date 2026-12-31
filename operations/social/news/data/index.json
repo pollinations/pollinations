@@ -1,171 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-30T06:09:25.806140+00:00",
+  "generated_at": "2026-12-31T06:07:10.869289+00:00",
   "models": [
-    {
-      "id": "2026-11-30:tencent/hy3",
-      "model_id": "tencent/hy3",
-      "title": "Hy3",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-30",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.0000001477",
-            "promptCachedTokens": "0.000000036925",
-            "completionTextTokens": "0.0000006119"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.00000013926",
-            "promptCachedTokens": "0.000000034815",
-            "completionTextTokens": "0.00000055704"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-30:minimax/minimax-m2.7",
-      "model_id": "minimax/minimax-m2.7",
-      "title": "MiniMax M2.7",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-30",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "context_length": {
-          "before": 200000,
-          "after": 196608
-        },
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.00000028485",
-            "promptCachedTokens": "0.00000005697",
-            "completionTextTokens": "0.0000011394"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000000633",
-            "completionTextTokens": "0.000001899"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-30:nex-agi/nex-n2.5-mini",
-      "model_id": "nex-agi/nex-n2.5-mini",
-      "title": "Nex N2.5 Mini",
-      "previous_title": null,
-      "action": "RETIRE",
-      "category": "text",
-      "date": "2026-11-30",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": [
-            "reasoning"
-          ],
-          "after": null
-        },
-        "context_length": {
-          "before": 262144,
-          "after": null
-        },
-        "input_modalities": {
-          "before": [
-            "text",
-            "image"
-          ],
-          "after": null
-        },
-        "output_modalities": {
-          "before": [
-            "text"
-          ],
-          "after": null
-        },
-        "paid_only": {
-          "before": true,
-          "after": null
-        },
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000000026375",
-            "promptCachedTokens": "0.000000002638",
-            "completionTextTokens": "0.0000001055"
-          },
-          "after": null
-        }
-      }
-    },
-    {
-      "id": "2026-11-30:nex-agi/nex-n2.5-pro",
-      "model_id": "nex-agi/nex-n2.5-pro",
-      "title": "Nex N2.5 Pro",
-      "previous_title": null,
-      "action": "RETIRE",
-      "category": "text",
-      "date": "2026-11-30",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": [
-            "tool_calling",
-            "reasoning"
-          ],
-          "after": null
-        },
-        "context_length": {
-          "before": 262144,
-          "after": null
-        },
-        "input_modalities": {
-          "before": [
-            "text",
-            "image"
-          ],
-          "after": null
-        },
-        "output_modalities": {
-          "before": [
-            "text"
-          ],
-          "after": null
-        },
-        "paid_only": {
-          "before": true,
-          "after": null
-        },
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000000079125",
-            "promptCachedTokens": "0.000000015825",
-            "completionTextTokens": "0.00000026375"
-          },
-          "after": null
-        }
-      }
-    },
     {
       "id": "2026-12-03:amazon/ergo-1.0",
       "model_id": "amazon/ergo-1.0",
@@ -7693,6 +7529,27 @@
   ],
   "daily": [
     {
+      "date": "2026-12-30",
+      "emoji": "💡",
+      "title": "Spot reasoning cutoffs",
+      "text": "Activity counts billed Chat requests where reasoning uses the output limit before an answer or tool call. `@pollinations/sdk` 5.1.0-alpha.67 can also warn when response data indicates a cutoff, including for completed streams, without changing the response or retrying.",
+      "prs": [
+        24647
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-30",
+      "emoji": "🔗",
+      "title": "Reasoning warnings in usage",
+      "text": "`/account/usage` and `/account/key/usage` can report `warning: \"reasoning_exhausted\"` for affected billed Chat requests. Daily usage adds `reasoning_exhaustions` and `repeated_reasoning_exhaustions`. The diagnostic covers Messages and Responses routed through Chat, but not native Responses calls.",
+      "prs": [
+        24647,
+        24653
+      ],
+      "kind": "api"
+    },
+    {
       "date": "2026-12-29",
       "emoji": "🤖",
       "title": "Exact splits for agents",
@@ -9464,17 +9321,6 @@
       "text": "Calculators MCP now offers CRC checksums, UUID and ULID inspection, URL parsing, edit distance, encoding transforms, and text statistics. CRC checksums detect accidental corruption, not authenticity. [Explore MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
       "prs": [
         21101
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-30",
-      "emoji": "🤖",
-      "title": "Mention Polli in Discord",
-      "text": "Mention Polli in any server channel it can read to start a thread. Bot and @Polli role mentions both work, and Polli can answer in threads too. Each person can get up to 10 answers per rolling hour. [Join Discord](https://discord.gg/k9F7SyTgqn).",
-      "prs": [
-        20898,
-        20899
       ],
       "kind": "product"
     }

@@ -463,6 +463,18 @@ test("lists the MCP servers exposed through Gen", async () => {
                     ],
                 },
             },
+            {
+                id: "filings",
+                alpha: true,
+                name: "SEC Filings",
+                description:
+                    "US company filings, full-text search and XBRL facts from SEC EDGAR.",
+                url: "https://gen.pollinations.ai/mcp/filings",
+                pricing: {
+                    description: "SEC EDGAR public data. Free.",
+                    rates: [],
+                },
+            },
         ],
     });
 });

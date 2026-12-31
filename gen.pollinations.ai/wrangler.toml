@@ -21,6 +21,7 @@ services = [
     { binding = "RESEARCH_MCP", service = "pollinations-research-mcp" },
     { binding = "REPO_MCP", service = "pollinations-repo-mcp" },
     { binding = "VISUALS_MCP", service = "pollinations-visuals-mcp" },
+    { binding = "FILINGS_MCP", service = "pollinations-filings-mcp" },
     { binding = "NEWS_MCP", service = "pollinations-news-mcp" },
     { binding = "PACKAGES_MCP", service = "pollinations-packages-mcp" },
     { binding = "NETWORK_MCP", service = "pollinations-network-mcp" },
@@ -799,3 +800,15 @@ service = "pollinations-repo-mcp"
 [[env.test.services]]
 binding = "VISUALS_MCP"
 service = "pollinations-visuals-mcp"
+
+[[env.production.services]]
+binding = "FILINGS_MCP"
+service = "pollinations-filings-mcp"
+
+[[env.staging.services]]
+binding = "FILINGS_MCP"
+service = "pollinations-filings-mcp-staging"
+
+[[env.test.services]]
+binding = "FILINGS_MCP"
+service = "pollinations-filings-mcp"

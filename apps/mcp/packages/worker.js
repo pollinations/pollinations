@@ -1,5 +1,6 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { cpanTools } from "./tools/cpan.js";
 import { dockerTools } from "./tools/docker.js";
 import { fdroidTools } from "./tools/fdroid.js";
 import { hfTools } from "./tools/huggingface.js";
@@ -17,6 +18,7 @@ const handler = createMcpHandler(
         );
         for (const [name, description, shape, run] of [
             ...dockerTools,
+            ...cpanTools,
             ...nugetTools,
             ...packageTools,
             ...osvTools,

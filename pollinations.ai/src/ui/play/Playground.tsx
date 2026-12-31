@@ -157,7 +157,10 @@ import { useLinkedParams } from "./use-linked-params";
 import { type LinkedMedia, useLinkedResult } from "./use-linked-result";
 import { useMediaQueue } from "./use-media-queue";
 import { useModelStats } from "./use-model-stats";
-import { useReferenceUploads } from "./use-reference-uploads";
+import {
+    useReferenceImagePaste,
+    useReferenceUploads,
+} from "./use-reference-uploads";
 import { type Reconnect, useRun } from "./use-run";
 import {
     videoDurationMode,
@@ -1658,6 +1661,19 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         : undefined;
     const isReferenceImageListMode =
         maxReferenceImages > 0 && (currentModel?.category === "image" || is3d);
+    const referenceImageProps = {
+        value: referenceImages,
+        onChange: setReferenceImages,
+        maxFiles: maxReferenceImages,
+        ...uploadProps(
+            ["image"],
+            `Use up to ${maxReferenceImages === 1 ? "1 image" : `${maxReferenceImages} images`}.`,
+        ),
+    };
+    const pasteReferenceImages = useReferenceImagePaste({
+        ...referenceImageProps,
+        disabled: !isReferenceImageListMode || is3d,
+    });
     const acceptsImageParam = supportsFrames || isReferenceImageListMode;
     const supportsLastFrame =
         currentModel?.category === "video" && acceptsFramePair(currentModel);
@@ -2835,6 +2851,15 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                     : promptLabel
                                             }
                                             value={prompt}
+                                            onPaste={(event) => {
+                                                if (
+                                                    pasteReferenceImages(
+                                                        event.clipboardData
+                                                            .files,
+                                                    )
+                                                )
+                                                    event.preventDefault();
+                                            }}
                                             rows={
                                                 isAudioTranscription || isDecide
                                                     ? 3
@@ -2948,13 +2973,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                     >
                                         <div className="flex flex-wrap items-end gap-2">
                                             <FileUpload
-                                                value={referenceImages}
-                                                onChange={setReferenceImages}
-                                                maxFiles={maxReferenceImages}
-                                                {...uploadProps(
-                                                    ["image"],
-                                                    `Use up to ${maxReferenceImages === 1 ? "1 image" : `${maxReferenceImages} images`}.`,
-                                                )}
+                                                {...referenceImageProps}
                                                 label={
                                                     requiresImage
                                                         ? "Image (required)"
@@ -2973,6 +2992,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                     </Text>
                                                 )}
                                         </div>
+                                        {!is3d && showPromptInput && (
+                                            <Text size="xs" tone="muted">
+                                                You can also paste an image into
+                                                the prompt.
+                                            </Text>
+                                        )}
                                         {input3d?.imageReplacesPrompt && (
                                             <Text size="xs" tone="muted">
                                                 This model builds from the image

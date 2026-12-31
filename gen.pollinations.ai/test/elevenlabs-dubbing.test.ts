@@ -864,37 +864,72 @@ describe("ElevenLabs Dubbing", () => {
         );
     }, 30_000);
 
-    it("hands a file too large to upload over as a private Media link", async () => {
+    it.each([
+        ["", false],
+        [" behind the origin", true],
+    ])(
+        "hands a file too large to upload over as a private Media link%s",
+        async (_, origin) => {
+            if (origin) useOrigin();
+            const { upstream, billed } = mockElevenLabs();
+            upstream.seconds = 125;
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            // 24 MB of 8-bit samples become 96 MB of 32-bit ones.
+            const file = silentWav(125, 192_000);
+            const { size } = await cleanAudio(file, 600);
+            const { response } = await send(dubRequest(key, { file }));
+            expect(response.status).toBe(200);
+            expect(upstream.form?.get("file")).toBeNull();
+            const id = String(upstream.form?.get("source_url")).match(
+                /^https:\/\/media\.pollinations\.ai\/(i_[a-f0-9]{64})$/,
+            )?.[1];
+            const stored = await env.MEDIA.get(id ?? "", "bytes=0-3");
+            expect(stored?.headers.get("content-range")).toBe(
+                `bytes 0-3/${size}`,
+            );
+            expect(stored?.headers.get("content-type")).toBe("audio/wav");
+            expect(await stored?.text()).toBe("RIFF");
+            await vi.waitFor(() => expect(billed()).toHaveLength(1));
+            expect(await balanceOf(userId)).toBeCloseTo(
+                100 - PER_SECOND * 125,
+                6,
+            );
+
+            // A small file is still sent directly, so no link to it exists.
+            upstream.seconds = 2;
+            await send(dubRequest(key));
+            expect(upstream.form?.get("file")).toBeInstanceOf(File);
+            expect(upstream.form?.get("source_url")).toBeNull();
+            await vi.waitFor(() => {
+                expect(billed()).toHaveLength(2);
+                expect(upstream.count(`DELETE ${PROJECT}`)).toBe(2);
+            });
+        },
+        60_000,
+    );
+
+    it("buys nothing when dubbing is paused while a large file is stored", async () => {
         const { upstream, billed } = mockElevenLabs();
-        upstream.seconds = 125;
         const { key, userId } = await createTestApiKey({
             user: { packBalance: 100 },
         });
-        // 24 MB of 8-bit samples become 96 MB of 32-bit ones.
-        const file = silentWav(125, 192_000);
-        const { size } = await cleanAudio(file, 600);
-        const { response } = await send(dubRequest(key, { file }));
-        expect(response.status).toBe(200);
-        expect(upstream.form?.get("file")).toBeNull();
-        const id = String(upstream.form?.get("source_url")).match(
-            /^https:\/\/media\.pollinations\.ai\/(i_[a-f0-9]{64})$/,
-        )?.[1];
-        const stored = await env.MEDIA.get(id ?? "", "bytes=0-3");
-        expect(stored?.headers.get("content-range")).toBe(`bytes 0-3/${size}`);
-        expect(stored?.headers.get("content-type")).toBe("audio/wav");
-        expect(await stored?.text()).toBe("RIFF");
-        await vi.waitFor(() => expect(billed()).toHaveLength(1));
-        expect(await balanceOf(userId)).toBeCloseTo(100 - PER_SECOND * 125, 6);
-
-        // A small file is still sent directly, so no link to it exists.
-        upstream.seconds = 2;
-        await send(dubRequest(key));
-        expect(upstream.form?.get("file")).toBeInstanceOf(File);
-        expect(upstream.form?.get("source_url")).toBeNull();
-        await vi.waitFor(() => {
-            expect(billed()).toHaveLength(2);
-            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(2);
-        });
+        await guard().addDubbingReview("proj_0/lang_0", "pause", "{}");
+        // The first check ran just before the pause.
+        vi.spyOn(
+            GenerationCoordinatorV2.prototype,
+            "dubbingReview",
+        ).mockResolvedValueOnce({ paused: false, events: 0 });
+        const { response, text } = await send(
+            dubRequest(key, { file: silentWav(125, 192_000) }),
+        );
+        expect(response.status).toBe(503);
+        expect(text).toContain("New dubs are temporarily paused.");
+        expect(upstream.calls).toEqual([]);
+        expect(billed()).toEqual([]);
+        expect(await holdsOf(userId)).toEqual([]);
+        expect(await balanceOf(userId)).toBe(100);
     }, 60_000);
 
     it("names the language ElevenLabs refused", async () => {

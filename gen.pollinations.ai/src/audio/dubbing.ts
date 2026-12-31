@@ -180,13 +180,9 @@ async function createDub(
     };
     let saved = job?.id;
     if (!saved) {
-        const guard = c.env.GENERATION_COORDINATOR.getByName(DUBBING_GUARD);
-        if ((await guard.dubbingReview()).paused)
-            throw new UpstreamError(503, {
-                message: "New dubs are temporarily paused.",
-            });
+        await refuseWhilePaused(c.env);
         const project = await createProject(
-            c.env.MEDIA,
+            c.env,
             headers,
             audio,
             targetLanguage,
@@ -329,27 +325,37 @@ function withReason(error: unknown): unknown {
     }
 }
 
+async function refuseWhilePaused(
+    env: Pick<CloudflareBindings, "GENERATION_COORDINATOR">,
+): Promise<void> {
+    const guard = env.GENERATION_COORDINATOR.getByName(DUBBING_GUARD);
+    if ((await guard.dubbingReview()).paused)
+        throw new UpstreamError(503, {
+            message: "New dubs are temporarily paused.",
+        });
+}
+
 async function createProject(
-    media: CloudflareBindings["MEDIA"],
+    env: Pick<CloudflareBindings, "GENERATION_COORDINATOR" | "MEDIA">,
     headers: Record<string, string>,
     audio: CleanAudio,
     targetLanguage: string,
     reference: string,
 ): Promise<Project> {
-    // Like other models' large inputs, a large file is fetched from Media,
-    // which deletes it after two days. The random ID keeps the link private.
-    const source: [string, string | CleanAudio] =
-        audio.size > MAX_DIRECT_BYTES
-            ? [
-                  "source_url",
-                  await media.storeInput(
-                      `i_${(crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "")}`,
-                      streamParts([audio]),
-                      audio.size,
-                      audio.type,
-                  ),
-              ]
-            : ["file", audio];
+    let source: [string, string | CleanAudio] = ["file", audio];
+    if (audio.size > MAX_DIRECT_BYTES) {
+        // Like other models' large inputs, a large file is fetched from Media,
+        // which deletes it after two days. The random ID keeps the link private.
+        const url = await env.MEDIA.storeInput(
+            `i_${(crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "")}`,
+            streamParts([audio]),
+            audio.size,
+            audio.type,
+        );
+        source = ["source_url", url];
+        // Storing takes seconds, and nothing is bought before the next request.
+        await refuseWhilePaused(env);
+    }
     const { body, contentType } = streamForm([
         ["model_id", "dubbing_v2.5"],
         ["target_language", targetLanguage],

@@ -10,6 +10,7 @@ import { cpanModule } from "./tools/cpan.js";
 import { imageTags } from "./tools/docker.js";
 import { fdroidVersions } from "./tools/fdroid.js";
 import { lookup } from "./tools/packages.js";
+import { wordpressPlugin } from "./tools/wordpress.js";
 import worker from "./worker.js";
 
 async function clientFor(t, modern = false) {
@@ -235,6 +236,7 @@ for (const modern of [false, true])
                 "package_lookup",
                 "product_lifecycle",
                 "spdx_license",
+                "wordpress_plugin",
             ],
         );
         const data = await call(client, "package_lookup", {
@@ -800,6 +802,8 @@ test("invalid input cannot escape provider paths and makes no upstream request",
         ["osv_vulnerability", { id: "../query" }],
         ["fdroid_versions", { package: "not a package" }],
         ["fdroid_versions", { package: "../../bad" }],
+        ["wordpress_plugin", { slug: "../../bad" }],
+        ["wordpress_plugin", { slug: "Akismet" }],
     ])
         assert.equal(
             (await client.callTool({ name, arguments: args })).isError,
@@ -1965,5 +1969,101 @@ test("F-Droid unknown packages 404 and malformed responses are clean errors", as
     await assert.rejects(
         fdroidVersions({ package: "org.fdroid.fdroid" }),
         /unexpected response/,
+    );
+});
+
+test("wordpress_plugin returns sanitized plugin metadata from the fixed API", async (t) => {
+    let seen;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        seen = { url: String(url), init };
+        return Response.json({
+            name: "Akismet Anti-spam: Spam Protection",
+            slug: "akismet",
+            version: "5.7.2",
+            author: '<a href="https://profiles.wordpress.org/automattic/">Automattic</a>',
+            author_profile: "https://profiles.wordpress.org/automattic/",
+            rating: 94,
+            num_ratings: 1187,
+            active_installs: 5000000,
+            requires: "5.8",
+            tested: "7.2",
+            requires_php: "5.6.20",
+            last_updated: "2026-12-08 11:33am GMT",
+            added: "2005-10-25",
+            homepage: "https://akismet.com/",
+            support_url: "https://wordpress.org/support/plugin/akismet/",
+            download_link:
+                "https://downloads.wordpress.org/plugin/akismet.5.7.2.zip",
+            tags: {
+                "anti-spam": "anti-spam",
+                antispam: "antispam",
+                comments: "comments",
+            },
+            sections: {
+                description:
+                    "<p>The best anti-spam protection &amp; more &#8211; for comments.</p>",
+            },
+        });
+    });
+    const c = await clientFor(t);
+    const data = await call(c, "wordpress_plugin", { slug: "akismet" });
+    assert.equal(
+        seen.url,
+        "https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request%5Bslug%5D=akismet",
+    );
+    assert.equal(seen.init.headers.Authorization, undefined);
+    assert.equal(seen.init.headers.Cookie, undefined);
+    assert.match(seen.init.headers["User-Agent"], /hello@pollinations\.ai/);
+    assert.equal(seen.init.redirect, "follow");
+    assert.deepEqual(data, {
+        slug: "akismet",
+        name: "Akismet Anti-spam: Spam Protection",
+        version: "5.7.2",
+        author: "Automattic",
+        authorProfile: "https://profiles.wordpress.org/automattic/",
+        description:
+            "The best anti-spam protection & more \u2013 for comments.",
+        rating: 94,
+        numRatings: 1187,
+        activeInstalls: 5000000,
+        requires: "5.8",
+        tested: "7.2",
+        requiresPhp: "5.6.20",
+        lastUpdated: "2026-12-08 11:33am GMT",
+        added: "2005-10-25",
+        homepage: "https://akismet.com/",
+        supportUrl: "https://wordpress.org/support/plugin/akismet/",
+        downloadLink:
+            "https://downloads.wordpress.org/plugin/akismet.5.7.2.zip",
+        tags: ["anti-spam", "antispam", "comments"],
+        wordpressUrl: "https://wordpress.org/plugins/akismet/",
+    });
+});
+
+test("wordpress_plugin reports missing plugins and malformed responses", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response('{"error":"Plugin not found."}', { status: 404 }),
+    );
+    const c = await clientFor(t);
+    const missing = await c.callTool({
+        name: "wordpress_plugin",
+        arguments: { slug: "missing-plugin" },
+    });
+    assert.equal(missing.isError, true);
+    assert.match(
+        missing.content[0].text,
+        /no plugin with slug "missing-plugin"/,
+    );
+    stub.mock.mockImplementation(async () => Response.json({ name: 123 }));
+    await assert.rejects(
+        wordpressPlugin({ slug: "akismet" }),
+        /unexpected response/,
+    );
+    await assert.rejects(
+        wordpressPlugin({ slug: "Akismet" }),
+        /WordPress\.org plugin slug/,
     );
 });

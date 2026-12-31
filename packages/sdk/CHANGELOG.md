@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.68] - 2026-12-31
+
+### Fixed
+
+- `ChatResponse.system_fingerprint` now accepts `null`, as allowed by the chat completions API.
+
 ## [5.1.0-alpha.67] - 2026-12-30
 
 ### Added

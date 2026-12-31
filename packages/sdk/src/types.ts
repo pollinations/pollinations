@@ -471,7 +471,7 @@ export interface ChatResponse {
     model: string;
     choices: ChatChoice[];
     usage?: CompletionUsage;
-    system_fingerprint?: string;
+    system_fingerprint?: string | null;
     citations?: string[];
 }
 

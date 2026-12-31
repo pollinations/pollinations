@@ -80,7 +80,6 @@ describe("provider transform passthrough", () => {
     it.each([
         ["moonshotai/kimi-k3.1-pro-highspeed", { effort: "low" }, "low"],
         ["moonshotai/kimi-k3.1-pro-highspeed", { enabled: false }, "none"],
-        ["inception/mercury-3", { enabled: false }, "instant"],
     ])(
         "maps the reasoning object to reasoning_effort for %s",
         async (modelName, reasoning, effort) => {

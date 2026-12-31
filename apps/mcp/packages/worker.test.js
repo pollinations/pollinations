@@ -6,9 +6,11 @@ import {
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { fetchText } from "./fetch.js";
+import { cpanModule } from "./tools/cpan.js";
 import { imageTags } from "./tools/docker.js";
 import { fdroidVersions } from "./tools/fdroid.js";
 import { lookup } from "./tools/packages.js";
+import { wordpressPlugin } from "./tools/wordpress.js";
 import worker from "./worker.js";
 
 async function clientFor(t, modern = false) {
@@ -223,6 +225,7 @@ for (const modern of [false, true])
             [
                 "archlinux_package",
                 "container_image_tags",
+                "cpan_module",
                 "fdroid_versions",
                 "hf_model_info",
                 "hf_search_models",
@@ -234,6 +237,7 @@ for (const modern of [false, true])
                 "package_lookup",
                 "product_lifecycle",
                 "spdx_license",
+                "wordpress_plugin",
             ],
         );
         const data = await call(client, "package_lookup", {
@@ -256,6 +260,105 @@ test("npm default latest and exact-version requests", async (t) => {
         "https://registry.npmjs.org/zod/4.5.4",
     ]);
 });
+test("cpan_module returns MetaCPAN metadata and maps 404", async (t) => {
+    let missing = false;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(
+            request.headers.get("user-agent"),
+            /Pollinations-Packages/,
+        );
+        if (missing) {
+            assert.equal(
+                decodeURIComponent(request.url),
+                "https://fastapi.metacpan.org/v1/module/Missing::Module",
+            );
+            return new Response("not found", { status: 404 });
+        }
+        assert.equal(
+            request.url,
+            "https://fastapi.metacpan.org/v1/module/Test%3A%3AMore",
+        );
+        return Response.json({
+            distribution: "Test-Simple",
+            version: "1.302226",
+            abstract: "yet another framework for writing test scripts",
+            description:
+                "STOP! If you're just getting started writing tests, have a look at Test2::Suite first.",
+            author: "EXODIST",
+            release: "Test-Simple-1.302226",
+            date: "2026-10-19T23:21:32",
+            status: "latest",
+            maturity: "released",
+            deprecated: false,
+            indexed: true,
+            download_url:
+                "https://cpan.metacpan.org/authors/id/E/EX/EXODIST/Test-Simple-1.302226.tar.gz",
+            dist_fav_count: 203,
+            sloc: 594,
+        });
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "cpan_module", {
+        module: "Test::More",
+    });
+    assert.deepEqual(data, {
+        module: "Test::More",
+        distribution: "Test-Simple",
+        version: "1.302226",
+        abstract: "yet another framework for writing test scripts",
+        description:
+            "STOP! If you're just getting started writing tests, have a look at Test2::Suite first.",
+        author: "EXODIST",
+        release: "Test-Simple-1.302226",
+        date: "2026-10-19T23:21:32",
+        status: "latest",
+        maturity: "released",
+        deprecated: false,
+        indexed: true,
+        downloadUrl:
+            "https://cpan.metacpan.org/authors/id/E/EX/EXODIST/Test-Simple-1.302226.tar.gz",
+        favorites: 203,
+        sloc: 594,
+        metaCpanUrl: "https://metacpan.org/pod/Test%3A%3AMore",
+    });
+    missing = true;
+    await assert.rejects(
+        () => cpanModule({ module: "Missing::Module" }),
+        /CPAN has no module with name "Missing::Module"/,
+    );
+});
+
+test("cpan_module rejects malformed responses and invalid module names without extra I/O", async (t) => {
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        calls++;
+        return Response.json({ distribution: "Test-Simple" });
+    });
+    await assert.rejects(
+        () => cpanModule({ module: "Test::More" }),
+        /MetaCPAN returned an unexpected response/,
+    );
+    for (const module of [
+        "",
+        "bad module",
+        "Foo::::Bar",
+        "Foo::",
+        "Foo/Bar",
+        "123::Bad",
+    ])
+        await assert.rejects(() => cpanModule({ module }), /Perl module name/);
+    const client = await clientFor(t);
+    const rejected = await client.callTool({
+        name: "cpan_module",
+        arguments: { module: "bad module" },
+    });
+    assert.equal(rejected.isError, true);
+    assert.equal(calls, 1);
+});
+
 test("PyPI exact/latest keeps SPDX license, dependencies, Python and yank information", async (t) => {
     const info = {
         name: "Example",
@@ -700,6 +803,8 @@ test("invalid input cannot escape provider paths and makes no upstream request",
         ["osv_vulnerability", { id: "../query" }],
         ["fdroid_versions", { package: "not a package" }],
         ["fdroid_versions", { package: "../../bad" }],
+        ["wordpress_plugin", { slug: "../../bad" }],
+        ["wordpress_plugin", { slug: "Akismet" }],
     ])
         assert.equal(
             (await client.callTool({ name, arguments: args })).isError,
@@ -2016,5 +2121,101 @@ test("archlinux_package rejects an invalid upstream response", async (t) => {
     assert.match(
         result.content[0].text,
         /Arch Linux package search rejected the request/,
+    );
+});
+
+test("wordpress_plugin returns sanitized plugin metadata from the fixed API", async (t) => {
+    let seen;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        seen = { url: String(url), init };
+        return Response.json({
+            name: "Akismet Anti-spam: Spam Protection",
+            slug: "akismet",
+            version: "5.7.2",
+            author: '<a href="https://profiles.wordpress.org/automattic/">Automattic</a>',
+            author_profile: "https://profiles.wordpress.org/automattic/",
+            rating: 94,
+            num_ratings: 1187,
+            active_installs: 5000000,
+            requires: "5.8",
+            tested: "7.2",
+            requires_php: "5.6.20",
+            last_updated: "2026-12-08 11:33am GMT",
+            added: "2005-10-25",
+            homepage: "https://akismet.com/",
+            support_url: "https://wordpress.org/support/plugin/akismet/",
+            download_link:
+                "https://downloads.wordpress.org/plugin/akismet.5.7.2.zip",
+            tags: {
+                "anti-spam": "anti-spam",
+                antispam: "antispam",
+                comments: "comments",
+            },
+            sections: {
+                description:
+                    "<p>The best anti-spam protection &amp; more &#8211; for comments.</p>",
+            },
+        });
+    });
+    const c = await clientFor(t);
+    const data = await call(c, "wordpress_plugin", { slug: "akismet" });
+    assert.equal(
+        seen.url,
+        "https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request%5Bslug%5D=akismet",
+    );
+    assert.equal(seen.init.headers.Authorization, undefined);
+    assert.equal(seen.init.headers.Cookie, undefined);
+    assert.match(seen.init.headers["User-Agent"], /hello@pollinations\.ai/);
+    assert.equal(seen.init.redirect, "follow");
+    assert.deepEqual(data, {
+        slug: "akismet",
+        name: "Akismet Anti-spam: Spam Protection",
+        version: "5.7.2",
+        author: "Automattic",
+        authorProfile: "https://profiles.wordpress.org/automattic/",
+        description:
+            "The best anti-spam protection & more \u2013 for comments.",
+        rating: 94,
+        numRatings: 1187,
+        activeInstalls: 5000000,
+        requires: "5.8",
+        tested: "7.2",
+        requiresPhp: "5.6.20",
+        lastUpdated: "2026-12-08 11:33am GMT",
+        added: "2005-10-25",
+        homepage: "https://akismet.com/",
+        supportUrl: "https://wordpress.org/support/plugin/akismet/",
+        downloadLink:
+            "https://downloads.wordpress.org/plugin/akismet.5.7.2.zip",
+        tags: ["anti-spam", "antispam", "comments"],
+        wordpressUrl: "https://wordpress.org/plugins/akismet/",
+    });
+});
+
+test("wordpress_plugin reports missing plugins and malformed responses", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response('{"error":"Plugin not found."}', { status: 404 }),
+    );
+    const c = await clientFor(t);
+    const missing = await c.callTool({
+        name: "wordpress_plugin",
+        arguments: { slug: "missing-plugin" },
+    });
+    assert.equal(missing.isError, true);
+    assert.match(
+        missing.content[0].text,
+        /no plugin with slug "missing-plugin"/,
+    );
+    stub.mock.mockImplementation(async () => Response.json({ name: 123 }));
+    await assert.rejects(
+        wordpressPlugin({ slug: "akismet" }),
+        /unexpected response/,
+    );
+    await assert.rejects(
+        wordpressPlugin({ slug: "Akismet" }),
+        /WordPress\.org plugin slug/,
     );
 });

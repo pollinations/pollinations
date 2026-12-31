@@ -1190,6 +1190,80 @@ describe("text requests through the gateway", () => {
         expect(dispatched).toHaveLength(1);
     });
 
+    it("shares the 30-second cooldown across keys without extending it on retry", async () => {
+        const owner = await account({});
+        const other = await createTestApiKey({
+            userId: owner.userId,
+            questPollenOnly: true,
+        });
+        const dispatched = mockProvider(async () => completion(5));
+        const body = request({ response_format: { type: "json_object" } });
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+            const start = Date.now();
+            const first = await chat(owner.key, body);
+            expect(first.status).toBe(402);
+            expect(first.headers.get("retry-after")).toBe("30");
+            await db
+                .update(userTable)
+                .set({ tierBalance: 1 })
+                .where(eq(userTable.id, owner.userId));
+
+            vi.setSystemTime(start + 12_000);
+            const retry = await chat(other.key, body);
+            expect(retry.status).toBe(402);
+            expect(JSON.parse(retry.text).error.code).toBe(
+                "INSUFFICIENT_BALANCE",
+            );
+            expect(retry.headers.get("retry-after")).toBe("18");
+            expect(dispatched).toHaveLength(0);
+
+            vi.setSystemTime(start + 30_000);
+            const served = await chat(other.key, body);
+            expect(served.status, served.text).toBe(200);
+            expect(served.headers.has("retry-after")).toBe(false);
+            expect(dispatched).toHaveLength(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("keeps Quest models available during a paid-only cooldown", async () => {
+        const owner = await account({ tier: 1 });
+        const dispatched = mockProvider(async () => completion(5));
+        const paid = request({
+            model: "amazon/nova-micro-v1",
+            response_format: { type: "json_object" },
+        });
+        const refused = await chat(owner.key, paid);
+        expect(refused.status, refused.text).toBe(402);
+        expect(refused.headers.get("retry-after")).toBe("30");
+        await db
+            .update(userTable)
+            .set({ packBalance: 1 })
+            .where(eq(userTable.id, owner.userId));
+        const other = await createTestApiKey({ userId: owner.userId });
+        const retry = await chat(other.key, paid);
+        expect(retry.status, retry.text).toBe(402);
+        expect(retry.headers.has("retry-after")).toBe(true);
+        const served = await chat(owner.key, request());
+        expect(served.status, served.text).toBe(200);
+        expect(dispatched).toHaveLength(1);
+    });
+
+    it("serves cached results during a cooldown and leaves other accounts alone", async () => {
+        const owner = await account({});
+        const funded = await account({ tier: 1 });
+        const dispatched = mockProvider(async () => completion(5));
+        const body = request({ response_format: { type: "json_object" } });
+        expect((await chat(owner.key, body)).status).toBe(402);
+        expect((await chat(funded.key, body)).status).toBe(200);
+        const cached = await chat(owner.key, body);
+        expect(cached.status, cached.text).toBe(200);
+        expect(cached.headers.get("x-cache")).toBe("HIT");
+        expect(dispatched).toHaveLength(1);
+    });
+
     it("sends the provider no answer limit the request did not set", async () => {
         const body = request({ max_tokens: undefined });
         const { key } = await account({ tier: holdFor(body) * 2 });

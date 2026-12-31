@@ -122,6 +122,7 @@ export async function checkBalance(
         estimatedCost,
         async () => loadedBalance ?? balance.getBalance(user.id),
         {
+            cooldown: balance.cooldown,
             paidOnly: isPaidOnly,
             reservesFunds,
             free: isFreeModel(model.definition),

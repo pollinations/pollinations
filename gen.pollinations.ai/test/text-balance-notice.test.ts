@@ -400,7 +400,7 @@ describe("text balance notice", () => {
         expect(response.status, text).toBe(402);
         expect(text).toContain("INSUFFICIENT_BALANCE");
         // Both balances are empty: tell a looping client to wait.
-        expect(response.headers.get("retry-after")).toBe("60");
+        expect(response.headers.get("retry-after")).toBe("30");
         await waitOnExecutionContext(ctx);
     });
 });

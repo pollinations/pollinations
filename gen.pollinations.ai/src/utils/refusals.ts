@@ -8,6 +8,10 @@ import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import { UNPAID_REQUESTS_AT_ONCE } from "@shared/billing/wallet-holds.ts";
 import { fixLink, type RefusalContext } from "@shared/http/fix-link.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
+import {
+    type BalanceVariables,
+    EMPTY_BALANCE_SECONDS,
+} from "@/middleware/balance.ts";
 
 /** The app to return to after a fix: the key's app, else the page that sent the request. */
 export function appOrigin(
@@ -51,8 +55,6 @@ function usd(amount: number, ...compared: number[]): string {
         : `$${rounded}`;
 }
 
-const EMPTY_BALANCE_RETRY_AFTER_SECONDS = 60;
-
 const X402_DOCS_URL = "https://gen.pollinations.ai/docs/tag/x402-prepaid-keys";
 
 function keyBudgetLink(c: RefusalContext): string {
@@ -63,6 +65,7 @@ function keyBudgetLink(c: RefusalContext): string {
 }
 
 type FundsOptions = {
+    cooldown?: BalanceVariables["balance"]["cooldown"];
     paidOnly?: boolean;
     reservesFunds?: boolean;
     free?: boolean;
@@ -162,12 +165,31 @@ export async function requireFunds(
     )
         throw keyBudgetRefusal(c, cost, budget, options);
 
+    const paidOnly = options.paidOnly ?? false;
+    const remaining = await options.cooldown?.remaining(paidOnly);
+    if (remaining) {
+        const topUp = fixLink(c, "/top-up", { ref: "agent_low_balance_topup" });
+        throw new PaymentRequiredError(
+            "INSUFFICIENT_BALANCE",
+            (link) =>
+                `An earlier request found no eligible balance. Retry in ${remaining}s. If needed, ${link("top up", topUp)}.`,
+            topUp,
+            paidOnly,
+            402,
+            remaining,
+        );
+    }
+
     const balance = await loadBalance();
     const spendable = c.var.auth?.apiKey?.questPollenOnly
         ? { ...balance, packBalance: 0 }
         : balance;
     if (canCoverEstimatedCharge(spendable, cost, options)) return balance;
-    throw balanceRefusal(c, cost, balance, options);
+    const refusal = balanceRefusal(c, cost, balance, options);
+    // Only empty wallets get Retry-After. A cache write failure must preserve the 402.
+    if (refusal.retryAfter)
+        await options.cooldown?.start(balance).catch(() => {});
+    throw refusal;
 }
 
 /**
@@ -285,7 +307,7 @@ function balanceRefusal(
         // client retrying in a loop is told to wait. Wallet holds are kept
         // apart from these balances, so a positive one is never called empty.
         (paidOnly ? packBalance : Math.max(tierBalance, packBalance)) <= 0
-            ? EMPTY_BALANCE_RETRY_AFTER_SECONDS
+            ? EMPTY_BALANCE_SECONDS
             : undefined,
     );
 }

@@ -8,6 +8,7 @@ import { cveTools } from "./tools/cve.js";
 import { dataciteTools } from "./tools/datacite.js";
 import { europePmcTools } from "./tools/europe-pmc.js";
 import { gbifTools } from "./tools/gbif.js";
+import { nasaImagesTools } from "./tools/nasa-images.js";
 import { openFdaTools } from "./tools/openfda.js";
 import { openLibraryTools } from "./tools/openlibrary.js";
 import { preprintTools } from "./tools/preprint.js";
@@ -35,6 +36,7 @@ const handler = () =>
                 ...wikidataTools,
                 ...europePmcTools,
                 ...arxivTools,
+                ...nasaImagesTools,
                 ...openLibraryTools,
                 ...preprintTools,
                 ...worldBankTools,

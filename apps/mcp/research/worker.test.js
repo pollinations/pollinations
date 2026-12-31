@@ -916,6 +916,7 @@ for (const modern of [false, true]) {
                 "get_article",
                 "arxiv_search",
                 "arxiv_paper",
+                "nasa_image_search",
                 "get_indicator_data",
                 "list_countries",
                 "lookup_isbn",
@@ -1130,6 +1131,152 @@ test("preprint_lookup supports medRxiv and rejects bad or missing DOIs", async (
     });
     assert.equal(malformed.isError, true);
     assert.match(malformed.content[0].text, /unexpected response/);
+});
+
+test("nasa_image_search queries the fixed NASA library endpoint with compact metadata", async (t) => {
+    let seen;
+    mock.method(globalThis, "fetch", async (url, options) => {
+        const target = new URL(url);
+        const headers = new Headers(options?.headers);
+        seen = { target, headers };
+        assert.equal(target.origin, "https://images-api.nasa.gov");
+        assert.equal(target.pathname, "/search");
+        assert.equal(target.searchParams.get("q"), "apollo 11");
+        assert.equal(target.searchParams.get("media_type"), "image");
+        assert.equal(target.searchParams.get("page_size"), "2");
+        assert.equal(target.searchParams.get("year_start"), "1969");
+        assert.equal(target.searchParams.get("year_end"), "1972");
+        assert.equal(headers.get("authorization"), null);
+        assert.equal(headers.get("cookie"), null);
+        assert.match(headers.get("user-agent"), /hello@pollinations.ai/);
+        return Response.json({
+            collection: {
+                metadata: { total_hits: 42 },
+                items: [
+                    {
+                        data: [
+                            {
+                                nasa_id: "jsc2007e034221",
+                                title: "  Apollo 11   pre-launch ",
+                                date_created: "1969-07-11T00:00:00Z",
+                                center: "JSC",
+                                keywords: Array.from(
+                                    { length: 10 },
+                                    (_, i) => `keyword-${i}`,
+                                ),
+                                description: `  ${"Apollo 11 mission description. ".repeat(30)}  `,
+                            },
+                        ],
+                        links: [
+                            {
+                                href: "https://images-assets.nasa.gov/image/jsc2007e034221/jsc2007e034221~thumb.jpg",
+                                rel: "preview",
+                                render: "image",
+                            },
+                            {
+                                href: "javascript:alert(1)",
+                                rel: "alternate",
+                            },
+                        ],
+                    },
+                    {
+                        data: [
+                            {
+                                nasa_id: "spaceship with/slash",
+                                title: "Second image",
+                                date_created: null,
+                                center: "KSC",
+                                keywords: [],
+                                description: "Short.",
+                            },
+                        ],
+                        links: [
+                            {
+                                href: "https://images-assets.nasa.gov/image/second~small.jpg",
+                                rel: "alternate",
+                                render: "image",
+                            },
+                        ],
+                    },
+                    { data: [{ title: "missing id" }], links: [] },
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "nasa_image_search", {
+        query: "apollo 11",
+        year_start: 1969,
+        year_end: 1972,
+        limit: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = value(result);
+    assert.equal(payload.query, "apollo 11");
+    assert.equal(payload.year_start, 1969);
+    assert.equal(payload.year_end, 1972);
+    assert.equal(payload.total, 42);
+    assert.equal(payload.returned, 2);
+    const [first, second] = payload.images;
+    assert.equal(first.nasa_id, "jsc2007e034221");
+    assert.equal(first.title, "Apollo 11 pre-launch");
+    assert.equal(first.center, "JSC");
+    assert.equal(first.keywords_truncated, true);
+    assert.equal(first.keywords.length, 8);
+    assert.equal(first.description_truncated, true);
+    assert.equal(first.description.length, 500);
+    assert.equal(
+        first.thumbnail_url,
+        "https://images-assets.nasa.gov/image/jsc2007e034221/jsc2007e034221~thumb.jpg",
+    );
+    assert.equal(
+        first.page_url,
+        "https://images.nasa.gov/details/jsc2007e034221",
+    );
+    assert.equal(
+        second.page_url,
+        "https://images.nasa.gov/details/spaceship%20with%2Fslash",
+    );
+    assert.equal(
+        second.thumbnail_url,
+        "https://images-assets.nasa.gov/image/second~small.jpg",
+    );
+    assert.equal(seen.target.searchParams.get("q"), "apollo 11");
+});
+
+test("nasa_image_search validates ranges before fetch and reports malformed or empty collections", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({
+            collection: { metadata: { total_hits: 0 }, items: [] },
+        });
+    });
+    const c = await client(t);
+    for (const args of [
+        { query: "mars", year_start: 1972, year_end: 1969 },
+        { query: "   " },
+        { query: "mars", limit: 21 },
+    ]) {
+        const result = await call(c, "nasa_image_search", args);
+        assert.equal(result.isError, true);
+    }
+    assert.equal(requests, 0);
+    const empty = await call(c, "nasa_image_search", { query: "nothing" });
+    assert.notEqual(empty.isError, true);
+    assert.deepEqual(value(empty), {
+        query: "nothing",
+        year_start: null,
+        year_end: null,
+        total: 0,
+        returned: 0,
+        images: [],
+    });
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () => Response.json({}));
+    const malformed = await call(c, "nasa_image_search", { query: "mars" });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /image collection/);
 });
 
 test("non-root routes stay private", async () => {

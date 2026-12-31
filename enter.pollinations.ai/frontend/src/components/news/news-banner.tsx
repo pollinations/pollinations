@@ -247,7 +247,7 @@ export const Updates: FC<{ items: DailyItem[] }> = ({ items }) => {
     const today = new Date().toISOString().slice(0, 10);
     return (
         <>
-            <ul className="grid gap-3 sm:grid-cols-2">
+            <ul className="grid gap-3 sm:grid-cols-2 sm:items-start">
                 {updates.map((item) => {
                     const { text, link } = itemLink(item.text);
                     // Announced changes lead, each on its own row, until they start.
@@ -270,7 +270,7 @@ export const Updates: FC<{ items: DailyItem[] }> = ({ items }) => {
                                 <InlineLink
                                     href={link.href}
                                     size="sm"
-                                    className="mt-auto self-start pt-1"
+                                    className="self-start pt-1"
                                 >
                                     {link.label}
                                 </InlineLink>

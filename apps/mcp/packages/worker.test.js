@@ -9,6 +9,7 @@ import { fetchText } from "./fetch.js";
 import { imageTags } from "./tools/docker.js";
 import { fdroidVersions } from "./tools/fdroid.js";
 import { lookup } from "./tools/packages.js";
+import { terraformModule } from "./tools/terraform.js";
 import worker from "./worker.js";
 
 async function clientFor(t, modern = false) {
@@ -184,6 +185,126 @@ test("nuget_package reports an unknown package and rejects an impossible id with
     assert.equal(requests, 1);
 });
 
+test("terraform_module returns compact registry metadata and maps 404", async (t) => {
+    let missing = false;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(
+            request.headers.get("user-agent"),
+            /Pollinations-Packages/,
+        );
+        if (missing) {
+            assert.equal(
+                request.url,
+                "https://registry.terraform.io/v1/modules/hashicorp/missing/aws",
+            );
+            return new Response("not found", { status: 404 });
+        }
+        assert.equal(
+            request.url,
+            "https://registry.terraform.io/v1/modules/hashicorp/consul/aws",
+        );
+        return Response.json({
+            namespace: "hashicorp",
+            name: "consul",
+            provider: "aws",
+            version: "0.11.0",
+            owner: "gruntwork-team",
+            description:
+                "A Terraform Module for how to run Consul on AWS using Terraform and Packer",
+            source: "https://github.com/hashicorp/terraform-aws-consul",
+            verified: false,
+            downloads: 215592,
+            published_at: "2021-08-16T21:32:46.147534Z",
+            providers: ["aws", "azurerm", "google"],
+            submodules: [{ name: "cluster" }, { name: "security-group" }],
+            examples: [{ name: "basic" }],
+            versions: ["0.10.1", "0.11.0"],
+            deprecation: null,
+        });
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "terraform_module", {
+        namespace: "hashicorp",
+        name: "consul",
+        provider: "aws",
+    });
+    assert.deepEqual(data, {
+        namespace: "hashicorp",
+        name: "consul",
+        provider: "aws",
+        version: "0.11.0",
+        owner: "gruntwork-team",
+        description:
+            "A Terraform Module for how to run Consul on AWS using Terraform and Packer",
+        source: "https://github.com/hashicorp/terraform-aws-consul",
+        verified: false,
+        downloads: 215592,
+        publishedAt: "2021-08-16T21:32:46.147534Z",
+        providers: ["aws", "azurerm", "google"],
+        submoduleCount: 2,
+        exampleCount: 1,
+        versionCount: 2,
+        deprecation: null,
+        registryUrl:
+            "https://registry.terraform.io/modules/hashicorp/consul/aws",
+    });
+    missing = true;
+    await assert.rejects(
+        () =>
+            terraformModule({
+                namespace: "hashicorp",
+                name: "missing",
+                provider: "aws",
+            }),
+        /Terraform Registry has no module "hashicorp\/missing\/aws"/,
+    );
+});
+
+test("terraform_module rejects malformed responses and invalid coordinates without extra I/O", async (t) => {
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        calls++;
+        return Response.json({
+            namespace: "hashicorp",
+            name: "consul",
+            provider: "aws",
+        });
+    });
+    await assert.rejects(
+        () =>
+            terraformModule({
+                namespace: "hashicorp",
+                name: "consul",
+                provider: "aws",
+            }),
+        /Terraform Registry returned an unexpected response/,
+    );
+    for (const args of [
+        { namespace: "", name: "consul", provider: "aws" },
+        { namespace: "hashicorp", name: "a/b", provider: "aws" },
+        { namespace: "hashicorp", name: "consul", provider: "../aws" },
+        { namespace: "hashicorp", name: "consul", provider: "aws\n" },
+    ])
+        await assert.rejects(
+            () => terraformModule(args),
+            /namespace\/name\/provider/,
+        );
+    const client = await clientFor(t);
+    const rejected = await client.callTool({
+        name: "terraform_module",
+        arguments: {
+            namespace: "hashicorp",
+            name: "consul",
+            provider: "../aws",
+        },
+    });
+    assert.equal(rejected.isError, true);
+    assert.equal(calls, 1);
+});
+
 test("private Worker", () => {
     const config = JSON.parse(
         readFileSync(new URL("./wrangler.jsonc", import.meta.url)),
@@ -233,6 +354,7 @@ for (const modern of [false, true])
                 "package_lookup",
                 "product_lifecycle",
                 "spdx_license",
+                "terraform_module",
             ],
         );
         const data = await call(client, "package_lookup", {

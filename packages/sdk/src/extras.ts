@@ -149,12 +149,10 @@ export function wrapAudioResponse(
 /** Wrap chat response with extra metadata */
 export function wrapChatResponse(response: ChatResponse): ChatResponseExt {
     const usage = response.usage;
+    const message = response.choices?.[0]?.message;
     return {
         ...response,
-        text:
-            response.choices[0]?.message?.content ||
-            response.choices[0]?.message?.refusal ||
-            "",
+        text: message?.content ?? message?.refusal ?? "",
         tokens: {
             input: usage?.prompt_tokens || 0,
             output: usage?.completion_tokens || 0,

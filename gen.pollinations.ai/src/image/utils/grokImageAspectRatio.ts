@@ -2,16 +2,15 @@ import { UpstreamError } from "@shared/error.ts";
 import type { ImageParams } from "../params.ts";
 import { closestAspectRatio } from "./aspectRatio.ts";
 
-// Aspect ratios accepted by xAI image generation. Grok Imagine Image 2.0 also
-// accepts 21:9 (xAI image generation docs, November 2026 release notes).
+// Values of our aspectRatio parameter that xAI image generation accepts. Grok
+// Imagine Image 2.0 also accepts 21:9 (xAI image generation docs, November 2026
+// release notes).
 export const GROK_IMAGE_ASPECT_RATIOS = [
     "1:1",
     "3:4",
     "4:3",
     "9:16",
     "16:9",
-    "2:3",
-    "3:2",
 ] as const;
 export const GROK_IMAGE_2_ASPECT_RATIOS = [
     ...GROK_IMAGE_ASPECT_RATIOS,

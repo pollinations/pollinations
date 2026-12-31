@@ -152,14 +152,6 @@ export const CHAT_PARAMETERS = {
     vertexGemini35: [...TOOL_CHAT, "seed", "reasoning_effort", "stop"],
     vertexGeminiSearch: [...SAMPLED_CHAT, "seed", "reasoning_effort"],
     nova: [...CHAT, ...SAMPLING, ...TOOLS, "stop"],
-    mercury: [...TOOL_CHAT, ...OPENROUTER_REASONING, "temperature"],
-    mercury3: [
-        ...TOOL_CHAT,
-        ...OPENROUTER_REASONING,
-        "temperature",
-        "reasoning_effort",
-        "stop",
-    ],
     // Azure Llama and Mistral Large 3 answer tools and tool_choice: required.
     azureOpenModels: [
         ...CHAT,

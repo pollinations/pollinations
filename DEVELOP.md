@@ -19,6 +19,7 @@ npm test --prefix packages/polli-cli
 npm ci --prefix packages/mcp
 npm test --prefix packages/mcp
 npm ci --prefix pollinations.ai
+npm run build --prefix pollinations.ai
 npm test --prefix pollinations.ai
 npm test --prefix apps/mama-barbara
 ```
@@ -60,11 +61,12 @@ The variables are kept encrypted in `**/secrets/*.json`. If you need to edit the
 
 ###### Common SOPS commands:
 Run these from the service directory (for example `cd enter.pollinations.ai`) and replace `secrets/dev.vars.json` with the file you need.
+
 | Command | Description |
 | :--- | :--- |
 | `sops -d secrets/dev.vars.json` | View decrypted content |
 | `sops edit secrets/dev.vars.json` | Edit encrypted file directly (set `EDITOR` env var) |
-| `sops -e .dev.vars > secrets/dev.vars.json` | Encrypt .env → .encrypted.env |
+| `sops -e .dev.vars > secrets/dev.vars.json` | Encrypt `.dev.vars` → `secrets/dev.vars.json` |
 
 
 ##### Running Multiple Services
@@ -86,14 +88,14 @@ npm run dev:gen
 The `npm run dev` command uses `concurrently` to run all services with colored output and automatic restart on failure.
 
 ##### Debugging
-There is no root `npm start` script; use `npm run dev` (or `npm run dev:enter` / `npm run dev:gen`). Logging is configured per service in its `.dev.vars` file (for example `enter.pollinations.ai/.dev.vars`):
+There is no root `npm start` script; use `npm run dev` (or `npm run dev:enter` / `npm run dev:gen`). Local services already log everything (`LOG_LEVEL=trace`). To change that, set these in the service's `.dev.vars.override` file (for example `enter.pollinations.ai/.dev.vars.override`). Without a SOPS key, set them in `.dev.vars` instead:
 
 ```bash
-LOG_LEVEL=trace   # trace, debug, info, warning, error or fatal (default: debug)
-LOG_FORMAT=text   # text or json (default: text)
+LOG_LEVEL=info    # trace, debug, info, warning, error or fatal
+LOG_FORMAT=text   # text or json
 ```
 
-Restart the service after changing `.dev.vars`. Use `LOG_FORMAT=json` for machine-readable log lines.
+Restart the service after a change. Use `LOG_FORMAT=json` for machine-readable log lines.
 
 ---
 

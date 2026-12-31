@@ -620,7 +620,7 @@ async function claimAutoTopUpAttempt(
                 WHERE id = ?
                     AND auto_top_up_enabled = 1
                     AND (COALESCE(banned, 0) = 0 OR ban_expires <= unixepoch())
-                    AND auto_top_up_amount_usd IS NOT NULL
+                    AND auto_top_up_amount_usd = ?
                     AND COALESCE(pack_balance, 0) <= ?
             )
             AND NOT EXISTS (
@@ -638,6 +638,7 @@ async function claimAutoTopUpAttempt(
             now,
             now,
             input.userId,
+            input.amountUsd,
             AUTO_TOP_UP_THRESHOLD_POLLEN,
             input.userId,
             AUTO_TOP_UP_ATTEMPT_STATUS.CLAIMED,

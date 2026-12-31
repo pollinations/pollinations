@@ -126,7 +126,6 @@ export async function handleDubbing(
             c.set("generationMediaStream", {
                 body: dub.stream,
                 length: dub.length,
-                reopen: dub.reopen,
             });
             return new Response(null, {
                 headers: {

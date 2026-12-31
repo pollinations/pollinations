@@ -15,6 +15,8 @@ import type {
 import { logger } from "@/middleware/logger.ts";
 import { generationExecutorRoutes } from "@/routes/generation-executor.ts";
 import { isTextResultHeader } from "@/utils/text-cache.ts";
+import { endProviderJob } from "../image/utils/providerJob.ts";
+import { releaseRequestHold } from "./wallet-hold.ts";
 
 async function drainResponse(response: Response, prefixLength = 0) {
     const reader = response.body?.getReader();
@@ -94,6 +96,18 @@ function generationExecutor(
             const hold = job.providerJob?.hold;
             if (hold) c.set("walletHold", hold);
             await next();
+            // A retired model can reject a replay before the handler runs.
+            const status = c.res.status;
+            if (
+                execution.providerJob &&
+                !c.var.track &&
+                status >= 400 &&
+                status < 500 &&
+                ![408, 425, 429].includes(status)
+            ) {
+                await endProviderJob(c);
+                await releaseRequestHold(c);
+            }
         })
         .use("*", balance)
         .use("*", async (c, next) => {

@@ -343,20 +343,30 @@ async function generate(path: string, apiKey: string, init?: RequestInit) {
 }
 
 test.for([
-    ["image", "black-forest-labs/flux-3-1-image"],
-    ["video", "black-forest-labs/flux-3-max&duration=5"],
+    ["image", "black-forest-labs/flux-3-1-image", false],
+    ["video", "black-forest-labs/flux-3-max&duration=5", false],
+    ["video", "black-forest-labs/flux-3-max&duration=5", true],
 ] as const)(
-    "ends a queued %s job before ordinary billing",
+    "ends a queued %s job before ordinary billing (%s, lost save reply=%s)",
     { timeout: 15_000 },
-    async ([route, model], { mocks, paidApiKey }) => {
+    async ([route, model, loseReply], { mocks, paidApiKey }) => {
         await mocks.enable("fal", "vercel", "tinybird", "media");
         mocks.vercel.state.fail = true; // Use the queued image fallback.
         const previous = env.FAL_KEY;
         env.FAL_KEY = "fal-test-key";
+        const save = GenerationCoordinatorV2.prototype.updateProviderJob;
         const update = vi.spyOn(
             GenerationCoordinatorV2.prototype,
             "updateProviderJob",
         );
+        if (loseReply)
+            update.mockImplementationOnce(async function (
+                this: GenerationCoordinatorV2,
+                ...args
+            ) {
+                await save.apply(this, args);
+                throw new Error("Lost save reply");
+            });
         onTestFinished(() => {
             update.mockRestore();
             env.FAL_KEY = previous;

@@ -79,6 +79,17 @@ describe("cleanAudio WAV", () => {
         [1, 24, [0, 0, 128, 0, 0, 64], [-1, 0.5]],
         [1, 32, [0, 0, 0, 128, 0, 0, 0, 64], [-1, 0.5]],
         [3, 32, [0, 0, 0, 63, 0, 0, 128, 191], [0.5, -1]],
+        // Non-finite samples become silence without changing the duration.
+        [
+            3,
+            32,
+            [
+                ...new Uint8Array(
+                    new Float32Array([NaN, Infinity, -Infinity, 0.5]).buffer,
+                ),
+            ],
+            [0, 0, 0, 0.5],
+        ],
     ])(
         "rewrites format %i with %i bits as float under a new header",
         async (tag, bits, data, expected) => {

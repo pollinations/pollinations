@@ -88,7 +88,10 @@ const SAMPLES: Record<string, (view: DataView, at: number) => number> = {
     "1:24": (view, at) =>
         (view.getUint16(at, true) + view.getInt8(at + 2) * 65_536) / 8_388_608,
     "1:32": (view, at) => view.getInt32(at, true) / 2_147_483_648,
-    "3:32": (view, at) => view.getFloat32(at, true),
+    "3:32": (view, at) => {
+        const sample = view.getFloat32(at, true);
+        return Number.isFinite(sample) ? sample : 0;
+    },
 };
 
 async function cleanWav(file: Blob, read: Read): Promise<CleanAudio> {

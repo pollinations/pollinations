@@ -66,15 +66,16 @@ export async function runProviderAttempt<T>(
             const saved = await update(
                 execution.providerJob?.id,
                 submitted,
-            ).catch(() => false);
+            ).catch(() => undefined);
+            // A lost reply can mean the coordinator already saved the purchase.
+            if (saved !== false) execution.providerJob = submitted;
             if (!saved) throw stopTracking(c);
-            execution.providerJob = submitted;
         },
     };
     try {
         return await providerJob.run(job, run);
     } catch (error) {
-        await endProviderJob(c);
+        if (!c.var.track?.detachedExecutionTracked) await endProviderJob(c);
         throw error;
     }
 }

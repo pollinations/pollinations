@@ -70,6 +70,37 @@ analytics card covers lockout checks. If only the lockout endpoint stays
 down, its warning opens as soon as analytics recovers. A failed read
 cannot clear an existing incident.
 
+### Dubbing review
+
+The Durable Object named `elevenlabs:dubbing` lists what waits for a maintainer
+in its table `dubbing_review`. Gen copies the state to its KV every five
+minutes, and Infra Watch pings once until every row is resolved. Production
+access needs the superadmin account.
+
+1. In the Cloudflare dashboard, open **Durable Objects**, the
+   `GenerationCoordinatorV2` namespace of `pollinations-gen-production`, then
+   **Data Studio**. Enter the name `elevenlabs:dubbing`.
+2. Run `SELECT * FROM dubbing_review WHERE resolved = 0`.
+
+Resolve rows, never delete them: a late retry can add a deleted row again.
+
+**A row of kind `pause`** stops new dubs: ElevenLabs reported more audio than
+Gen measured. `details` has both lengths and the project ID. Find out why
+first. Then run
+`UPDATE dubbing_review SET resolved = 1 WHERE kind = 'pause'`. Dubbing works
+again on the next request. Each dub pauses at most once, but another mismatched
+dub adds its own row.
+
+**A row of kind `event`** is a billing event that Tinybird never confirmed in seven
+days. The customer is already charged, so never debit again. The ID is the
+event ID and `details` is the exact row for `generation_event_v2`.
+
+1. In Tinybird, count the rows with that `event_id` and `start_time`.
+2. If there is none, append `details` once with `wait=true`. The answer must
+   have `successful_rows` 1 and `quarantined_rows` 0. If it does not, stop:
+   sending it again can count the event twice.
+3. Run `UPDATE dubbing_review SET resolved = 1 WHERE id = '<event ID>'`.
+
 ### Signup domain releases
 
 After approving a release, set `release:<domain>` to exactly `released` in

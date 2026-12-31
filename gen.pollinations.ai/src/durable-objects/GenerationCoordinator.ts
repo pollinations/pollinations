@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { getLogger } from "@logtape/logtape";
 import { rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
-import { sendToTinybird } from "@shared/events.ts";
+import { sendToTinybird, tinybirdEventRow } from "@shared/events.ts";
 import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import { fetchStatsPipe } from "@shared/utils/model-stats.ts";
 import type {
@@ -17,6 +17,7 @@ import {
     GENERATION_HANDOFF_PATH,
     readHandoffResponse,
 } from "@/utils/execute-generation.ts";
+import { DUBBING_GUARD, DUBBING_MODEL, deleteDub } from "../audio/dubbing.ts";
 import { deleteSession } from "../routes/elevenRealtimeSession.ts";
 import {
     recoverElevenSession,
@@ -32,19 +33,24 @@ const REALTIME_KEY = "realtime";
 const REALTIME_CHECK_MS = 5 * 60_000;
 // Without a final record, a session is billed as measured after this long.
 const REALTIME_ESTIMATE_MS = 24 * 60 * 60_000;
-const REALTIME_DELETE_RETRY_MS = 60 * 60_000;
+const DELETE_RETRY_MS = 60 * 60_000;
 const FOLLOW_UP_RETRY_MS = 5 * 60_000;
 const REALTIME_TTL_MS = 7 * 24 * 60 * 60_000;
 const FOLLOW_UP_PREFIX = "after:";
+const PAUSE_PREFIX = `${FOLLOW_UP_PREFIX}pause:`;
 const JOB_TTL_MS = 60 * 60_000;
 const UNBILLED_RETRY_MS = 5 * 60_000;
 const BODY_KEY_PREFIX = "body:";
 const BODY_CHUNK_BYTES = 1_000_000;
 
+/** Work that outlives its job: its event, a dub to delete, or a pause. */
 type FollowUp = {
     since: number;
-    event: TinybirdEvent;
+    event?: TinybirdEvent;
     sentAt?: number;
+    dub?: string;
+    /** Why this dub must pause new ones. */
+    overrun?: string;
 };
 
 type PersistedJob = GenerationJob & {
@@ -126,6 +132,43 @@ function errorMessage(body: Uint8Array): string {
  * deleteAll() and nothing would wake them to free their storage.
  */
 export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
+    /**
+     * What waits for a maintainer: an open `pause` stops new dubs, an open
+     * `event` is a billing event Tinybird never confirmed. Only the
+     * DUBBING_GUARD object has this table. It is SQL because maintainers
+     * resolve its rows in Cloudflare Data Studio (operations/README.md).
+     * Resolved rows stay, so a late retry cannot open one again.
+     */
+    private dubbingReviewTable(): SqlStorage {
+        const { sql } = this.ctx.storage;
+        sql.exec(
+            "CREATE TABLE IF NOT EXISTS dubbing_review (id TEXT PRIMARY KEY, kind TEXT, resolved INTEGER DEFAULT 0, added_at TEXT DEFAULT CURRENT_TIMESTAMP, details TEXT)",
+        );
+        return sql;
+    }
+
+    async addDubbingReview(
+        id: string,
+        kind: "pause" | "event",
+        details: string,
+    ): Promise<void> {
+        this.dubbingReviewTable().exec(
+            "INSERT OR IGNORE INTO dubbing_review (id, kind, details) VALUES (?, ?, ?)",
+            id,
+            kind,
+            details,
+        );
+    }
+
+    async dubbingReview(): Promise<{ paused: boolean; events: number }> {
+        const { paused, events } = this.dubbingReviewTable()
+            .exec<{ paused: number; events: number }>(
+                "SELECT count(*) FILTER (WHERE kind = 'pause') AS paused, count(*) FILTER (WHERE kind = 'event') AS events FROM dubbing_review WHERE resolved = 0",
+            )
+            .one();
+        return { paused: paused > 0, events };
+    }
+
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
     private step?: {
         nonce: string;
@@ -288,14 +331,21 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         const writes = [this.ctx.storage.put(JOB_KEY, { ...job, providerJob })];
         if (providerJob)
             writes.push(this.ctx.storage.setAlarm(this.step.endsAt));
-        else if (billed)
+        else writes.push(this.saveFollowUps(job.providerJob, billed));
+        if (providerJob?.overrun) {
+            const { id: dub, overrun } = providerJob;
             writes.push(
-                this.ctx.storage.put<FollowUp>(FOLLOW_UP_PREFIX + billed.id, {
+                this.ctx.storage.put<FollowUp>(PAUSE_PREFIX + dub, {
                     since: Date.now(),
-                    event: billed,
+                    dub,
+                    overrun,
                 }),
             );
+        }
         await Promise.all(writes);
+        // Not awaited: the dub must not wait for the guard.
+        if (providerJob?.overrun)
+            this.ctx.waitUntil(this.runFollowUps(PAUSE_PREFIX));
         return true;
     }
 
@@ -331,8 +381,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         let final = Boolean(session.final);
         // Armed first, so any failure below is tried again.
         await this.ctx.storage.setAlarm(
-            Date.now() +
-                (billed ? REALTIME_DELETE_RETRY_MS : REALTIME_CHECK_MS),
+            Date.now() + (billed ? DELETE_RETRY_MS : REALTIME_CHECK_MS),
         );
         if (!billed || !final) {
             ({ billed, final } = await withD1Calls(
@@ -368,6 +417,20 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 `ElevenLabs session given up after 7 days: session=${id} request=${session.requestId} hold=${session.walletHold?.id} billed=${billed} final=${final} deleted=${deleted}`,
             );
         await this.forgetRealtime();
+    }
+
+    /** Saved with the write that ends the job, so neither is forgotten. */
+    private async saveFollowUps(
+        job: ProviderJob | undefined,
+        event?: TinybirdEvent,
+    ): Promise<void> {
+        const since = Date.now();
+        const followUps: Record<string, FollowUp> = {};
+        if (event)
+            followUps[`${FOLLOW_UP_PREFIX}${event.id}`] = { since, event };
+        if (job?.model === DUBBING_MODEL)
+            followUps[`${FOLLOW_UP_PREFIX}${job.id}`] = { since, dub: job.id };
+        await this.ctx.storage.put(followUps);
     }
 
     /** A lookup miss cannot prove that an uncertain write won't arrive later. */
@@ -425,11 +488,34 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     /** Returns whether some are left to try again later. */
     private async runFollowUps(prefix = FOLLOW_UP_PREFIX): Promise<boolean> {
         const saved = await this.ctx.storage.list<FollowUp>({ prefix });
+        const review = (...row: [string, "pause" | "event", string]) =>
+            this.env.GENERATION_COORDINATOR.getByName(DUBBING_GUARD)
+                .addDubbingReview(...row)
+                .then(
+                    () => true,
+                    () => false,
+                );
         let left = false;
         for (const [key, followUp] of saved) {
-            if (await this.sendEventOnce(key, followUp, followUp.event))
-                await this.ctx.storage.delete(key);
-            else left = true;
+            const { since, event, dub = "", overrun } = followUp;
+            let done = event
+                ? await this.sendEventOnce(key, followUp, event)
+                : overrun
+                  ? await review(dub, "pause", overrun)
+                  : await deleteDub(this.env.ELEVENLABS_API_KEY, dub);
+            const expired = Date.now() - since >= REALTIME_TTL_MS;
+            if (!done && expired && event)
+                done = await review(event.id, "event", tinybirdEventRow(event));
+            // Only a deletion is given up.
+            if (!done && (event || overrun || !expired)) {
+                left = true;
+                continue;
+            }
+            if (!done)
+                console.error(
+                    `Given up after 7 days: deletion of ElevenLabs dub=${dub}`,
+                );
+            await this.ctx.storage.delete(key);
         }
         return left;
     }
@@ -441,7 +527,9 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
 
         let stored: PersistedJob | undefined;
         // External I/O must stay outside the gate. A waiting job goes first.
+        // Its pause of new dubs does not wait for it.
         const waiting = await this.ctx.storage.get(JOB_KEY);
+        if (waiting) this.ctx.waitUntil(this.runFollowUps(PAUSE_PREFIX));
         const followUpsLeft = !waiting && (await this.runFollowUps());
 
         await this.ctx.blockConcurrencyWhile(async () => {
@@ -523,6 +611,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                     );
                     return;
                 }
+                await this.saveFollowUps(pending.providerJob);
             } else if (
                 pending &&
                 (await cacheExists(this.env, pending.cache).catch(() => false))

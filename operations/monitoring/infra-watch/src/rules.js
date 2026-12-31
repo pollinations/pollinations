@@ -321,6 +321,16 @@ export function gpuBackupAlerts(snapshot, open, now) {
     return found;
 }
 
+// New dubs are paused, or billing events wait for a maintainer. Gen's
+// 5-minute cron copies both from its guard; a failed read keeps an open alert.
+export function dubbingAlert(review, open = {}) {
+    if (!review) return open.dubbing ? { dubbing: open.dubbing.info } : {};
+    const { paused, events } = review;
+    return paused || events
+        ? { dubbing: { kind: "DUBBING_REVIEW", paused, events } }
+        : {};
+}
+
 // The community cycle (community.js) runs every half hour. It is down after
 // COMMUNITY_FAILURES failed cycles in a row, about 90 minutes, with the last
 // error (a refused probe key, a rejected Discord post) saying why; or while
@@ -950,6 +960,10 @@ const utc = (ms) =>
     `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 function commands({ kind, info }) {
+    if (kind === "DUBBING_REVIEW")
+        return [
+            "[Review and reset](https://github.com/pollinations/pollinations/blob/main/operations/README.md#dubbing-review)",
+        ];
     if (kind !== "SIGNUP_BURST") return [];
     if (info.hold === "review" && !info.release)
         return [
@@ -979,6 +993,7 @@ const LABEL = {
     SIGN_IN_FAILING: "FAILING",
     GPU_MISSING: "CAPACITY REDUCED",
     GPU_BACKUP: "BACKUP UNAVAILABLE",
+    DUBBING_REVIEW: "NEEDS REVIEW",
     SOURCE_DOWN: "MONITOR BLIND",
 };
 const SUBJECT = {
@@ -993,6 +1008,7 @@ const SUBJECT = {
     community: "community monitor",
     payments: "payments",
     signin: "sign-in (GitHub, Google)",
+    dubbing: "ElevenLabs dubbing",
     memoryFeed: "Worker memory checks",
     holdsFeed: "lockout checks",
     "backup:monitor": "GPU backup checks",
@@ -1041,6 +1057,7 @@ export const COLOR = {
     JOB_STALE: RED,
     GPU_MISSING: RED,
     GPU_BACKUP: AMBER,
+    DUBBING_REVIEW: RED,
     EARLY_ERRORS: RED,
     MEMORY_EXCEEDED: RED,
     LOCKOUT: RED,
@@ -1368,6 +1385,13 @@ function openRows(incident) {
             ...(info.error ? [["ERROR", info.error]] : []),
             ["", "probes and community posts paused"],
         ];
+    if (kind === "DUBBING_REVIEW")
+        return [
+            ...(info.paused ? [["PAUSED", "new dubs: length mismatch"]] : []),
+            ...(info.events
+                ? [["BILLING", `${info.events} unconfirmed usage events`]]
+                : []),
+        ];
     if (kind === "GPU_BACKUP")
         return [
             ["CHECK", "two failed probes in a row"],
@@ -1519,6 +1543,7 @@ function closedStatus(incident) {
         WATCH_DOWN: "monitor checks resumed",
         SIGN_IN_FAILING: "sign-ins complete again",
         SOURCE_DOWN: "Data access restored",
+        DUBBING_REVIEW: "no pause or billing event left",
     };
     return { status: "RECOVERED", rows: [["CHECK", checks[kind]]], color };
 }

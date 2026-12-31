@@ -791,6 +791,38 @@ describe("Account Key Management API", () => {
             }
         });
 
+        test("a key with MCP server IDs keeps and delegates only listed servers", async ({
+            accountToken,
+        }) => {
+            const caller = await (
+                await call(accountToken, "/keys", "POST", {
+                    name: "mcp-parent",
+                    accountPermissions: ["keys"],
+                    allowedModels: ["text", "computer", "exa"],
+                })
+            ).json();
+            expect(caller.permissions.models).toEqual([
+                "text",
+                "computer",
+                "exa",
+            ]);
+
+            const child = await call(caller.key, "/keys", "POST", {
+                name: "mcp-child",
+                allowedModels: ["computer"],
+            });
+            expect(child.status).toBe(200);
+            expect((await child.json()).permissions.models).toEqual([
+                "computer",
+            ]);
+
+            const widened = await call(caller.key, "/keys", "POST", {
+                name: "mcp-too-wide",
+                allowedModels: ["computer", "composio"],
+            });
+            expect(widened.status).toBe(403);
+        });
+
         test("a created key's budget comes out of the calling key's", async ({
             accountToken,
         }) => {

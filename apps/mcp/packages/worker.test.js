@@ -223,6 +223,7 @@ for (const modern of [false, true])
         assert.deepEqual(
             (await client.listTools()).tools.map((x) => x.name).sort(),
             [
+                "archlinux_package",
                 "container_image_tags",
                 "cpan_module",
                 "fdroid_versions",
@@ -1969,6 +1970,157 @@ test("F-Droid unknown packages 404 and malformed responses are clean errors", as
     await assert.rejects(
         fdroidVersions({ package: "org.fdroid.fdroid" }),
         /unexpected response/,
+    );
+});
+
+test("archlinux_package looks up an exact package and formats its fields", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        assert.equal(url.origin, "https://archlinux.org");
+        assert.equal(url.pathname, "/packages/search/json/");
+        assert.equal(url.searchParams.get("name"), "firefox");
+        assert.equal(url.searchParams.get("limit"), "10");
+        assert.equal(url.searchParams.get("q"), null);
+        return Response.json({
+            version: 2,
+            limit: 10,
+            valid: true,
+            count: 1,
+            results: [
+                {
+                    pkgname: "firefox",
+                    pkgbase: "firefox",
+                    pkgver: "162.0.2",
+                    pkgrel: "1",
+                    epoch: 1,
+                    pkgdesc: "Fast, Private & Safe Web Browser",
+                    repo: "extra",
+                    arch: "x86_64",
+                    url: "https://www.firefox.com/",
+                    licenses: ["MPL-2.0"],
+                    groups: [],
+                    provides: ["firefox"],
+                    depends: ["gtk3", "nss"],
+                    optdepends: ["profile-sync-daemon: reduce disk writes"],
+                    conflicts: ["firefox-esr"],
+                    replaces: [],
+                    maintainers: ["heftig"],
+                    packager: "eworm",
+                    compressed_size: "92785856",
+                    installed_size: "323105261",
+                    build_date: "2026-12-21T20:22:05.665Z",
+                    last_update: "2026-12-21T20:22:05.665Z",
+                    flag_date: null,
+                },
+            ],
+        });
+    });
+    const data = await call(await clientFor(t), "archlinux_package", {
+        name: "firefox",
+    });
+    assert.deepEqual(data.lookup, { name: "firefox" });
+    assert.equal(data.total, 1);
+    assert.equal(data.results.length, 1);
+    assert.deepEqual(data.results[0], {
+        name: "firefox",
+        base: "firefox",
+        version: "1:162.0.2-1",
+        description: "Fast, Private & Safe Web Browser",
+        repo: "extra",
+        arch: "x86_64",
+        url: "https://www.firefox.com/",
+        licenses: ["MPL-2.0"],
+        groups: [],
+        provides: ["firefox"],
+        depends: ["gtk3", "nss"],
+        optionalDepends: ["profile-sync-daemon: reduce disk writes"],
+        conflicts: ["firefox-esr"],
+        replaces: [],
+        maintainers: ["heftig"],
+        packager: "eworm",
+        compressedSize: 92785856,
+        installedSize: 323105261,
+        buildDate: "2026-12-21T20:22:05.665Z",
+        lastUpdate: "2026-12-21T20:22:05.665Z",
+        flaggedDate: null,
+        packageUrl: "https://archlinux.org/packages/extra/x86_64/firefox/",
+    });
+});
+
+test("archlinux_package searches by keyword, caps results and validates input", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        urls.push(url);
+        if (
+            url.searchParams.get("q") === "zzzznotapkgzzz" ||
+            url.searchParams.get("name") === "nonexistentpkgzzz"
+        )
+            return Response.json({
+                version: 2,
+                valid: true,
+                count: 0,
+                results: [],
+            });
+        return Response.json({
+            version: 2,
+            valid: true,
+            count: 231,
+            results: [
+                { pkgname: "browserpass-firefox", repo: "extra", arch: "any" },
+                { pkgname: "curl-impersonate", repo: "extra", arch: "x86_64" },
+                { pkgname: "dump_syms", repo: "extra", arch: "x86_64" },
+            ],
+        });
+    });
+    const c = await clientFor(t);
+    const data = await call(c, "archlinux_package", {
+        query: "firefox",
+        limit: 2,
+    });
+    assert.deepEqual(data.lookup, { query: "firefox" });
+    assert.equal(data.total, 231);
+    assert.equal(data.results.length, 2);
+    assert.equal(urls.length, 1);
+    assert.equal(urls[0].searchParams.get("q"), "firefox");
+    assert.equal(urls[0].searchParams.get("limit"), "2");
+    assert.equal(urls[0].searchParams.get("name"), null);
+    assert.equal(
+        data.results[0].packageUrl,
+        "https://archlinux.org/packages/extra/any/browserpass-firefox/",
+    );
+    const empty = await call(c, "archlinux_package", {
+        query: "zzzznotapkgzzz",
+    });
+    assert.equal(empty.total, 0);
+    assert.deepEqual(empty.results, []);
+    for (const args of [
+        { name: "nonexistentpkgzzz" },
+        { name: "Firefox" },
+        { name: "firefox", query: "browser" },
+        { limit: 5 },
+    ]) {
+        const result = await c.callTool({
+            name: "archlinux_package",
+            arguments: args,
+        });
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
+    assert.equal(urls.length, 3);
+});
+
+test("archlinux_package rejects an invalid upstream response", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({ version: 2, valid: false, results: [] }),
+    );
+    const result = await (await clientFor(t)).callTool({
+        name: "archlinux_package",
+        arguments: { query: "firefox" },
+    });
+    assert.equal(result.isError, true);
+    assert.match(
+        result.content[0].text,
+        /Arch Linux package search rejected the request/,
     );
 });
 

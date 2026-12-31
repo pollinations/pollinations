@@ -188,8 +188,8 @@ function dubRequest(
 const balanceOf = async (userId: string) =>
     (await getUserBalance(drizzle(env.DB), userId)).packBalance;
 const holdsOf = (userId: string) =>
-    drizzle(env.DB).all<{ amount: number; age: number }>(
-        sql`SELECT amount, unixepoch() - created_at AS age FROM wallet_hold WHERE user_id = ${userId}`,
+    drizzle(env.DB).all<{ id: string; amount: number }>(
+        sql`SELECT id, amount FROM wallet_hold WHERE user_id = ${userId}`,
     );
 
 async function send(request: Request) {
@@ -530,10 +530,6 @@ describe("ElevenLabs Dubbing", () => {
             new Headers({ "content-type": "audio/flac" }),
             "another_project/lang_1",
         );
-        // Most of the hold's 20 minutes have passed in ElevenLabs' queue.
-        await drizzle(env.DB).run(
-            sql`UPDATE wallet_hold SET created_at = unixepoch() - 1100 WHERE user_id = ${userId}`,
-        );
         const polls = upstream.count(`GET ${LANGUAGE}`);
         const resumed = runAlarm(id);
         await vi.waitFor(
@@ -543,7 +539,12 @@ describe("ElevenLabs Dubbing", () => {
                 ),
             { timeout: 15_000 },
         );
-        expect((await holdsOf(userId))[0].age).toBeLessThan(60);
+        expect(await holdsOf(userId)).toEqual([
+            {
+                id: job.providerJob?.hold?.id,
+                amount: expect.closeTo(PER_SECOND * 2, 6),
+            },
+        ]);
         upstream.completed = true;
         await resumed;
 
@@ -616,12 +617,14 @@ describe("ElevenLabs Dubbing", () => {
 
             upstream.down = true;
             upstream.calls.length = 0;
-            // The money stays reserved while the debit keeps failing.
-            await db.run(
-                sql`UPDATE wallet_hold SET created_at = unixepoch() - 1300 WHERE user_id = ${userId}`,
-            );
+            // A failed debit must keep the original reservation for the next retry.
             await runAlarm(id);
-            expect((await holdsOf(userId))[0].age).toBeLessThan(60);
+            expect(await holdsOf(userId)).toEqual([
+                {
+                    id: job.providerJob?.hold?.id,
+                    amount: expect.closeTo(price, 6),
+                },
+            ]);
             expect(billed()).toEqual([]);
             await unblock();
             if (debited)

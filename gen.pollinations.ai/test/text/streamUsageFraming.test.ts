@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { requireChatStreamUsage } from "../../src/text/chat/usage.js";
+import { streamingChatCompletion } from "../../src/text/responses/chatResponse.js";
 import { requireResponsesStreamUsage } from "../../src/text/responses/stream.js";
 
 const encoder = new TextEncoder();
@@ -22,6 +23,54 @@ function splitStream(bytes: Uint8Array<ArrayBuffer>, split: number) {
         },
     });
 }
+
+it("keeps a rejected tool's usage when a reset completes a CR-delimited terminal", async () => {
+    const source = new ReadableStream<Uint8Array<ArrayBuffer>>({
+        start(controller) {
+            controller.enqueue(
+                encoder.encode(
+                    `data: {"type":"response.output_item.done","item":{"type":"function_call","name":""}}\n\n${responseUsage.replace(/\n/g, "\r")}`,
+                ),
+            );
+        },
+        pull(controller) {
+            controller.error(new Error("provider reset"));
+        },
+    });
+    const text = await new Response(requireResponsesStreamUsage(source)).text();
+    expect(text).toContain('"code":"invalid_output_item"');
+    expect(text).toContain('"unbilledUsage":{"input_tokens":1');
+    expect(text).not.toContain("response.completed");
+});
+
+it.each(["Responses", "Chat"])(
+    "sends a clean %s error if the provider resets after a rejected tool",
+    async (protocol) => {
+        const source = new ReadableStream<Uint8Array<ArrayBuffer>>({
+            start(controller) {
+                controller.enqueue(
+                    encoder.encode(
+                        'data: {"type":"response.output_item.done","item":{"type":"function_call","name":"","call_id":"bad-call","arguments":"{}"}}\n\n',
+                    ),
+                );
+            },
+            pull(controller) {
+                controller.error(new Error("provider reset"));
+            },
+        });
+        const output =
+            protocol === "Responses"
+                ? requireResponsesStreamUsage(source)
+                : streamingChatCompletion(
+                      source,
+                      "test",
+                      new URL("https://example.test"),
+                  ).responseStream;
+        const text = await new Response(output).text();
+        expect(text).toContain("error");
+        expect(text).not.toMatch(/bad-call|unbilledUsage|\[DONE\]/);
+    },
+);
 
 describe.each([
     ["Chat", requireChatStreamUsage, delta, `${chatUsage}data: [DONE]\n\n`],
@@ -91,6 +140,13 @@ describe.each([
             .at(-1);
         const error = JSON.parse(last?.slice(5) ?? "");
         expect(error.error?.code ?? error.code).toBe("usage_missing");
+    });
+
+    it("fails a stream whose event outgrows the size cap", async () => {
+        const bytes = encoder.encode(`data: ${"a".repeat(4 * 1024 * 1024)}`);
+        await expect(
+            new Response(validate(splitStream(bytes, bytes.length / 2))).text(),
+        ).rejects.toThrow("SSE event is too large");
     });
 
     it("preserves valid terminal usage closed by EOF", async () => {

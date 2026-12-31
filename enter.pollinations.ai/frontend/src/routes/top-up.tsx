@@ -11,19 +11,21 @@ import { BuyPollenPanel } from "../components/pollen";
 import { CheckoutConfirmation } from "../components/pollen/checkout-confirmation.tsx";
 import {
     type AccountBalance,
+    BALANCE_PATH,
     fetchAccountBalance,
 } from "../hooks/use-account-balance.ts";
 import { preferredReturnUrl, ReturnToApp } from "../lib/return-to-app.tsx";
-import { validateTopUpSearch } from "../lib/top-up-search.ts";
+import { checkoutNotice, validateTopUpSearch } from "../lib/top-up-search.ts";
+import { pageTitle } from "../page-meta.ts";
 
 /**
- * Standalone top-up: the wallet and top-up sections of the pollen page on
+ * Standalone top-up: the wallet and top-up sections of the Credits page on
  * the auth-flow background, without the dashboard around them. Linked from
  * the low-balance notice gen returns inside chats, so the user can pay and
  * go back to the app.
  */
 export const Route = createFileRoute("/top-up")({
-    head: () => ({ meta: [{ title: "Top-up | pollinations.ai" }] }),
+    head: () => ({ meta: [{ title: pageTitle("/top-up") }] }),
     validateSearch: validateTopUpSearch,
     component: TopUpPage,
 });
@@ -123,7 +125,7 @@ function TopUpPage() {
                 description={
                     search.session_id
                         ? undefined
-                        : "Your Pollen will appear when Stripe confirms the payment."
+                        : "Your top-up will appear when Stripe confirms the payment."
                 }
                 balance={wallet}
                 topUpHref={null}
@@ -156,7 +158,8 @@ function TopUpPage() {
             <AuthFlowScreen
                 footnote="help"
                 title="Top-up"
-                error="Couldn’t load your wallet."
+                error="Couldn’t load your balance."
+                errorPaths={[BALANCE_PATH]}
                 balance={wallet}
                 topUpHref={null}
                 actions={
@@ -177,11 +180,7 @@ function TopUpPage() {
         <AuthFlowScreen
             footnote="payment"
             title="Top-up"
-            error={
-                search.stripe_canceled
-                    ? "Checkout was cancelled. Choose an amount to try again."
-                    : undefined
-            }
+            error={checkoutNotice(search)}
             size="lg"
             balance={wallet}
             topUpHref={null}

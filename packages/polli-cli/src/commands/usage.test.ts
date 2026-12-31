@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as configModule from "../lib/config.js";
 import { setKeyOverride } from "../lib/config.js";
-import { setOutputMode } from "../lib/output.js";
+import * as outputModule from "../lib/output.js";
+import { ExitSignal, setOutputMode } from "../lib/output.js";
 import {
     filterDailyRows,
     isKeyId,
@@ -9,8 +11,20 @@ import {
     tokensIn,
     tokensOut,
     type UsageKeyInfo,
-    usageCommand,
 } from "./usage.js";
+
+// Commander stores parsed option values on the Command instance, so a
+// command reused across runs leaks --daily/--model/--csv/--limit into the
+// next parse. Re-import usage.ts to get a fresh command per run, while
+// keeping the shared config and output modules so state set by the test
+// (key override, output mode, ExitSignal) still reaches the fresh module.
+async function freshUsageCommand() {
+    vi.resetModules();
+    vi.doMock("../lib/config.js", () => configModule);
+    vi.doMock("../lib/output.js", () => outputModule);
+    const { usageCommand } = await import("./usage.js");
+    return usageCommand;
+}
 
 const keys: UsageKeyInfo[] = [
     { id: "id_kimi", name: "kimi" },
@@ -36,6 +50,14 @@ describe("isKeyId", () => {
 describe("resolveKeyIds", () => {
     it("resolves names through the key list", () => {
         expect(resolveKeyIds(keys, ["kimi"])).toEqual(["id_kimi"]);
+    });
+
+    it("requires an id when a name matches multiple keys", () => {
+        const duplicates = [...keys, { id: "second", name: "kimi" }];
+        expect(() => resolveKeyIds(duplicates, ["kimi"])).toThrow(
+            'Multiple keys named "kimi". Use --key with an id from polli keys list --verbose.',
+        );
+        expect(resolveKeyIds(duplicates, ["second"])).toEqual(["second"]);
     });
 
     it("passes ids through", () => {
@@ -174,14 +196,15 @@ describe("token totals", () => {
         input_cache_write_tokens: 7,
         input_audio_tokens: 2,
         input_image_tokens: 1,
+        input_video_tokens: 13,
         output_text_tokens: 20,
         output_reasoning_tokens: 4,
         output_audio_tokens: 0,
         output_image_tokens: 6,
     };
 
-    it("sums all input token columns, including cache writes", () => {
-        expect(tokensIn(row)).toBe(23);
+    it("sums all input token columns, including cache writes and video", () => {
+        expect(tokensIn(row)).toBe(36);
     });
 
     it("sums all output token columns including reasoning", () => {
@@ -254,7 +277,9 @@ describe("usage command output", () => {
                 return Response.json({ usage: [record], count: 1 });
             return Response.json(balanceBody);
         });
-        await usageCommand.parseAsync(args, { from: "user" });
+        await (await freshUsageCommand()).parseAsync(args, {
+            from: "user",
+        });
         return writes.join("");
     }
 
@@ -282,6 +307,13 @@ describe("usage command output", () => {
         expect(JSON.parse(await run(["--daily"]))).toHaveLength(2);
     });
 
+    it("refuses --limit on the raw --daily --csv export instead of ignoring it", async () => {
+        await expect(run(["--daily", "--csv", "--limit", "2"])).rejects.toThrow(
+            ExitSignal,
+        );
+        expect(urls).toEqual([]);
+    });
+
     it("keeps the rounded human table and raw CSV/balance output", async () => {
         expect(await run(["--history"], "human")).toContain("$0.0000");
         expect(await run(["--history", "--csv"])).toBe("a,b\n1,2\n");
@@ -294,5 +326,152 @@ describe("usage command output", () => {
             pollen: 0,
             key_budget: 4.5,
         });
+        const human = await run([], "human");
+        expect(human).toContain("balance: $0.00");
+        expect(human).toContain("key_budget: $4.50");
+        balanceBody = { balance: 0.004, accountBalance: { total: 0.004 } };
+        expect(await run([], "human")).toContain("balance: $0.004");
+    });
+
+    it.each(["abc", "0", "-1", "1.5", "", "91"])(
+        "rejects invalid --days %j in --history and --daily before fetching",
+        async (days) => {
+            for (const modeFlag of ["--history", "--daily"]) {
+                const fetch = vi.fn();
+                vi.stubGlobal("fetch", fetch);
+                process.argv = [
+                    "node",
+                    "polli",
+                    "--key",
+                    "sk_test",
+                    "usage",
+                    modeFlag,
+                    "--days",
+                    days,
+                ];
+                setOutputMode("json");
+                const stderr = vi
+                    .spyOn(process.stderr, "write")
+                    .mockImplementation(() => true);
+                await expect(
+                    (await freshUsageCommand()).parseAsync(
+                        [modeFlag, "--days", days],
+                        { from: "user" },
+                    ),
+                ).rejects.toThrow(ExitSignal);
+                expect(stderr.mock.calls).toEqual([
+                    [
+                        expect.stringContaining(
+                            "--days must be an integer between 1 and 90",
+                        ),
+                    ],
+                ]);
+                expect(fetch).not.toHaveBeenCalled();
+                vi.restoreAllMocks();
+            }
+        },
+    );
+
+    it.each(["abc", "0", "-1", "1.5", "", "50001"])(
+        "rejects invalid --limit %j in --history before fetching",
+        async (limit) => {
+            const fetch = vi.fn();
+            vi.stubGlobal("fetch", fetch);
+            process.argv = [
+                "node",
+                "polli",
+                "--key",
+                "sk_test",
+                "usage",
+                "--history",
+                "--limit",
+                limit,
+            ];
+            setOutputMode("json");
+            const stderr = vi
+                .spyOn(process.stderr, "write")
+                .mockImplementation(() => true);
+            await expect(
+                (await freshUsageCommand()).parseAsync(
+                    ["--history", "--limit", limit],
+                    { from: "user" },
+                ),
+            ).rejects.toThrow(ExitSignal);
+            expect(stderr.mock.calls).toEqual([
+                [
+                    expect.stringContaining(
+                        "--limit must be an integer between 1 and 50000",
+                    ),
+                ],
+            ]);
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each(["abc", "0", "-1", "1.5", "", "100001"])(
+        "rejects invalid --limit %j in --daily before fetching",
+        async (limit) => {
+            const fetch = vi.fn();
+            vi.stubGlobal("fetch", fetch);
+            process.argv = [
+                "node",
+                "polli",
+                "--key",
+                "sk_test",
+                "usage",
+                "--daily",
+                "--limit",
+                limit,
+            ];
+            setOutputMode("json");
+            const stderr = vi
+                .spyOn(process.stderr, "write")
+                .mockImplementation(() => true);
+            await expect(
+                (await freshUsageCommand()).parseAsync(
+                    ["--daily", "--limit", limit],
+                    { from: "user" },
+                ),
+            ).rejects.toThrow(ExitSignal);
+            expect(stderr.mock.calls).toEqual([
+                [
+                    expect.stringContaining(
+                        "--limit must be an integer between 1 and 100000",
+                    ),
+                ],
+            ]);
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
+
+    it("rejects invalid --days before resolving --key names", async () => {
+        const fetch = vi.fn();
+        vi.stubGlobal("fetch", fetch);
+        process.argv = [
+            "node",
+            "polli",
+            "--key",
+            "sk_test",
+            "usage",
+            "--history",
+            "--key",
+            "kimi",
+            "--days",
+            "91",
+        ];
+        setOutputMode("json");
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        await expect(
+            (await freshUsageCommand()).parseAsync(
+                ["--history", "--days", "91"],
+                { from: "user" },
+            ),
+        ).rejects.toThrow(ExitSignal);
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("passes valid --days and --limit through in --history mode", async () => {
+        await run(["--history", "--days", "90", "--limit", "50000"]);
+        expect(urls[0]).toContain("/account/usage?days=90&limit=50000");
     });
 });

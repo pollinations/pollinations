@@ -10,8 +10,10 @@ on:
 
 jobs:
   update-readme:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
+      id-token: write
       contents: write
       pull-requests: write
       issues: write
@@ -19,10 +21,11 @@ jobs:
     steps:
       - name: Generate Pollinations AI Token
         id: pollinations-ai
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ secrets.POLLY_BOT_APP_ID }}
-          private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.POLLINATIONS_APP_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
 
       - name: Checkout code
         uses: actions/checkout@v5
@@ -31,6 +34,7 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: "22"
+          check-latest: true
 
       - name: Update star history chart
         continue-on-error: true
@@ -43,7 +47,7 @@ jobs:
         run: |
           git fetch --depth=1 origin news
           git show FETCH_HEAD:operations/social/news/data/index.json > "$RUNNER_TEMP/index.json"
-          python3 operations/social/scripts/readme.py "$RUNNER_TEMP/index.json" README.md
+          python3 operations/news/scripts/readme.py "$RUNNER_TEMP/index.json" README.md
 
       - name: Check for changes
         id: changes
@@ -71,15 +75,14 @@ jobs:
           git commit -m "docs: update README — ${DATE}"
           git push -u origin "$BRANCH"
 
-          # Create PR with auto-merge
+          # Create the PR, then request merging through the queue.
           PR_URL=$(gh pr create \
             --title "docs: update README — ${DATE}" \
             --body "Daily README update: the star history chart and the latest news." \
             --base main)
           echo "Created PR: $PR_URL"
 
-          # Enable auto-merge
-          gh pr merge "$PR_URL" --auto --squash || echo "Auto-merge not available"
+          gh pr merge "$PR_URL" --auto --squash
 
       - name: Report failure as an issue
         if: failure()

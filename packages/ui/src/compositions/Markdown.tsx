@@ -8,6 +8,13 @@ import { CodeBlock } from "./CodeBlock.tsx";
 export type MarkdownProps = {
     children: string;
     className?: string;
+    /** Quiet links stay grey, so they don't compete with a title beside them. */
+    linkTone?: "accent" | "quiet";
+    /**
+     * "links" shows images, audio and video as links to open, so untrusted
+     * text makes the reader's browser load nothing by itself.
+     */
+    media?: "inline" | "links";
 };
 
 function textContent(value: ReactNode): string {
@@ -80,6 +87,20 @@ function MarkdownCodeBlock({ children }: { children?: ReactNode }) {
     return <CodeBlock code={code} language={language} className="polli:my-3" />;
 }
 
+type Tone = NonNullable<MarkdownProps["linkTone"]>;
+type Media = NonNullable<MarkdownProps["media"]>;
+
+/** A markdown link: an inline link, or the media it points to. */
+const link =
+    (tone: Tone, media: Media): Components["a"] =>
+    ({ node, href, ...props }) => {
+        const player =
+            media === "inline" &&
+            inlineMedia(href, textContent(props.children));
+        if (player) return player;
+        return <InlineLink href={href} tone={tone} {...props} />;
+    };
+
 const components: Components = {
     ul: ({ node, ...props }) => (
         <ul
@@ -125,15 +146,42 @@ const components: Components = {
             />
         );
     },
-    a: ({ node, href, ...props }) => {
-        const media = inlineMedia(href, textContent(props.children));
-        if (media) return media;
-        return <InlineLink href={href} {...props} />;
+};
+
+function componentsFor(tone: Tone, media: Media): Components {
+    const a = link(tone, media);
+    if (media === "inline") return { ...components, a };
+    return {
+        ...components,
+        a,
+        img: ({ src, alt }) => {
+            const href = typeof src === "string" ? src : undefined;
+            return (
+                <InlineLink href={href} tone={tone}>
+                    {alt || href}
+                </InlineLink>
+            );
+        },
+    };
+}
+const componentSets = {
+    accent: {
+        inline: componentsFor("accent", "inline"),
+        links: componentsFor("accent", "links"),
+    },
+    quiet: {
+        inline: componentsFor("quiet", "inline"),
+        links: componentsFor("quiet", "links"),
     },
 };
 
 /** Compact markdown for cards and snippets. Use Prose for document-style content. */
-export function Markdown({ children, className }: MarkdownProps) {
+export function Markdown({
+    children,
+    className,
+    linkTone = "accent",
+    media = "inline",
+}: MarkdownProps) {
     return (
         <div
             className={cn(
@@ -141,7 +189,10 @@ export function Markdown({ children, className }: MarkdownProps) {
                 className,
             )}
         >
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+            <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                components={componentSets[linkTone][media]}
+            >
                 {children}
             </ReactMarkdown>
         </div>

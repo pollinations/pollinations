@@ -1,43 +1,56 @@
 name: Deploy / Polli
 
+# Polli runs in the discord-bots-azure Pollinations sandbox, next to
+# CatGPT and Opposite Prompt, independent of Polli's VM.
 on:
   push:
     branches: [main]
     paths:
-      - "apps/polli/**"
-      - "operations/deployment/**"
+      - "apps/discord-bots/polli/**"
+      - "operations/infrastructure/deployment/polli-sandbox-deploy.sh"
       - ".github/workflows/deploy-polli.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
-  group: deploy-apps-polli
+  group: deploy-polli
   cancel-in-progress: false
 
 jobs:
   deploy:
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    environment: deploy-polli
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
 
-      - name: Deploy Polli containers
-        if: vars.POLLI_CONTAINER_DEPLOY_ENABLED == 'true'
+      # Machines access only. The key pays for the shared sandbox runtime.
+      - name: Connect polli to the sandbox
         env:
-          POLLI_AZURE_HOST: ${{ secrets.POLLI_AZURE_HOST }}
-          POLLI_AZURE_USER: ${{ secrets.POLLI_AZURE_USER }}
-          POLLI_AZURE_SSH_KEY: ${{ secrets.POLLI_AZURE_SSH_KEY }}
-        run: bash operations/deployment/polli-container-deploy.sh "$GITHUB_SHA"
+          DISCORD_BOTS_SANDBOX_KEY: ${{ secrets.DISCORD_BOTS_SANDBOX_KEY }}
+        run: |
+          : "${DISCORD_BOTS_SANDBOX_KEY:?DISCORD_BOTS_SANDBOX_KEY is required}"
+          npm install --global --ignore-scripts --no-audit --no-fund @pollinations/cli@0.1.93
+          printf '%s' "$DISCORD_BOTS_SANDBOX_KEY" | polli auth login --with-token
+          polli sandbox ssh-config
 
-      - name: Deploy apps/polli (legacy)
-        if: vars.POLLI_CONTAINER_DEPLOY_ENABLED != 'true'
+      - name: Deploy Polli
         env:
-          POLLI_AZURE_HOST: ${{ secrets.POLLI_AZURE_HOST }}
-          POLLI_AZURE_USER: ${{ secrets.POLLI_AZURE_USER }}
-          POLLI_AZURE_SSH_KEY: ${{ secrets.POLLI_AZURE_SSH_KEY }}
-        run: operations/deployment/deploy.sh apps/polli
+          DISCORD_TOKEN: ${{ secrets.POLLI_DISCORD_TOKEN }}
+          POLLINATIONS_API_KEY: ${{ secrets.POLLI_POLLINATIONS_API_KEY }}
+        run: bash operations/infrastructure/deployment/polli-sandbox-deploy.sh "$GITHUB_SHA"
+
+      - name: Report failure as an issue
+        if: failure()
+        uses: ./.github/actions/failure-issue
+        with:
+          token: ${{ github.token }}

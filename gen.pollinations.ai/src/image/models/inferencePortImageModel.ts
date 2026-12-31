@@ -11,7 +11,6 @@ import {
     analyzeImageSafety,
     requireSafePrompt,
 } from "../utils/azureContentSafety.ts";
-import { logGptImageError } from "../utils/gptImageLogger.ts";
 import { base64ToBuffer, downloadUserImage } from "../utils/imageDownload.ts";
 
 const logCloudflare = debug("pollinations:cloudflare");
@@ -27,24 +26,13 @@ type InferencePortResponse = {
 
 async function downloadAndSafetyCheck(
     imageUrl: string,
-    prompt: string,
-    safeParams: ImageParams,
-    userInfo: AuthResult,
 ): Promise<{ buffer: Buffer; mimeType: string }> {
     const { buffer, mimeType } = await downloadUserImage(imageUrl);
     const imageSafetyResult = await analyzeImageSafety(buffer);
     if (!imageSafetyResult.safe) {
-        const error = UpstreamError.fromProvider(400, {
+        throw UpstreamError.fromProvider(400, {
             message: `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`,
         });
-        await logGptImageError(
-            prompt,
-            safeParams,
-            userInfo,
-            error,
-            imageSafetyResult,
-        );
-        throw error;
     }
     return { buffer, mimeType };
 }
@@ -52,7 +40,7 @@ async function downloadAndSafetyCheck(
 export async function callInferencePortImage(
     prompt: string,
     safeParams: ImageParams,
-    userInfo: AuthResult,
+    _userInfo: AuthResult,
 ): Promise<ImageGenerationResult> {
     // Lightning Image Turbo only outputs 1024x1024; other sizes are ignored.
     const apiKey = getImageEnv("INFERENCEPORT_API_KEY");
@@ -62,17 +50,12 @@ export async function callInferencePortImage(
         );
     }
 
-    await requireSafePrompt(prompt, safeParams, userInfo);
+    await requireSafePrompt(prompt);
 
     const endpoint = `${INFERENCEPORT_BASE_URL}/generations`;
     const imageUrls: string[] = [];
     for (const imageUrl of safeParams.image) {
-        const { buffer, mimeType } = await downloadAndSafetyCheck(
-            imageUrl,
-            prompt,
-            safeParams,
-            userInfo,
-        );
+        const { buffer, mimeType } = await downloadAndSafetyCheck(imageUrl);
         imageUrls.push(`data:${mimeType};base64,${buffer.toString("base64")}`);
     }
     logCloudflare(`Calling InferencePort ${INFERENCEPORT_TITLE}`);

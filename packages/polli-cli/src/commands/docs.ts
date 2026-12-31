@@ -24,6 +24,38 @@ async function fetchLlmTxt(): Promise<string> {
     return res.text();
 }
 
+// The docs link of an endpoint's operation, e.g. #tag/text/POST/v1/chat/completions,
+// found in the OpenAPI schema; the docs home when the endpoint isn't there.
+// A hash link works whether or not the docs give each section its own path.
+async function endpointDocsUrl(endpoint: string): Promise<string> {
+    const res = await fetch(`${DOCS_URL}/open-api/generate-schema`, {
+        signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return DOCS_URL;
+    const { paths = {} } = (await res.json()) as {
+        paths?: Record<string, Record<string, { tags?: string[] }>>;
+    };
+    const keys = Object.keys(paths);
+    const wanted = `/${endpoint.replace(/^\//, "")}`;
+    // /image means /image/{prompt}, not /image/models
+    const path = [
+        wanted,
+        ...keys.filter((key) => key.startsWith(`${wanted}/{`)),
+        ...keys.filter((key) => key.startsWith(`${wanted}/`)),
+    ].find((key) => key in paths);
+    const [method, operation] =
+        Object.entries(path ? paths[path] : {}).find(
+            ([, op]) => op?.tags?.length,
+        ) ?? [];
+    const tag = operation?.tags?.[0];
+    if (!path || !method || !tag) return DOCS_URL;
+    const slug = tag
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+    return `${DOCS_URL}#tag/${slug}/${method.toUpperCase()}${encodeURI(path)}`;
+}
+
 // Light markdown polish for human terminals. Agents get raw text via --json or piped output.
 function styleMarkdown(md: string): string {
     return md
@@ -116,7 +148,7 @@ export const docsCommand = new Command("docs")
 
         // --open: launch browser
         const url = endpoint
-            ? `${DOCS_URL}#tag/${encodeURIComponent(endpoint.replace(/^\//, ""))}`
+            ? await endpointDocsUrl(endpoint).catch(() => DOCS_URL)
             : DOCS_URL;
 
         printInfo(`Opening ${chalk.underline(url)}`);

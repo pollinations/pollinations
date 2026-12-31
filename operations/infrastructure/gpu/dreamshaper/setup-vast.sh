@@ -1,4 +1,6 @@
 #!/bin/bash
+# With GPU_DIRECT_URL, recheck Vast's public IP and VAST_TCP_PORT_8443
+# after each restart against DNS and the Origin Rule. See ../dreamshaper/README.md.
 set -euo pipefail
 
 : "${PLN_GPU_TOKEN:?PLN_GPU_TOKEN is required}"
@@ -17,6 +19,13 @@ if [ "$HEARTBEAT_ENABLED" = true ] && [ -z "$PUBLIC_HOSTNAME" ]; then
     echo "PUBLIC_HOSTNAME is required when HEARTBEAT_ENABLED=true" >&2
     exit 1
 fi
+if [ -n "${GPU_DIRECT_URL:-}" ]; then
+    : "${REGISTER_URL:?Set the explicit HTTPS registry for backup routing}"
+    if [[ "$REGISTER_URL" != https://* || "$GPU_DIRECT_URL" != https://* ]]; then
+        echo "Backup routing requires HTTPS" >&2
+        exit 1
+    fi
+fi
 if [ "$TUNNEL_ENABLED" = true ]; then
     : "${CLOUDFLARED_TUNNEL_TOKEN:?CLOUDFLARED_TUNNEL_TOKEN is required when TUNNEL_ENABLED=true}"
     if [ -z "$PUBLIC_HOSTNAME" ]; then
@@ -28,13 +37,6 @@ fi
 apt-get update -qq
 apt-get install -y -qq curl dnsutils git psmisc screen python3.12-venv python3.12-dev
 
-if ! command -v cloudflared >/dev/null || \
-    ! cloudflared tunnel run --help 2>&1 | grep -q -- '--token-file'; then
-    curl -fsSL --retry 5 -o /tmp/cloudflared.deb \
-        https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
-    dpkg -i /tmp/cloudflared.deb >/dev/null
-fi
-
 install -d -m 755 "$(dirname "$WORK_DIR")"
 if [ -d "$WORK_DIR/.git" ]; then
     git -C "$WORK_DIR" fetch --depth 1 origin "$GIT_BRANCH"
@@ -43,6 +45,8 @@ else
     git clone --depth 1 --branch "$GIT_BRANCH" \
         https://github.com/pollinations/pollinations.git "$WORK_DIR"
 fi
+
+bash "$WORK_DIR/operations/infrastructure/gpu/install-cloudflared.sh"
 
 if [ ! -d "$VENV" ]; then
     python3.12 -m venv "$VENV"
@@ -65,6 +69,8 @@ PY
 cat > "$APP_DIR/.env.dreamshaper" <<EOF
 export PLN_GPU_TOKEN=$(printf %q "$PLN_GPU_TOKEN")
 export PUBLIC_HOSTNAME=$(printf %q "$PUBLIC_HOSTNAME")
+export REGISTER_URL=$(printf %q "${REGISTER_URL:-https://gen.pollinations.ai/register}")
+export GPU_DIRECT_URL=$(printf %q "${GPU_DIRECT_URL:-}")
 export PORT=$(printf %q "$PORT")
 export SERVICE_TYPE=sana
 export HEARTBEAT_ENABLED=$(printf %q "$HEARTBEAT_ENABLED")

@@ -1,0 +1,17 @@
+{
+  "target": "script",
+  "credentials": "workers",
+  "sops": "none",
+  "install": "npm ci --prefix ../../.. && npm ci",
+  "build": "npm run build",
+  "deploy": "npm run deploy",
+  "verify": [
+    "https://kpi.pollinations.ai/"
+  ],
+  "watch": [
+    "packages/auth/",
+    "packages/ui/",
+    "package.json",
+    "package-lock.json"
+  ]
+}

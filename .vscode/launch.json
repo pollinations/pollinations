@@ -8,7 +8,7 @@
             "skipFiles": ["<node_internals>/**"],
             "runtimeExecutable": "npm",
             "cwd": "${workspaceFolder}",
-            "runtimeArgs": ["dev"]
+            "runtimeArgs": ["run", "dev"]
         }
     ]
 }

@@ -1,0 +1,17 @@
+# Serves the public staging website and redirects private images to Enter.
+name = "staging-gate"
+account_id = "0f99c64825895fe4f322c34c6c9ca0a8"
+main = "worker.ts"
+compatibility_date = "2026-07-15"
+workers_dev = false
+preview_urls = false
+routes = [
+    { pattern = "pollinations.dev", custom_domain = true },
+    { pattern = "media.pollinations.dev", custom_domain = true },
+]
+
+keep_vars = true
+
+[[services]]
+binding = "WEBSITE"
+service = "website"

@@ -1,7 +1,9 @@
+import { openaiUsageToUsage } from "@shared/registry/usage-headers.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireChatStreamUsage } from "../../src/text/chat/usage.js";
 import { callChatViaResponses } from "../../src/text/responses/chatClient.js";
 import { chatToResponsesRequest } from "../../src/text/responses/chatRequest.js";
+import { responsesToChatStream } from "../../src/text/responses/chatResponse.js";
 import type {
     ChatCompletion,
     ChatMessage,
@@ -419,6 +421,67 @@ describe("Chat Completions over Responses", () => {
         ).rejects.toMatchObject({ status: 502 });
     });
 
+    it("keeps an announced refusal terminal when a reset cuts off the success receipt", async () => {
+        const events = [
+            'data: {"type":"response.content_part.added","part":{"type":"refusal"}}\n\n',
+            `data: ${JSON.stringify({
+                type: "response.completed",
+                response: { status: "completed", output: [], usage: usage() },
+            })}\n`,
+        ];
+        const source = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                const event = events.shift();
+                if (event) controller.enqueue(new TextEncoder().encode(event));
+                else controller.error(new Error("Network connection lost."));
+            },
+        });
+        await expect(
+            callChatViaResponses(
+                [{ role: "user", content: "Try it" }],
+                { model: "provider-model", modelConfig, stream: true },
+                async () =>
+                    new Response(source, {
+                        headers: { "Content-Type": "text/event-stream" },
+                    }),
+            ),
+        ).rejects.toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+        });
+    });
+
+    it("retains usage privately when a terminal tool call invalidates the stream", async () => {
+        mockStream([
+            `data: ${JSON.stringify({
+                type: "response.completed",
+                response: {
+                    status: "completed",
+                    usage: usage(),
+                    output: [
+                        {
+                            type: "function_call",
+                            call_id: "call_1",
+                            name: "",
+                            arguments: "{}",
+                        },
+                    ],
+                },
+            })}\n\n`,
+        ]);
+        const error = await callChatViaResponses(
+            [{ role: "user", content: "Call it" }],
+            { model: "provider-model", modelConfig, stream: true },
+        ).catch((error) => error);
+        expect(error).toMatchObject({
+            status: 502,
+            unbilledUsage: { prompt_tokens: 10, completion_tokens: 5 },
+        });
+        expect(
+            JSON.stringify([error.details, error.responseBody]),
+        ).not.toContain("tokens");
+    });
+
     it("fails a stream when a completed function call is malformed", async () => {
         mockStream([
             'data: {"type":"response.output_item.added","item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"weather"}}\n\n',
@@ -433,21 +496,16 @@ describe("Chat Completions over Responses", () => {
             })}\n\n`,
         ]);
 
-        const completion = await callChatViaResponses(
-            [{ role: "user", content: "Call it" }],
-            { model: "provider-model", modelConfig, stream: true },
-        );
-        const events = await streamEvents(completion);
-
-        expect(events.at(-1)).toMatchObject({
-            error: {
-                message:
-                    "Responses provider returned a malformed function call",
-                code: "upstream_error",
-            },
+        await expect(
+            callChatViaResponses([{ role: "user", content: "Call it" }], {
+                model: "provider-model",
+                modelConfig,
+                stream: true,
+            }),
+        ).rejects.toMatchObject({
+            status: 502,
+            message: "Responses provider returned a malformed function call",
         });
-        expect(events.some((event) => event?.usage)).toBe(false);
-        expect(events).not.toContain("[DONE]");
     });
 
     it("streams text and reasoning before releasing pending client tools at completion", async () => {
@@ -732,9 +790,19 @@ describe("Chat Completions over Responses", () => {
                         hostedCompletion(output, false),
                     ).rejects.toMatchObject({ status: 502 });
                 } else {
-                    const events = await streamEvents(
-                        await hostedCompletion(output, true),
-                    );
+                    // A failure before any output rejects the call; one after
+                    // it ends the stream.
+                    const completion = await hostedCompletion(
+                        output,
+                        true,
+                    ).catch((error) => {
+                        expect(error).toMatchObject({ status: 502 });
+                    });
+                    if (!completion) {
+                        vi.restoreAllMocks();
+                        continue;
+                    }
+                    const events = await streamEvents(completion);
                     expect(events.at(-1)).toMatchObject({
                         error: { type: "upstream_error" },
                     });
@@ -845,6 +913,64 @@ describe("Chat Completions over Responses", () => {
         expect(events[5]).toBe("[DONE]");
     });
 
+    it.each(["", "\n", "\n\n", "\r\n", "\r\n\r\n"])(
+        "recovers buffered Chat output from an upstream stream ending in %j",
+        async (ending) => {
+            mockStream([
+                `data: ${JSON.stringify({
+                    type: "response.completed",
+                    response: {
+                        id: "resp_buffered_eof",
+                        status: "completed",
+                        output: [
+                            {
+                                type: "message",
+                                id: "msg_1",
+                                content: [
+                                    { type: "output_text", text: "Sunny." },
+                                ],
+                            },
+                        ],
+                        usage: usage(),
+                    },
+                })}${ending}`,
+            ]);
+            const completion = await callChatViaResponses(
+                [{ role: "user", content: "Hi" }],
+                {
+                    model: "provider-model",
+                    modelConfig: {
+                        ...modelConfig,
+                        responsesStreamUpstream: true,
+                    },
+                },
+            );
+            expect(completion.choices?.[0]).toMatchObject({
+                finish_reason: "stop",
+                message: { content: "Sunny." },
+            });
+            expect(completion.usage?.total_tokens).toBe(15);
+        },
+    );
+
+    it("rejects a truncated upstream stream when buffering a Chat response", async () => {
+        mockStream([
+            'data: {"type":"response.output_text.delta","delta":"partial"}\n\n',
+        ]);
+        await expect(
+            callChatViaResponses([{ role: "user", content: "Hi" }], {
+                model: "provider-model",
+                modelConfig: {
+                    ...modelConfig,
+                    responsesStreamUpstream: true,
+                },
+            }),
+        ).rejects.toMatchObject({
+            status: 502,
+            message: expect.stringContaining("without a final response"),
+        });
+    });
+
     it("accepts a terminal SSE event closed by EOF", async () => {
         mockStream([
             `data: ${JSON.stringify({
@@ -911,8 +1037,166 @@ describe("Chat Completions over Responses", () => {
         expect(events.at(-1)).toBe("[DONE]");
     });
 
-    it("preserves a provider's top-level stream error and omits success markers", async () => {
+    it.each([
+        ["server_error", { status: 502 }],
+        [
+            "rate_limit_exceeded",
+            { status: 503, errorCode: "provider_rate_limit" },
+        ],
+        ["bio_policy", { status: 422 }],
+        ["cyber_policy", { status: 422 }],
+    ])(
+        "rejects a stream that fails with %s before any output",
+        async (code, expected) => {
+            const item = { type: "reasoning", id: "rs_1", summary: [] };
+            mockStream([
+                'data: {"type":"response.created","response":{"id":"resp_1"}}\n\n',
+                'data: {"type":"response.in_progress","response":{"id":"resp_1"}}\n\n',
+                `data: ${JSON.stringify({ type: "response.output_item.added", item })}\n\n`,
+                `data: ${JSON.stringify({
+                    type: "response.failed",
+                    response: {
+                        status: "failed",
+                        error: { code, message: "Try again" },
+                    },
+                })}\n\n`,
+            ]);
+            await expect(
+                callChatViaResponses([{ role: "user", content: "Hi" }], {
+                    model: "provider-model",
+                    modelConfig,
+                    stream: true,
+                }),
+            ).rejects.toMatchObject(expected);
+        },
+    );
+
+    it("opens a stream that is still silent after 60 seconds", async () => {
+        vi.useFakeTimers();
+        try {
+            let upstream!: ReadableStreamDefaultController<Uint8Array>;
+            vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+                new Response(
+                    new ReadableStream<Uint8Array>({
+                        start(controller) {
+                            upstream = controller;
+                        },
+                    }),
+                    { headers: { "Content-Type": "text/event-stream" } },
+                ),
+            );
+            let opened = false;
+            const pending = callChatViaResponses(
+                [{ role: "user", content: "Think hard" }],
+                { model: "provider-model", modelConfig, stream: true },
+            ).then((completion) => {
+                opened = true;
+                return completion;
+            });
+            await vi.advanceTimersByTimeAsync(59_000);
+            expect(opened).toBe(false);
+            await vi.advanceTimersByTimeAsync(1_000);
+            const completion = await pending;
+
+            upstream.enqueue(
+                new TextEncoder().encode(
+                    `data: ${JSON.stringify({
+                        type: "response.completed",
+                        response: {
+                            status: "completed",
+                            output: [],
+                            usage: usage(),
+                        },
+                    })}\n\n`,
+                ),
+            );
+            upstream.close();
+            const events = await streamEvents(completion);
+            expect(events[0].choices[0].delta.role).toBe("assistant");
+            expect(
+                events.filter((event) => event.choices?.[0]?.delta?.role),
+            ).toHaveLength(1);
+            expect(events.at(-1)).toBe("[DONE]");
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("keeps every usage field of a failed JSON response private", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+            Response.json({
+                status: "failed",
+                error: {
+                    code: "cyber_policy",
+                    message: "Declined",
+                    usage: usage(),
+                },
+                usage: usage(),
+            }),
+        );
+        const error = await callChatViaResponses(
+            [{ role: "user", content: "Hi" }],
+            { model: "provider-model", modelConfig },
+        ).catch((thrown) => thrown);
+        expect(error).toMatchObject({ status: 422, unbilledUsage: usage() });
+        expect(error.details).toEqual({
+            error: { code: "cyber_policy", message: "Declined" },
+        });
+    });
+
+    it.each(["cancelled", "reset"])(
+        "stops the opening timer when a silent stream is %s",
+        async (end) => {
+            vi.useFakeTimers();
+            try {
+                let upstream!: ReadableStreamDefaultController<
+                    Uint8Array<ArrayBuffer>
+                >;
+                const reader = responsesToChatStream(
+                    new ReadableStream({
+                        start(controller) {
+                            upstream = controller;
+                        },
+                    }),
+                    "provider-model",
+                ).getReader();
+                expect(vi.getTimerCount()).toBe(1);
+                if (end === "cancelled") await reader.cancel();
+                else {
+                    const read = reader.read();
+                    upstream.error(new Error("Connection reset"));
+                    await expect(read).rejects.toThrow("Connection reset");
+                }
+                expect(vi.getTimerCount()).toBe(0);
+            } finally {
+                vi.useRealTimers();
+            }
+        },
+    );
+
+    it.each([true, false])(
+        "only trusts an opening agent payment refusal on managed streams (managed=%s)",
+        async (managed) => {
+            mockStream([
+                'event: error\ndata: {"type":"error","code":"agent_error","message":"Payment required","status":402}\n\n',
+            ]);
+            await expect(
+                callChatViaResponses([{ role: "user", content: "Hi" }], {
+                    model: "provider-model",
+                    modelConfig,
+                    stream: true,
+                    responsesFetcher: managed ? fetch : undefined,
+                }),
+            ).rejects.toMatchObject({
+                status: managed ? 402 : 502,
+                upstreamStatus: 402,
+            });
+        },
+    );
+
+    it("preserves a provider's top-level error after output and omits success markers", async () => {
         mockStream([
+            'data: {"type":"response.output_text.delta","delta":"partial"}\n\n',
             'event: error\ndata: {"type":"error","message":"Provider capacity exhausted","code":"rate_limit_exceeded","param":null,"sequence_number":3}\n\n',
         ]);
         const events = await streamEvents(
@@ -922,16 +1206,63 @@ describe("Chat Completions over Responses", () => {
                 stream: true,
             }),
         );
-        expect(events).toEqual([
-            {
-                error: {
-                    message: "Provider capacity exhausted",
-                    code: "rate_limit_exceeded",
-                    type: "upstream_error",
-                },
+        expect(events).toHaveLength(3);
+        expect(events[2]).toEqual({
+            error: {
+                message: "Provider capacity exhausted",
+                code: "rate_limit_exceeded",
+                type: "upstream_error",
             },
-        ]);
+        });
     });
+
+    it.each([false, true])(
+        "keeps input video and output image tokens for billing (stream=%s)",
+        async (stream) => {
+            const response = {
+                id: "resp_media",
+                object: "response",
+                model: "provider-model",
+                status: "completed",
+                output: [
+                    {
+                        type: "message",
+                        content: [{ type: "output_text", text: "Done." }],
+                    },
+                ],
+                usage: {
+                    input_tokens: 1000,
+                    input_tokens_details: { video_tokens: 900 },
+                    output_tokens: 600,
+                    output_tokens_details: { image_tokens: 500 },
+                    total_tokens: 1600,
+                },
+            };
+            if (stream)
+                mockStream([
+                    `data: ${JSON.stringify({ type: "response.completed", response })}\n\n`,
+                ]);
+            else
+                vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+                    Response.json(response),
+                );
+            const completion = await callChatViaResponses(
+                [{ role: "user", content: "Hi" }],
+                { model: "provider-model", modelConfig, stream },
+            );
+            const usage = stream
+                ? (await streamEvents(completion)).find((event) => event.usage)
+                      ?.usage
+                : completion.usage;
+
+            expect(openaiUsageToUsage(usage)).toMatchObject({
+                promptTextTokens: 100,
+                promptVideoTokens: 900,
+                completionTextTokens: 100,
+                completionImageTokens: 500,
+            });
+        },
+    );
 
     it("fails closed when non-streaming usage is absent", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
@@ -1112,5 +1443,79 @@ describe("Chat Completions over Responses", () => {
             },
         });
         expect(events).not.toContain("[DONE]");
+    });
+});
+
+it("keeps Vercel Sonar citation IDs in order and bills its gateway receipt", async () => {
+    const endpoint = "https://ai-gateway.vercel.sh/v4/ai/language-model";
+    const response = {
+        status: "completed",
+        output: [
+            {
+                type: "search_results",
+                results: [
+                    { id: 2, url: "https://second.example" },
+                    { id: 1, url: "https://first.example" },
+                ],
+            },
+            {
+                type: "message",
+                content: [{ type: "output_text", text: "A [1] and B [2]." }],
+            },
+        ],
+        usage: {
+            ...usage(),
+            cost: { currency: "USD", total_cost: 0.01 },
+            tool_calls_details: { search_web: { invocation: 1 } },
+        },
+    };
+    const config = {
+        ...modelConfig,
+        responsesEndpoint: endpoint,
+        vercelSonar: true,
+        responsesStreamUpstream: true,
+        responsesDefaults: {
+            tools: [
+                {
+                    type: "web_search",
+                    filters: { search_domain_filter: ["example.org"] },
+                },
+            ],
+            tool_choice: "required",
+        },
+    };
+    const fetcher: typeof fetch = async (_url, init) => {
+        const wire = JSON.parse(String(init?.body));
+        expect(wire).toMatchObject({
+            includeRawChunks: true,
+            providerOptions: {
+                gateway: { only: ["perplexity"] },
+                perplexity: config.responsesDefaults,
+            },
+        });
+        const parts = [
+            { type: "raw", rawValue: { type: "response.completed", response } },
+            {
+                type: "finish",
+                providerMetadata: { gateway: { cost: "0.007" } },
+            },
+        ];
+        return new Response(
+            parts.map((part) => `data: ${JSON.stringify(part)}\n\n`).join(""),
+            { headers: { "Content-Type": "text/event-stream" } },
+        );
+    };
+    const result = await callChatViaResponses(
+        [{ role: "user", content: "Search" }],
+        { model: "perplexity/sonar", modelConfig: config },
+        fetcher,
+    );
+    expect(result.citations).toEqual([
+        "https://first.example",
+        "https://second.example",
+    ]);
+    expect(result.usage).toMatchObject({
+        cost: 0.007,
+        server_tool_use_details: { web_search_requests: 1 },
     });
 });

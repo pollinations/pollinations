@@ -9,6 +9,10 @@ import {
 } from "@shared/community-endpoints.ts";
 import type * as schema from "@shared/db/better-auth.ts";
 import {
+    NO_SUCCESS_GRACE_MS,
+    noSuccessSince,
+} from "../../services/community-model-health.ts";
+import {
     type CommunityEndpointResponse,
     CommunityEndpointResponseSchema,
 } from "./schemas.ts";
@@ -57,6 +61,7 @@ export function toCommunityEndpointResponse(
                       : {}),
               }
             : null;
+    const since = noSuccessSince(row);
     const common = {
         id: row.id,
         modelId,
@@ -72,6 +77,12 @@ export function toCommunityEndpointResponse(
                 row.pendingAt,
             ),
         pending: pendingBase,
+        noSuccess: since && {
+            since: since.toISOString(),
+            unpublishAt: new Date(
+                since.getTime() + NO_SUCCESS_GRACE_MS,
+            ).toISOString(),
+        },
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
     };

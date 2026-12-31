@@ -15,27 +15,36 @@ import {
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 import { withSafetyHeaders } from "@/middleware/safety.ts";
+import type { StreamProtocol } from "@/middleware/track.ts";
+import { fetchUserImage, MAX_IMAGE_SIZE, UserImageError } from "@/userImage.ts";
+import { arrayBufferToBase64 } from "@/util.ts";
 import {
     type FallbackCandidate,
-    fallbackCandidates,
     formatFallbackTarget,
+    isRetryableFallbackError,
     withModelFallback,
 } from "../../fallback.ts";
 import { textResponseStream } from "../../media/response-output.ts";
-import { enforceModelRateLimit } from "../../utils/model-rate-limit.ts";
+import { requireModelAttemptAccess } from "../../utils/generation-access.ts";
 import { assertStreamContentType } from "../../utils/upstream-response.ts";
 import { createPromptAgentResponsesClient } from "../agents/client.ts";
 import { createCodeAgentResponsesClient } from "../agents/code-client.ts";
 import { requireChatStreamUsage } from "../chat/usage.js";
-import { communityEndpointModelConfig } from "../communityEndpoint.js";
-import { syncTextEnvironment } from "../environment.js";
-import { throwTextError } from "../errors.js";
 import {
-    supportsTextFallbackRequest,
+    communityEndpointFetch,
+    communityEndpointModelConfig,
+    limitCommunityBody,
+} from "../communityEndpoint.js";
+import { syncTextEnvironment } from "../environment.js";
+import { textProviderRejection, throwTextError } from "../errors.js";
+import {
     textCapabilityError,
+    textRouteCandidates,
 } from "../fallbackCompatibility.js";
 import { generateChatAttempt } from "../handler.ts";
+import { mapInputParts } from "../omitOldestImages.ts";
 import type { RequestData, ServiceError } from "../types.js";
+import { isPlainObject } from "../utils/objectCleaners.js";
 import {
     chatCompletionToResponse,
     chatStreamToResponsesStream,
@@ -44,15 +53,19 @@ import {
 import {
     callDirectResponses,
     type DirectResponsesTarget,
+    invalidFunctionOutput,
     resolveDirectResponsesTarget,
     responsesTargetFromConfig,
 } from "./client.js";
+import { publicResponse, publicResponsesStream } from "./public.js";
 import {
+    limitInputImages,
     ResponsesInvalidRequestError,
     validateDirectResponsesRequest,
 } from "./request.js";
 import { applySafetyToResponseRequest } from "./safety.js";
-import { requireResponsesStreamUsage } from "./stream.js";
+import { requireResponsesStreamUsage, validFunctionOutput } from "./stream.js";
+import { failureUsage, reportedFailure, responsesRefusal } from "./tracking.js";
 
 type ResponsesContext = Context<Env>;
 
@@ -65,7 +78,8 @@ type DirectResponsesCandidate = FallbackCandidate & {
 
 type DirectResponsesResult = Awaited<ReturnType<typeof callDirectResponses>> & {
     usage: ResponseUsage | null;
-    /** Chat-shaped body for billing, exactly what Chat would track. */
+    failed?: boolean;
+    /** Unfiltered body for billing. Adapted routes track the Chat body. */
     trackingBody?: ReadableStream | string;
 };
 
@@ -84,21 +98,12 @@ function directResponsesCandidates(
             : null;
     };
     const supported: DirectResponsesCandidate[] = [];
-    for (const [index, candidate] of fallbackCandidates(
-        c.var.model,
-    ).entries()) {
-        if (
-            index > 0 &&
-            !supportsTextFallbackRequest(candidate.definition, request)
-        ) {
-            continue;
-        }
+    for (const candidate of textRouteCandidates(c.var.model, request)) {
         const target = targetFor(candidate);
         supported.push({
             ...candidate,
             ...(target ? { responsesTarget: target } : {}),
             ...(target === null ? { adapted: true as const } : {}),
-            originalIndex: index,
         });
     }
     return supported;
@@ -120,6 +125,7 @@ async function responsesClientForAttempt(
         secret: c.env.BETTER_AUTH_SECRET,
         parentRequestId: c.get("requestId"),
         parentApiKeyId: c.var.auth?.apiKey?.id,
+        parentRun: c.var.auth?.agentRun,
     });
     if (endpoint.type === "prompt_agent" || endpoint.type === "code_agent") {
         const apiKey = config.authKey;
@@ -136,7 +142,7 @@ async function responsesClientForAttempt(
             `Model ${attempt.id} does not support the stateless Responses API`,
         );
     }
-    return { target };
+    return { target, fetcher: communityEndpointFetch };
 }
 
 /**
@@ -148,9 +154,16 @@ async function callAdaptedChat(
     request: CreateResponseRequest,
     chatRequest: RequestData,
     attempt: DirectResponsesCandidate,
+    inlineFileBytes: number,
 ): Promise<DirectResponsesResult> {
-    const completion = await generateChatAttempt(c, chatRequest, attempt);
+    const completion = await generateChatAttempt(
+        c,
+        chatRequest,
+        attempt,
+        inlineFileBytes,
+    );
     const requestUrl = completion.upstreamRequestUrl ?? new URL(c.req.url);
+    const requestId = completion.upstreamRequestId;
     if (request.stream) {
         if (!completion.responseStream) {
             throw new UpstreamError(502, {
@@ -166,6 +179,7 @@ async function callAdaptedChat(
                 chatStreamToResponsesStream(client, request, attempt.id),
             ),
             requestUrl,
+            requestId,
             usage: null,
             trackingBody: tracking,
         };
@@ -174,9 +188,79 @@ async function callAdaptedChat(
     return {
         response: Response.json(data),
         requestUrl,
+        requestId,
         usage: data.usage,
         trackingBody: JSON.stringify(completion),
     };
+}
+
+/** Adapt only files this request uploaded. Keep the compact input intact for retries. */
+async function prepareStoredMedia(
+    c: ResponsesContext,
+    request: CreateResponseRequest,
+    attempt: DirectResponsesCandidate,
+): Promise<{ prepared: CreateResponseRequest; inlineFileBytes: number }> {
+    const unchanged = { prepared: request, inlineFileBytes: 0 };
+    const stored = c.var.storedInputs;
+    if (!stored || attempt.communityEndpoint || !Array.isArray(request.input))
+        return unchanged;
+    const provider = attempt.definition?.provider;
+    if (provider === "openrouter") return unchanged;
+
+    // Avoid reading tens of MiB from Media just to discover this route cannot
+    // inline them. Each occurrence counts, even when the upload was deduplicated.
+    let remaining = MAX_IMAGE_SIZE;
+    if (
+        attempt.responsesTarget?.imageConversionModel ||
+        (attempt.adapted && provider === "aws")
+    ) {
+        mapInputParts(request.input, "input_image", (part) => {
+            if (typeof part.image_url === "string")
+                remaining -= stored.get(part.image_url)?.byteLength ?? 0;
+            return part;
+        });
+    }
+    const acceptsPdfUrl =
+        !attempt.adapted &&
+        (provider === "openai" ||
+            (provider === "azure" &&
+                !attempt.responsesTarget?.imageConversionModel));
+    const files: { part: Record<string, unknown>; url: string }[] = [];
+    let changed = false;
+    const input = mapInputParts(request.input, "input_file", (original) => {
+        const { file_url, ...part } = original;
+        if (
+            typeof file_url !== "string" ||
+            stored.get(file_url)?.contentType !== "application/pdf"
+        )
+            return original;
+        changed = true;
+        if (acceptsPdfUrl) {
+            // filename belongs to the inline file_data form.
+            delete part.filename;
+            return { ...part, file_url };
+        }
+        remaining -= stored.get(file_url)?.byteLength ?? 0;
+        files.push({ part, url: file_url });
+        return part;
+    }) as unknown[];
+    if (remaining < 0)
+        throw new UserImageError(
+            "This route requires inline media and can convert at most 20 MiB of decoded inputs.",
+            "image_too_large",
+        );
+    if (!changed) return unchanged;
+    // Linked images of unknown size must share this same limit at fetch time.
+    let inlineFileBytes = 0;
+    for (const { part, url } of files) {
+        const { bytes } = await fetchUserImage(url, {
+            maxBytes: stored.get(url)?.byteLength,
+        });
+        inlineFileBytes += bytes.byteLength;
+        part.file_data = `data:application/pdf;base64,${arrayBufferToBase64(bytes)}`;
+        part.filename ??= "document.pdf";
+    }
+    return { prepared: { ...request, input }, inlineFileBytes };
 }
 
 async function handleDirectResponse(
@@ -200,24 +284,38 @@ async function handleDirectResponse(
             try {
                 chatRequest = responsesToChatRequest(request);
             } catch (error) {
-                // Chat cannot express this request: it fails on an adapted
-                // primary and only skips adapted fallbacks.
+                // Chat cannot express this request: only native Responses
+                // routes can serve it, even when the primary is adapted.
+                const native = candidates.filter(
+                    (candidate) => !candidate.adapted,
+                );
                 if (
                     !(error instanceof ResponsesInvalidRequestError) ||
-                    candidates[0]?.adapted
+                    native.length === 0
                 ) {
                     throw error;
                 }
-                candidates = candidates.filter(
-                    (candidate) => !candidate.adapted,
-                );
+                candidates = native;
             }
         }
         const { result, candidate } = await withModelFallback(
             candidates,
             async (attempt): Promise<DirectResponsesResult> => {
+                const { prepared, inlineFileBytes } = await prepareStoredMedia(
+                    c,
+                    request,
+                    attempt,
+                );
                 if (attempt.adapted && chatRequest) {
-                    return callAdaptedChat(c, request, chatRequest, attempt);
+                    return callAdaptedChat(
+                        c,
+                        request,
+                        prepared === request
+                            ? chatRequest
+                            : responsesToChatRequest(prepared),
+                        attempt,
+                        inlineFileBytes,
+                    );
                 }
                 // An upstream without SSE is asked for JSON, then its answer
                 // is replayed as a stream.
@@ -229,9 +327,15 @@ async function handleDirectResponse(
                     attempt,
                 );
                 const result = await callDirectResponses(
-                    buffered ? { ...request, stream: false } : request,
+                    buffered ? { ...prepared, stream: false } : prepared,
                     responsesClient.target,
-                    responsesClient.fetcher,
+                    // Only community endpoints and agents bring a fetcher.
+                    responsesClient.fetcher &&
+                        limitCommunityBody(
+                            responsesClient.fetcher,
+                            request.stream === true && !buffered,
+                        ),
+                    inlineFileBytes,
                 );
                 if (request.stream && !buffered) {
                     assertStreamContentType(
@@ -242,9 +346,11 @@ async function handleDirectResponse(
                     return { ...result, usage: null };
                 }
 
+                let trackingBody: string;
                 let data: unknown;
                 try {
-                    data = await result.response.clone().json();
+                    trackingBody = await result.response.text();
+                    data = JSON.parse(trackingBody);
                 } catch (cause) {
                     throw new UpstreamError(502, {
                         message: "Responses provider returned invalid JSON",
@@ -254,11 +360,27 @@ async function handleDirectResponse(
                 }
                 const parsed = CreateResponseResponseSchema.safeParse(data);
                 if (!parsed.success) {
-                    throw new UpstreamError(502, {
-                        message:
+                    const failure =
+                        isPlainObject(data) &&
+                        (data.status === "failed" || data.error)
+                            ? reportedFailure({ response: data })
+                            : undefined;
+                    throw Object.assign(
+                        new Error(
                             "Responses provider returned an invalid response or omitted usage",
-                        requestUrl: result.requestUrl,
-                    });
+                        ),
+                        {
+                            status: 502,
+                            requestUrl: result.requestUrl,
+                            ...(isPlainObject(data) && {
+                                unbilledUsage: failureUsage(data),
+                                details: failure,
+                            }),
+                        },
+                        // An incomplete envelope can still name the reason.
+                        responsesRefusal(data) ??
+                            textProviderRejection(failure ?? data),
+                    );
                 }
                 if (
                     parsed.data.status !== "completed" &&
@@ -271,6 +393,12 @@ async function handleDirectResponse(
                         requestUrl: result.requestUrl,
                     });
                 }
+                if (
+                    parsed.data.status !== "failed" &&
+                    !validFunctionOutput(parsed.data.output)
+                ) {
+                    throw invalidFunctionOutput(result.requestUrl, parsed.data);
+                }
                 if (buffered) {
                     // Billing reads usage from the replayed terminal event.
                     const response = new Response(
@@ -279,12 +407,30 @@ async function handleDirectResponse(
                     );
                     return { ...result, response, usage: null };
                 }
-                return { ...result, usage: parsed.data.usage };
+                const failed = parsed.data.status === "failed";
+                return {
+                    ...result,
+                    response: Response.json(publicResponse(data)),
+                    usage: failed
+                        ? (failureUsage(parsed.data) ?? null)
+                        : parsed.data.usage,
+                    failed,
+                    trackingBody,
+                };
             },
             c.var.track?.attempts,
-            (attempt) => enforceModelRateLimit(c, attempt),
+            (attempt) => requireModelAttemptAccess(c, attempt),
+            // A backup's local conversion cap need not block the next route,
+            // which may accept the original Media URLs directly.
+            (error, attempt) =>
+                isRetryableFallbackError(error) ||
+                (!!c.var.storedInputs &&
+                    attempt.definition?.fallbackOnly === true &&
+                    error instanceof UserImageError &&
+                    error.errorCode === "image_too_large"),
         );
         c.set("upstreamRequestUrl", result.requestUrl);
+        c.set("upstreamRequestId", result.requestId);
 
         const headers = new Headers({
             "Content-Type": request.stream
@@ -300,6 +446,11 @@ async function handleDirectResponse(
             );
         }
 
+        const trackingHeaders = new Headers(headers);
+        // A failed response is not charged, so only tracking sees its usage.
+        const usageHeaders = result.failed
+            ? [trackingHeaders]
+            : [headers, trackingHeaders];
         if (!request.stream && result.usage) {
             for (const [name, value] of Object.entries(
                 buildUsageHeaders(
@@ -307,27 +458,31 @@ async function handleDirectResponse(
                     responsesUsageToUsage(result.usage),
                 ),
             )) {
-                headers.set(name, value);
+                for (const target of usageHeaders) target.set(name, value);
             }
             if (hasExplicitPromptCacheHit(result.usage)) {
-                headers.set(PROMPT_CACHE_TYPE_HEADER, "ephemeral");
+                for (const target of usageHeaders)
+                    target.set(PROMPT_CACHE_TYPE_HEADER, "ephemeral");
             }
         }
 
         let responseBody = result.response.body;
         let trackingResponse = result.trackingBody
-            ? new Response(result.trackingBody, { headers })
+            ? new Response(result.trackingBody, { headers: trackingHeaders })
             : undefined;
+        let streamProtocol: StreamProtocol | undefined;
         if (request.stream && responseBody && !trackingResponse) {
             // Client and billing must see the same validation errors.
             const [clientBody, trackingBody] =
                 requireResponsesStreamUsage(responseBody).tee();
-            responseBody = clientBody;
+            responseBody = publicResponsesStream(clientBody);
             trackingResponse = new Response(trackingBody, { headers });
+            streamProtocol = "responses";
         }
         const response = new Response(responseBody, { headers });
         c.var.track?.overrideResponseTracking(
             trackingResponse ?? response.clone(),
+            streamProtocol,
         );
         return response;
     } catch (thrown) {
@@ -345,6 +500,12 @@ export async function generateCreateResponse(
         ...(c.req.valid("json" as never) as CreateResponseRequest),
         model: c.var.model.resolved,
     });
-    const response = await handleDirectResponse(c, requestBody);
+    const response = await handleDirectResponse(
+        c,
+        limitInputImages(
+            requestBody,
+            c.var.model.definition?.maxReferenceImages,
+        ),
+    );
     return withSafetyHeaders(c, response);
 }

@@ -1,4 +1,5 @@
-import { SELF } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
+import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { describe, expect } from "vitest";
 import { createApiKeyViaApi, test } from "./fixtures.ts";
 
@@ -29,6 +30,7 @@ describe("GET /api/account/key/usage", () => {
                 input_audio_tokens: 0,
                 input_audio_seconds: 0,
                 input_image_tokens: 0,
+                input_video_tokens: 81,
                 output_text_tokens: 20,
                 output_reasoning_tokens: 0,
                 output_audio_tokens: 0,
@@ -50,12 +52,32 @@ describe("GET /api/account/key/usage", () => {
             count: number;
         };
         expect(data.count).toBe(1);
+        expect(data.usage[0].input_video_tokens).toBe(81);
 
         const calls = mocks.tinybird.state.pipeCalls.filter((call) =>
             call.url.includes("activity_usage_transactions.json"),
         );
         expect(calls).toHaveLength(1);
         expect(calls[0].query.api_key_ids).toBe(myKeyId);
+    });
+
+    test("refuses an agent run holding a token for the key", async ({
+        accountToken,
+    }) => {
+        const created = await createApiKeyViaApi(accountToken, {
+            name: "agent-parent",
+        });
+        const token = await signAgentRunToken({
+            secret: env.BETTER_AUTH_SECRET,
+            parentApiKeyId: created.id,
+            parentRequestId: crypto.randomUUID(),
+            managedAgentId: "agent-listing-id",
+        });
+        const res = await SELF.fetch(
+            "http://localhost:3000/api/account/key/usage",
+            { headers: { Authorization: `Bearer ${token}` } },
+        );
+        expect(res.status).toBe(403);
     });
 
     test("returns 401 without an API key", async ({ accountToken }) => {

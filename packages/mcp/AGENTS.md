@@ -55,4 +55,4 @@ if (!result.valid) {
 ## Testing
 
 - `npm run test` in `packages/mcp` — focused tool-handler tests.
-- `npm run test` in `apps/mcp` — Streamable HTTP worker tests.
+- `npm run test` in `apps/mcp/pollinations` — Streamable HTTP worker tests.

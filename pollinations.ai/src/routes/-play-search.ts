@@ -1,14 +1,20 @@
 /**
  * Search-param contract for /play.
  *
- * The URL holds the visible tab's inputs, so a reload or the Connect
+ * Agent drafts stay in tab storage. The URL holds other inputs so a Connect
  * round-trip restores them and a link can open a model with a prompt.
  * ?model= also accepts a model alias and opens that model's tab.
  */
 export const PLAY_SEARCH_KEYS = [
     "tab",
+    "task",
     "model",
+    "format",
     "prompt",
+    "questionType",
+    "question",
+    "choices",
+    "levels",
     "size",
     "width",
     "height",
@@ -17,9 +23,10 @@ export const PLAY_SEARCH_KEYS = [
     "length",
     "seed",
     "voice",
+    "instructions",
     "language",
+    "stems",
     "sound",
-    "guidance",
 ] as const;
 
 export type PlaySearch = Partial<

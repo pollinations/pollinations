@@ -38,6 +38,27 @@ describe("decisions", () => {
         expect(JSON.parse(init.body)).toEqual({ state, questions });
     });
 
+    it.each([null, [], "text", 42])(
+        "rejects a non-object decision body: %j",
+        async (payload) => {
+            vi.stubGlobal(
+                "fetch",
+                vi.fn().mockResolvedValue(Response.json(payload)),
+            );
+            const client = new Pollinations({
+                apiKey: "sk_test",
+                baseUrl: "https://example.test",
+            });
+
+            await expect(
+                client.decision({ state: "hello", questions }),
+            ).rejects.toMatchObject({
+                code: "INVALID_RESPONSE",
+                status: 502,
+            });
+        },
+    );
+
     it("passes an explicit model through the top-level helper", async () => {
         const fetchMock: ReturnType<typeof vi.fn> = vi.fn(async () =>
             Response.json(response),

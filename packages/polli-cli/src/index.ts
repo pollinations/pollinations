@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import chalk from "chalk";
 import { Command } from "commander";
 
+import { acpCommand } from "./commands/acp.js";
 import { agentsCommand } from "./commands/agents.js";
 import { authCommand, whoamiCommand } from "./commands/auth.js";
+import { completionCommand } from "./commands/completion.js";
 import { docsCommand } from "./commands/docs.js";
 import { earningsCommand } from "./commands/earnings.js";
 import { createGenCommand } from "./commands/gen/index.js";
@@ -73,6 +75,9 @@ program.addCommand(myModelsCommand);
 // Coding harness integrations
 program.addCommand(harnessCommand);
 
+// Editors (Agent Client Protocol)
+program.addCommand(acpCommand);
+
 // E2B sandboxes
 program.addCommand(sandboxCommand);
 
@@ -88,6 +93,9 @@ program.addCommand(modelsCommand);
 program.addCommand(mcpCommand);
 program.addCommand(docsCommand);
 
+// Shell integration
+program.addCommand(completionCommand);
+
 // Self-update
 program.addCommand(updateCommand);
 
@@ -96,6 +104,15 @@ configureHelp(program);
 // Show help when run with no args
 if (process.argv.length <= 2) {
     program.help();
+}
+
+// A closed pipe (`polli models | head`) is a successful query with nowhere
+// to write, not a failure: ignore EPIPE and let the event loop drain with
+// exit code 0 (no process.exit, see ExitSignal). Other stream errors throw.
+for (const stream of [process.stdout, process.stderr]) {
+    stream.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code !== "EPIPE") throw err;
+    });
 }
 
 program.parseAsync(process.argv).catch((err) => {

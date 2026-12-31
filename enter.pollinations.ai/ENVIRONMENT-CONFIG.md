@@ -17,7 +17,7 @@ Overview of which external services each environment connects to.
 | Environment | Mode | Webhook Endpoint |
 |-------------|------|------------------|
 | Local Dev | Sandbox | `localhost:3000` (via Stripe CLI) |
-| Staging | Sandbox | `staging.enter.pollinations.ai/api/webhooks/stripe` |
+| Staging | Sandbox | `enter.pollinations.dev/api/webhooks/stripe` |
 | Production | Live | `enter.pollinations.ai/api/webhooks/stripe` |
 
 ## Notes

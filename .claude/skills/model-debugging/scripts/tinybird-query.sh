@@ -1,6 +1,6 @@
 #!/bin/bash
 # Sourced by the find-*/check-* scripts. Queries the PRODUCTION Tinybird
-# workspace via observability/scripts/tb-prod.sh (token from SOPS, not .tinyb).
+# workspace via observability/scripts/tb-prod.sh using TINYBIRD_PROD_SQL_READ_TOKEN.
 
 TB_PROD="$(dirname "${BASH_SOURCE[0]}")/../../../../enter.pollinations.ai/observability/scripts/tb-prod.sh"
 

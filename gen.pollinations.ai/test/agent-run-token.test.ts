@@ -53,7 +53,10 @@ function communityProbe(type: CommunityEndpointRuntime["type"] = "proxy") {
         });
 }
 
-async function runTokenFor(parentApiKeyId: string, managedAgentId?: string) {
+async function runTokenFor(
+    parentApiKeyId: string,
+    managedAgentId = "agent-listing-id",
+) {
     return signAgentRunToken({
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId,
@@ -141,6 +144,7 @@ test("surfaces the parent request id", async () => {
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: parent.id,
         parentRequestId: "req-abc",
+        managedAgentId: "agent-listing-id",
     });
     const body = await (
         await probe(authProbe, "https://gen.pollinations.ai/", token)
@@ -158,6 +162,7 @@ test("a refusal during an agent run names the agent in a signed grant link", asy
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: parent.id,
         parentRequestId: crypto.randomUUID(),
+        managedAgentId: "agent-listing-id",
         agentModelId: agent,
     });
 
@@ -297,6 +302,7 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: "parent-key-id",
         parentRequestId: "parent-request-id",
+        managedAgentId: "agent-listing-id",
         expiresIn: 30,
         now: 1_000,
     });
@@ -318,6 +324,7 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
             secret: env.BETTER_AUTH_SECRET,
             parentApiKeyId: "parent-key-id",
             parentRequestId: "parent-request-id",
+            managedAgentId: "agent-listing-id",
             expiresIn: AGENT_RUN_TOKEN_TTL_SECONDS + 1,
         }),
     ).rejects.toThrow("Invalid agent run token lifetime");
@@ -348,10 +355,19 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
     ).rejects.toThrow("Invalid agent run token claims");
 
     // The parent request id is what groups a run's generations, so a token
-    // that cannot be attributed is rejected rather than billed untagged.
+    // that cannot be attributed is rejected rather than billed untagged. The
+    // listing id keys the agent's own MCP state, so it is required too.
+    const managedAgentId = "agent-listing-id";
     for (const payload of [
-        { version: 1, depth: 1 },
-        { version: 1, depth: 1, parentRequestId: "" },
+        { version: 1, depth: 1, managedAgentId },
+        { version: 1, depth: 1, managedAgentId, parentRequestId: "" },
+        { version: 1, depth: 1, parentRequestId: "parent-request-id" },
+        {
+            version: 1,
+            depth: 1,
+            parentRequestId: "parent-request-id",
+            managedAgentId: "",
+        },
     ]) {
         const untagged = await new SignJWT(payload)
             .setProtectedHeader({ alg: "HS256", typ: "JWT" })

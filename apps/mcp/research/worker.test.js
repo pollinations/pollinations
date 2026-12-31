@@ -183,7 +183,7 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
                         id: "Q42",
                         label: "Douglas Adams",
                         description: "writer",
-                        concepturi: "https://www.wikidata.org/wiki/Q42",
+                        concepturi: "http://www.wikidata.org/entity/Q42",
                     },
                 ],
             });
@@ -236,6 +236,10 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
     let result = await call(c, "search_entities", { query: "Douglas Adams" });
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(value(result).results[0].id, "Q42");
+    assert.equal(
+        value(result).results[0].url,
+        "https://www.wikidata.org/wiki/Q42",
+    );
     result = await call(c, "get_entity", {
         id: "Q42",
         language: "de",
@@ -312,6 +316,34 @@ test("Wikidata reads claims from the canonical entity after a merge", async (t) 
         ["wbgetentities", "Q123"],
         ["wbgetclaims", "Q456"],
     ]);
+});
+
+test("Wikidata links to property and lexeme namespaces", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        const params = new URL(input).searchParams;
+        const action = params.get("action");
+        if (action === "wbsearchentities")
+            return Response.json({ search: [{ id: params.get("search") }] });
+        if (action === "wbgetentities") {
+            const id = params.get("ids");
+            return Response.json({ entities: { [id]: { id } } });
+        }
+        assert.equal(action, "wbgetclaims");
+        return Response.json({ claims: {} });
+    });
+    const c = await client(t);
+    for (const [id, title] of [
+        ["P31", "Property:P31"],
+        ["L1", "Lexeme:L1"],
+    ]) {
+        const expected = `https://www.wikidata.org/wiki/${title}`;
+        let result = await call(c, "search_entities", { query: id });
+        assert.notEqual(result.isError, true, JSON.stringify(result));
+        assert.equal(value(result).results[0].url, expected);
+        result = await call(c, "get_entity", { id, resolve_labels: false });
+        assert.notEqual(result.isError, true, JSON.stringify(result));
+        assert.equal(value(result).url, expected);
+    }
 });
 
 test("search_entities reports an error Wikidata sends with HTTP 200", async (t) => {
@@ -894,6 +926,8 @@ for (const modern of [false, true]) {
                 "openlibrary_search",
                 "datacite_search",
                 "datacite_doi",
+                "cve_record",
+                "openfda_drug_label",
             ].sort(),
         );
     });
@@ -1235,6 +1269,48 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     assert.equal(workVal.work.doi, "10.1038/nature12373");
     assert.equal(workVal.work.container, "Genes & Development");
     assert.equal(workVal.work.published, "2020-01-02");
+});
+
+test("CrossRef resolves encoded DOI links and preserves literal percent signs in bare DOIs", async (t) => {
+    const legacy = "10.1000/(SICI)<135>;2-T#table";
+    const literalPercent = "10.1000/price%25";
+    const requests = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        requests.push(url.href);
+        assert.equal(url.hostname, "api.crossref.org");
+        assert.equal(url.searchParams.get("mailto"), "hello@pollinations.ai");
+        const doi = decodeURIComponent(url.pathname.slice("/works/".length));
+        if (doi !== legacy && doi !== literalPercent)
+            return new Response("Not found", { status: 404 });
+        return Response.json({
+            message: { DOI: doi, title: ["Example work"] },
+        });
+    });
+
+    const c = await client(t);
+    const lookups = [
+        [legacy, legacy],
+        [
+            "https://doi.org/10.1000/(SICI)%3C135%3E%3B2-T%23table?source=example#citation",
+            legacy,
+        ],
+        [literalPercent, literalPercent],
+        ["http://dx.doi.org/10.1000/price%2525", literalPercent],
+    ];
+    for (const [doi, expected] of lookups) {
+        const result = await call(c, "crossref_work", { doi });
+        assert.notEqual(result.isError, true, JSON.stringify(result));
+        assert.equal(value(result).work.doi, expected);
+    }
+    assert.equal(requests[0], requests[1]);
+    assert.equal(requests[2], requests[3]);
+    const malformed = await call(c, "crossref_work", {
+        doi: "https://doi.org/10.1000/%ZZ",
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /invalid percent encoding/);
+    assert.equal(requests.length, 4);
 });
 
 test("CrossRef abstracts are cut on character boundaries", async (t) => {
@@ -2237,4 +2313,631 @@ test("World Bank still rejects missing rows when the response reports data", asy
     });
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /World Bank rejected the request/);
+});
+
+test("get_article extracts #text from Europe PMC pubType objects", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            resultList: {
+                result: [
+                    {
+                        id: "12345",
+                        source: "MED",
+                        pmid: "12345",
+                        title: "Example paper",
+                        pubTypeList: {
+                            pubType: ["Journal Article", { "#text": "Review" }],
+                        },
+                    },
+                ],
+            },
+        }),
+    );
+    const result = await call(await client(t), "get_article", {
+        id: "12345",
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result).publication_types, [
+        "Journal Article",
+        "Review",
+    ]);
+});
+
+test("cve_record returns the canonical CNA record, caps references and drops n/a placeholders", async (t) => {
+    const requests = [];
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        requests.push(request);
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(
+            request.headers.get("user-agent"),
+            /hello@pollinations.ai/,
+        );
+        const url = new URL(request.url);
+        assert.equal(url.hostname, "cveawg.mitre.org");
+        if (url.pathname === "/api/cve/CVE-2021-44228")
+            return Response.json({
+                dataType: "CVE_RECORD",
+                dataVersion: "5.1",
+                cveMetadata: {
+                    state: "PUBLISHED",
+                    cveId: "CVE-2021-44228",
+                    assignerOrgId: "f0158376-9dc2-43b6-827c-5f631a4d8d09",
+                    assignerShortName: "apache",
+                    dateUpdated: "2025-10-21T23:25:23.121Z",
+                    dateReserved: "2021-11-26T00:00:00.000Z",
+                    datePublished: "2021-12-10T00:00:00.000Z",
+                },
+                containers: {
+                    cna: {
+                        title: "Apache Log4j2 JNDI features do not protect against attacker controlled LDAP and other JNDI related endpoints",
+                        descriptions: [
+                            {
+                                lang: "en",
+                                value: "Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1) JNDI features used in configuration, log messages, and parameters do not protect against attacker controlled LDAP and other JNDI related endpoints. An attacker who can control log messages or log message parameters can execute arbitrary code loaded from LDAP servers when message lookup substitution is enabled. From log4j 2.15.0, this behavior has been disabled by default. From version 2.16.0 (along with 2.12.2, 2.12.3, and 2.3.1), this functionality has been completely removed. Note that this vulnerability is specific to log4j-core and does not affect log4net, log4cxx, or other Apache Logging Services projects.",
+                            },
+                        ],
+                        affected: [
+                            {
+                                vendor: "Apache Software Foundation",
+                                product: "Apache Log4j2",
+                                versions: [
+                                    {
+                                        version: "2.0-beta9",
+                                        status: "affected",
+                                        lessThan: "log4j-core*",
+                                        versionType: "custom",
+                                        changes: [
+                                            {
+                                                at: "2.3.1",
+                                                status: "unaffected",
+                                            },
+                                            {
+                                                at: "2.15.0",
+                                                status: "unaffected",
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        ],
+                        references: [
+                            {
+                                url: "https://logging.apache.org/log4j/2.x/security.html",
+                            },
+                            {
+                                name: "[oss-security] 20211210 CVE-2021-44228: Apache Log4j2 JNDI features do not protect against attacker controlled LDAP and other JNDI related endpoints",
+                                tags: ["mailing-list"],
+                                url: "http://www.openwall.com/lists/oss-security/2021/12/10/1",
+                            },
+                            {
+                                name: "DSA-5020",
+                                tags: ["vendor-advisory"],
+                                url: "https://www.debian.org/security/2021/dsa-5020",
+                            },
+                        ],
+                        problemTypes: [
+                            {
+                                descriptions: [
+                                    {
+                                        type: "CWE",
+                                        lang: "en",
+                                        description:
+                                            "CWE-502 Deserialization of Untrusted Data",
+                                        cweId: "CWE-502",
+                                    },
+                                ],
+                            },
+                            {
+                                descriptions: [
+                                    {
+                                        type: "CWE",
+                                        lang: "en",
+                                        description:
+                                            "CWE-400 Uncontrolled Resource Consumption",
+                                        cweId: "CWE-400",
+                                    },
+                                ],
+                            },
+                        ],
+                        metrics: [
+                            {
+                                other: {
+                                    type: "unknown",
+                                    content: { other: "critical" },
+                                },
+                            },
+                        ],
+                    },
+                },
+            });
+        if (url.pathname === "/api/cve/CVE-2014-0160")
+            return Response.json({
+                dataType: "CVE_RECORD",
+                dataVersion: "5.1",
+                cveMetadata: {
+                    state: "PUBLISHED",
+                    cveId: "CVE-2014-0160",
+                    assignerOrgId: "53f830b8-0a3f-465b-8143-3b8a9948e749",
+                    assignerShortName: "redhat",
+                    dateUpdated: "2025-10-22T00:05:38.217Z",
+                    dateReserved: "2013-12-03T00:00:00.000Z",
+                    datePublished: "2014-04-07T00:00:00.000Z",
+                },
+                containers: {
+                    cna: {
+                        descriptions: [
+                            {
+                                lang: "en",
+                                value: "The (1) TLS and (2) DTLS implementations in OpenSSL 1.0.1 before 1.0.1g do not properly handle Heartbeat Extension packets, which allows remote attackers to obtain sensitive information from process memory via crafted packets that trigger a buffer over-read, as demonstrated by reading private keys, related to d1_both.c and t1_lib.c, aka the Heartbleed bug.",
+                            },
+                        ],
+                        affected: [
+                            {
+                                vendor: "n/a",
+                                product: "n/a",
+                                versions: [
+                                    { version: "n/a", status: "affected" },
+                                ],
+                            },
+                        ],
+                        references: [
+                            {
+                                url: "https://support.f5.com/kb/en-us/solutions/public/15000/100/sol15159.html?sr=36517217",
+                            },
+                            {
+                                name: "1030077",
+                                tags: ["vdb-entry"],
+                                url: "http://www.securitytracker.com/id/1030077",
+                            },
+                            ...Array.from({ length: 19 }, (_, i) => ({
+                                url: `https://example.com/ref${i}`,
+                            })),
+                        ],
+                        problemTypes: [
+                            {
+                                descriptions: [
+                                    {
+                                        type: "text",
+                                        lang: "en",
+                                        description: "n/a",
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                },
+            });
+        if (url.pathname === "/api/cve/CVE-2020-0001")
+            return Response.json({
+                cveMetadata: { state: "PUBLISHED", cveId: "CVE-2020-0001" },
+                containers: {
+                    cna: {
+                        descriptions: [{ lang: "en", value: "Many products." }],
+                        affected: Array.from({ length: 12 }, (_, i) => ({
+                            vendor: `Vendor ${i}`,
+                            product: `Product ${i}`,
+                            versions: Array.from({ length: 12 }, (_, j) => ({
+                                version: `1.${j}`,
+                                status: "affected",
+                                changes: Array.from({ length: 12 }, (_, k) => ({
+                                    at: `2.${k}`,
+                                    status: "unaffected",
+                                })),
+                            })),
+                        })),
+                        references: [],
+                    },
+                },
+            });
+        return new Response("private source stack", { status: 404 });
+    });
+    const c = await client(t);
+    let result = await call(c, "cve_record", { cve: "cve-2021-44228" });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(new URL(requests[0].url).pathname, "/api/cve/CVE-2021-44228");
+    assert.deepEqual(value(result), {
+        cve: "CVE-2021-44228",
+        state: "PUBLISHED",
+        title: "Apache Log4j2 JNDI features do not protect against attacker controlled LDAP and other JNDI related endpoints",
+        description:
+            "Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1) JNDI features used in configuration, log messages, and parameters do not protect against attacker controlled LDAP and other JNDI related endpoints. An attacker who can control log messages or log message parameters can execute arbitrary code loaded from LDAP servers when message lookup substitution is enabled. From log4j 2.15.0, this behavior has been disabled by default. From version 2.16.0 (along with 2.12.2, 2.12.3, and 2.3.1), this functionality has been completely removed. Note that this vulnerability is specific to log4j-core and does not affect log4net, log4cxx, or other Apache Logging Services projects.",
+        descriptionTruncated: false,
+        assigner: "apache",
+        datePublished: "2021-12-10T00:00:00.000Z",
+        dateReserved: "2021-11-26T00:00:00.000Z",
+        dateUpdated: "2025-10-21T23:25:23.121Z",
+        cvss: null,
+        cwes: [
+            {
+                id: "CWE-502",
+                description: "CWE-502 Deserialization of Untrusted Data",
+            },
+            {
+                id: "CWE-400",
+                description: "CWE-400 Uncontrolled Resource Consumption",
+            },
+        ],
+        affected: [
+            {
+                vendor: "Apache Software Foundation",
+                product: "Apache Log4j2",
+                defaultStatus: null,
+                versionsTotal: 1,
+                versionsTruncated: false,
+                versions: [
+                    {
+                        version: "2.0-beta9",
+                        status: "affected",
+                        lessThan: "log4j-core*",
+                        lessThanOrEqual: null,
+                        versionType: "custom",
+                        changesTotal: 2,
+                        changesTruncated: false,
+                        changes: [
+                            { at: "2.3.1", status: "unaffected" },
+                            { at: "2.15.0", status: "unaffected" },
+                        ],
+                    },
+                ],
+            },
+        ],
+        affectedTotal: 1,
+        affectedTruncated: false,
+        affectedByOthers: [],
+        referencesTotal: 3,
+        referencesTruncated: false,
+        references: [
+            {
+                url: "https://logging.apache.org/log4j/2.x/security.html",
+                name: null,
+                tags: [],
+            },
+            {
+                url: "http://www.openwall.com/lists/oss-security/2021/12/10/1",
+                name: "[oss-security] 20211210 CVE-2021-44228: Apache Log4j2 JNDI features do not protect against attacker controlled LDAP and other JNDI related endpoints",
+                tags: ["mailing-list"],
+            },
+            {
+                url: "https://www.debian.org/security/2021/dsa-5020",
+                name: "DSA-5020",
+                tags: ["vendor-advisory"],
+            },
+        ],
+        url: "https://www.cve.org/CVERecord?id=CVE-2021-44228",
+    });
+
+    result = await call(c, "cve_record", { cve: "CVE-2014-0160" });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const heartbleed = value(result);
+    assert.equal(heartbleed.title, null);
+    assert.match(heartbleed.description, /Heartbleed bug/);
+    assert.deepEqual(heartbleed.affected, []);
+    assert.equal(heartbleed.affectedTotal, 0);
+    assert.equal(heartbleed.affectedTruncated, false);
+    assert.equal(heartbleed.referencesTotal, 21);
+    assert.equal(heartbleed.referencesTruncated, true);
+    assert.deepEqual(heartbleed.cwes, []);
+    assert.equal(heartbleed.cvss, null);
+    assert.equal(heartbleed.references.length, 20);
+    assert.equal(
+        heartbleed.references[0].url,
+        "https://support.f5.com/kb/en-us/solutions/public/15000/100/sol15159.html?sr=36517217",
+    );
+
+    result = await call(c, "cve_record", { cve: "CVE-2020-0001" });
+    const many = value(result);
+    assert.equal(many.affected.length, 10);
+    assert.equal(many.affectedTotal, 12);
+    assert.equal(many.affectedTruncated, true);
+    assert.equal(many.affected[0].versions.length, 10);
+    assert.equal(many.affected[0].versionsTotal, 12);
+    assert.equal(many.affected[0].versionsTruncated, true);
+    assert.equal(many.affected[0].versions[0].changes.length, 10);
+    assert.equal(many.affected[0].versions[0].changesTotal, 12);
+    assert.equal(many.affected[0].versions[0].changesTruncated, true);
+    assert.deepEqual(many.affected[0].versions[0].changes[0], {
+        at: "2.0",
+        status: "unaffected",
+    });
+
+    result = await call(c, "cve_record", { cve: "CVE-2021-99999" });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /CVE record CVE-2021-99999 not found/);
+    assert.doesNotMatch(result.content[0].text, /private source stack/);
+
+    for (const bad of ["hello", "CVE-2021-442", "CVE-21-44228", ""]) {
+        result = await call(c, "cve_record", { cve: bad }).catch(() => ({
+            isError: true,
+        }));
+        assert.equal(result.isError, true, bad);
+    }
+    assert.equal(requests.length, 4);
+});
+test("cve_record keeps packageName-only affected entries like CVE-2024-3094 xz", async (t) => {
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        assert.equal(url.hostname, "cveawg.mitre.org");
+        assert.equal(url.pathname, "/api/cve/CVE-2024-3094");
+        return Response.json({
+            dataType: "CVE_RECORD",
+            dataVersion: "5.1",
+            cveMetadata: {
+                state: "PUBLISHED",
+                cveId: "CVE-2024-3094",
+                assignerShortName: "redhat",
+            },
+            containers: {
+                cna: {
+                    descriptions: [
+                        {
+                            lang: "en",
+                            value: "Malicious code was discovered in the upstream tarballs of xz, starting with version 5.6.0.",
+                        },
+                    ],
+                    affected: [
+                        {
+                            packageName: "xz",
+                            collectionURL:
+                                "https://github.com/tukaani-project/xz",
+                            platforms: ["Linux"],
+                            defaultStatus: "unaffected",
+                            versions: [
+                                { version: "5.6.0", status: "affected" },
+                                { version: "5.6.1", status: "affected" },
+                            ],
+                        },
+                        {
+                            vendor: "Red Hat",
+                            product: "Red Hat Enterprise Linux 9",
+                            packageName: "xz",
+                            collectionURL:
+                                "https://access.redhat.com/downloads/content/package-browser/",
+                            defaultStatus: "unaffected",
+                        },
+                        {
+                            vendor: "n/a",
+                            product: "n/a",
+                            versions: [{ version: "n/a", status: "affected" }],
+                        },
+                    ],
+                    references: [],
+                },
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "cve_record", { cve: "CVE-2024-3094" });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const record = value(result);
+    assert.equal(record.affectedTotal, 2);
+    assert.equal(record.affectedTruncated, false);
+    assert.deepEqual(record.affected, [
+        {
+            vendor: null,
+            product: null,
+            packageName: "xz",
+            collectionURL: "https://github.com/tukaani-project/xz",
+            platforms: ["Linux"],
+            defaultStatus: "unaffected",
+            versionsTotal: 2,
+            versionsTruncated: false,
+            versions: [
+                {
+                    version: "5.6.0",
+                    status: "affected",
+                    lessThan: null,
+                    lessThanOrEqual: null,
+                    versionType: null,
+                    changesTotal: 0,
+                    changesTruncated: false,
+                    changes: [],
+                },
+                {
+                    version: "5.6.1",
+                    status: "affected",
+                    lessThan: null,
+                    lessThanOrEqual: null,
+                    versionType: null,
+                    changesTotal: 0,
+                    changesTruncated: false,
+                    changes: [],
+                },
+            ],
+        },
+        {
+            vendor: "Red Hat",
+            product: "Red Hat Enterprise Linux 9",
+            packageName: "xz",
+            collectionURL:
+                "https://access.redhat.com/downloads/content/package-browser/",
+            defaultStatus: "unaffected",
+            versionsTotal: 0,
+            versionsTruncated: false,
+            versions: [],
+        },
+    ]);
+});
+
+test("cve_record lists affected products from other publishers like CVE-2023-44487", async (t) => {
+    const siemens = Array.from({ length: 12 }, (_, i) => ({
+        vendor: "Siemens",
+        product: `Product ${i}`,
+        defaultStatus: "unknown",
+        versions: [{ version: "0", lessThan: "V3.0", status: "affected" }],
+    }));
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            cveMetadata: { state: "PUBLISHED", cveId: "CVE-2023-44487" },
+            containers: {
+                cna: {
+                    affected: [
+                        {
+                            vendor: "n/a",
+                            product: "n/a",
+                            versions: [{ version: "n/a", status: "affected" }],
+                        },
+                    ],
+                },
+                adp: [
+                    {
+                        providerMetadata: { shortName: "CISA-ADP" },
+                        affected: [
+                            {
+                                vendor: "ietf",
+                                product: "http",
+                                defaultStatus: "unknown",
+                                versions: [
+                                    { version: "2.0", status: "affected" },
+                                ],
+                            },
+                        ],
+                    },
+                    { providerMetadata: { shortName: "CVE" } },
+                    {
+                        providerMetadata: { shortName: "siemens-SADP" },
+                        affected: siemens,
+                    },
+                ],
+            },
+        }),
+    );
+    const c = await client(t);
+    const record = value(
+        await call(c, "cve_record", { cve: "CVE-2023-44487" }),
+    );
+    assert.equal(record.affectedTotal, 0);
+    const [cisa, other] = record.affectedByOthers;
+    assert.equal(record.affectedByOthers.length, 2);
+    assert.equal(cisa.publisher, "CISA-ADP");
+    assert.equal(cisa.total, 1);
+    assert.equal(cisa.truncated, false);
+    assert.equal(cisa.items[0].product, "http");
+    assert.equal(cisa.items[0].versions[0].version, "2.0");
+    assert.equal(cisa.items[0].versions[0].status, "affected");
+    assert.equal(other.publisher, "siemens-SADP");
+    assert.equal(other.total, 12);
+    assert.equal(other.truncated, true);
+    assert.equal(other.items.length, 10);
+});
+
+test("openfda_drug_label queries brand and generic names and trims long sections", async (t) => {
+    const seen = [];
+    const longWarnings = `Warnings ${"word ".repeat(400)}`;
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        seen.push(url);
+        assert.equal(url.hostname, "api.fda.gov");
+        assert.equal(url.pathname, "/drug/label.json");
+        assert.equal(
+            url.searchParams.get("search"),
+            'openfda.brand_name:"advil" OR openfda.generic_name:"advil"',
+        );
+        assert.equal(url.searchParams.get("limit"), "2");
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(
+            request.headers.get("user-agent"),
+            /hello@pollinations\.ai/,
+        );
+        return Response.json({
+            meta: { results: { total: 41 } },
+            results: [
+                {
+                    id: "label-1",
+                    set_id: "set-1",
+                    openfda: {
+                        brand_name: ["Advil"],
+                        generic_name: ["IBUPROFEN", "Ibuprofen", "IBUPROFEN"],
+                        manufacturer_name: ["Haleon"],
+                        product_type: ["HUMAN OTC DRUG"],
+                        route: ["ORAL"],
+                    },
+                    purpose: ["Pain   reliever"],
+                    indications_and_usage: [
+                        "Temporarily relieves minor aches and pains.",
+                    ],
+                    dosage_and_administration: ["Take 1 tablet every 6 hours."],
+                    warnings: [longWarnings],
+                },
+            ],
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "openfda_drug_label", {
+        name: " advil ",
+        limit: 2,
+    });
+    assert.notEqual(result.isError, true);
+    const body = value(result);
+    assert.equal(body.query, "advil");
+    assert.equal(body.total, 41);
+    assert.equal(body.results.length, 1);
+    const label = body.results[0];
+    assert.equal(label.id, "label-1");
+    assert.equal(label.setId, "set-1");
+    assert.deepEqual(label.brandNames, ["Advil"]);
+    assert.deepEqual(label.genericNames, ["IBUPROFEN", "Ibuprofen"]);
+    assert.deepEqual(label.manufacturers, ["Haleon"]);
+    assert.deepEqual(label.productTypes, ["HUMAN OTC DRUG"]);
+    assert.deepEqual(label.routes, ["ORAL"]);
+    assert.equal(label.purpose, "Pain reliever");
+    assert.equal(
+        label.indicationsAndUsage,
+        "Temporarily relieves minor aches and pains.",
+    );
+    assert.equal(label.dosageAndAdministration, "Take 1 tablet every 6 hours.");
+    assert.ok(label.warnings.startsWith("Warnings word word"));
+    assert.ok(label.warnings.endsWith("..."));
+    assert.ok(label.warnings.length <= 1203);
+    assert.equal(seen.length, 1);
+});
+
+test("openfda_drug_label maps missing and malformed responses to clear errors", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(
+                '{"error":{"code":"NOT_FOUND","message":"No matches found!"}}',
+                { status: 404 },
+            ),
+    );
+    const c = await client(t);
+    const missing = await call(c, "openfda_drug_label", {
+        name: "notadrug",
+    });
+    assert.equal(missing.isError, true);
+    assert.match(
+        missing.content[0].text,
+        /No FDA drug label matched "notadrug"/,
+    );
+    stub.mock.mockImplementation(async () => Response.json({ meta: {} }));
+    const malformed = await call(c, "openfda_drug_label", {
+        name: "advil",
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /unexpected response/);
+});
+
+test("openfda_drug_label rejects unsafe names and bad limits without I/O", async (t) => {
+    const stub = t.mock.method(globalThis, "fetch", () =>
+        assert.fail("Unexpected upstream call"),
+    );
+    const c = await client(t);
+    for (const args of [
+        { name: 'advil" OR warnings:x' },
+        { name: "advil\\x" },
+        { name: "advil\nx" },
+        { name: "" },
+        { name: "advil", limit: 0 },
+        { name: "advil", limit: 6 },
+    ]) {
+        const result = await call(c, "openfda_drug_label", args);
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
+    assert.equal(stub.mock.callCount(), 0);
 });

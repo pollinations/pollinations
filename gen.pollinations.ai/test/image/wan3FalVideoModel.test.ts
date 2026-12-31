@@ -328,6 +328,7 @@ describe("Wan 3.0 Prime via Fal", () => {
         });
 
         expect(requests[0].body?.aspect_ratio).toBe("adaptive");
+        expect(requests[0].body?.duration).toBe(5);
         expect(result.trackingData?.usage).toEqual({
             completionVideoSeconds: 5,
             promptVideoSeconds: 5.085,
@@ -344,6 +345,24 @@ describe("Wan 3.0 Prime via Fal", () => {
         });
         expect(billed.cost.totalCost).toBeCloseTo(1.411925);
         expect(billed.price.totalPrice).toBeCloseTo(1.4119);
+    });
+
+    it("R2V without a duration sends null so an edit keeps the source length", async () => {
+        const requests: ProviderRequest[] = [];
+        // 3 s of source plus 3 s of output at the 480p rate.
+        mockFalFetch(requests, "COMPLETED", 3, 8.16);
+
+        const result = await callWan3FalAPI("make it night", {
+            ...baseParams,
+            duration: undefined,
+            reference_videos: [REF_VIDEO_URL],
+        });
+
+        expect(requests[0].body).toHaveProperty("duration", null);
+        expect(result.trackingData?.usage).toEqual({
+            completionVideoSeconds: 3,
+            promptVideoSeconds: 3,
+        });
     });
 
     it("R2V omits absent Fal reference fields from the request body", async () => {

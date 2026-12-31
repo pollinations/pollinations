@@ -6,8 +6,11 @@ import {
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { fetchText } from "./fetch.js";
+import { cpanModule } from "./tools/cpan.js";
 import { imageTags } from "./tools/docker.js";
+import { fdroidVersions } from "./tools/fdroid.js";
 import { lookup } from "./tools/packages.js";
+import { wordpressPlugin } from "./tools/wordpress.js";
 import worker from "./worker.js";
 
 async function clientFor(t, modern = false) {
@@ -93,6 +96,31 @@ test("nuget_package reports both the newest and the newest stable version", asyn
     assert.equal(data.recentVersions[1].version, "1.0.23");
     assert.equal(data.requestedVersion, null);
     assert.equal(urls.length, 1);
+});
+
+test("nuget_package keeps text and array tags", async (t) => {
+    let tags;
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            totalHits: 1,
+            data: [{ id: "Example.Package", version: "1.0.0", tags }],
+        }),
+    );
+    const client = await clientFor(t);
+    for (const [input, expected] of [
+        ["  json   serialization .NET  ", ["json", "serialization", ".NET"]],
+        [
+            ["json", "serialization"],
+            ["json", "serialization"],
+        ],
+        [undefined, []],
+    ]) {
+        tags = input;
+        const result = await call(client, "nuget_package", {
+            id: "Example.Package",
+        });
+        assert.deepEqual(result.tags, expected);
+    }
 });
 
 test("nuget_package confirms a requested version and rejects one that is not listed", async (t) => {
@@ -196,6 +224,8 @@ for (const modern of [false, true])
             (await client.listTools()).tools.map((x) => x.name).sort(),
             [
                 "container_image_tags",
+                "cpan_module",
+                "fdroid_versions",
                 "hf_model_info",
                 "hf_search_models",
                 "hf_space_info",
@@ -206,6 +236,7 @@ for (const modern of [false, true])
                 "package_lookup",
                 "product_lifecycle",
                 "spdx_license",
+                "wordpress_plugin",
             ],
         );
         const data = await call(client, "package_lookup", {
@@ -228,6 +259,105 @@ test("npm default latest and exact-version requests", async (t) => {
         "https://registry.npmjs.org/zod/4.5.4",
     ]);
 });
+test("cpan_module returns MetaCPAN metadata and maps 404", async (t) => {
+    let missing = false;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(
+            request.headers.get("user-agent"),
+            /Pollinations-Packages/,
+        );
+        if (missing) {
+            assert.equal(
+                decodeURIComponent(request.url),
+                "https://fastapi.metacpan.org/v1/module/Missing::Module",
+            );
+            return new Response("not found", { status: 404 });
+        }
+        assert.equal(
+            request.url,
+            "https://fastapi.metacpan.org/v1/module/Test%3A%3AMore",
+        );
+        return Response.json({
+            distribution: "Test-Simple",
+            version: "1.302226",
+            abstract: "yet another framework for writing test scripts",
+            description:
+                "STOP! If you're just getting started writing tests, have a look at Test2::Suite first.",
+            author: "EXODIST",
+            release: "Test-Simple-1.302226",
+            date: "2026-10-19T23:21:32",
+            status: "latest",
+            maturity: "released",
+            deprecated: false,
+            indexed: true,
+            download_url:
+                "https://cpan.metacpan.org/authors/id/E/EX/EXODIST/Test-Simple-1.302226.tar.gz",
+            dist_fav_count: 203,
+            sloc: 594,
+        });
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "cpan_module", {
+        module: "Test::More",
+    });
+    assert.deepEqual(data, {
+        module: "Test::More",
+        distribution: "Test-Simple",
+        version: "1.302226",
+        abstract: "yet another framework for writing test scripts",
+        description:
+            "STOP! If you're just getting started writing tests, have a look at Test2::Suite first.",
+        author: "EXODIST",
+        release: "Test-Simple-1.302226",
+        date: "2026-10-19T23:21:32",
+        status: "latest",
+        maturity: "released",
+        deprecated: false,
+        indexed: true,
+        downloadUrl:
+            "https://cpan.metacpan.org/authors/id/E/EX/EXODIST/Test-Simple-1.302226.tar.gz",
+        favorites: 203,
+        sloc: 594,
+        metaCpanUrl: "https://metacpan.org/pod/Test%3A%3AMore",
+    });
+    missing = true;
+    await assert.rejects(
+        () => cpanModule({ module: "Missing::Module" }),
+        /CPAN has no module with name "Missing::Module"/,
+    );
+});
+
+test("cpan_module rejects malformed responses and invalid module names without extra I/O", async (t) => {
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        calls++;
+        return Response.json({ distribution: "Test-Simple" });
+    });
+    await assert.rejects(
+        () => cpanModule({ module: "Test::More" }),
+        /MetaCPAN returned an unexpected response/,
+    );
+    for (const module of [
+        "",
+        "bad module",
+        "Foo::::Bar",
+        "Foo::",
+        "Foo/Bar",
+        "123::Bad",
+    ])
+        await assert.rejects(() => cpanModule({ module }), /Perl module name/);
+    const client = await clientFor(t);
+    const rejected = await client.callTool({
+        name: "cpan_module",
+        arguments: { module: "bad module" },
+    });
+    assert.equal(rejected.isError, true);
+    assert.equal(calls, 1);
+});
+
 test("PyPI exact/latest keeps SPDX license, dependencies, Python and yank information", async (t) => {
     const info = {
         name: "Example",
@@ -461,6 +591,97 @@ test("RubyGems latest and exact versions keep licenses, downloads and dependenci
         /Invalid rubygems package name/,
     );
 });
+test("package_lookup reads Maven Central's own metadata, not the stale search index", async (t) => {
+    // guava's search index lagged four minor releases behind this file when the
+    // ecosystem was added, so the version list has to come from the repository.
+    const metadata = `<?xml version="1.0" encoding="UTF-8"?>
+<metadata modelVersion="1.1.0">
+  <groupId>com.google.guava</groupId>
+  <artifactId>guava</artifactId>
+  <versioning>
+    <latest>34.0-jre</latest>
+    <release>34.0-jre</release>
+    <versions>
+      <version>32.1.3-jre</version>
+      <version>33.0.0-jre</version>
+      <version>33.4.8-jre</version>
+      <version>34.0-jre</version>
+    </versions>
+    <lastUpdated>20251201000000</lastUpdated>
+  </versioning>
+</metadata>`;
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(String(url));
+        return new Response(metadata, { status: 200 });
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "package_lookup", {
+        ecosystem: "maven",
+        name: "com.google.guava:guava",
+    });
+    assert.equal(data.version, "34.0-jre");
+    assert.equal(data.groupId, "com.google.guava");
+    assert.equal(data.artifactId, "guava");
+    assert.equal(data.releaseVersion, "34.0-jre");
+    assert.equal(data.isSnapshot, false);
+    assert.equal(data.versionCount, 4);
+    assert.deepEqual(data.recentVersions, [
+        "34.0-jre",
+        "33.4.8-jre",
+        "33.0.0-jre",
+        "32.1.3-jre",
+    ]);
+    assert.equal(
+        data.registryUrl,
+        "https://central.sonatype.com/artifact/com.google.guava/guava/34.0-jre",
+    );
+    const pinned = await call(client, "package_lookup", {
+        ecosystem: "maven",
+        name: "com.google.guava:guava",
+        version: "33.0.0-jre",
+    });
+    assert.equal(pinned.version, "33.0.0-jre");
+    assert.deepEqual(urls, [
+        "https://repo1.maven.org/maven2/com/google/guava/guava/maven-metadata.xml",
+        "https://repo1.maven.org/maven2/com/google/guava/guava/maven-metadata.xml",
+    ]);
+});
+test("Maven rejects unknown versions, bad coordinates and missing artifacts", async (t) => {
+    const metadata = `<metadata><versioning><latest>34.0-jre</latest><release>34.0-jre</release><versions><version>33.0.0-jre</version><version>34.0-jre</version></versions></versioning></metadata>`;
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async (url) => {
+        calls += 1;
+        if (String(url).includes("/no/such/missing/"))
+            return new Response("Not Found", { status: 404 });
+        return new Response(metadata, { status: 200 });
+    });
+    await assert.rejects(
+        lookup({
+            ecosystem: "maven",
+            name: "com.google.guava:guava",
+            version: "99.0-jre",
+        }),
+        /lists 2 versions of com\.google\.guava:guava and none is 99\.0-jre/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "maven", name: "guava" }),
+        /Invalid maven package name/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "maven", name: "com..google:guava" }),
+        /Invalid maven package name/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "maven", name: "com.google.guava:" }),
+        /Invalid maven package name/,
+    );
+    assert.equal(calls, 1);
+    await assert.rejects(
+        lookup({ ecosystem: "maven", name: "no.such:missing" }),
+        /Maven Central has no artifact no\.such:missing/,
+    );
+});
 test("OSV preserves advisories, affected ranges and pagination without claiming safety", async (t) => {
     const advisory = {
         id: "GHSA-example",
@@ -579,6 +800,10 @@ test("invalid input cannot escape provider paths and makes no upstream request",
         ["hf_space_info", { id: "../bad" }],
         ["hf_search_models", { query: "bert", limit: 26 }],
         ["osv_vulnerability", { id: "../query" }],
+        ["fdroid_versions", { package: "not a package" }],
+        ["fdroid_versions", { package: "../../bad" }],
+        ["wordpress_plugin", { slug: "../../bad" }],
+        ["wordpress_plugin", { slug: "Akismet" }],
     ])
         assert.equal(
             (await client.callTool({ name, arguments: args })).isError,
@@ -1621,4 +1846,224 @@ test("Hex.pm invalid package names fail with zero upstream calls", async (t) => 
             /Invalid hex package name/,
         );
     }
+});
+
+test("nuget_package matches NuGet-normalized versions", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            data: [
+                {
+                    id: "Newtonsoft.Json",
+                    version: "13.0.3",
+                    versions: [
+                        { version: "5.0.1.1" },
+                        { version: "13.0.3-beta.1" },
+                        { version: "13.0.3", downloads: 42 },
+                    ],
+                },
+            ],
+        }),
+    );
+    const client = await clientFor(t);
+    for (const version of ["13.0.3.0", "13.00.3", "13.0.3+build.9"]) {
+        const data = await call(client, "nuget_package", {
+            id: "Newtonsoft.Json",
+            version,
+        });
+        assert.deepEqual(data.requestedVersion, {
+            version: "13.0.3",
+            downloads: 42,
+            isPrerelease: false,
+        });
+    }
+    const preview = await call(client, "nuget_package", {
+        id: "Newtonsoft.Json",
+        version: "13.0.3-BETA.1",
+    });
+    assert.equal(preview.requestedVersion.version, "13.0.3-beta.1");
+    const revised = await call(client, "nuget_package", {
+        id: "Newtonsoft.Json",
+        version: "5.0.1.1",
+    });
+    assert.equal(revised.requestedVersion.version, "5.0.1.1");
+    for (const version of ["13.0.4", "5.0.1", "13.0.3+"]) {
+        const failure = await client.callTool({
+            name: "nuget_package",
+            arguments: { id: "Newtonsoft.Json", version },
+        });
+        assert.equal(failure.isError, true);
+    }
+});
+
+test("F-Droid versions list the suggested version and every published version", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        urls.push(url);
+        assert.equal(
+            url,
+            "https://f-droid.org/api/v1/packages/org.fdroid.fdroid",
+        );
+        assert.equal(init.headers.Authorization, undefined);
+        assert.equal(init.headers.Cookie, undefined);
+        assert.match(init.headers["User-Agent"], /hello@pollinations.ai/);
+        assert.equal(init.redirect, "follow");
+        assert.ok(init.signal instanceof AbortSignal);
+        return Response.json({
+            packageName: "org.fdroid.fdroid",
+            suggestedVersionCode: 2000053,
+            packages: [
+                { versionName: "2.0.3", versionCode: 2000053 },
+                { versionName: "2.0.2", versionCode: 2000052 },
+                { versionName: "2.0.1", versionCode: 2000051 },
+            ],
+        });
+    });
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "fdroid_versions", {
+            package: "org.fdroid.fdroid",
+        }),
+        {
+            package: "org.fdroid.fdroid",
+            suggestedVersionCode: 2000053,
+            suggestedVersion: "2.0.3",
+            versions: [
+                { versionName: "2.0.3", versionCode: 2000053 },
+                { versionName: "2.0.2", versionCode: 2000052 },
+                { versionName: "2.0.1", versionCode: 2000051 },
+            ],
+            registryUrl: "https://f-droid.org/packages/org.fdroid.fdroid/",
+        },
+    );
+    assert.deepEqual(urls, [
+        "https://f-droid.org/api/v1/packages/org.fdroid.fdroid",
+    ]);
+    for (const packageId of [
+        "not a package",
+        "org.fdroid..fdroid",
+        "1org.fdroid",
+        "org/fdroid/fdroid",
+    ])
+        await assert.rejects(
+            fdroidVersions({ package: packageId }),
+            /Android package id/,
+        );
+});
+
+test("F-Droid unknown packages 404 and malformed responses are clean errors", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response('{"error":"NOT_FOUND"}', { status: 404 }),
+    );
+    const client = await clientFor(t);
+    const missing = await client.callTool({
+        name: "fdroid_versions",
+        arguments: { package: "com.example.nonexistent.package.xyz" },
+    });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /f-droid\.org returned HTTP 404/);
+    stub.mock.mockImplementation(async () =>
+        Response.json({ packageName: "org.fdroid.fdroid" }),
+    );
+    await assert.rejects(
+        fdroidVersions({ package: "org.fdroid.fdroid" }),
+        /unexpected response/,
+    );
+});
+
+test("wordpress_plugin returns sanitized plugin metadata from the fixed API", async (t) => {
+    let seen;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        seen = { url: String(url), init };
+        return Response.json({
+            name: "Akismet Anti-spam: Spam Protection",
+            slug: "akismet",
+            version: "5.7.2",
+            author: '<a href="https://profiles.wordpress.org/automattic/">Automattic</a>',
+            author_profile: "https://profiles.wordpress.org/automattic/",
+            rating: 94,
+            num_ratings: 1187,
+            active_installs: 5000000,
+            requires: "5.8",
+            tested: "7.2",
+            requires_php: "5.6.20",
+            last_updated: "2026-12-08 11:33am GMT",
+            added: "2005-10-25",
+            homepage: "https://akismet.com/",
+            support_url: "https://wordpress.org/support/plugin/akismet/",
+            download_link:
+                "https://downloads.wordpress.org/plugin/akismet.5.7.2.zip",
+            tags: {
+                "anti-spam": "anti-spam",
+                antispam: "antispam",
+                comments: "comments",
+            },
+            sections: {
+                description:
+                    "<p>The best anti-spam protection &amp; more &#8211; for comments.</p>",
+            },
+        });
+    });
+    const c = await clientFor(t);
+    const data = await call(c, "wordpress_plugin", { slug: "akismet" });
+    assert.equal(
+        seen.url,
+        "https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request%5Bslug%5D=akismet",
+    );
+    assert.equal(seen.init.headers.Authorization, undefined);
+    assert.equal(seen.init.headers.Cookie, undefined);
+    assert.match(seen.init.headers["User-Agent"], /hello@pollinations\.ai/);
+    assert.equal(seen.init.redirect, "follow");
+    assert.deepEqual(data, {
+        slug: "akismet",
+        name: "Akismet Anti-spam: Spam Protection",
+        version: "5.7.2",
+        author: "Automattic",
+        authorProfile: "https://profiles.wordpress.org/automattic/",
+        description:
+            "The best anti-spam protection & more \u2013 for comments.",
+        rating: 94,
+        numRatings: 1187,
+        activeInstalls: 5000000,
+        requires: "5.8",
+        tested: "7.2",
+        requiresPhp: "5.6.20",
+        lastUpdated: "2026-12-08 11:33am GMT",
+        added: "2005-10-25",
+        homepage: "https://akismet.com/",
+        supportUrl: "https://wordpress.org/support/plugin/akismet/",
+        downloadLink:
+            "https://downloads.wordpress.org/plugin/akismet.5.7.2.zip",
+        tags: ["anti-spam", "antispam", "comments"],
+        wordpressUrl: "https://wordpress.org/plugins/akismet/",
+    });
+});
+
+test("wordpress_plugin reports missing plugins and malformed responses", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response('{"error":"Plugin not found."}', { status: 404 }),
+    );
+    const c = await clientFor(t);
+    const missing = await c.callTool({
+        name: "wordpress_plugin",
+        arguments: { slug: "missing-plugin" },
+    });
+    assert.equal(missing.isError, true);
+    assert.match(
+        missing.content[0].text,
+        /no plugin with slug "missing-plugin"/,
+    );
+    stub.mock.mockImplementation(async () => Response.json({ name: 123 }));
+    await assert.rejects(
+        wordpressPlugin({ slug: "akismet" }),
+        /unexpected response/,
+    );
+    await assert.rejects(
+        wordpressPlugin({ slug: "Akismet" }),
+        /WordPress\.org plugin slug/,
+    );
 });

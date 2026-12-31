@@ -94,7 +94,7 @@ export const CreateEmbeddingRequestSchema = z
             }),
         dimensions: z.number().int().min(128).max(4096).optional().meta({
             description:
-                "Output embedding dimensions (128-4096). Model-specific limits apply; Cohere Embed 4 supports 256, 512, 1024, or 1536; Embed 5 Fast supports 256, 512, 768, 1024, 1536, or 2048.",
+                "Output embedding dimensions (128-4096). Model-specific limits apply; Cohere Embed 4 supports 256, 512, 1024, or 1536; Embed 5 Fast and Pro support 256, 512, 768, 1024, 1536, or 2048.",
             example: 768,
         }),
         task_type: z

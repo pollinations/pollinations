@@ -9,6 +9,11 @@ export const authAdditionalFields = {
             required: false,
             input: false,
         },
+        signInName: {
+            type: "string",
+            required: false,
+            input: false,
+        },
         signInImage: {
             type: "string",
             required: false,

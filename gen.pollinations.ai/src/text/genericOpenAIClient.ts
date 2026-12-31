@@ -3,6 +3,7 @@ import { extractProviderErrorMessage } from "@shared/http/chat-completion-error.
 import debug from "debug";
 import { createParser } from "eventsource-parser";
 import { bedrockCredentials, signBedrockHeaders } from "./auth/bedrock.js";
+import { FIREWORKS_BASE_URL } from "./configs/providerConfigs.js";
 import { classifyTextApiError, textProviderRejection } from "./errors.ts";
 import { withoutGatewayOptions } from "./requestUtils.js";
 import { prepareMessages } from "./textGenerationUtils.js";
@@ -154,6 +155,16 @@ function removeReasoning(completion: Pick<ChatCompletion, "choices">): void {
     }
 }
 
+// Vercel AI Gateway passes the AI SDK's "content-filter" through, for example
+// when Gemini blocks a prompt or answer. Callers and Gen's own checks read
+// OpenAI's "content_filter".
+function openAIContentFilterReason(completion: ChatCompletion) {
+    for (const choice of completion.choices ?? []) {
+        if (choice.finish_reason === "content-filter")
+            choice.finish_reason = "content_filter";
+    }
+}
+
 function transformStreamCompletions(
     source: ReadableStream<Uint8Array>,
     transform: (completion: ChatCompletion) => void,
@@ -165,6 +176,15 @@ function transformStreamCompletions(
         new TransformStream({
             start(controller) {
                 parser = createParser({
+                    // Keep keepalive comments and reconnect hints on the wire.
+                    onRetry(milliseconds) {
+                        controller.enqueue(
+                            encoder.encode(`retry: ${milliseconds}\n\n`),
+                        );
+                    },
+                    onComment(comment) {
+                        controller.enqueue(encoder.encode(`: ${comment}\n\n`));
+                    },
                     onEvent(event) {
                         let data = event.data;
                         if (data.trim() !== "[DONE]") {
@@ -263,6 +283,11 @@ function assertCompletionOk(
     error.model = modelName;
     error.requestUrl = requestUrl;
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
+    // Error bodies can be returned to callers. Keep accounting private.
+    if (completion.unbilledUsage) {
+        delete error.responseBody;
+        Object.assign(error, { unbilledUsage: completion.unbilledUsage });
+    }
     throw Object.assign(
         error,
         textProviderRejection(details.details) ??
@@ -271,7 +296,7 @@ function assertCompletionOk(
 }
 
 /** Catch an opening error while fallback is still possible; replay every byte. */
-async function checkStreamStart(
+export async function checkStreamStart(
     body: ReadableStream<Uint8Array>,
     response: Response,
     modelName: string,
@@ -402,9 +427,11 @@ export async function genericOpenAIClient(
         (options.reasoning as { exclude?: boolean } | undefined)?.exclude ===
             true;
     const normalizeContent = options.modelConfig?.useMistralChatFormat === true;
+    const aiSdkFinishReasons = options.modelConfig?.aiSdkFinishReasons === true;
     const transformCompletion = (completion: ChatCompletion) => {
         if (normalizeContent) normalizeMistralContent(completion);
         if (hideReasoning) removeReasoning(completion);
+        if (aiSdkFinishReasons) openAIContentFilterReason(completion);
     };
     let requestUrl: URL | undefined;
 
@@ -519,13 +546,27 @@ export async function genericOpenAIClient(
                 `[${requestId}] API error (${response.status}):`,
                 errorDetails,
             );
-            throw createApiError(
+            const error = createApiError(
                 response,
                 errorText,
                 errorDetails,
                 modelName,
                 requestUrl,
             );
+            // Fireworks refuses some Cloudflare locations with an HTML 403,
+            // which the gateway wraps; its key and account 403s are JSON. Not a
+            // server failure. upstreamStatus still starts a declared fallback.
+            if (
+                response.status === 403 &&
+                options.modelConfig?.["custom-host"] === FIREWORKS_BASE_URL &&
+                isPlainObject(errorDetails) &&
+                typeof errorDetails["html-message"] === "string"
+            ) {
+                error.status = 403;
+                error.message =
+                    "This model's provider doesn't accept requests from your region. Try another model.";
+            }
+            throw error;
         }
 
         if (options.stream) {
@@ -546,7 +587,7 @@ export async function genericOpenAIClient(
                 requestUrl,
             );
             const streamToReturn = ensureOpenAISseDone(
-                hideReasoning || normalizeContent
+                hideReasoning || normalizeContent || aiSdkFinishReasons
                     ? transformStreamCompletions(
                           checkedBody,
                           transformCompletion,

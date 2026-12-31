@@ -356,7 +356,10 @@ describe("markdown for agents", () => {
         "text/markdown;q=0.000, */*;q=1",
         "text/markdown-other",
         "text/html",
-    ])("keeps HTML when Markdown is not accepted: %s", async (accept) => {
+        "text/markdown;q=0.1, text/html;q=1",
+        "text/html, text/markdown;q=0.5",
+        "text/markdown;q=0.5, */*;q=1",
+    ])("keeps HTML when Markdown is not preferred: %s", async (accept) => {
         const response = await worker.fetch(
             new Request("https://pollinations.ai/", { headers: { accept } }),
             { ASSETS: { fetch: async () => htmlAsset() } },

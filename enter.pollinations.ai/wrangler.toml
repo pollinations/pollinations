@@ -259,7 +259,7 @@ WEFT_NETWORK = "eip155:8453"
 CLOUDFLARE_ACCOUNT_ID = "b6ec751c0862027ba269faf7029b2501"
 LOG_LEVEL = "debug"
 LOG_FORMAT = "json"
-D1_EXPORT_TOKEN_SHA256 = "16787796e725ff98fa6d4c820922cc12fcf85a21bd1221abd984ef6cd1902a8d"
+D1_EXPORT_TOKEN_SHA256 = "4de30403aaf769c37df3597ea4167e5a1fae94278b103dfdb23e6846c3648c4c"
 TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=generation_event_v2"
 TINYBIRD_STRIPE_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=stripe_event"
 # Stripe payments (live for production)

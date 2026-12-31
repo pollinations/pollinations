@@ -83,12 +83,17 @@ function parseTimestamp(value: string): Date {
 }
 
 /** No year: the list only reaches back 90 days. */
-function formatTimestamp(value: string): string {
-    return parseTimestamp(value).toLocaleString(undefined, {
+export function formatTimestamp(value: string): string {
+    // en-US, like the period picker and the chart on this page: the browser
+    // locale made this column the only translated text in the dashboard
+    // ("20 de dez., 12:35" next to "Dec 20, 2026"). The hour stays local and
+    // is 24-hour, matching the chart’s axis labels.
+    return parseTimestamp(value).toLocaleString("en-US", {
         month: "short",
         day: "numeric",
         hour: "2-digit",
         minute: "2-digit",
+        hour12: false,
     });
 }
 
@@ -404,7 +409,7 @@ export const LastEventsPanel: FC = () => {
                                         <span className="truncate font-medium">
                                             {event.primary}
                                         </span>
-                                        <span className="truncate text-ink-500">
+                                        <span className="truncate text-theme-text-muted">
                                             <span className="tabular-nums @[32rem]:hidden">
                                                 {formatTimestamp(
                                                     event.timestamp,

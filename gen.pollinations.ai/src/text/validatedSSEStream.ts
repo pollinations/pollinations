@@ -1,5 +1,7 @@
 type StreamValidator = {
     feed(chunk: Uint8Array): void;
+    /** Suppress rejected events while draining the provider stream to usage. */
+    readonly suppressOutput?: boolean;
     finish(): void;
     /** The provider reached its protocol's end: a terminal or a failure. */
     readonly ended: boolean;
@@ -62,7 +64,8 @@ export function validatedSSEStream(
             validator.feed(
                 encoder.encode(event.endsWith("\r") ? `${event}\n` : event),
             );
-            controller.enqueue(encoder.encode(event));
+            if (!validator.suppressOutput)
+                controller.enqueue(encoder.encode(event));
         }
     }
 
@@ -95,12 +98,16 @@ export function validatedSSEStream(
                     result = await reader.read();
                 } catch (error) {
                     reader.releaseLock();
-                    // Events completed by the end of input still validate;
-                    // one that fails leaves the stream failed by the reset.
+                    // A final CR can complete the receipt for an already
+                    // rejected item. Keep its failure and usage on reset.
                     try {
                         forward(new Uint8Array(), controller, true);
                     } catch {
-                        throw error;
+                        if (!validator.suppressOutput) throw error;
+                    }
+                    if (validator.suppressOutput) {
+                        finish(controller);
+                        return;
                     }
                     if (!validator.ended) throw error;
                     controller.close();

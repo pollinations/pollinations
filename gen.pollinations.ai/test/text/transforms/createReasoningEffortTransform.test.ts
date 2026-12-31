@@ -84,8 +84,17 @@ describe("createReasoningEffortTransform — strip", () => {
 });
 
 describe("reasoning_effort model wiring", () => {
-    it("leaves Inkling reasoning and tool schemas to OpenRouter", () => {
-        expect(findModelByName("inkling")?.transform).toBeUndefined();
+    it("leaves Inkling reasoning and tool schemas to Vercel", async () => {
+        const messages = [{ role: "user" as const, content: "hi" }];
+        const options = {
+            reasoning_effort: "none",
+            reasoning: { effort: "high" },
+        };
+        const result = await findModelByName("inkling")?.transform?.(
+            messages,
+            options,
+        );
+        expect(result?.options).toEqual(options);
     });
 
     it.each([

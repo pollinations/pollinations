@@ -10,6 +10,8 @@ export const SandflowEffort = z.enum(["low", "high", "max"]).optional().meta({
         "Paid Sandflow generation effort. Defaults to low for Instant and high for Object. Higher effort may increase cost and duration.",
 });
 
+export const Model3dResolution = z.enum(["low", "medium", "high"]);
+
 const VALID_3D_MODELS = [
     ...Object.keys(MODEL3D_SERVICES),
     ...Object.values(MODEL3D_SERVICES).flatMap((service) => service.aliases),
@@ -29,9 +31,9 @@ export const Generate3dRequestQueryParamsSchema = z.object({
                 "Model to use. See /3d/models for the full list and per-model input requirements.",
         }),
     effort: SandflowEffort,
-    resolution: z.enum(["low", "medium", "high"]).optional().meta({
+    resolution: Model3dResolution.optional().meta({
         description:
-            "Output detail for `microsoft/trellis-2`. Defaults to `low`.",
+            "Output resolution tier. See /3d/models for supported values and the default (first listed resolution). Trellis 2 defaults to low.",
     }),
     image: z
         .string()
@@ -93,14 +95,10 @@ export const Generate3dRequestBodySchema = z
                     "Reference image URL or array of URLs for image-to-3D generation, optionally guided by the path prompt on supported models. A string is treated as one complete URL.",
             }),
         effort: SandflowEffort,
-        resolution: z
-            .enum(["low", "medium", "high"])
-            .optional()
-            .default("low")
-            .meta({
-                description:
-                    "Output voxel-grid resolution for `microsoft/trellis-2`: `low` (512³), `medium` (1024³), or `high` (1536³). Higher resolutions add detail, take longer, and cost more.",
-            }),
+        resolution: Model3dResolution.optional().meta({
+            description:
+                "Output resolution tier. See /3d/models for supported values and the default (first listed resolution). Trellis 2 defaults to low.",
+        }),
         seed: z.number().int().optional().meta({
             description:
                 "Seed for varied generations. Passed to models that support it.",

@@ -256,7 +256,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "minimax/minimax-m4": {
-        // Same model through OpenRouter; covers gateway failures. Fallback cost includes the credit fee.
+        "minimax/minimax-m4:vercel": {
+            provider: "vercel",
+            paidOnly: true,
+        },
+        // OpenRouter adds its 5.5% credit fee.
         "minimax/minimax-m4:openrouter": {
             provider: "openrouter",
             paidOnly: true,
@@ -265,6 +269,22 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.8) * 1.055,
                 promptCachedTokens: perMillion(0.05) * 1.055,
                 completionTextTokens: perMillion(3.1) * 1.055,
+            },
+        },
+    },
+    "inclusionai/ling-3.2-flash": {
+        // DeepInfra is OpenRouter's only host for this model, so this covers
+        // direct-route failures, not a DeepInfra outage.
+        "inclusionai/ling-3.2-flash:openrouter": {
+            supportedParameters: CHAT_PARAMETERS.openRouterLing32,
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-24").getTime(),
+            // The same rates plus OpenRouter's 5.5% credit fee.
+            cost: {
+                promptTextTokens: perMillion(0.3) * 1.055,
+                promptCachedTokens: perMillion(0.06) * 1.055,
+                completionTextTokens: perMillion(0.9) * 1.055,
             },
         },
     },
@@ -481,11 +501,19 @@ export const TEXT_FALLBACKS = {
         },
     },
     "qwen/qwen4-max": {
+        "qwen/qwen4-max:alibaba": {
+            provider: "alibaba",
+            paidOnly: true,
+            supportsExplicitPromptCache: true,
+            supportsCombinedPenalties: true,
+        },
         // Vercel AI Gateway lists the same Alibaba rates, with no gateway fee.
         "qwen/qwen4-max:vercel": {
             supportedParameters: CHAT_PARAMETERS.vercelQwen4Max,
             provider: "vercel",
             paidOnly: true,
+            supportsExplicitPromptCache: true,
+            supportsCombinedPenalties: true,
             addedDate: new Date("2026-11-16").getTime(),
             cost: {
                 promptTextTokens: perMillion(1.5),
@@ -591,7 +619,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-6.2-astra": {
-        "openai/gpt-6.2-astra:aws": { provider: "aws", paidOnly: true },
+        "openai/gpt-6.2-astra:aws": {
+            provider: "aws",
+            paidOnly: true,
+            priceMultiplier: 1,
+        },
         "openai/gpt-6.2-astra:openai": {
             provider: "openai",
             paidOnly: true,
@@ -599,7 +631,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-6.2-sol": {
-        "openai/gpt-6.2-sol:aws": { provider: "aws", paidOnly: true },
+        "openai/gpt-6.2-sol:aws": {
+            provider: "aws",
+            paidOnly: true,
+            priceMultiplier: 1,
+        },
         "openai/gpt-6.2-sol:openai": {
             provider: "openai",
             paidOnly: true,
@@ -1009,7 +1045,33 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "moonshotai/kimi-k3.2-flash": {
+        "moonshotai/kimi-k3.2-flash:openrouter": {
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-25").getTime(),
+            // OpenRouter's Moonshot AI rates (2026-12-25) plus its 5.5% fee.
+            cost: {
+                promptTextTokens: perMillion(0.3) * 1.055,
+                promptCachedTokens: perMillion(0.006) * 1.055,
+                promptCacheWriteTokens: perMillion(0.3) * 1.055,
+                promptImageTokens: perMillion(0.3) * 1.055,
+                completionTextTokens: perMillion(1.2) * 1.055,
+            },
+        },
+    },
     "moonshotai/kimi-k3.1-pro": {
+        "moonshotai/kimi-k3.1-pro:fireworks": {
+            provider: "fireworks",
+            paidOnly: false,
+            supportsExplicitPromptCache: false,
+            addedDate: new Date("2026-12-29").getTime(),
+            cost: {
+                promptTextTokens: perMillion(2),
+                promptCachedTokens: perMillion(0.2),
+                completionTextTokens: perMillion(10),
+            },
+        },
         "moonshotai/kimi-k3.1-pro:vercel": {
             supportedParameters: CHAT_PARAMETERS.vercelKimiK31,
             provider: "vercel",
@@ -1039,6 +1101,21 @@ export const TEXT_FALLBACKS = {
                 promptCachedTokens: perMillion(0.2),
                 promptCacheWriteTokens: perMillion(4),
                 completionTextTokens: perMillion(20),
+            },
+        },
+    },
+    "tencent/hy4.1-flash": {
+        "tencent/hy4.1-flash:deepinfra": {
+            supportedParameters: CHAT_PARAMETERS.deepinfraNemotron,
+            provider: "deepinfra",
+            paidOnly: true,
+            contextLength: 1048576,
+            // List rates; DeepInfra was discounting them 20% on 2026-12-28.
+            // https://deepinfra.com/tencent/Hy4.1-flash/api
+            cost: {
+                promptTextTokens: perMillion(0.07),
+                promptCachedTokens: perMillion(0.003),
+                completionTextTokens: perMillion(0.281),
             },
         },
     },
@@ -1081,8 +1158,8 @@ export const TEXT_FALLBACKS = {
             // This bypasses OpenRouter but deliberately keeps DeepInfra as the
             // inference provider, so it covers gateway/transport failures, not
             // a DeepInfra-wide outage or rate limit.
-            // Direct DeepInfra is $0.075/M input and $0.20/M output,
-            // without the OpenRouter credit fee in the public quote.
+            // Direct DeepInfra is $0.075/M input and $0.20/M output, above the
+            // public quote, which follows OpenRouter's flex rate.
             cost: {
                 promptTextTokens: perMillion(0.075),
                 completionTextTokens: perMillion(0.2),
@@ -1103,15 +1180,19 @@ export const TEXT_FALLBACKS = {
         },
     },
     "google/gemma-4-31b-it": {
-        "google/gemma-4-31b-it:deepinfra": {
-            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
-            provider: "deepinfra",
+        "google/gemma-4-31b-it:openrouter:primeintellect-fp8": {
+            supportedParameters: CHAT_PARAMETERS.openRouterGemma,
+            provider: "openrouter",
             paidOnly: true,
-            addedDate: new Date("2026-09-01").getTime(),
+            addedDate: new Date("2026-12-24").getTime(),
+            maxCompletionTokens: 16384,
+            supportsMultipleChoices: false,
+            // Prime Intellect rates plus OpenRouter's 5.5% credit fee.
             cost: {
-                promptTextTokens: perMillion(0.2),
-                promptImageTokens: perMillion(0.2),
-                completionTextTokens: perMillion(0.4),
+                promptTextTokens: perMillion(0.097) * 1.055,
+                promptCachedTokens: perMillion(0.049) * 1.055,
+                promptImageTokens: perMillion(0.097) * 1.055,
+                completionTextTokens: perMillion(0.163) * 1.055,
             },
         },
     },
@@ -1336,23 +1417,32 @@ export const TEXT_FALLBACKS = {
         },
     },
     "meta/muse-wonder-1.0": {
-        "meta/muse-wonder-1.0:vercel": {
-            supportedParameters: CHAT_PARAMETERS.vercelMuseWonder,
-            provider: "vercel",
+        "meta/muse-wonder-1.0:openrouter:meta": {
+            supportedParameters: CHAT_PARAMETERS.openRouterMuseWonder,
+            provider: "openrouter",
             paidOnly: true,
-            addedDate: new Date("2026-10-12").getTime(),
-            // Vercel AI Gateway catalog rates (2026-10-12): base rates with no
-            // OpenRouter fee. Same Meta-hosted model; covers OpenRouter
-            // failures, not Meta outages.
+            addedDate: new Date("2026-12-24").getTime(),
+            // Same rates plus OpenRouter's 5.5% credit fee. Same Meta-hosted
+            // model; covers Vercel failures, not Meta outages.
             cost: {
-                promptTextTokens: perMillion(4),
-                promptCachedTokens: perMillion(0.2),
-                promptImageTokens: perMillion(4),
-                completionTextTokens: perMillion(20),
+                promptTextTokens: perMillion(4) * 1.055,
+                promptCachedTokens: perMillion(0.2) * 1.055,
+                promptImageTokens: perMillion(4) * 1.055,
+                completionTextTokens: perMillion(20) * 1.055,
             },
         },
     },
     "nvidia/nemotron-3.5-lightning": {
+        "nvidia/nemotron-3.5-lightning:fireworks": {
+            provider: "fireworks",
+            paidOnly: false,
+            // Fireworks Standard https://docs.fireworks.ai/serverless/pricing
+            cost: {
+                promptTextTokens: perMillion(0.05),
+                promptCachedTokens: perMillion(0.01),
+                completionTextTokens: perMillion(0.2),
+            },
+        },
         "nvidia/nemotron-3.5-lightning:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraNemotron,
             provider: "deepinfra",
@@ -1382,6 +1472,16 @@ export const TEXT_FALLBACKS = {
         },
     },
     "nvidia/nemotron-3-ultra": {
+        "nvidia/nemotron-3-ultra:fireworks": {
+            provider: "fireworks",
+            paidOnly: false,
+            // Fireworks Standard https://docs.fireworks.ai/serverless/pricing
+            cost: {
+                promptTextTokens: perMillion(0.6),
+                promptCachedTokens: perMillion(0.12),
+                completionTextTokens: perMillion(2.4),
+            },
+        },
         "nvidia/nemotron-3-ultra:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraNemotron,
             provider: "deepinfra",
@@ -1831,6 +1931,20 @@ export const TEXT_FALLBACKS = {
                 completionTextTokens: perMillion(3.96),
             },
             billing: { resolveTotalCost: reportedTextCost(1, "vercel") },
+        },
+    },
+    "z-ai/glm-5.3-flashx": {
+        // Same Z.ai host; covers Vercel failures, not Z.ai outages.
+        "z-ai/glm-5.3-flashx:openrouter:z-ai-fp8": {
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-24").getTime(),
+            // The same rates plus OpenRouter's 5.5% credit fee.
+            cost: {
+                promptTextTokens: perMillion(0.37) * 1.055,
+                promptCachedTokens: perMillion(0.075) * 1.055,
+                completionTextTokens: perMillion(1.25) * 1.055,
+            },
         },
     },
     "z-ai/glm-5.2": {

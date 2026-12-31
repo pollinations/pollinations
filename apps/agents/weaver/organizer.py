@@ -58,7 +58,7 @@ GITHUB_HEADERS = {
 
 WEAVER_DIR = Path(__file__).resolve().parent
 DEV_PROJECT_ID = "PVT_kwDOBS76fs4AwCAM"
-TEAM_IDS = {5099901, 36901823, 34513273}
+TEAM_IDS = {5099901, 36901823}  # voodoohop, ElliotEtag
 # The Discord relay ends each relayed issue with "**Author:** `name` (UID: `123`)".
 RELAY_AUTHOR_LINE = re.compile(r"^\*\*Author:\*\* .*\(UID:\s*`?\d+`?\)\s*$", re.MULTILINE)
 PRIORITIES = ["Urgent", "High", "Medium", "Low"]

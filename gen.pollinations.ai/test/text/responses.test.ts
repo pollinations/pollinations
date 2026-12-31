@@ -170,6 +170,30 @@ describe("direct Responses transport", () => {
         },
     );
 
+    it.each([
+        [undefined, { effort: "none" }],
+        [{ summary: "auto" }, { effort: "none", summary: "auto" }],
+        [
+            { effort: null, summary: "auto" },
+            { effort: "none", summary: "auto" },
+        ],
+        [{ effort: "minimal" }, { effort: "none" }],
+        [
+            { effort: "high", summary: "auto" },
+            { effort: "high", summary: "auto" },
+        ],
+    ] as [CreateResponseRequest["reasoning"], unknown][])(
+        "sends Hy4.1 Flash Responses reasoning %j as %j",
+        (reasoning, expected) => {
+            const input = request({ model: "tencent/hy4.1-flash", reasoning });
+            const target = resolveDirectResponsesTarget(input.model, input);
+            if (!target) throw new Error("expected direct target");
+            expect(
+                buildDirectResponsesRequestBody(input, target).reasoning,
+            ).toEqual(expected);
+        },
+    );
+
     it("pins the GPT-5 Nano Responses fallback to OpenRouter Azure Standard", () => {
         const input = request({
             model: "openai/gpt-5-nano:openrouter:azure",
@@ -351,6 +375,46 @@ describe("direct Responses transport", () => {
             expect(isRetryableFallbackError(error)).toBe(retryable);
         },
     );
+
+    it.each(["openai/gpt-6.2-astra:openai", "openai/gpt-6.2-sol:openai"])(
+        "sends the inherited token floor on %s",
+        async (model) => {
+            const input = request({ model, max_output_tokens: 1 });
+            const target = resolveDirectResponsesTarget(model, input);
+            if (!target) throw new Error("expected OpenAI fallback");
+            await callDirectResponses(
+                input,
+                { ...target, authConfigured: true },
+                async (_, init) => {
+                    expect(
+                        JSON.parse(String(init?.body)).max_output_tokens,
+                    ).toBe(16);
+                    return Response.json({ id: "resp_test" });
+                },
+            );
+            expect(input.max_output_tokens).toBe(1);
+        },
+    );
+
+    it("still enforces a stricter provider minimum after applying the floor", async () => {
+        const input = request({ max_output_tokens: 1 });
+        const fetcher = vi.fn<typeof fetch>();
+        await expect(
+            callDirectResponses(
+                input,
+                {
+                    ...authorizedTarget(input),
+                    outputTokenFloor: 16,
+                    minOutputTokens: 32,
+                },
+                fetcher,
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            errorCode: "output_token_limit_exceeded",
+        });
+        expect(fetcher).not.toHaveBeenCalled();
+    });
 
     it("rejects a limit below the route minimum before calling the provider", async () => {
         const input = request({ max_output_tokens: 1 });
@@ -598,6 +662,42 @@ describe("direct Responses transport", () => {
         });
     });
 
+    it.each([undefined, "30m", "12h", null, 30])(
+        "checks breakpoint TTL %s on input and tools",
+        (ttl) => {
+            const prompt_cache_breakpoint = { mode: "explicit", ttl };
+            for (const fields of [
+                {
+                    input: [
+                        {
+                            role: "user",
+                            prompt_cache_breakpoint,
+                            content: "prefix",
+                        },
+                    ],
+                },
+                {
+                    tools: [
+                        {
+                            type: "function",
+                            name: "test",
+                            prompt_cache_breakpoint,
+                        },
+                    ],
+                },
+            ]) {
+                const parsed = CreateResponseRequestSchema.parse({
+                    ...request(),
+                    ...fields,
+                });
+                const validate = () => validateDirectResponsesRequest(parsed);
+                if (ttl === undefined || ttl === "30m")
+                    expect(validate).not.toThrow();
+                else expect(validate).toThrow(/30m/);
+            }
+        },
+    );
+
     it("accepts replayed encrypted reasoning but not stored item references", () => {
         const parsed = CreateResponseRequestSchema.parse({
             model: "qwen/qwen3.8-flash",
@@ -668,10 +768,10 @@ describe("direct Responses transport", () => {
                 request({ model: "step-flash" }),
             ),
         ).toBeNull();
-        // Alibaba's Responses API ignores this model's reasoning limits.
-        expect(
-            resolveDirectResponsesTarget("qwen/qwen3.7-plus", request()),
-        ).toBeNull();
+        // Alibaba's Responses API ignores these models' reasoning limits.
+        for (const model of ["qwen/qwen3.7-plus", "qwen/qwen3.7-flash"]) {
+            expect(resolveDirectResponsesTarget(model, request())).toBeNull();
+        }
     });
 
     it.each([

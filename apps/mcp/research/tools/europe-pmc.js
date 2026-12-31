@@ -252,8 +252,8 @@ export const europePmcTools = [
                     year: result.journalInfo?.yearOfPublication ?? null,
                 },
                 publication_types:
-                    result.pubTypeList?.pubType?.map(
-                        (type) => type ?? type?.["#text"],
+                    result.pubTypeList?.pubType?.map((type) =>
+                        typeof type === "string" ? type : type?.["#text"],
                     ) ?? [],
                 keywords: result.keywordList?.keyword ?? [],
                 mesh_terms:

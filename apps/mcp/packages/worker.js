@@ -8,6 +8,7 @@ import { nugetTools } from "./tools/nuget.js";
 import { osvTools } from "./tools/osv.js";
 import { packageTools } from "./tools/packages.js";
 import { spdxTools } from "./tools/spdx.js";
+import { wordpressTools } from "./tools/wordpress.js";
 
 const handler = createMcpHandler(
     () => {
@@ -24,6 +25,7 @@ const handler = createMcpHandler(
             ...lifecycleTools,
             ...spdxTools,
             ...fdroidTools,
+            ...wordpressTools,
         ]) {
             server.registerTool(
                 name,

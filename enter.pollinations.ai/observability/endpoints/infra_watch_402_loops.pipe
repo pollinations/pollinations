@@ -1,0 +1,47 @@
+TOKEN infra_watch_read READ
+
+DESCRIPTION >
+    Chat keys with persistent insufficient-balance retries on the completed UTC
+    day and at least one of the preceding six days. Rank keys by the report
+    day's retries. Only counts leave Tinybird, never user or key identifiers.
+
+NODE infra_watch_402_loops_node
+SQL >
+    %
+    WITH toDateTime({{UInt32(day_start, required=True)}}, 'UTC') AS report_day
+    SELECT
+        argMax(window_counts.2, day) AS retries,
+        argMax(refusals, day) AS refused,
+        argMax(chats, day) AS requests,
+        count() AS days
+    FROM (
+        WITH response_status = 402 AND error_response_code = 'INSUFFICIENT_BALANCE'
+            AND upstream_status = 0 AS insufficient
+        SELECT
+            api_key_id,
+            toStartOfDay(start_time, 'UTC') AS day,
+            count() AS chats,
+            countIf(insufficient) AS refusals,
+            -- Fixed 30s windows per key. Ignore bursts in the first two
+            -- seconds, when the caller may still be awaiting the first 402.
+            arrayFold(
+                (acc, t) -> if(t >= acc.1 + 30,
+                    tuple(t, acc.2),
+                    tuple(acc.1, acc.2 + toUInt64(t > acc.1 + 1))),
+                arraySort(groupArrayIf(toUInt64(toUnixTimestamp(start_time)), insufficient)),
+                tuple(toUInt64(0), toUInt64(0))
+            ) AS window_counts
+        FROM generation_event_v2
+        WHERE start_time >= report_day - INTERVAL 6 DAY
+          AND start_time < report_day + INTERVAL 1 DAY
+          AND environment = 'production' AND is_final
+          AND request_path = '/v1/chat/completions' AND event_type != 'safety.scan'
+          AND api_key_type = 'secret' AND api_key_id NOT IN ('', 'undefined')
+        GROUP BY api_key_id, day
+        HAVING refusals * 100 >= chats * 95 AND window_counts.2 > 1000
+    )
+    GROUP BY api_key_id
+    HAVING days >= 2 AND max(day) = report_day
+    ORDER BY retries DESC, days DESC, api_key_id
+
+TYPE endpoint

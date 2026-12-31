@@ -152,6 +152,12 @@ async function fake(input, init = {}) {
             ? Response.json({ data: world.dailyRows })
             : new Response("unavailable", { status: 503 });
     }
+    if (url.pathname.endsWith("/infra_watch_402_loops.json")) {
+        world.loopDay = Number(url.searchParams.get("day_start"));
+        return world.loops === null
+            ? new Response("unavailable", { status: 503 })
+            : Response.json({ data: world.loops ?? [] });
+    }
     if (url.pathname.endsWith("/infra_watch_model_sample.json")) {
         const params = Object.fromEntries(url.searchParams);
         world.sampleReads.push(params);
@@ -530,10 +536,13 @@ it("reads a fixed UTC day and preserves the daily card across delivery retries",
     await stub.check();
     expect(await stored(stub, "daily")).toEqual({ day: "2026-12-10" });
     world.dailyRows = [totals];
+    world.loops = [{ retries: 1234, refused: 1900, requests: 2000, days: 2 }];
     // Discord refuses it first: the card waits, with the numbers it read.
     world.fails = () => true;
     await stub.check();
     expect((await stored(stub, "daily")).card).toBeTruthy();
+    expect(world.loopDay).toBe(dayStart);
+    world.loops = null;
     world.rows = [row(64, 64)];
     world.dailyRows = [];
     world.fails = () => false;
@@ -544,6 +553,7 @@ it("reads a fixed UTC day and preserves the daily card across delivery retries",
     expect(daily.text).toContain("FALLBACK SAVED IT");
     expect(daily.text).toMatch(/a\/model +38 +59\.38%/);
     expect(daily.text).toContain("FINAL 4XX BEFORE CALL");
+    expect(daily.text).toMatch(/Key #1 +1,234 +95% +2\/7/);
     expect(daily.text).toMatch(/a\/model +20 +1/);
     expect(daily.text).not.toContain("FINAL 5XX");
     expect(world.dailyReads).toEqual([dayStart, dayStart]);
@@ -563,6 +573,7 @@ it("reads a fixed UTC day and preserves the daily card across delivery retries",
             .map((p) => p.text.slice(0, 30)),
     ).toEqual(["waiting card", expect.stringContaining("```ansi")]);
     expect(posted()[2].text).toContain("DAILY · 11 Dec");
+    expect(posted()[2].text).not.toContain("402 CHAT LOOPS");
     expect(await stored(stub, "daily")).toEqual({ day: today });
 });
 

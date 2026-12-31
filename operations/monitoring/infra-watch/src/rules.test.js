@@ -219,6 +219,23 @@ test("the daily reports final server failures, final 4xx, and accounts separatel
     assert.equal(dailyDigest([rows[3], rows[5]], official, "2026-12-13"), null);
 });
 
+test("daily 402 loops show only ranked counts, even without model alerts", () => {
+    const loops = Array.from({ length: 10 }, (_, index) => ({
+        api_key_id: "private-key-id",
+        user_id: "private-user-id",
+        retries: String(2000 - index),
+        refused: "2500",
+        requests: "2500",
+        days: "3",
+    }));
+    const { text } = dailyDigest([], new Set(), "2026-12-13", loops);
+    assert.match(text, /402 CHAT LOOPS +retries +402% +days/);
+    assert.match(text, /Key #1 +2,000 +100% +3\/7/);
+    assert.match(text, /Key #8 +1,993 +100% +3\/7/);
+    assert.match(text, /\+2 more/);
+    assert.doesNotMatch(text, /private|Key #9/);
+});
+
 test("platform drop against the previous 50 minutes", () => {
     const found = conditions({
         recent: [],

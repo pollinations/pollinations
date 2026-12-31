@@ -52,7 +52,8 @@ function createHarness({
         async addScriptTag({ content }) {
             calls.scripts.push(content);
         },
-        async evaluate() {
+        async evaluate(_draw, input) {
+            calls.drawInput = input;
             if (disconnect) throw new Error("Protocol error: Target closed");
             if (evaluateHang) return new Promise(() => {});
             return evaluateError;
@@ -237,6 +238,37 @@ test("a table renders from plain strings with no libraries loaded", async () => 
 
     assert.deepEqual(harness.calls.scripts, []);
     assert.equal(harness.calls.uploads.length, 1);
+});
+
+test("a right-to-left table keeps the caller's column order in the drawing input", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const table = {
+        direction: "rtl",
+        title: "نتایج",
+        headers: ["مدل", "زمان"],
+        rows: [["Flux 2", "1.5 s"]],
+    };
+    const result = await client.callTool({
+        name: "renderTable",
+        arguments: table,
+    });
+
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(harness.calls.drawInput, table);
+    assert.equal(harness.calls.uploads.length, 1);
+});
+
+test("an invalid table direction is rejected before browser launch", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderTable",
+        arguments: { direction: "sideways", headers: ["A"], rows: [["1"]] },
+    });
+
+    assert.equal(result.isError, true);
+    assert.equal(harness.calls.launches, 0);
 });
 
 const charge = (calls) => {

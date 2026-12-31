@@ -904,6 +904,8 @@ for (const modern of [false, true]) {
             [
                 "wikipedia_page",
                 "wikipedia_search",
+                "wikisource_search",
+                "wikisource_page",
                 "wiktionary_define",
                 "rfc_search",
                 "rfc_metadata",
@@ -3018,6 +3020,127 @@ test("cve_record lists affected products from other publishers like CVE-2023-444
     assert.equal(other.total, 12);
     assert.equal(other.truncated, true);
     assert.equal(other.items.length, 10);
+});
+
+test("wikisource_search queries the right edition and formats results", async (t) => {
+    const seen = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        seen.push(url);
+        assert.equal(url.hostname, "fr.wikisource.org");
+        assert.equal(url.pathname, "/w/api.php");
+        assert.equal(url.searchParams.get("action"), "query");
+        assert.equal(url.searchParams.get("list"), "search");
+        assert.equal(url.searchParams.get("srsearch"), "lune & étoiles");
+        assert.equal(url.searchParams.get("srnamespace"), "0");
+        assert.equal(url.searchParams.get("srlimit"), "2");
+        assert.equal(url.searchParams.get("formatversion"), "2");
+        return Response.json({
+            query: {
+                searchinfo: { totalhits: 42 },
+                search: [
+                    {
+                        title: "La Lune",
+                        pageid: 123,
+                        snippet: '<span class="searchmatch">Lune</span>',
+                        wordcount: 500,
+                        size: 4096,
+                        timestamp: "2026-01-02T03:04:05Z",
+                    },
+                    {
+                        title: "Les Étoiles",
+                        pageid: 124,
+                        snippet: "",
+                        wordcount: 100,
+                        size: 500,
+                        timestamp: "2025-05-06T07:08:09Z",
+                    },
+                ],
+            },
+        });
+    });
+    const result = await call(await client(t), "wikisource_search", {
+        query: "lune & étoiles",
+        language: "fr",
+        limit: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const data = value(result);
+    assert.equal(data.query, "lune & étoiles");
+    assert.equal(data.language, "fr");
+    assert.equal(data.total, 42);
+    assert.equal(data.results.length, 2);
+    assert.deepEqual(data.results[0], {
+        pageId: 123,
+        title: "La Lune",
+        snippet: '<span class="searchmatch">Lune</span>',
+        wordCount: 500,
+        size: 4096,
+        timestamp: "2026-01-02T03:04:05Z",
+        url: "https://fr.wikisource.org/wiki/La_Lune",
+    });
+    assert.equal(
+        data.results[1].url,
+        "https://fr.wikisource.org/wiki/Les_%C3%89toiles",
+    );
+    assert.equal(data.results[1].snippet, "");
+    assert.equal(seen.length, 1);
+});
+
+test("wikisource_page returns plain text, truncates and reports missing pages", async (t) => {
+    const titles = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        assert.equal(url.hostname, "en.wikisource.org");
+        assert.equal(url.pathname, "/w/api.php");
+        assert.equal(url.searchParams.get("action"), "query");
+        assert.equal(url.searchParams.get("prop"), "extracts");
+        assert.equal(url.searchParams.get("explaintext"), "1");
+        assert.equal(url.searchParams.get("redirects"), "1");
+        const title = url.searchParams.get("titles");
+        titles.push(title);
+        if (title === "Moon")
+            return Response.json({
+                query: {
+                    pages: [
+                        {
+                            pageid: 661,
+                            title: "Moon",
+                            extract: "The Moon is Earth's satellite.",
+                        },
+                    ],
+                },
+            });
+        if (title === "Long")
+            return Response.json({
+                query: {
+                    pages: [
+                        {
+                            pageid: 2,
+                            title: "Long",
+                            extract: "a".repeat(20_001),
+                        },
+                    ],
+                },
+            });
+        return Response.json({
+            query: { pages: [{ missing: true, title: "Nope" }] },
+        });
+    });
+    const c = await client(t);
+    const moon = value(await call(c, "wikisource_page", { title: "Moon" }));
+    assert.equal(moon.pageId, 661);
+    assert.equal(moon.title, "Moon");
+    assert.equal(moon.text, "The Moon is Earth's satellite.");
+    assert.equal(moon.truncated, false);
+    assert.equal(moon.url, "https://en.wikisource.org/wiki/Moon");
+    const long = value(await call(c, "wikisource_page", { title: "Long" }));
+    assert.equal(long.text.length, 20_000);
+    assert.equal(long.truncated, true);
+    const missing = await call(c, "wikisource_page", { title: "Nope" });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /Wikisource page not found: Nope/);
+    assert.deepEqual(titles, ["Moon", "Long", "Nope"]);
 });
 
 test("openfda_drug_label queries brand and generic names and trims long sections", async (t) => {

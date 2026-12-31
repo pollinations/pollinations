@@ -3349,13 +3349,17 @@
       "modelLabels": {
         "audio_isolation": "eleven-voice-isolator",
         "eleven_flash_v2_5": "elevenflash",
+        "eleven_flash_v2": "elevenlabs/eleven-flash-v2",
         "eleven_multilingual_sts_v2": "eleven-voice-changer",
+        "eleven_voice_changer_v2": "elevenlabs/eleven-voice-changer-v2",
         "eleven_multilingual_v2": "eleven-multilingual-v2",
         "eleven_text_to_sound_v2": "eleven-sfx",
+        "eleven_ttv_v4": "elevenlabs/voice-design-v4",
         "eleven_v3": [
           "elevenlabs",
           "eleven-dialogue"
         ],
+        "eleven_v3_conversational": "elevenlabs/eleven-v3-conversational",
         "music_v1": "elevenmusic",
         "music_v2": "elevenmusic",
         "music_v2_5": "elevenlabs/music-v2.5",

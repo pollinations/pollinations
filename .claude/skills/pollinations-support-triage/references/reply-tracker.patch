@@ -1,0 +1,136 @@
+--- a/Code.gs
++++ b/Code.gs
+@@ -9,5 +9,5 @@
+ const STATUS = ['Needs reply', 'Answered by Elliot', 'Answered by Thomas', 'No action needed'];
+ const COLORS = ['#cc3a21', '#16a766', '#285bac', '#666666'];
+-const HEADERS = ['Message-ID','In-Reply-To','References','From','Reply-To','To','Cc',
++const HEADERS = ['Message-ID','In-Reply-To','References','From','Reply-To','To','Cc','Bcc',
+                  'List-Id','X-Original-From','Auto-Submitted'];
+ const DAY = 86400000;
+@@ -61,5 +61,5 @@
+ }
+ function ids_(s) { return (s.match(/<[^<>\s]+>/g) || []).map(key_); }
+-function parse_(m) {
++function parse_(m, sender) {
+   const labels = m.labelIds || [];
+   if (['DRAFT','TRASH','SPAM','CHAT'].some(x=>labels.includes(x))) return null;
+@@ -82,7 +82,10 @@
+     addresses_(get('x-original-from')+' '+get('reply-to')).some(a=>!team(a));
+   if (labels.includes('SENT') && !relayed) {
+-    if (!GROUPS.includes(from) || !refs.length || /^auto-/i.test(get('auto-submitted'))) return null;
++    if (!refs.length || /^auto-/i.test(get('auto-submitted'))) return null;
++    const alias=GROUPS.includes(from);
++    const copied=addresses_(get('bcc')).filter(a=>GROUPS.includes(a));
++    if (!alias && (from!==sender || list || copied.length!==1)) return null;
+     const dest=hashes(to);
+-    return dest.length ? {mid,at,refs,dest} : null;
++    return dest.length ? {mid,at,refs,dest,copy:alias?undefined:GROUPS.indexOf(copied[0])} : null;
+   }
+   const group=GROUPS.find(a=>list.includes('<'+a.replace('@','.')+'>') || to.includes(a));
+@@ -91,5 +94,5 @@
+       (!list || !original.some(a=>!team(a))))) return null;
+   const peers=hashes([from,...addresses_(get('reply-to')+' '+get('x-original-from'))].filter(Boolean));
+-  return {mid,at,refs,peers,id:m.id};
++  return {mid,at,refs,peers,id:m.id,group:GROUPS.indexOf(group)};
+ }
+ 
+@@ -125,5 +128,5 @@
+       .filter(m=>m && m.at<=out.at && m.peers.some(p=>out.dest.includes(p)))
+       .sort((a,b)=>b.at-a.at)[0];
+-    if (!matched) continue;
++    if (!matched || (out.copy!==undefined && out.copy!==matched.group)) continue;
+     links.set(out.mid,matched.mid);
+     record(matched.mid,[out.at,actor,out.mid]);
+@@ -204,7 +207,7 @@
+   return result;
+ }
+-function scan_(state, labels, now) {
++function scan_(state, labels, now, sender) {
+   const after=Math.floor(((state.cursor || now-LOOKBACK*DAY)-180000)/1000);
+-  const q='-in:drafts after:'+after+' {'+GROUPS.map(a=>'list:'+a.replace('@','.')+' to:'+a+' cc:'+a+' from:'+a).join(' ')+'}';
++  const q='-in:drafts after:'+after+' {'+GROUPS.map(a=>'list:'+a.replace('@','.')+' to:'+a+' cc:'+a+' bcc:'+a+' from:'+a).join(' ')+'}';
+   const recent=messages_({q:q});
+   const done=labels[3] ? messages_({labelIds:[labels[3]]}) : [];
+@@ -229,5 +232,5 @@
+       delete state.threads[tid];continue;
+     }
+-    const events=(thread.messages||[]).map(parse_).filter(Boolean);
++    const events=(thread.messages||[]).map(m=>parse_(m,sender)).filter(Boolean);
+     const prev=state.threads[tid] || {};
+     if (!events.length) {delete state.threads[tid];continue;}
+@@ -248,10 +251,10 @@
+     const now=Date.now(), labels=labelIds_(dry);
+     const state=read_(local,'cache',{threads:{}});
+-    if (state.version!==2) {
+-      state.version=2;
++    if (state.version!==3) {
++      state.version=3;
+       state.cursor=0;
+       state.recent=[];
+     }
+-    scan_(state,labels,now);
++    scan_(state,labels,now,PEOPLE[actor-1]);
+     const gate=LockService.getScriptLock();
+     gate.waitLock(15000);
+--- a/test.cjs
++++ b/test.cjs
+@@ -65,4 +65,59 @@
+ msg(1,'viaBill1','GReply',21,reply('G',billing),['SENT']);run(1);run(2);
+ assert.equal(state(2,'viaBill2'),'Answered by Elliot');
++for (const u of [1, 2]) {
++    const group = u === 1 ? hello : billing,
++        tid = "personal" + u,
++        peer = 3 - u;
++    for (const v of [1, 2]) msg(v, tid, tid, 22, inbound(group));
++    const personal = reply(tid, users[u].email);
++    msg(
++        u,
++        tid,
++        tid + "wrongGroup",
++        23,
++        { ...personal, Bcc: u === 1 ? billing : hello },
++        ["SENT"],
++    );
++    msg(u, tid, tid + "private", 23, personal, ["SENT"]);
++    msg(u, tid, tid + "cc", 24, { ...personal, Cc: group }, ["SENT"]);
++    msg(
++        u,
++        tid,
++        tid + "wrong",
++        25,
++        { ...personal, Bcc: group, To: "other@example.org" },
++        ["SENT"],
++    );
++    msg(
++        u,
++        tid,
++        tid + "relay",
++        26,
++        { ...personal, Bcc: group, "List-ID": "<pollinations.test>" },
++        ["SENT"],
++    );
++    msg(
++        u,
++        tid,
++        tid + "other",
++        27,
++        { ...personal, Bcc: group, From: users[peer].email },
++        ["SENT"],
++    );
++    run(u);
++    run(peer);
++    assert.equal(state(peer, tid), "Needs reply");
++    msg(u, tid, tid + "ok", 28, { ...personal, Bcc: group }, ["SENT"]);
++    run(u);
++    run(peer);
++    assert.equal(
++        state(peer, tid),
++        u === 1 ? "Answered by Elliot" : "Answered by Thomas",
++    );
++    for (const v of [1, 2]) msg(v, tid, tid + "new", 29, inbound(group));
++    run(u);
++    run(peer);
++    assert.equal(state(peer, tid), "Needs reply");
++}
+ for(let i=0;i<35;i++)msg(1,'burst'+i,'n'+i,30+i,inbound());
+ assert.match(run(1),/19 pending/);assert.match(run(1),/3 pending/);assert.match(run(1),/0 pending/);

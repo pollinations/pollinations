@@ -104,7 +104,7 @@ import {
     CONTENT_POLICY_STATUS,
 } from "./utils/contentModeration.ts";
 import { falBillableUnits } from "./utils/falBillableUnits.ts";
-import { fetchUpstream } from "./utils/fetchUpstream.ts";
+import { fetchUpstream, readImageJson } from "./utils/fetchUpstream.ts";
 import {
     base64ToBuffer,
     bufferToUint8Array,
@@ -582,16 +582,17 @@ async function callFalGPTImage(
             }),
         },
     );
-    const units = falBillableUnits(response);
-    const result = (JSON.parse((await response.text()) || "{}") ?? {}) as {
+    const result = (await readImageJson(response)) as {
         images?: { url?: string; content_type?: string }[];
     };
     const image = result.images?.[0];
     if (!image?.url) {
-        throw UpstreamError.fromProvider(502, {
+        throw new UpstreamError(502, {
+            upstreamStatus: response.status,
             message: "Fal GPT Image returned no image",
         });
     }
+    const units = falBillableUnits(response);
     const buffer = image.url.startsWith("data:")
         ? base64ToBuffer(image.url)
         : Buffer.from(await (await fetchUpstream(image.url)).arrayBuffer());
@@ -850,7 +851,7 @@ const callGPTImageWithEndpoint = async (
 
     await ensureUpstreamOk(response, endpoint);
 
-    const data = (JSON.parse((await response.text()) || "{}") ?? {}) as {
+    const data = (await readImageJson(response)) as {
         data?: Array<{ b64_json?: string }>;
         usage?: AzureGPTImageUsage;
     };

@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
 import type {
     AsyncJobRecord,
     GenerationCacheIdentity,
@@ -12,12 +13,23 @@ import {
     GENERATION_HANDOFF_PATH,
     readHandoffResponse,
 } from "@/utils/execute-generation.ts";
+import { deleteSession } from "../routes/elevenRealtimeSession.ts";
+import {
+    recoverElevenSession,
+    type SavedElevenSession,
+} from "../routes/realtime.ts";
 
 // Leave a minute to hand off polling before Cloudflare ends the alarm.
 const STEP_MS = 14 * 60_000;
 const JOB_KEY = "job";
 const ASYNC_KEY = "async";
 const ASYNC_TTL_MS = 24 * 60 * 60 * 1_000;
+const REALTIME_KEY = "realtime";
+const REALTIME_CHECK_MS = 5 * 60_000;
+// Without a final record, a session is billed as measured after this long.
+const REALTIME_ESTIMATE_MS = 24 * 60 * 60_000;
+const REALTIME_DELETE_RETRY_MS = 60 * 60_000;
+const REALTIME_TTL_MS = 7 * 24 * 60 * 60_000;
 const BODY_KEY_PREFIX = "body:";
 const BODY_CHUNK_BYTES = 1_000_000;
 
@@ -262,7 +274,82 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         return true;
     }
 
+    /**
+     * Keeps an ElevenLabs session until it is billed and deleted. Its Worker
+     * saves it again while it runs, so the alarm waits until that stops. Such
+     * an object holds no job.
+     */
+    async watchRealtime(session: SavedElevenSession): Promise<void> {
+        const stored =
+            await this.ctx.storage.get<SavedElevenSession>(REALTIME_KEY);
+        // Nor does a save replace the exact charge of a final record.
+        if (stored && (stored.final || stored.saves >= session.saves)) return;
+        await this.ctx.storage.put(REALTIME_KEY, session);
+        await this.ctx.storage.setAlarm(Date.now() + REALTIME_CHECK_MS);
+    }
+
+    async forgetRealtime(): Promise<void> {
+        await this.ctx.storage.deleteAlarm();
+        await this.ctx.storage.deleteAll();
+    }
+
+    /**
+     * Three separate facts: the session is billed, its record is final, it is
+     * deleted. Billing may be an estimate, but only a final record lets a
+     * deletion last: ElevenLabs brings back one it is still processing.
+     */
+    private async checkRealtime(session: SavedElevenSession): Promise<void> {
+        const id = session.upstreamRequestId ?? "";
+        const age = Date.now() - session.sessionStartTime.getTime();
+        const expired = age > REALTIME_TTL_MS;
+        let billed = Boolean(session.billed);
+        let final = Boolean(session.final);
+        // Armed first, so any failure below is tried again.
+        await this.ctx.storage.setAlarm(
+            Date.now() +
+                (billed ? REALTIME_DELETE_RETRY_MS : REALTIME_CHECK_MS),
+        );
+        if (!billed || !final) {
+            ({ billed, final } = await withD1Calls(
+                "gen",
+                this.env,
+                this.ctx,
+                rpcCaller("realtime.recover"),
+                () =>
+                    recoverElevenSession(
+                        this.env,
+                        session,
+                        age > REALTIME_ESTIMATE_MS,
+                        expired,
+                        async (exact) => {
+                            session = exact;
+                            await this.ctx.storage.put(REALTIME_KEY, exact);
+                        },
+                    ),
+            ).catch(() => ({ billed, final })));
+            if (billed || final)
+                await this.ctx.storage.put(REALTIME_KEY, {
+                    ...session,
+                    billed,
+                    final,
+                });
+        }
+        const done = billed && final;
+        if (!done && !expired) return;
+        const deleted = await deleteSession(this.env.ELEVENLABS_API_KEY, id);
+        if (!deleted && !expired) return;
+        if (!done || !deleted)
+            console.error(
+                `ElevenLabs session given up after 7 days: session=${id} request=${session.requestId} hold=${session.walletHold?.id} billed=${billed} final=${final} deleted=${deleted}`,
+            );
+        await this.forgetRealtime();
+    }
+
     async alarm(): Promise<void> {
+        const realtime =
+            await this.ctx.storage.get<SavedElevenSession>(REALTIME_KEY);
+        if (realtime) return this.checkRealtime(realtime);
+
         let stored: PersistedJob | undefined;
 
         await this.ctx.blockConcurrencyWhile(async () => {

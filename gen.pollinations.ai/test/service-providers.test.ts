@@ -18,7 +18,6 @@ const PROVIDER_NAMES: Record<string, string> = {
     fal: "fal.ai",
     fireworks: "Fireworks AI",
     google: "Google",
-    inception: "Inception Labs",
     inferenceport: "InferencePort",
     mistral: "Mistral AI",
     novita: "Novita AI",

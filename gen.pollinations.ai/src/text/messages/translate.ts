@@ -329,7 +329,10 @@ export function messagesToChatRequest(
         }),
         ...(request.top_p !== undefined && { top_p: request.top_p }),
         ...(request.safe !== undefined && { safe: request.safe }),
-        ...(effort && { reasoning_effort: effort }),
+        ...(effort
+            ? { reasoning_effort: effort }
+            : // Leaves the level to the model that runs.
+              request.thinking && { thinking: { type: "adaptive" } }),
         ...tools(request),
         ...toolChoice(request.tool_choice),
     } as CreateChatCompletionRequest;

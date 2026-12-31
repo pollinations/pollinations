@@ -147,11 +147,21 @@ function createGenerationMocks() {
             | "server_error"
             | "content_filter"
             | "early_tool_filter"
+            | "late_server_error"
             | "duplicate_tool"
             | "early_tool"
             | "malformed_tool"
             | "nested_error"
             | "unavailable";
+        /** Answers the first request with exactly these stream events. */
+        firstEvents?: Record<string, unknown>[];
+        dropAfterFirstEvents?: boolean;
+        omitFinalSeparator?: boolean;
+        firstHttpError?: { status: number; body: Record<string, unknown> };
+        /** Names the first events in the SSE field instead of their JSON. */
+        firstEventName?: string;
+        /** Answers the second request, the first backup, with this 400. */
+        backupRejection?: Record<string, unknown>;
         reportMedia?: boolean;
         wrongStreamContentType: boolean;
         terminalTypeInEventOnly: boolean;
@@ -183,10 +193,53 @@ function createGenerationMocks() {
             headers: Object.fromEntries(request.headers.entries()),
             url: request.url,
         });
+        if (
+            responsesState.requests.length === 1 &&
+            responsesState.firstHttpError
+        ) {
+            const { body, status } = responsesState.firstHttpError;
+            return Response.json(body, { status });
+        }
         if (responsesState.failStatus) {
             return Response.json(
                 { error: { message: "responses provider unavailable" } },
                 { status: responsesState.failStatus },
+            );
+        }
+        if (
+            responsesState.firstEvents &&
+            responsesState.requests.length === 1
+        ) {
+            const { firstEvents, dropAfterFirstEvents, firstEventName } =
+                responsesState;
+            if (!body.stream) return Response.json(firstEvents[0].response);
+            const chunks = firstEvents.map((event, index) =>
+                new TextEncoder().encode(
+                    `${firstEventName ? `event: ${firstEventName}\n` : ""}data: ${JSON.stringify(event)}\n${responsesState.omitFinalSeparator && index === firstEvents.length - 1 ? "" : "\n"}`,
+                ),
+            );
+            return new Response(
+                new ReadableStream<Uint8Array>({
+                    pull(controller) {
+                        const chunk = chunks.shift();
+                        if (chunk) controller.enqueue(chunk);
+                        else if (dropAfterFirstEvents)
+                            controller.error(
+                                new Error("Network connection lost."),
+                            );
+                        else controller.close();
+                    },
+                }),
+                { headers: { "content-type": "text/event-stream" } },
+            );
+        }
+        if (
+            responsesState.backupRejection &&
+            responsesState.requests.length === 2
+        ) {
+            return Response.json(
+                { error: responsesState.backupRejection },
+                { status: 400 },
             );
         }
         const perplexity = body.model === "perplexity/sonar";
@@ -321,14 +374,21 @@ function createGenerationMocks() {
                 output: [],
                 status: "failed",
                 error: {
-                    code: responsesState.failResponse,
+                    code:
+                        responsesState.failResponse === "late_server_error"
+                            ? "server_error"
+                            : responsesState.failResponse,
                     message: "provider failed",
                 },
                 usage: responsesState.reportMedia ? response.usage : null,
             };
             return body.stream
                 ? new Response(
-                      `event: response.failed\ndata: ${JSON.stringify({ type: "response.failed", response: failed })}\n\n`,
+                      `data: ${JSON.stringify({ type: "response.created", response: { id: "resp_failed" } })}\n\n${
+                          responsesState.failResponse === "late_server_error"
+                              ? `data: ${JSON.stringify({ type: "response.output_text.delta", delta: "partial" })}\n\n`
+                              : ""
+                      }event: response.failed\ndata: ${JSON.stringify({ type: "response.failed", response: failed })}\n\n`,
                       { headers: { "content-type": "text/event-stream" } },
                   )
                 : Response.json(failed);
@@ -518,6 +578,10 @@ function createGenerationMocks() {
                 responsesState.requests = [];
                 responsesState.omitUsage = false;
                 responsesState.failStatus = null;
+                responsesState.firstEvents = undefined;
+                responsesState.dropAfterFirstEvents = undefined;
+                responsesState.omitFinalSeparator = undefined;
+                responsesState.firstHttpError = undefined;
                 responsesState.failResponse = false;
                 responsesState.reportMedia = false;
                 responsesState.wrongStreamContentType = false;
@@ -2101,7 +2165,7 @@ test.for(
         ),
     ),
 )(
-    "checks the Azure output minimum before dispatch for $model ($field)",
+    "applies the Azure output minimum before dispatch for $model ($field)",
     async ({ model, field }, { mocks }) => {
         await mocks.enable("tinybird", "responsesDirect");
         const { key, userId } = await createTestApiKey({
@@ -2134,44 +2198,56 @@ test.for(
             return { status: response.status, text };
         };
         const { requests } = mocks.responsesDirect.state;
-        for (const stream of [false, true]) {
-            const { status, text } = await post({ [field]: 15 }, stream);
-            expect(status, text.slice(0, 200)).toBe(400);
-            expect(JSON.parse(text).error).toMatchObject({
-                code: "output_token_limit_exceeded",
-                message: expect.stringContaining("at least 16"),
-            });
+        const invalid = await post({ [field]: 0 }, false);
+        expect(invalid.status).toBe(400);
+        expect(requests).toHaveLength(0);
+        expect(
+            (await getUserBalance(drizzle(env.DB), userId)).packBalance,
+        ).toBe(100);
+
+        expect(
+            mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+        ).toBe(false);
+        mocks.responsesDirect.state.failResponse = "unavailable";
+        const retry = await post({ [field]: 1 }, false);
+        expect(retry.status, retry.text.slice(0, 200)).toBe(200);
+        const deployment = model.slice("openai/".length);
+        expect(
+            requests.map(({ body }) => [body.model, body.max_output_tokens]),
+        ).toEqual([
+            [deployment, 16],
+            [`global.openai.${deployment}`, 16],
+        ]);
+        mocks.responsesDirect.state.failResponse = false;
+
+        for (const [limit, stream, expected] of [
+            [1, false, 16],
+            [15, true, 16],
+            [16, false, 16],
+            [32, true, 32],
+        ] as const) {
+            const { status, text } = await post({ [field]: limit }, stream);
+            expect(status, text.slice(0, 200)).toBe(200);
+            expect(requests.at(-1)?.body.max_output_tokens).toBe(expected);
         }
         if (field === "max_tokens") {
             // Chat normalizes max_tokens first when both limits are supplied.
             const both = await post(
-                { max_tokens: 15, max_completion_tokens: 16 },
+                { max_tokens: 15, max_completion_tokens: 32 },
                 false,
             );
-            expect(both.status).toBe(400);
-            expect(JSON.parse(both.text).error.code).toBe(
-                "output_token_limit_exceeded",
-            );
+            expect(both.status).toBe(200);
+            expect(requests.at(-1)?.body.max_output_tokens).toBe(16);
         }
-        expect(requests).toHaveLength(0);
-        expect(
-            mocks.tinybird.state.events.some((event) => event.isBilledUsage),
-        ).toBe(false);
-        expect(
-            (await getUserBalance(drizzle(env.DB), userId)).packBalance,
-        ).toBe(100);
+        expect((await post({}, false)).status).toBe(200);
+        expect(requests.at(-1)?.body.max_output_tokens).toBeUndefined();
+        expect(requests).toHaveLength(field === "max_tokens" ? 8 : 7);
+
         expect(
             await env.DB.prepare("SELECT id FROM wallet_hold WHERE user_id = ?")
                 .bind(userId)
                 .first(),
         ).toBeNull();
-
-        for (const stream of [false, true]) {
-            expect((await post({ [field]: 16 }, stream)).status).toBe(200);
-        }
-        expect(
-            requests.map((request) => request.body.max_output_tokens),
-        ).toEqual([16, 16]);
     },
 );
 
@@ -2627,14 +2703,9 @@ test.for([false, true])(
     },
 );
 
-test.for([
-    { chat: true, failure: "duplicate_tool" },
-    { chat: true, failure: "early_tool" },
-    { chat: false, failure: "early_tool" },
-    { chat: false, failure: "malformed_tool" },
-] as const)(
-    "malformed streamed tool records only our cost (chat=$chat, $failure)",
-    async ({ chat, failure }, { mocks }) => {
+test.for(["early_tool", "malformed_tool"] as const)(
+    "malformed native streamed tool records only our cost (%s)",
+    async (failure, { mocks }) => {
         await mocks.enable("tinybird", "responsesDirect");
         mocks.responsesDirect.state.reportMedia = true;
         mocks.responsesDirect.state.failResponse = failure;
@@ -2642,23 +2713,18 @@ test.for([
             user: { packBalance: 100, tierBalance: 0 },
         });
         const content = crypto.randomUUID();
-        const { response, wait } = await fetchWorker(
-            chat ? "/v1/chat/completions" : "/v1/responses",
-            {
-                method: "POST",
-                headers: {
-                    "content-type": "application/json",
-                    authorization: `Bearer ${caller.key}`,
-                },
-                body: JSON.stringify({
-                    model: "openai/gpt-6.3-astra",
-                    stream: true,
-                    ...(chat
-                        ? { messages: [{ role: "user", content }] }
-                        : { input: content }),
-                }),
+        const { response, wait } = await fetchWorker("/v1/responses", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${caller.key}`,
             },
-        );
+            body: JSON.stringify({
+                model: "openai/gpt-6.3-astra",
+                stream: true,
+                input: content,
+            }),
+        });
         const text = await response.text();
         await wait();
         expect(response.status).toBe(200);
@@ -2803,9 +2869,7 @@ test.for([
         );
         const body = await response.text();
         await wait();
-        expect(response.status, body).toBe(
-            failed && chat && !stream ? 422 : 200,
-        );
+        expect(response.status, body).toBe(failed && chat ? 422 : 200);
         if (failed && chat)
             expect(body).not.toMatch(/unbilledUsage|audio_tokens|video_tokens/);
         expect(mocks.tinybird.state.events).toHaveLength(1);
@@ -2843,6 +2907,20 @@ test.for([
         failure: "nested_error",
     },
     {
+        deployment: "gpt-6.3-astra",
+        cost: 0.0003628,
+        price: 0.0002721,
+        failure: "early_tool",
+        stream: true,
+    },
+    {
+        deployment: "gpt-6.3-astra",
+        cost: 0.0003628,
+        price: 0.0002721,
+        failure: "duplicate_tool",
+        stream: true,
+    },
+    {
         deployment: "gpt-6.2-astra",
         cost: 0.0003628,
         price: 0.0002721,
@@ -2856,8 +2934,8 @@ test.for([
         failure: "server_error",
     },
 ] as const)(
-    "Global retry accounting for $deployment after $failure records both costs and charges once",
-    async ({ deployment, cost, price, failure }, { mocks }) => {
+    "Global retry accounting for $deployment after $failure (stream=$stream) records both costs and charges once",
+    async ({ deployment, cost, price, failure, ...options }, { mocks }) => {
         const model = `openai/${deployment}`;
         await mocks.enable("tinybird", "responsesDirect");
         mocks.responsesDirect.state.reportMedia = true;
@@ -2874,11 +2952,15 @@ test.for([
             body: JSON.stringify({
                 model,
                 messages: [{ role: "user", content: crypto.randomUUID() }],
+                ...options,
             }),
         });
         const body = await response.text();
         await wait();
         expect(response.status, body).toBe(200);
+        expect(body).not.toMatch(
+            /broken|must stay hidden|provider failed|unbilledUsage/,
+        );
         expect(
             mocks.responsesDirect.state.requests.map((r) => r.body.model),
         ).toEqual([deployment, `global.openai.${deployment}`]);
@@ -2991,11 +3073,785 @@ test("Chat-over-Responses stream without usage fails closed and remains unbilled
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
 });
 
-test("Chat-over-Responses stream failure is tracked as an upstream error and remains unbilled", async ({
+test("Chat-over-Responses stream that fails before output is served by the fallback", async ({
     mocks,
+    paidApiKey,
 }) => {
     await mocks.enable("tinybird", "responsesDirect");
     mocks.responsesDirect.state.failResponse = "server_error";
+    const { response, wait } = await fetchWorker("/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body: JSON.stringify({
+            model: "openai/gpt-5.6-sol",
+            stream: true,
+            messages: [{ role: "user", content: crypto.randomUUID() }],
+        }),
+    });
+
+    const stream = await response.text();
+    await wait();
+    expect(response.status, stream).toBe(200);
+    expect(stream).toContain('"content":"direct response"');
+    expect(stream).toContain("data: [DONE]");
+    expect(stream).not.toContain("provider failed");
+    expect(
+        mocks.responsesDirect.state.requests.map((r) => r.body.model),
+    ).toEqual(["gpt-5.6-sol", "global.openai.gpt-5.6-sol"]);
+
+    const { events } = mocks.tinybird.state;
+    expect(events).toHaveLength(2);
+    expect(events.find((event) => !event.isFinal)).toMatchObject({
+        responseStatus: 502,
+        modelUsed: "openai/gpt-5.6-sol",
+        isBilledUsage: false,
+        errorMessage: "server_error",
+    });
+    expect(events.find((event) => event.isFinal)).toMatchObject({
+        responseStatus: 200,
+        modelUsed: "openai/gpt-5.6-sol:aws",
+        fallbackUsed: true,
+        isBilledUsage: true,
+    });
+});
+
+const malformedTool = {
+    type: "response.output_item.done",
+    item: { type: "function_call", call_id: "broken", name: "", arguments: "" },
+};
+const refusalMessage = {
+    type: "message",
+    id: "msg_refused",
+    role: "assistant",
+    status: "completed",
+    content: [{ type: "refusal", refusal: "I can't help with that." }],
+};
+const refusedUsage = { input_tokens: 9, output_tokens: 3, total_tokens: 12 };
+const filtered = {
+    status: "incomplete",
+    incomplete_details: { reason: "content_filter" },
+    output: [],
+};
+// JSON only: a stream needs no output list to end with `content_filter`.
+const filteredWithoutOutput = {
+    type: "response.incomplete",
+    response: { ...filtered, output: undefined, usage: refusedUsage },
+};
+const announcedRefusal = {
+    type: "response.content_part.added",
+    item_id: "msg_refused",
+    part: { type: "refusal", refusal: "" },
+};
+const failed = (error: object, extra = {}) => ({
+    type: "response.failed",
+    response: {
+        status: "failed",
+        output: [],
+        error: { ...error, usage: refusedUsage },
+        usage: refusedUsage,
+        ...extra,
+    },
+});
+const refusals: [string, Record<string, unknown>[]][] = [
+    [
+        "a policy failure",
+        [failed({ code: "cyber_policy", message: "Declined" })],
+    ],
+    [
+        "a standalone policy error",
+        [
+            {
+                type: "error",
+                code: "cyber_policy",
+                message: "Declined",
+                usage: refusedUsage,
+            },
+        ],
+    ],
+    [
+        "a standalone policy error with a response object",
+        [
+            {
+                type: "error",
+                response: {
+                    error: { code: "cyber_policy", message: "Declined" },
+                    usage: refusedUsage,
+                },
+            },
+        ],
+    ],
+    // The refusal can sit on the event while its response has a generic error.
+    ...(["error", "response.failed"] as const).flatMap((type) =>
+        [{ error_type: "refusal" }, { code: "cyber_policy" }].map(
+            (outer): [string, Record<string, unknown>[]] => [
+                `${Object.values(outer)[0]} on an outer ${type} event`,
+                [
+                    {
+                        ...failed({
+                            code: "server_error",
+                            message: "Provider returned error",
+                        }),
+                        type,
+                        ...outer,
+                    },
+                ],
+            ],
+        ),
+    ),
+    [
+        "a policy code under a generic outer code",
+        [
+            {
+                ...failed({ code: "cyber_policy", message: "Declined" }),
+                code: "server_error",
+            },
+        ],
+    ],
+    [
+        "a policy error beside a generic response error",
+        [
+            {
+                ...failed({ code: "server_error", message: "Provider failed" }),
+                error: { code: "cyber_policy", message: "Declined" },
+            },
+        ],
+    ],
+    [
+        "a refusal message under a generic outer message",
+        [
+            {
+                ...failed({
+                    code: "server_error",
+                    message: "Content flagged for violence",
+                }),
+                message: "Provider failed",
+            },
+        ],
+    ],
+    [
+        "a refusal named only in the raw provider error",
+        [
+            failed({
+                code: "server_error",
+                message: "Provider returned error",
+                metadata: { raw: "Content flagged for violence" },
+            }),
+        ],
+    ],
+    [
+        "a policy failure without a response object",
+        [
+            {
+                type: "response.failed",
+                error: { code: "cyber_policy", message: "Declined" },
+                usage: refusedUsage,
+            },
+        ],
+    ],
+    [
+        "a policy failure after a malformed tool",
+        [malformedTool, failed({ code: "cyber_policy", message: "Declined" })],
+    ],
+    [
+        "a refusal message after a malformed tool",
+        [
+            malformedTool,
+            {
+                type: "response.completed",
+                response: {
+                    status: "completed",
+                    output: [refusalMessage],
+                    usage: refusedUsage,
+                },
+            },
+        ],
+    ],
+    [
+        "a content filter stop after a malformed tool",
+        [
+            malformedTool,
+            {
+                type: "response.incomplete",
+                response: { ...filtered, usage: refusedUsage },
+            },
+        ],
+    ],
+    [
+        "a typed refusal with a generic message",
+        [
+            failed(
+                { code: "server_error", message: "Provider returned error" },
+                { error_type: "refusal" },
+            ),
+        ],
+    ],
+    [
+        "a failure after a refusal is announced without text",
+        [
+            announcedRefusal,
+            failed({ code: "server_error", message: "Provider failed" }),
+        ],
+    ],
+    ["an announced refusal without a final event", [announcedRefusal]],
+    [
+        "an announced refusal with empty usage",
+        [
+            announcedRefusal,
+            {
+                type: "response.completed",
+                response: { status: "completed", output: [], usage: {} },
+            },
+        ],
+    ],
+    [
+        "a content filter stop without usage",
+        [{ type: "response.incomplete", response: filtered }],
+    ],
+];
+
+const refusalCases = [
+    ...refusals.flatMap(([name, events]) => [
+        { name, events, chat: true, stream: true },
+        { name, events, chat: true, stream: false },
+        // A native stream opens at once, so only its JSON form can fall back.
+        { name, events, chat: false, stream: false },
+    ]),
+    ...[true, false].map((chat) => ({
+        name: "a content filter stop without an output list",
+        events: [filteredWithoutOutput],
+        chat,
+        stream: false,
+    })),
+];
+
+test.for(
+    refusalCases.flatMap((refusal) => [
+        { ...refusal, reset: false },
+        { ...refusal, reset: true },
+    ]),
+)(
+    "a refusal never reaches the fallback: $name (chat=$chat, stream=$stream, reset=$reset)",
+    async ({ events, chat, stream, reset }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.firstEvents = events;
+        mocks.responsesDirect.state.dropAfterFirstEvents = reset;
+        const content = crypto.randomUUID();
+        const { response, wait } = await fetchWorker(
+            chat ? "/v1/chat/completions" : "/v1/responses",
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${paidApiKey}`,
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-5.6-sol",
+                    stream,
+                    ...(chat
+                        ? { messages: [{ role: "user", content }] }
+                        : { input: content }),
+                }),
+            },
+        );
+        const body = await response.text();
+        await wait();
+        expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+        expect(response.status, body).toBe(422);
+        expect(body).not.toContain("_tokens");
+        expect(mocks.tinybird.state.events).toHaveLength(1);
+        expect(mocks.tinybird.state.events[0]).toMatchObject({
+            isFinal: true,
+            isBilledUsage: false,
+        });
+    },
+);
+
+const paths = [
+    { chat: true, stream: true },
+    { chat: true, stream: false },
+    { chat: false, stream: false },
+];
+const inputErrors = [
+    "invalid_prompt",
+    "invalid_image",
+    "invalid_base64_image",
+    "image_parse_error",
+    "empty_image_file",
+    "invalid_image_format",
+    "invalid_image_mode",
+    "unsupported_image_media_type",
+    "image_too_large",
+    "image_too_small",
+    "image_file_too_large",
+    "image_file_not_found",
+];
+
+async function callSol(
+    { chat, stream }: { chat: boolean; stream: boolean },
+    key: string,
+    model = "openai/gpt-5.6-sol",
+) {
+    const content = crypto.randomUUID();
+    const { response, wait } = await fetchWorker(
+        chat ? "/v1/chat/completions" : "/v1/responses",
+        {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${key}`,
+            },
+            body: JSON.stringify({
+                model,
+                stream,
+                ...(chat
+                    ? { messages: [{ role: "user", content }] }
+                    : { input: content }),
+            }),
+        },
+    );
+    const body = await response.text();
+    await wait();
+    return { response, body };
+}
+
+test.for([
+    ...inputErrors.flatMap((code) =>
+        paths.map((path) => ({
+            code,
+            message: "Unusable input",
+            status: 400,
+            ...path,
+        })),
+    ),
+    ...paths.map((path) => ({
+        code: "invalid_prompt",
+        message: "Your prompt was flagged",
+        status: 422,
+        ...path,
+    })),
+    // No backup route guarantees a region.
+    ...paths.map((path) => ({
+        code: "data_residency_mismatch",
+        message: "Region not allowed",
+        status: 502,
+        ...path,
+    })),
+    // The control: a provider failure still pays for one backup.
+    ...paths.map((path) => ({
+        code: "server_error",
+        message: "Provider failed",
+        status: 200,
+        ...path,
+    })),
+])(
+    "a streamed $code returns $status (chat=$chat, stream=$stream)",
+    async ({ code, message, status, ...path }, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.firstEvents = [failed({ code, message })];
+        const caller = await createTestApiKey({
+            user: { packBalance: 100, tierBalance: 0 },
+        });
+        const { response, body } = await callSol(path, caller.key);
+        expect(response.status, body).toBe(status);
+        const { events } = mocks.tinybird.state;
+        const retried = status === 200;
+        expect(mocks.responsesDirect.state.requests).toHaveLength(
+            retried ? 2 : 1,
+        );
+        expect(events).toHaveLength(retried ? 2 : 1);
+        const primary = events.find(
+            (event) => event.modelUsed === "openai/gpt-5.6-sol",
+        );
+        expect(primary).toMatchObject({ isBilledUsage: false, totalPrice: 0 });
+        expect(primary?.totalCost).toBeGreaterThan(0);
+        expect(events.filter((event) => event.isBilledUsage)).toHaveLength(
+            retried ? 1 : 0,
+        );
+        const { packBalance } = await getUserBalance(
+            drizzle(env.DB),
+            caller.userId,
+        );
+        if (retried) expect(packBalance).toBeLessThan(100);
+        else {
+            expect(packBalance).toBe(100);
+            expect(body).not.toContain("_tokens");
+        }
+    },
+);
+
+test.for(
+    [true, false].flatMap((stream) => [
+        { stream, reset: false },
+        { stream, reset: true },
+    ]),
+)(
+    "a complete failed native response keeps its usage private (stream=$stream, reset=$reset)",
+    async ({ stream, reset }, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const event = failed(
+            { code: "server_error", message: "Provider failed" },
+            { id: "resp_failed", object: "response", model: "gpt-5.6-sol" },
+        );
+        mocks.responsesDirect.state.firstEvents = [event];
+        mocks.responsesDirect.state.dropAfterFirstEvents = reset;
+        const caller = await createTestApiKey({
+            user: { packBalance: 100, tierBalance: 0 },
+        });
+        const { response, body } = await callSol(
+            { chat: false, stream },
+            caller.key,
+        );
+        expect(response.status, body).toBe(200);
+        expect(body).toContain('"status":"failed"');
+        expect(body).toContain('"usage":null');
+        expect(body).toContain('"message":"Provider failed"');
+        expect(body).not.toContain("_tokens");
+        expect([...response.headers.keys()].join()).not.toContain("usage");
+        expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+        const { events } = mocks.tinybird.state;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+        });
+        expect(events[0].totalCost).toBeGreaterThan(0);
+        const balance = await getUserBalance(drizzle(env.DB), caller.userId);
+        expect(balance.packBalance).toBe(100);
+    },
+);
+
+test.for(paths)(
+    "an outer error never hides a residency mismatch (chat=$chat, stream=$stream)",
+    async (path, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.firstEvents = [
+            {
+                type: "error",
+                code: "server_error",
+                message: "Provider failed",
+                response: {
+                    status: "failed",
+                    error: { code: "data_residency_mismatch" },
+                    usage: refusedUsage,
+                },
+            },
+        ];
+        const { response, body } = await callSol(path, paidApiKey);
+        expect(response.status, body).toBe(502);
+        expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+    },
+);
+
+test.for(
+    paths.flatMap((path) => [
+        { code: "image_file_not_found", status: 400, attempts: 2, ...path },
+        // The control: this 400 is about one route's own limits.
+        { code: "unsupported_parameter", status: 200, attempts: 3, ...path },
+    ]),
+)(
+    "a backup's $code ends after $attempts attempts (chat=$chat, stream=$stream)",
+    async ({ code, status, attempts, ...path }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { state } = mocks.responsesDirect;
+        state.firstEvents = [
+            failed({ code: "server_error", message: "Provider failed" }),
+        ];
+        state.backupRejection = { code, message: "Rejected" };
+        const { response, body } = await callSol(
+            path,
+            paidApiKey,
+            "openai/gpt-5.6-terra",
+        );
+        expect(response.status, body).toBe(status);
+        expect(state.requests).toHaveLength(attempts);
+    },
+);
+
+test.for([
+    { shape: "reset before separator", chat: true, stream: true, status: 422 },
+    ...paths.flatMap((path) => [
+        { shape: "HTTP refusal", ...path, status: 422 },
+        { shape: "HTTP image error", ...path, status: 400 },
+        { shape: "rate-limited missing file", ...path, status: 400 },
+    ]),
+    {
+        shape: "incomplete JSON refusal",
+        chat: false,
+        stream: false,
+        status: 422,
+    },
+])(
+    "a terminal $shape stops fallback and keeps cost private (chat=$chat, stream=$stream)",
+    async ({ shape, chat, stream, status }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { state } = mocks.responsesDirect;
+        const wrappedRefusal = {
+            code: "cyber_policy",
+            error: {
+                code: "server_error",
+                message: "Declined",
+                usage: refusedUsage,
+            },
+        };
+        let model = "openai/gpt-5.6-sol";
+        switch (shape) {
+            case "reset before separator":
+                state.firstEvents = [
+                    failed({ code: "cyber_policy", message: "Declined" }),
+                ];
+                state.omitFinalSeparator = true;
+                state.dropAfterFirstEvents = true;
+                break;
+            case "HTTP refusal":
+                state.firstHttpError = { status: 503, body: wrappedRefusal };
+                break;
+            case "HTTP image error":
+                state.firstHttpError = {
+                    status: 400,
+                    body: {
+                        error: {
+                            code: "invalid_image",
+                            message: "Invalid image",
+                            usage: refusedUsage,
+                        },
+                    },
+                };
+                break;
+            case "incomplete JSON refusal":
+                model = "qwen/qwen3.8-flash";
+                state.firstEvents = [
+                    { response: { status: "failed", ...wrappedRefusal } },
+                ];
+                break;
+            case "rate-limited missing file":
+                state.firstEvents = [
+                    {
+                        ...failed({
+                            code: "image_file_not_found",
+                            message: "File missing",
+                        }),
+                        code: "rate_limit_exceeded",
+                    },
+                ];
+                break;
+        }
+        const { response, body } = await callSol(
+            { chat, stream },
+            paidApiKey,
+            model,
+        );
+        expect(state.requests).toHaveLength(1);
+        expect(response.status, body).toBe(status);
+        expect(body).not.toContain("_tokens");
+        expect(mocks.tinybird.state.events).toHaveLength(1);
+        const [event] = mocks.tinybird.state.events;
+        expect(event).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+            tokenCountPromptText: 9,
+        });
+        expect(event.totalCost).toBeGreaterThan(0);
+    },
+);
+
+const receipt = { id: "resp_failed", object: "response", model: "gpt-5.6-sol" };
+test.for([
+    ...[{}, receipt].flatMap((extra) =>
+        [...paths, { chat: false, stream: true }].map((path) => ({
+            extra,
+            model: "openai/gpt-5.6-sol",
+            complete: "id" in extra,
+            ...path,
+        })),
+    ),
+    // This route answers with JSON instead of a collected stream.
+    {
+        extra: receipt,
+        model: "qwen/qwen3.8-flash",
+        complete: true,
+        chat: false,
+        stream: false,
+    },
+])(
+    "usage only in a failed response's error is recorded ($model, chat=$chat, stream=$stream, complete=$complete)",
+    async ({ extra, model, chat, stream }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { state } = mocks.responsesDirect;
+        state.firstEvents = [
+            failed(
+                { code: "invalid_prompt", message: "Unusable input" },
+                { ...extra, usage: null },
+            ),
+        ];
+        const { response, body } = await callSol(
+            { chat, stream },
+            paidApiKey,
+            model,
+        );
+        expect(body).toContain("Unusable input");
+        expect(body).not.toContain("_tokens");
+        expect([...response.headers.keys()].join()).not.toContain("usage");
+        expect(state.requests).toHaveLength(1);
+        const { events } = mocks.tinybird.state;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+            tokenCountPromptText: 9,
+        });
+        expect(events[0].totalCost).toBeGreaterThan(0);
+    },
+);
+
+test.for(["error", "response.failed"])(
+    "a native %s named only by its SSE event keeps usage private",
+    async (name, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { state } = mocks.responsesDirect;
+        state.firstEventName = name;
+        const error = {
+            code: "server_error",
+            message: "Provider failed",
+            usage: refusedUsage,
+        };
+        state.firstEvents = [
+            name === "error" ? { error } : { response: { error } },
+        ];
+        const { body } = await callSol(
+            { chat: false, stream: true },
+            paidApiKey,
+        );
+        expect(body).toContain("Provider failed");
+        expect(body).not.toContain("_tokens");
+        const { events } = mocks.tinybird.state;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            isBilledUsage: false,
+            tokenCountPromptText: 9,
+        });
+    },
+);
+
+test.for([
+    { shape: "event", event: { usage: refusedUsage } },
+    { shape: "response", event: { response: { usage: refusedUsage } } },
+    {
+        shape: "error",
+        event: {
+            error: {
+                code: "server_error",
+                message: "Provider failed",
+                usage: refusedUsage,
+            },
+        },
+    },
+    {
+        shape: "response error",
+        event: {
+            response: {
+                error: {
+                    code: "server_error",
+                    message: "Provider failed",
+                    usage: refusedUsage,
+                },
+            },
+        },
+    },
+])(
+    "a native error stream keeps usage on its $shape private",
+    async ({ event }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.firstEvents = [
+            {
+                type: "error",
+                code: "server_error",
+                message: "Provider failed",
+                ...event,
+            },
+        ];
+        const { body } = await callSol(
+            { chat: false, stream: true },
+            paidApiKey,
+        );
+        expect(body).toContain("Provider failed");
+        expect(body).not.toContain("_tokens");
+        const { events } = mocks.tinybird.state;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+            tokenCountPromptText: 9,
+        });
+        expect(events[0].totalCost).toBeGreaterThan(0);
+    },
+);
+
+test.for([
+    { name: "keeps a finished answer", finished: true, attempts: 1 },
+    { name: "tries the backup without one", finished: false, attempts: 2 },
+])(
+    "a reset connection $name in buffered Chat",
+    async ({ finished, attempts }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const response = {
+            id: "resp_finished",
+            object: "response",
+            model: "gpt-5.6-sol",
+        };
+        mocks.responsesDirect.state.firstEvents = [
+            { type: "response.created", response },
+            ...(finished
+                ? [
+                      {
+                          type: "response.completed",
+                          response: {
+                              ...response,
+                              status: "completed",
+                              output: [
+                                  {
+                                      ...refusalMessage,
+                                      content: [
+                                          { type: "output_text", text: "Done" },
+                                      ],
+                                  },
+                              ],
+                              usage: refusedUsage,
+                          },
+                      },
+                  ]
+                : []),
+        ];
+        mocks.responsesDirect.state.dropAfterFirstEvents = true;
+        const { response: reply, wait } = await fetchWorker(
+            "/v1/chat/completions",
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${paidApiKey}`,
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-5.6-sol",
+                    messages: [{ role: "user", content: crypto.randomUUID() }],
+                }),
+            },
+        );
+        const body = await reply.text();
+        await wait();
+        expect(reply.status, body).toBe(200);
+        expect(body).toContain(finished ? "Done" : "direct response");
+        expect(mocks.responsesDirect.state.requests).toHaveLength(attempts);
+    },
+);
+
+test("Chat-over-Responses stream failure after output is tracked as an upstream error and remains unbilled", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "responsesDirect");
+    mocks.responsesDirect.state.failResponse = "late_server_error";
     const caller = await createTestApiKey({
         name: "failed-adapted-responses-stream",
         user: { packBalance: 100 },
@@ -3029,7 +3885,7 @@ test("Chat-over-Responses stream failure is tracked as an upstream error and rem
         modelUsed: "openai/gpt-5.6-luna",
         isBilledUsage: false,
         totalPrice: 0,
-        errorResponseCode: "upstream_error",
+        errorResponseCode: "server_error",
         errorMessage: expect.not.stringContaining("provider failed"),
     });
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
@@ -3281,7 +4137,7 @@ test("direct Responses stream failure remains unbilled", async ({ mocks }) => {
         modelUsed: "qwen/qwen3.8-flash",
         isBilledUsage: false,
         totalPrice: 0,
-        errorResponseCode: "upstream_finish_reason_error",
+        errorResponseCode: "server_error",
     });
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
 });

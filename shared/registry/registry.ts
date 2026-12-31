@@ -261,6 +261,8 @@ export type ModelDefinition = {
     codeExecution?: boolean;
     contextLength?: number;
     voices?: string[];
+    /** Audio only: needs `instructions`, which Chat and Responses cannot carry, so those routes are not offered. */
+    requiresInstructions?: boolean;
     isSpecialized?: boolean;
     // Paid-only backups require paid credit unless the shared Quest budget covers them.
     paidOnly: boolean;
@@ -271,6 +273,8 @@ export type ModelDefinition = {
     // audio (e.g. Stable Audio) from per-character TTS, which share cost fields.
     flatRate?: boolean;
     priceUnits?: PriceUnits;
+    /** Speech billed per Unicode character (an emoji is one) instead of per UTF-16 unit. */
+    billsUnicodeCharacters?: boolean;
     hidden?: boolean; // Hidden from /models endpoints and dashboard, but still usable via API
     /** Internal provider route: hidden from discovery and rejected when selected by a caller. */
     fallbackOnly?: boolean;
@@ -307,6 +311,8 @@ export type ModelDefinition = {
     supportsTransparency?: boolean; // Image-only: `transparent=true` returns a PNG with alpha; other models reject it
     /** Output-token limit enforced on public requests and fallback routes. */
     maxCompletionTokens?: number;
+    /** Raise smaller positive output limits to this value before dispatch and reservation. */
+    outputTokenFloor?: number;
     /** False when the model rejects JSON/structured output requests. */
     supportsStructuredOutput?: boolean;
     /** False when the model answers JSON mode (json_object) with no content but honors json_schema. */
@@ -317,8 +323,10 @@ export type ModelDefinition = {
     supportsMultipleChoices?: boolean;
     /** False when the fallback's Chat adapter cannot forward verbosity. */
     supportsChatVerbosity?: boolean;
-    /** False when the fallback only supports automatic prompt caching. */
+    /** False when the route only supports automatic prompt caching. */
     supportsExplicitPromptCache?: boolean;
+    /** False when repetition and presence/frequency penalties are mutually exclusive. */
+    supportsCombinedPenalties?: boolean;
     /** False when the upstream has no SSE; Gen buffers `stream: true` calls. */
     supportsStreaming?: boolean;
 };
@@ -825,6 +833,13 @@ export function getRegistryModelDefinition(model: ModelName): ModelDefinition {
     }
     return definition;
 }
+
+/** Characters a speech model bills for `text`; reserving and billing both use it. */
+export const billedCharacters = (
+    definition: ModelDefinition,
+    text: string,
+): number =>
+    definition.billsUnicodeCharacters ? [...text].length : text.length;
 
 export function getPriceDefinitionForModel(
     svc: ModelDefinition,

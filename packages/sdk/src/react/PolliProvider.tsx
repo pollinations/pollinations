@@ -196,10 +196,23 @@ function warnAuthSetup(appKey: string, redirectUrl: string | null): void {
 }
 
 /**
+ * Names the saved connection. Apps without an App Key can share an origin
+ * (GitHub Pages), so they are told apart by the models their key allows.
+ */
+function connectionId(appKey = "", models: readonly string[] = []): string {
+    return appKey || [...models].sort().join(",");
+}
+
+/**
  * Wrap your app to share login state. Account hooks fetch data separately.
  */
 export function PolliProvider(props: PolliProviderProps) {
-    return <AppPolliProvider key={props.appKey} {...props} />;
+    return (
+        <AppPolliProvider
+            key={connectionId(props.appKey, props.models)}
+            {...props}
+        />
+    );
 }
 
 function trimTrailingSlashes(value: string): string {
@@ -225,10 +238,11 @@ function AppPolliProvider({
         [storageOption],
     );
     const resolvedApiBaseUrl = apiBaseUrl ?? `${enterUrl}/api`;
-    const storageKey = `polli:${appKey}:token`;
-    const stateStorageKey = `polli:${appKey}:oauth_state`;
-    const verifierStorageKey = `polli:${appKey}:oauth_verifier`;
-    const returnPathStorageKey = `polli:${appKey}:oauth_return_path`;
+    const storagePrefix = `polli:${connectionId(appKey, defaultModels)}`;
+    const storageKey = `${storagePrefix}:token`;
+    const stateStorageKey = `${storagePrefix}:oauth_state`;
+    const verifierStorageKey = `${storagePrefix}:oauth_verifier`;
+    const returnPathStorageKey = `${storagePrefix}:oauth_return_path`;
     // StrictMode replays effects; authorization codes can only be used once.
     const hydrationStarted = useRef(false);
     const loginStarted = useRef(false);

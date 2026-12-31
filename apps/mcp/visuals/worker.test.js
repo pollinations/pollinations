@@ -227,6 +227,31 @@ test("nested data.url in layer and facet specs is refused before a browser start
     }
 });
 
+test("transform lookup data.url is refused before a browser starts", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: {
+            spec: {
+                data: { values: [{ a: 1 }] },
+                transform: [
+                    {
+                        lookup: "b",
+                        from: { data: { url: "https://example.com/x.csv" }, key: "id", fields: ["v"] },
+                    },
+                ],
+                mark: "bar",
+                encoding: { x: { field: "a", type: "quantitative" } },
+            },
+        },
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /data\.values/);
+    assert.equal(harness.calls.launches, 0);
+});
+
 test("a table renders from plain strings with no libraries loaded", async () => {
     const harness = createHarness();
     const client = await connect(harness);

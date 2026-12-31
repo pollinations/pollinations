@@ -68,6 +68,7 @@ const MCP_SERVER_ABILITIES: Record<
     packages: OTHER_TOOLS,
     network: OTHER_TOOLS,
     calculators: OTHER_TOOLS,
+    pricing: OTHER_TOOLS,
     "ask-jev": OTHER_TOOLS,
     repo: OTHER_TOOLS,
     visuals: OTHER_TOOLS,

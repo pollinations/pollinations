@@ -399,6 +399,19 @@ test("lists the MCP servers exposed through Gen", async () => {
                 },
             },
             {
+                id: "pricing",
+                alpha: true,
+                name: "Pricing",
+                description:
+                    "Estimate what a model call costs, compare models for the same workload, and plan a Pollen budget.",
+                url: "https://gen.pollinations.ai/mcp/pricing",
+                pricing: {
+                    description:
+                        "Price arithmetic on the live model catalog. Free. Reference only, not a bill.",
+                    rates: [],
+                },
+            },
+            {
                 id: "pollinations-code",
                 alpha: true,
                 name: "Pollinations Code",

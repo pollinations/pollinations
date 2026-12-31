@@ -6,6 +6,7 @@ import { clinicalTrialsTools } from "./tools/clinicaltrials.js";
 import { crossRefTools } from "./tools/crossref.js";
 import { cveTools } from "./tools/cve.js";
 import { dataciteTools } from "./tools/datacite.js";
+import { dictionaryTools } from "./tools/dictionary.js";
 import { europePmcTools } from "./tools/europe-pmc.js";
 import { gbifTools } from "./tools/gbif.js";
 import { openLibraryTools } from "./tools/openlibrary.js";
@@ -40,6 +41,7 @@ const handler = () =>
                 ...clinicalTrialsTools,
                 ...dataciteTools,
                 ...cveTools,
+                ...dictionaryTools,
             ]) {
                 server.registerTool(
                     name,

@@ -10,6 +10,7 @@ import { europePmcTools } from "./tools/europe-pmc.js";
 import { gbifTools } from "./tools/gbif.js";
 import { openFdaTools } from "./tools/openfda.js";
 import { openLibraryTools } from "./tools/openlibrary.js";
+import { preprintTools } from "./tools/preprint.js";
 import { pubChemTools } from "./tools/pubchem.js";
 import { rfcTools } from "./tools/rfc.js";
 import { uniProtTools } from "./tools/uniprot.js";
@@ -33,6 +34,7 @@ const handler = () =>
                 ...europePmcTools,
                 ...arxivTools,
                 ...openLibraryTools,
+                ...preprintTools,
                 ...worldBankTools,
                 ...crossRefTools,
                 ...pubChemTools,

@@ -924,6 +924,7 @@ for (const modern of [false, true]) {
                 "uniprot_search",
                 "clinicaltrials_search",
                 "openlibrary_search",
+                "preprint_lookup",
                 "datacite_search",
                 "datacite_doi",
                 "cve_record",
@@ -932,6 +933,202 @@ for (const modern of [false, true]) {
         );
     });
 }
+
+test("preprint_lookup returns the latest bioRxiv version with bounded metadata and version history", async (t) => {
+    let seen;
+    mock.method(globalThis, "fetch", async (url, options) => {
+        const target = new URL(String(url));
+        const headers = new Headers(options?.headers);
+        seen = { target, headers, options };
+        assert.equal(target.origin, "https://api.biorxiv.org");
+        assert.equal(
+            target.pathname,
+            "/details/biorxiv/10.1101/2020.03.22.002386/na/json",
+        );
+        assert.equal(headers.get("authorization"), null);
+        assert.equal(headers.get("cookie"), null);
+        assert.match(headers.get("user-agent"), /hello@pollinations.ai/);
+        assert.equal(options?.redirect, "follow");
+        assert.ok(options?.signal instanceof AbortSignal);
+        return Response.json({
+            messages: [{ status: "ok" }],
+            collection: [
+                {
+                    title: "Older title",
+                    authors: "Author One; Author Two",
+                    author_corresponding: "Author One",
+                    author_corresponding_institution: "Institute",
+                    doi: "10.1101/2020.03.22.002386",
+                    date: "2020-03-22",
+                    version: "1",
+                    type: "new results",
+                    license: "cc_by",
+                    category: "systems biology",
+                    published: "10.1038/s41586-020-2286-9",
+                    abstract: "Old abstract",
+                },
+                {
+                    title: "New title",
+                    authors: Array.from(
+                        { length: 22 },
+                        (_, index) => `Author ${index + 1}`,
+                    ).join("; "),
+                    author_corresponding: "Author One",
+                    author_corresponding_institution:
+                        "  Institute   of Testing ",
+                    doi: "10.1101/2020.03.22.002386",
+                    date: "2020-03-27",
+                    version: "3",
+                    type: "new results",
+                    license: "cc_by",
+                    category: "systems biology",
+                    published: "10.1038/s41586-020-2286-9",
+                    abstract: `  ${"Long abstract text. ".repeat(150)}  `,
+                },
+                {
+                    title: "Middle title",
+                    authors: "Author One",
+                    author_corresponding: "Author One",
+                    author_corresponding_institution: "Institute",
+                    doi: "10.1101/2020.03.22.002386",
+                    date: "2020-03-23",
+                    version: "2",
+                    type: "new results",
+                    license: "cc_by",
+                    category: "systems biology",
+                    published: "NA",
+                    abstract: "v2",
+                },
+            ],
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "preprint_lookup", {
+        server: "biorxiv",
+        doi: "https://doi.org/10.1101/2020.03.22.002386",
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = value(result);
+    assert.equal(payload.server, "biorxiv");
+    assert.equal(payload.doi, "10.1101/2020.03.22.002386");
+    assert.equal(payload.versions_total, 3);
+    assert.equal(payload.title, "New title");
+    assert.equal(payload.authors.length, 20);
+    assert.equal(payload.authors_total, 22);
+    assert.equal(payload.authors_truncated, true);
+    assert.equal(payload.corresponding_author, "Author One");
+    assert.equal(payload.corresponding_institution, "Institute of Testing");
+    assert.equal(payload.corresponding_institution_truncated, false);
+    assert.equal(payload.category, "systems biology");
+    assert.equal(payload.type, "new results");
+    assert.equal(payload.license, "cc_by");
+    assert.equal(payload.date, "2020-03-27");
+    assert.equal(payload.version, "3");
+    assert.equal(payload.published_doi, "10.1038/s41586-020-2286-9");
+    assert.equal(
+        payload.url,
+        "https://www.biorxiv.org/content/10.1101/2020.03.22.002386v3",
+    );
+    assert.equal(payload.abstract.length, 2000);
+    assert.equal(payload.abstract_truncated, true);
+    assert.equal(payload.versions_truncated, false);
+    assert.deepEqual(
+        payload.versions.map((entry) => entry.version),
+        ["3", "2", "1"],
+    );
+    assert.equal(payload.versions[1].published_doi, null);
+    assert.equal(
+        payload.versions[1].url,
+        "https://www.biorxiv.org/content/10.1101/2020.03.22.002386v2",
+    );
+    assert.equal(
+        seen.target.pathname,
+        "/details/biorxiv/10.1101/2020.03.22.002386/na/json",
+    );
+});
+
+test("preprint_lookup supports medRxiv and rejects bad or missing DOIs", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async (url) => {
+        requests += 1;
+        const target = new URL(String(url));
+        assert.equal(target.origin, "https://api.biorxiv.org");
+        assert.equal(
+            target.pathname,
+            "/details/medrxiv/10.1101/2020.03.22.20041244/na/json",
+        );
+        return Response.json({
+            messages: [{ status: "ok" }],
+            collection: [
+                {
+                    title: "Delaying the COVID-19 epidemic in Australia",
+                    authors: "Adekunle, A. I.; Meehan, M.",
+                    author_corresponding: "Adeshina Israel Adekunle",
+                    author_corresponding_institution: "James Cook University",
+                    doi: "10.1101/2020.03.22.20041244",
+                    date: "2020-03-27",
+                    version: "1",
+                    type: "PUBLISHAHEADOFPRINT",
+                    license: "cc_by_nd",
+                    category: "infectious diseases",
+                    published: "10.1111/1753-6405.13016",
+                    abstract: "Following the outbreak of SARS-CoV-2.",
+                    server: "medRxiv",
+                },
+            ],
+        });
+    });
+    const c = await client(t);
+    const med = await call(c, "preprint_lookup", {
+        server: "medrxiv",
+        doi: "10.1101/2020.03.22.20041244",
+    });
+    assert.notEqual(med.isError, true, JSON.stringify(med));
+    const payload = value(med);
+    assert.equal(payload.server, "medrxiv");
+    assert.equal(payload.versions_total, 1);
+    assert.equal(payload.license, "cc_by_nd");
+    assert.equal(payload.published_doi, "10.1111/1753-6405.13016");
+    assert.equal(
+        payload.url,
+        "https://www.medrxiv.org/content/10.1101/2020.03.22.20041244v1",
+    );
+    assert.equal(requests, 1);
+    for (const args of [
+        { server: "biorxiv", doi: "https://example.com/x" },
+        { server: "biorxiv", doi: "10.1101/foo..bar" },
+        { server: "biorxiv", doi: "10.1101/." },
+        { server: "medrxiv", doi: "not-a-doi" },
+        { server: "biorxiv", doi: "" },
+    ]) {
+        const invalid = await call(c, "preprint_lookup", args);
+        assert.equal(invalid.isError, true);
+    }
+    assert.equal(requests, 1);
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            messages: [{ status: "no posts found" }],
+            collection: [],
+        }),
+    );
+    const missing = await call(c, "preprint_lookup", {
+        server: "biorxiv",
+        doi: "10.1101/2099.01.01.999999",
+    });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /No biorxiv preprint found/);
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ collection: {} }),
+    );
+    const malformed = await call(c, "preprint_lookup", {
+        server: "biorxiv",
+        doi: "10.1101/2099.01.01.999999",
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /unexpected response/);
+});
 
 test("non-root routes stay private", async () => {
     assert.equal(

@@ -53,7 +53,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | List all models | `polli models` |
 | Search models | `polli models <query>` (`--source official\|community`, `--reliability all`) |
 | Discover voices | `polli models --type audio --voices` (one line per model) |
-| Filter models by type | `polli models --type image` (text, decision, image, audio, video, 3d, embedding, realtime) |
+| Filter models by type | `polli models --type image` (text, decision, image, audio, video, 3d, embedding, realtime); includes paid-only models (tagged `paid`) even when your key has no paid credit |
 | Model health + latency | `polli models --stats` (default 60m, `--window <min>`) |
 | Check balance | `polli usage` |
 | Developer earnings | `polli earnings` (`--days <n>`) |

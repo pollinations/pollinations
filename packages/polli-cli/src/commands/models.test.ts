@@ -5,6 +5,7 @@ import { modelsCommand } from "./models.js";
 afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     setOutputMode("human");
 });
 
@@ -17,7 +18,7 @@ it("passes filters to /models and matches --type on category", async () => {
     };
     const fetch = vi
         .fn()
-        .mockResolvedValue(
+        .mockImplementation(async () =>
             Response.json([{ name: "flux", category: "image" }, gptAudio]),
         );
     vi.stubGlobal("fetch", fetch);
@@ -43,6 +44,37 @@ it("passes filters to /models and matches --type on category", async () => {
         /\/models\?query=audio&source=official&reliability=all$/,
     );
     expect(JSON.parse(String(write.mock.calls[0][0]))).toEqual([gptAudio]);
+});
+
+it("shows paid-only models hidden from a key without paid balance", async () => {
+    vi.stubEnv("POLLINATIONS_API_KEY", "sk_test");
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        if (headers.Authorization) return Response.json([]);
+        return Response.json([
+            {
+                name: "alibaba/wan-2.2-fast",
+                category: "video",
+                paid_only: true,
+            },
+        ]);
+    });
+    vi.stubGlobal("fetch", fetch);
+    const write = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true);
+    setOutputMode("json");
+
+    await modelsCommand.parseAsync(["--type", "video"], { from: "user" });
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(write.mock.calls[0][0]))).toEqual([
+        {
+            name: "alibaba/wan-2.2-fast",
+            category: "video",
+            paid_only: true,
+        },
+    ]);
 });
 
 it("filters stats by the searchable catalog and model category", async () => {
@@ -118,7 +150,7 @@ it("labels video model health rows as video, not their image event type", async 
 it("--quest-credit leaves out paid-only models and combines with --type", async () => {
     vi.stubGlobal(
         "fetch",
-        vi.fn().mockResolvedValue(
+        vi.fn(async () =>
             Response.json([
                 { name: "free-image", category: "image" },
                 { name: "paid-image", category: "image", paid_only: true },

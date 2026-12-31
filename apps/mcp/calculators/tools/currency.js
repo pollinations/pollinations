@@ -126,7 +126,12 @@ export const currencyTools = [
                     return failure("symbols are required for a time series.");
                 }
             }
-            if (date && isFuture(date)) return failure(NO_RATES);
+                        if (
+                (date && isFuture(date)) ||
+                (range && (isFuture(start) || isFuture(end)))
+            ) {
+                return failure(NO_RATES);
+            }
             const found = await frankfurter(
                 range ? `${start}..${end}` : (date ?? "latest"),
                 { base, ...(symbols && { symbols: symbols.join(",") }) },

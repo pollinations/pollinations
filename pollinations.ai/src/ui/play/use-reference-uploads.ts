@@ -1,4 +1,5 @@
 import type { Pollinations } from "@pollinations/sdk";
+import { type UseFileFieldOptions, useFileField } from "@pollinations/ui/hooks";
 import { useMemo } from "react";
 import { type ReferenceUploads, uploadReference } from "./playground-audio";
 
@@ -13,4 +14,18 @@ export function useReferenceUploads(client: Pollinations | null) {
         return uploadReference(client, file, uploads);
     }
     return { uploads, upload };
+}
+
+/** Share the picker limits and rejection messages. Only handle image pastes. */
+export function useReferenceImagePaste(options: UseFileFieldOptions) {
+    const { add } = useFileField(options);
+    return (files: ArrayLike<File>) => {
+        if (options.disabled) return false;
+        const images = Array.from(files).filter((file) =>
+            file.type.startsWith("image/"),
+        );
+        if (!images.length) return false;
+        add(images);
+        return true;
+    };
 }

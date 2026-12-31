@@ -25,7 +25,9 @@ const ASSEMBLYAI_RESPONSE_FORMATS = [
 
 const ASSEMBLYAI_API_BASE = "https://api.assemblyai.com";
 const ASSEMBLYAI_POLL_INTERVAL_MS = 2_000;
-const ASSEMBLYAI_TRANSCRIPTION_TIMEOUT_MS = 240_000;
+// AssemblyAI bills a submitted job even when we stop polling. An hour of audio
+// usually finishes in under a minute, but its queue can add minutes when busy.
+const ASSEMBLYAI_TRANSCRIPTION_TIMEOUT_MS = 600_000;
 const ASSEMBLYAI_MODELS: Record<string, string> = {
     "assemblyai/universal-2": "universal-2",
     "assemblyai/universal-3.5-pro": "universal-3-5-pro",

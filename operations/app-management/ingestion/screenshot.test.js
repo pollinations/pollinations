@@ -1,7 +1,13 @@
 const assert = require("node:assert/strict");
+const { once } = require("node:events");
+const { createServer } = require("node:http");
 const test = require("node:test");
 const sharp = require("sharp");
-const { screenshotErrors, toCatalogWebp } = require("./screenshot.js");
+const {
+    downloadScreenshot,
+    screenshotErrors,
+    toCatalogWebp,
+} = require("./screenshot.js");
 
 const RULES = "it must be PNG, JPEG, or WebP, at most 5 MB.";
 
@@ -64,4 +70,30 @@ test("converts screenshots to 1280×720 WebP", async () => {
             height: 720,
         },
     );
+});
+
+test("screenshot downloads stop above 5 MiB and accept the boundary", async (t) => {
+    const limit = 5 * 1024 * 1024;
+    for (const size of [limit, limit + 1]) {
+        const url = URL.createObjectURL(new Blob([Buffer.alloc(size)]));
+        t.after(() => URL.revokeObjectURL(url));
+        if (size === limit)
+            assert.equal((await downloadScreenshot(url)).length, limit);
+        else await assert.rejects(downloadScreenshot(url), /at most 5 MB/);
+    }
+});
+
+test("screenshot downloads try again after a rate limit", async (t) => {
+    const picture = await image(1280, 720);
+    let requests = 0;
+    const server = createServer((_request, response) => {
+        requests += 1;
+        response.statusCode = requests === 1 ? 429 : 200;
+        response.end(requests === 1 ? "" : picture);
+    }).listen(0, "127.0.0.1");
+    t.after(() => server.close());
+    await once(server, "listening");
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    assert.deepEqual(await downloadScreenshot(url, [1]), picture);
+    assert.equal(requests, 2);
 });

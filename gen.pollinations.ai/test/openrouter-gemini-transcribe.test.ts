@@ -192,6 +192,27 @@ describe("transcribeWithOpenRouterGemini", () => {
         });
     });
 
+    it.each([
+        ["recording.mp4", ""],
+        ["blob", "audio/mp4;codecs=mp4a.40.2"],
+        ["blob", "audio/x-mp4"],
+    ])("accepts MPEG-4 audio named %s with MIME %s", async (name, mime) => {
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValueOnce(
+                Response.json({ text: "hi", usage: { input_tokens: 5 } }),
+            );
+        vi.stubGlobal("fetch", fetchMock);
+
+        await transcribe({
+            file: new File(["audio"], name, { type: mime }),
+        });
+
+        expect(sentBody(fetchMock)).toMatchObject({
+            input_audio: { data: btoa("audio"), format: "m4a" },
+        });
+    });
+
     it("rejects unsupported formats before calling OpenRouter", async () => {
         const fetchMock = vi.fn();
         vi.stubGlobal("fetch", fetchMock);

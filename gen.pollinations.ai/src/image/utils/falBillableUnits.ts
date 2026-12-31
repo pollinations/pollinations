@@ -1,5 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import { fetchUpstream } from "./fetchUpstream.ts";
+import { providerJob } from "./providerJob.ts";
 
 /**
  * The quantity fal billed for a request, in the endpoint's pricing unit.
@@ -15,11 +16,18 @@ export function falBillableUnits(response: Response): number {
     return units;
 }
 
-/** fal's current USD price per billable unit of one endpoint. */
+/**
+ * fal's current USD price per billable unit of one endpoint. A resumed job
+ * keeps the price it was submitted at: a failed lookup would drop the running
+ * job and pay a fallback for a second one.
+ */
 export async function falUnitPrice(
     endpointId: string,
     apiKey: string,
 ): Promise<number> {
+    const job = providerJob.getStore();
+    const saved = job?.id ? JSON.parse(job.id).unit_price : undefined;
+    if (saved) return saved;
     const response = await fetchUpstream(
         `https://api.fal.ai/v1/models/pricing?endpoint_id=${encodeURIComponent(endpointId)}`,
         {
@@ -27,13 +35,14 @@ export async function falUnitPrice(
             errorLabel: "Fal pricing lookup failed",
         },
     );
-    const { prices } = (await response.json()) as {
+    const body = (await response.json()) as {
         prices?: {
             endpoint_id: string;
             unit_price: number;
             currency: string;
         }[];
-    };
+    } | null;
+    const prices = body?.prices;
     const price = prices?.find((price) => price.endpoint_id === endpointId);
     if (
         price?.currency !== "USD" ||
@@ -44,5 +53,6 @@ export async function falUnitPrice(
             message: "Fal returned invalid pricing",
         });
     }
+    if (job) job.unitPrice = price.unit_price;
     return price.unit_price;
 }

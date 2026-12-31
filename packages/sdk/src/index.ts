@@ -17,6 +17,7 @@
 
 // Main client class
 export { Pollinations } from "./client.js";
+export { isOutageError } from "./error-response.js";
 // Extra utilities
 export {
     type AudioResponseExt,
@@ -59,6 +60,8 @@ export {
     listKeys,
     listSites,
     resetClient,
+    responses,
+    responsesStream,
     revokeKey,
     transcribe,
     upload,
@@ -71,7 +74,16 @@ export {
     fetchModelCatalog,
     type ModelCatalog,
 } from "./models.js";
-
+// Realtime sessions
+export {
+    base64ToPcm16,
+    connectRealtime,
+    DEFAULT_REALTIME_MODEL,
+    pcm16ToBase64,
+    type RealtimeEvent,
+    type RealtimeOptions,
+    type RealtimeSession,
+} from "./realtime.js";
 // Export all types
 export type {
     AccountBalance,
@@ -107,6 +119,7 @@ export type {
     CompletionUsage,
     CreatedKey,
     CreateKeyOptions,
+    DailyUsageOptions,
     DailyUsageRecord,
     DailyUsageResponse,
     DecisionAnswer,
@@ -138,6 +151,7 @@ export type {
     // Image
     ImageModel,
     ImageQuality,
+    ImageReasoningMode,
     ImageResponse,
     JsonSchema,
     KeyAccountPermission,
@@ -153,6 +167,7 @@ export type {
     Model3dGenerateOptions,
     Model3dResponse,
     // Models
+    ModelCapability,
     ModelCategory,
     ModelInfo,
     ModelInputModality,
@@ -169,6 +184,19 @@ export type {
     PollinationsErrorDetails,
     RequestOptions,
     ResponseFormat,
+    // Responses
+    ResponsesEvent,
+    ResponsesFunctionCall,
+    ResponsesFunctionCallOutput,
+    ResponsesFunctionTool,
+    ResponsesInputItem,
+    ResponsesInputMessage,
+    ResponsesOptions,
+    ResponsesOutputItem,
+    ResponsesOutputMessage,
+    ResponsesReasoning,
+    ResponsesResult,
+    ResponsesUsage,
     ScoreAnswer,
     ScoreQuestion,
     Site,
@@ -176,6 +204,7 @@ export type {
     SitesResponse,
     SpeechAlignment,
     SpeechWordTiming,
+    StemSeparationOptions,
     TextContentPart,
     TextGenerateOptions,
     // Text
@@ -183,6 +212,7 @@ export type {
     Tool,
     ToolCall,
     TranscribeOptions,
+    TranscriptionDiarizedResponse,
     TranscriptionModel,
     TranscriptionResponse,
     TranscriptionResponseFormat,
@@ -200,6 +230,5 @@ export type {
     VideoModel,
     VideoResponse,
 } from "./types.js";
-
 // Export runtime constants and the error class
 export { CHAT_ROUTING_CAPABILITIES, PollinationsError } from "./types.js";

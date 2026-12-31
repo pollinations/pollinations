@@ -5,6 +5,13 @@ import {
 import { SafeSchema } from "@shared/schemas/safety.ts";
 import { z } from "zod";
 
+export const SandflowEffort = z.enum(["low", "high", "max"]).optional().meta({
+    description:
+        "Paid Sandflow generation effort. Defaults to low for Instant and high for Object. Higher effort may increase cost and duration.",
+});
+
+export const Model3dResolution = z.enum(["low", "medium", "high"]);
+
 const VALID_3D_MODELS = [
     ...Object.keys(MODEL3D_SERVICES),
     ...Object.values(MODEL3D_SERVICES).flatMap((service) => service.aliases),
@@ -23,26 +30,25 @@ export const Generate3dRequestQueryParamsSchema = z.object({
             description:
                 "Model to use. See /3d/models for the full list and per-model input requirements.",
         }),
-    resolution: z.enum(["low", "medium", "high"]).optional().meta({
+    effort: SandflowEffort,
+    resolution: Model3dResolution.optional().meta({
         description:
-            "Output detail for `microsoft/trellis-2`. Defaults to `low`.",
+            "Output resolution tier. See /3d/models for supported values and the default (first listed resolution). Trellis 2 defaults to low.",
     }),
     image: z
         .string()
         .transform((value: string) => {
             if (!value) return undefined;
-            return value.includes("|") ? value.split("|") : value.split(",");
+            // Keep commas inside URLs, matching the image and video schemas.
+            const urls = value.includes("|")
+                ? value.split("|")
+                : value.split(/,(?=\s*https?:\/\/)/);
+            return urls.map((url) => url.trim()).filter(Boolean);
         })
         .optional()
         .refine(
             (urls) =>
-                !urls ||
-                urls.every(
-                    (url) =>
-                        !url ||
-                        url.startsWith("http://") ||
-                        url.startsWith("https://"),
-                ),
+                !urls || urls.every((url) => !url || /^https?:\/\//i.test(url)),
             {
                 message:
                     "Invalid image URL. Put image= param last in your URL, or URL-encode it.",
@@ -50,7 +56,7 @@ export const Generate3dRequestQueryParamsSchema = z.object({
         )
         .meta({
             description:
-                "Reference image URL(s) for image-to-3D generation. Separate multiple URLs with `|` or `,`. Required for image-only models (e.g. `trellis`, `triposr`, `sf3d`).",
+                "Reference image URL(s) for image-to-3D generation. Separate multiple URLs with `|` or `,`. Required for image-only models (e.g. `microsoft/trellis-2`, `nvidia/asset-harvester`).",
         }),
     seed: z.coerce.number().int().optional().meta({
         description:
@@ -76,11 +82,7 @@ export const Generate3dRequestBodySchema = z
                 (value) => {
                     if (value === undefined) return true;
                     const urls = Array.isArray(value) ? value : [value];
-                    return urls.every(
-                        (url) =>
-                            url.startsWith("http://") ||
-                            url.startsWith("https://"),
-                    );
+                    return urls.every((url) => /^https?:\/\//i.test(url));
                 },
                 { message: "Invalid image URL." },
             )
@@ -92,14 +94,11 @@ export const Generate3dRequestBodySchema = z
                 description:
                     "Reference image URL or array of URLs for image-to-3D generation, optionally guided by the path prompt on supported models. A string is treated as one complete URL.",
             }),
-        resolution: z
-            .enum(["low", "medium", "high"])
-            .optional()
-            .default("low")
-            .meta({
-                description:
-                    "Output voxel-grid resolution for `microsoft/trellis-2`: `low` (512³), `medium` (1024³), or `high` (1536³). Higher resolutions add detail, take longer, and cost more.",
-            }),
+        effort: SandflowEffort,
+        resolution: Model3dResolution.optional().meta({
+            description:
+                "Output resolution tier. See /3d/models for supported values and the default (first listed resolution). Trellis 2 defaults to low.",
+        }),
         seed: z.number().int().optional().meta({
             description:
                 "Seed for varied generations. Passed to models that support it.",

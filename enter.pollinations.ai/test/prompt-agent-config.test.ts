@@ -1,4 +1,4 @@
-import { PromptAgentConfigSchema } from "@shared/community-endpoints.ts";
+import { parseListingPayload } from "@shared/community-endpoints.ts";
 import { MCP_SERVER_IDS } from "@shared/registry/mcp.ts";
 import { describe, expect, it } from "vitest";
 import { PromptAgentInputSchema } from "../src/services/prompt-agent.ts";
@@ -19,13 +19,21 @@ describe("prompt-agent config", () => {
         ).toBe(false);
     });
 
-    it("accepts MCP servers from the built-in registry", () => {
+    it("accepts every built-in MCP server", () => {
+        const agent = { ...config, mcpServers: MCP_SERVER_IDS };
+        expect(PromptAgentInputSchema.parse(agent)).toEqual(agent);
         expect(
-            PromptAgentConfigSchema.parse({
-                ...config,
-                mcpServers: MCP_SERVER_IDS,
-            }),
-        ).toEqual({ ...config, mcpServers: MCP_SERVER_IDS });
+            parseListingPayload("prompt_agent", JSON.stringify(agent)),
+        ).toEqual(agent);
+    });
+
+    it("still rejects unknown MCP servers in a saved agent", () => {
+        expect(
+            parseListingPayload(
+                "prompt_agent",
+                JSON.stringify({ ...config, mcpServers: ["not-a-server"] }),
+            ),
+        ).toBeNull();
     });
 
     it("rejects duplicate built-in MCP servers", () => {

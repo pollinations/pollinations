@@ -1,2 +1,3 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Auto detect text files, store them with LF and check them out with LF on
+# every platform, so Windows checkouts match the tests and scripts.
+* text=auto eol=lf

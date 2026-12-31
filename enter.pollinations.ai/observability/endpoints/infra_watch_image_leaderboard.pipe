@@ -1,0 +1,34 @@
+TOKEN infra_watch_read READ
+TOKEN tinybird_leaderboards_read READ
+
+DESCRIPTION >
+    Community image leaderboard for the last 24 hours.
+    Success is the share of counted requests returning 2xx. Exclude gateway
+    refusals before counting. operations/monitoring/community-leaderboards
+    checks current public listings and applies the ranking minimum.
+
+NODE infra_watch_image_leaderboard_node
+SQL >
+    WITH
+        now('UTC') AS cutoff,
+        response_status >= 200 AND response_status < 300 AS ok
+    SELECT
+        formatDateTime(cutoff, '%Y-%m-%d %H:%i') AS as_of,
+        replaceRegexpOne(resolved_model_requested, '^community/', '') AS model,
+        count() AS requests,
+        countIf(ok) AS images,
+        round(medianIf(response_time, ok AND response_time > 0) / 1000, 1) AS median_seconds,
+        100.0 * images / requests AS success
+    FROM generation_event_v2
+    WHERE environment = 'production'
+        AND start_time > cutoff - INTERVAL 24 HOUR
+        AND start_time <= cutoff
+        AND event_type = 'generate.image'
+        AND model_provider_used = 'community'
+        AND is_final
+        AND NOT private_model
+        AND NOT (response_status >= 400 AND response_status < 500 AND error_source = 'undefined')
+    GROUP BY model
+    ORDER BY images DESC
+
+TYPE endpoint

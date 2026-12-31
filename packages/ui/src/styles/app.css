@@ -25,6 +25,20 @@
         @apply font-body;
     }
 
+    /* Tailwind v4 gives buttons the default arrow; anything you can press
+       shows the hand. Disabled controls keep the arrow, and a component's
+       own cursor utility (help, not-allowed, progress) still wins. */
+    :is(
+            button,
+            [role="button"],
+            [role="tab"],
+            [role="option"],
+            [role="menuitem"],
+            summary
+        ):not(:disabled, [aria-disabled="true"]) {
+        cursor: pointer;
+    }
+
     /* Selected text takes the honey accent instead of the browser's blue:
        11.6:1 in light, 4.5:1 in dark. */
     ::selection {
@@ -39,6 +53,8 @@
 
     html.polli-ui-shell,
     body.polli-ui-shell {
+        /* Reset the body’s 100vh minimum so mobile toolbars leave no outer scroll range. */
+        min-height: 0;
         max-width: none;
         height: 100dvh;
         @apply m-0 overflow-hidden p-0;

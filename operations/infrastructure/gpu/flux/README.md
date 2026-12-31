@@ -92,15 +92,15 @@ screen -r cloudflared
 /root/onstart.sh
 ```
 
-The setup defaults are `QUEUE_LIMIT=3`, `MAX_PIXELS=1048576`, and
+The setup defaults are `QUEUE_LIMIT=5`, `MAX_PIXELS=1048576`, and
 `mit-han-lab/svdq-fp4-flux.1-schnell`. Hugging Face Xet is disabled by default
 because stalled Xet connections were observed on Vast; standard HTTP resumes
 reliably from partial downloads. Override defaults only through the documented
 environment variables in `setup-vast.sh`.
 
-`QUEUE_LIMIT=3` is the intended admission limit, but inference currently runs
-synchronously on the FastAPI event loop. Under concurrent load it therefore
-does not reliably shed excess requests quickly. Retryable failures spill to the
+`QUEUE_LIMIT=5` admits one running and four waiting requests. Inference runs
+in a worker thread, so the server keeps accepting and shedding requests while
+an image renders. Retryable failures, including "queue full" 503s, spill to the
 hidden `flux-deepinfra` route; there is no Replicate fallback. Monitor Vast
 attribution, DeepInfra share and cost, final 5xx, and latency together. The
 fallback is inexpensive burst protection, but it is not a latency-equivalent

@@ -6,6 +6,8 @@ import { Hono } from "hono";
 
 type MockDiscordState = {
     userId: string;
+    email: string | null;
+    tokenError: { status: 400 | 429; body: object } | null;
     membershipRequestCount: number;
     membershipStatus: number;
     membershipErrorCode: number;
@@ -15,32 +17,37 @@ type MockDiscordState = {
 export function createMockDiscord(): MockAPI<MockDiscordState> {
     const state = {
         userId: "987654321",
+        // Discord sends the address even when it never verified it.
+        email: null as string | null,
+        tokenError: null as MockDiscordState["tokenError"],
         membershipRequestCount: 0,
         membershipStatus: 200,
         membershipErrorCode: 10007,
         memberRoles: [] as string[],
     };
-    const userProfile = {
+    const userProfile = () => ({
         id: state.userId,
         username: "discord-test-user",
         discriminator: "0",
         global_name: "Discord Test User",
         avatar: null,
-        email: null,
+        email: state.email,
         verified: false,
-    };
+    });
     const discord = new Hono()
         .post("/api/oauth2/token", (c) =>
-            c.json({
-                access_token: "mock_discord_access_token",
-                expires_in: 604800,
-                refresh_token: "mock_discord_refresh_token",
-                scope: "identify email",
-                token_type: "Bearer",
-            }),
+            state.tokenError
+                ? c.json(state.tokenError.body, state.tokenError.status)
+                : c.json({
+                      access_token: "mock_discord_access_token",
+                      expires_in: 604800,
+                      refresh_token: "mock_discord_refresh_token",
+                      scope: "identify email",
+                      token_type: "Bearer",
+                  }),
         )
-        .get("/api/users/@me", (c) => c.json(userProfile))
-        .get("/api/users/%40me", (c) => c.json(userProfile))
+        .get("/api/users/@me", (c) => c.json(userProfile()))
+        .get("/api/users/%40me", (c) => c.json(userProfile()))
         .get("/api/v10/guilds/885844321461485618/members/:userId", (c) => {
             state.membershipRequestCount += 1;
             if (
@@ -68,7 +75,7 @@ export function createMockDiscord(): MockAPI<MockDiscordState> {
                 );
             }
             return c.json({
-                user: userProfile,
+                user: userProfile(),
                 joined_at: "2021-09-10T11:09:04.586000+00:00",
                 roles: state.memberRoles,
             });
@@ -77,6 +84,8 @@ export function createMockDiscord(): MockAPI<MockDiscordState> {
     return {
         state,
         reset: () => {
+            state.email = null;
+            state.tokenError = null;
             state.membershipRequestCount = 0;
             state.membershipStatus = 200;
             state.membershipErrorCode = 10007;

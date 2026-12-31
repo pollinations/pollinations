@@ -4,7 +4,15 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { QUEST_BACKUP_DAILY_CAP } from "@shared/billing/hold-limits.ts";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
+import { recordQuestBackupSpend } from "@shared/billing/quest-backup-budget.ts";
+import { apikey as apiKeyTable } from "@shared/db/better-auth.ts";
 import { remapUpstreamStatus } from "@shared/error.ts";
+import {
+    getPriceDefinitionForModel,
+    getRegistryModelDefinition,
+} from "@shared/registry/registry.ts";
 import {
     test as baseTest,
     createTestApiKey,
@@ -15,6 +23,7 @@ import {
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { createMockVcr } from "@shared/test/mocks/vcr.ts";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, inject } from "vitest";
 import worker from "../src/index.ts";
@@ -23,6 +32,9 @@ import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coo
 const snapshotServerUrl = inject("snapshotServerUrl");
 const png1x1Base64 =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lPFCAAAAAABJRU5ErkJggg==";
+// Decodable 1x1 JPEG from the simulated GPU pool.
+const gpuJpeg1x1Base64 =
+    "/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCPAHFof//Z";
 const imageBackendHost = "image-backend.test";
 const deepInfraHost = "api.deepinfra.com";
 const replicateHost = "api.replicate.com";
@@ -89,7 +101,9 @@ function createGenerationMocks() {
         "azure-gpt-image-2-eastus2-test-key";
     env.OPENAI_API_KEY = "openai-test-key";
     env.OPENROUTER_API_KEY = "openrouter-test-key";
+    env.DASHSCOPE_API_KEY = "test-dashscope-key";
     env.AZURE_MYCELI_PROD_API_KEY = "azure-test-key";
+    env.AZURE_MYCELI_PROD_EASTUS_B_API_KEY = "azure-test-key";
     env.DEEPINFRA_API_KEY = "deepinfra-test-key";
     env.NOVITA_API_KEY = "novita-test-key";
     env.REPLICATE_API_TOKEN = "replicate-test-key";
@@ -128,14 +142,34 @@ function createGenerationMocks() {
         }>;
         omitUsage: boolean;
         failStatus: number | null;
-        failStream: boolean;
+        failResponse:
+            | false
+            | "server_error"
+            | "content_filter"
+            | "early_tool_filter"
+            | "late_server_error"
+            | "duplicate_tool"
+            | "early_tool"
+            | "malformed_tool"
+            | "nested_error"
+            | "unavailable";
+        /** Answers the first request with exactly these stream events. */
+        firstEvents?: Record<string, unknown>[];
+        dropAfterFirstEvents?: boolean;
+        omitFinalSeparator?: boolean;
+        firstHttpError?: { status: number; body: Record<string, unknown> };
+        /** Names the first events in the SSE field instead of their JSON. */
+        firstEventName?: string;
+        /** Answers the second request, the first backup, with this 400. */
+        backupRejection?: Record<string, unknown>;
+        reportMedia?: boolean;
         wrongStreamContentType: boolean;
         terminalTypeInEventOnly: boolean;
     } = {
         requests: [],
         omitUsage: false,
         failStatus: null,
-        failStream: false,
+        failResponse: false,
         wrongStreamContentType: false,
         terminalTypeInEventOnly: false,
     };
@@ -159,10 +193,53 @@ function createGenerationMocks() {
             headers: Object.fromEntries(request.headers.entries()),
             url: request.url,
         });
+        if (
+            responsesState.requests.length === 1 &&
+            responsesState.firstHttpError
+        ) {
+            const { body, status } = responsesState.firstHttpError;
+            return Response.json(body, { status });
+        }
         if (responsesState.failStatus) {
             return Response.json(
                 { error: { message: "responses provider unavailable" } },
                 { status: responsesState.failStatus },
+            );
+        }
+        if (
+            responsesState.firstEvents &&
+            responsesState.requests.length === 1
+        ) {
+            const { firstEvents, dropAfterFirstEvents, firstEventName } =
+                responsesState;
+            if (!body.stream) return Response.json(firstEvents[0].response);
+            const chunks = firstEvents.map((event, index) =>
+                new TextEncoder().encode(
+                    `${firstEventName ? `event: ${firstEventName}\n` : ""}data: ${JSON.stringify(event)}\n${responsesState.omitFinalSeparator && index === firstEvents.length - 1 ? "" : "\n"}`,
+                ),
+            );
+            return new Response(
+                new ReadableStream<Uint8Array>({
+                    pull(controller) {
+                        const chunk = chunks.shift();
+                        if (chunk) controller.enqueue(chunk);
+                        else if (dropAfterFirstEvents)
+                            controller.error(
+                                new Error("Network connection lost."),
+                            );
+                        else controller.close();
+                    },
+                }),
+                { headers: { "content-type": "text/event-stream" } },
+            );
+        }
+        if (
+            responsesState.backupRejection &&
+            responsesState.requests.length === 2
+        ) {
+            return Response.json(
+                { error: responsesState.backupRejection },
+                { status: 400 },
             );
         }
         const perplexity = body.model === "perplexity/sonar";
@@ -194,6 +271,10 @@ function createGenerationMocks() {
                       input_tokens_details: {
                           cached_tokens: 2,
                           cache_write_tokens: 1,
+                          ...(responsesState.reportMedia && {
+                              audio_tokens: 2,
+                              video_tokens: 3,
+                          }),
                       },
                       output_tokens: 7,
                       output_tokens_details: { reasoning_tokens: 3 },
@@ -203,15 +284,118 @@ function createGenerationMocks() {
         if (responsesState.omitUsage) {
             delete (response as { usage?: unknown }).usage;
         }
+        if (
+            responsesState.failResponse &&
+            responsesState.requests.length === 1
+        ) {
+            if (
+                responsesState.failResponse === "early_tool" ||
+                responsesState.failResponse === "early_tool_filter" ||
+                responsesState.failResponse === "duplicate_tool"
+            ) {
+                const duplicate =
+                    responsesState.failResponse === "duplicate_tool";
+                const tool = {
+                    type: "response.output_item.done",
+                    item: {
+                        type: "function_call",
+                        call_id: "broken",
+                        name: duplicate ? "lookup" : "",
+                        arguments: "{}",
+                    },
+                };
+                const events = [
+                    tool,
+                    ...(duplicate ? [tool] : []),
+                    {
+                        type: "response.output_text.delta",
+                        delta: "must stay hidden",
+                    },
+                    responsesState.failResponse === "early_tool_filter"
+                        ? {
+                              type: "response.failed",
+                              response: {
+                                  ...response,
+                                  output: [],
+                                  status: "failed",
+                                  error: {
+                                      code: "content_filter",
+                                      message: "provider failed",
+                                  },
+                              },
+                          }
+                        : { type: "response.completed", response },
+                ];
+                return new Response(
+                    events
+                        .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+                        .join(""),
+                    { headers: { "content-type": "text/event-stream" } },
+                );
+            }
+            if (responsesState.failResponse === "unavailable") {
+                return Response.json(
+                    { error: { message: "provider unavailable" } },
+                    { status: 503 },
+                );
+            }
+            if (
+                responsesState.failResponse === "malformed_tool" ||
+                responsesState.failResponse === "nested_error"
+            ) {
+                const event =
+                    responsesState.failResponse === "nested_error"
+                        ? {
+                              type: "error",
+                              message: "provider failed",
+                              response: { usage: response.usage },
+                          }
+                        : {
+                              type: "response.completed",
+                              response: {
+                                  ...response,
+                                  output: [
+                                      {
+                                          type: "function_call",
+                                          call_id: "call_1",
+                                          name: "",
+                                          arguments: "{}",
+                                      },
+                                  ],
+                              },
+                          };
+                return new Response(
+                    `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
+                    { headers: { "content-type": "text/event-stream" } },
+                );
+            }
+            const failed = {
+                ...response,
+                output: [],
+                status: "failed",
+                error: {
+                    code:
+                        responsesState.failResponse === "late_server_error"
+                            ? "server_error"
+                            : responsesState.failResponse,
+                    message: "provider failed",
+                },
+                usage: responsesState.reportMedia ? response.usage : null,
+            };
+            return body.stream
+                ? new Response(
+                      `data: ${JSON.stringify({ type: "response.created", response: { id: "resp_failed" } })}\n\n${
+                          responsesState.failResponse === "late_server_error"
+                              ? `data: ${JSON.stringify({ type: "response.output_text.delta", delta: "partial" })}\n\n`
+                              : ""
+                      }event: response.failed\ndata: ${JSON.stringify({ type: "response.failed", response: failed })}\n\n`,
+                      { headers: { "content-type": "text/event-stream" } },
+                  )
+                : Response.json(failed);
+        }
         if (body.stream) {
             if (responsesState.wrongStreamContentType) {
                 return Response.json(response);
-            }
-            if (responsesState.failStream) {
-                return new Response(
-                    'event: response.failed\ndata: {"type":"response.failed","response":{"status":"failed","error":{"message":"provider failed"},"usage":null}}\n\n',
-                    { headers: { "content-type": "text/event-stream" } },
-                );
             }
             const terminalEvent = {
                 ...(responsesState.terminalTypeInEventOnly
@@ -238,6 +422,14 @@ function createGenerationMocks() {
             );
         }
         return Response.json(response);
+    };
+    const chatOrResponsesHandler = async (request: Request) => {
+        if (!new URL(request.url).pathname.endsWith("/chat/completions"))
+            return responsesHandler(request);
+        portkeyState.requests.push(
+            (await request.clone().json()) as Record<string, unknown>,
+        );
+        return fakePortkeyResponse(request);
     };
     const gptImageState: {
         azureStatus: number;
@@ -358,6 +550,9 @@ function createGenerationMocks() {
                 [portkeyHost]: fakeChatProvider,
                 // Direct chat providers answer like the Portkey gateway.
                 "api.novita.ai": fakeChatProvider,
+                "api.openai.com": fakeChatProvider,
+                "myceli-prod-eastus.cognitiveservices.azure.com":
+                    fakeChatProvider,
             },
             reset: () => {
                 portkeyState.requests = [];
@@ -367,15 +562,28 @@ function createGenerationMocks() {
         responsesDirect: {
             state: responsesState,
             handlerMap: {
-                "openrouter.ai": responsesHandler,
+                "openrouter.ai": chatOrResponsesHandler,
+                "api.openai.com": chatOrResponsesHandler,
                 "myceli-prod-eastus.openai.azure.com": responsesHandler,
+                "myceli-prod-eastus-b.openai.azure.com": responsesHandler,
                 "api.perplexity.ai": responsesHandler,
+                "bedrock-runtime.us-east-1.amazonaws.com": responsesHandler,
+                "media.pollinations.ai": async (request: Request) =>
+                    (await env.MEDIA.get(
+                        new URL(request.url).pathname.slice(1),
+                    )) ?? new Response(null, { status: 404 }),
+                "dashscope-intl.aliyuncs.com": chatOrResponsesHandler,
             },
             reset: () => {
                 responsesState.requests = [];
                 responsesState.omitUsage = false;
                 responsesState.failStatus = null;
-                responsesState.failStream = false;
+                responsesState.firstEvents = undefined;
+                responsesState.dropAfterFirstEvents = undefined;
+                responsesState.omitFinalSeparator = undefined;
+                responsesState.firstHttpError = undefined;
+                responsesState.failResponse = false;
+                responsesState.reportMedia = false;
                 responsesState.wrongStreamContentType = false;
                 responsesState.terminalTypeInEventOnly = false;
             },
@@ -575,7 +783,7 @@ async function fakeImageBackendResponse(request: Request) {
 
     return Response.json([
         {
-            image: png1x1Base64,
+            image: gpuJpeg1x1Base64,
             isMature: false,
             isChild: false,
         },
@@ -594,6 +802,13 @@ async function fakePortkeyResponse(request: Request) {
     const reportedModel = prompt.includes("provider model mismatch")
         ? "provider-model-version"
         : model;
+
+    if (prompt.includes("caller-list fail") && prompt.includes(model)) {
+        return Response.json(
+            { error: { message: "upstream unavailable" } },
+            { status: 503 },
+        );
+    }
 
     if (body.stream) {
         const streamEvent = {
@@ -853,12 +1068,93 @@ async function fetchWorker(
     };
 }
 
-test("media Responses and Chat share native generation, cache and one debit", async ({
+test("media caller-lists share their native cache without colliding with a single model", async ({
     mocks,
 }) => {
     await mocks.enable("tinybird", "deepInfra");
+    const { key } = await createTestApiKey({ user: { packBalance: 100 } });
+    const prompt = `media caller-list ${crypto.randomUUID()}`;
+    const model = "pruna,flux";
+    for (const protocol of ["responses", "chat/completions"]) {
+        const result = await fetchWorker(`/v1/${protocol}`, {
+            method: "POST",
+            headers: {
+                authorization: `Bearer ${key}`,
+                "content-type": "application/json",
+            },
+            body: JSON.stringify({
+                model,
+                ...(protocol === "responses"
+                    ? { input: prompt }
+                    : { messages: [{ role: "user", content: prompt }] }),
+            }),
+        });
+        const body = await result.response.text();
+        await result.wait();
+        expect(result.response.status, body).toBe(200);
+        expect(body).toContain("![Image]");
+    }
+    const native = await fetchWorker(
+        `/image/${encodeURIComponent(prompt)}?model=${model}`,
+        { headers: { authorization: `Bearer ${key}` } },
+    );
+    await native.response.arrayBuffer();
+    await native.wait();
+    expect(native.response.status).toBe(200);
+    expect(native.response.headers.get("X-Cache")).toBe("HIT");
+    expect(mocks.deepInfra.state.requests).toHaveLength(1);
+    expect(
+        mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+    ).toHaveLength(1);
+    const single = await fetchWorker(
+        `/image/${encodeURIComponent(prompt)}?model=pruna`,
+        { headers: { authorization: `Bearer ${key}` } },
+    );
+    await single.response.arrayBuffer();
+    await single.wait();
+    expect(single.response.status).toBe(200);
+    expect(mocks.deepInfra.state.requests).toHaveLength(2);
+});
+
+test("media protocol envelopes report the serving caller alternative", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "gptImage", "deepInfra");
+    const { key } = await createTestApiKey({ user: { packBalance: 100 } });
+    for (const protocol of ["responses", "chat/completions"]) {
+        const prompt = `caller model envelope ${crypto.randomUUID()}`;
+        const result = await fetchWorker(`/v1/${protocol}`, {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${key}`,
+            },
+            body: JSON.stringify({
+                model: "gpt-image-2,pruna",
+                ...(protocol === "responses"
+                    ? { input: prompt }
+                    : { messages: [{ role: "user", content: prompt }] }),
+            }),
+        });
+        expect(result.response.status).toBe(200);
+        const body = (await result.response.json()) as { model: string };
+        expect(result.response.headers.get("x-fallback-target")).toBe(
+            "config.targets[1]",
+        );
+        expect(body.model).toBe(result.response.headers.get("x-model-used"));
+        await result.wait();
+    }
+});
+
+test("media Responses and Chat share native generation, cache and one debit", async ({
+    mocks,
+}) => {
+    // Today's Quest backup budget is spent, so DeepInfra charges Paid.
+    await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
+    await mocks.enable("tinybird", "deepInfra");
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 100 },
+        // DeepInfra is the only available route in this scenario.
+        user: { tierBalance: 100, packBalance: 0.01 },
     });
     const before = await getUserBalance(drizzle(env.DB), userId);
     const prompt = `media wrapper 100% literal %2F ${crypto.randomUUID()}`;
@@ -922,7 +1218,8 @@ test("media Responses and Chat share native generation, cache and one debit", as
         resolvedModelRequested: "black-forest-labs/flux.1-schnell",
     });
     const after = await getUserBalance(drizzle(env.DB), userId);
-    expect(after.tierBalance).toBeLessThan(before.tierBalance);
+    expect(after.tierBalance).toBe(before.tierBalance);
+    expect(after.packBalance).toBeLessThan(before.packBalance);
     for (const protocol of ["responses", "chat/completions"]) {
         const repeated = await fetchWorker(
             `/v1/${protocol}`,
@@ -1120,6 +1417,49 @@ test("media text protocols share one edit generation with native edits", async (
     expect(mocks.deepInfra.state.requests).toHaveLength(1);
 });
 
+test("a media list checks image input on the first model the key may use", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "deepInfra");
+    const { key } = await createTestApiKey({
+        allowedModels: ["black-forest-labs/flux.1-schnell"],
+        user: { packBalance: 100 },
+    });
+    const { response, wait } = await fetchWorker("/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            authorization: `Bearer ${key}`,
+            "content-type": "application/json",
+        },
+        body: JSON.stringify({
+            model: "prunaai/p-image-edit,black-forest-labs/flux.1-schnell",
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "text", text: "make the sky purple" },
+                        {
+                            type: "image_url",
+                            image_url: {
+                                url: `data:image/png;base64,${png1x1Base64}`,
+                            },
+                        },
+                    ],
+                },
+            ],
+        }),
+    });
+
+    // The key skips the edit model, and the model that remains is text-only.
+    expect(response.status, await response.clone().text()).toBe(400);
+    const { error } = (await response.json()) as { error: { message: string } };
+    expect(error.message).toContain(
+        'Model "black-forest-labs/flux.1-schnell" does not accept image input',
+    );
+    await wait();
+    expect(mocks.deepInfra.state.requests).toHaveLength(0);
+});
+
 test("native image edits reject a text-only model instead of dropping the image", async ({
     mocks,
 }) => {
@@ -1263,7 +1603,7 @@ test("speech without a model, or with the tts alias, uses free OpenAI TTS", asyn
         ...env,
         AZURE_MYCELI_PROD_SWEDEN_API_KEY: "azure-speech-test-key",
     });
-    // Quest Pollen only: a paid-only model would answer 402.
+    // quest-only: a paid-only model would answer 402.
     const { key } = await createTestApiKey({ user: { tierBalance: 100 } });
     const speech = (body: Record<string, unknown>): RequestInit => ({
         method: "POST",
@@ -1347,7 +1687,7 @@ test("whisper srt cues are the segments OVH is asked for", async ({
         ...env,
         OVHCLOUD_API_KEY: "ovh-test-key",
     });
-    const { key } = await createTestApiKey({ user: { tierBalance: 100 } });
+    const { key } = await createTestApiKey({ user: { packBalance: 100 } });
     const form = new FormData();
     // Unique bytes so the transcription cache cannot answer instead.
     form.append("file", new File([crypto.randomUUID()], "clip.wav"));
@@ -1424,11 +1764,58 @@ test("chat completions use local text generation with VCR-backed Portkey", async
     );
 });
 
-test("chat completions reject a successful envelope without usage", async ({
+test("seed -1 regenerates identical chat requests through the coordinator", async ({
     paidApiKey,
     mocks,
 }) => {
     await mocks.enable("tinybird", "portkeyDirect");
+    const init = {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body: JSON.stringify({
+            model: "stepfun/step-3.7-flash",
+            messages: [
+                { role: "user", content: "vcr random seed regeneration" },
+            ],
+            seed: -1,
+        }),
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const { response, wait } = await fetchWorker(
+            "/v1/chat/completions",
+            init,
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("X-Cache")).toBe("MISS");
+        expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+        await response.json();
+        await wait();
+    }
+
+    expect(mocks.portkeyDirect.state.requests).toHaveLength(2);
+    for (const { seed } of mocks.portkeyDirect.state.requests) {
+        expect(Number.isInteger(seed)).toBe(true);
+        expect(seed).toBeGreaterThanOrEqual(0);
+        expect(seed).toBeLessThanOrEqual(2147483647);
+    }
+    expect(mocks.tinybird.state.events).toHaveLength(2);
+    for (const event of mocks.tinybird.state.events) {
+        expect(event).toMatchObject({
+            eventType: "generate.text",
+            responseStatus: 200,
+            isBilledUsage: true,
+        });
+    }
+});
+
+test("chat completions reject a successful envelope without usage", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
 
     const { response, wait } = await fetchWorker("/v1/chat/completions", {
         method: "POST",
@@ -1451,12 +1838,14 @@ test("chat completions reject a successful envelope without usage", async ({
     });
     await wait();
 
-    expect(mocks.portkeyDirect.state.requests).toHaveLength(1);
-    expect(mocks.tinybird.state.events).toHaveLength(1);
-    expect(mocks.tinybird.state.events[0]).toMatchObject({
-        responseStatus: 502,
-        isBilledUsage: false,
-    });
+    expect(mocks.portkeyDirect.state.requests).toHaveLength(2);
+    expect(mocks.tinybird.state.events).toHaveLength(2);
+    for (const event of mocks.tinybird.state.events) {
+        expect(event).toMatchObject({
+            responseStatus: 502,
+            isBilledUsage: false,
+        });
+    }
 });
 
 test("chat completions forward a 28 MiB inline-image request", async ({
@@ -1540,8 +1929,10 @@ test("chat streaming without usage fails closed and remains unbilled", async ({
         status: 502,
         upstream_status: 200,
         error_code: "usage_missing",
-        upstream_body: expect.any(String),
     });
+    expect(mocks.tinybird.state.errorEvents[0]).not.toHaveProperty(
+        "upstream_body",
+    );
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
 });
 
@@ -1565,7 +1956,7 @@ test.for(["/v1/chat/completions", "/v1/responses"])(
             body: JSON.stringify({
                 stream: true,
                 ...(path === "/v1/responses"
-                    ? { model: "qwen/qwen3.7-plus", input: prompt }
+                    ? { model: "qwen/qwen3.8-flash", input: prompt }
                     : {
                           model: "openai/gpt-5-nano",
                           messages: [{ role: "user", content: prompt }],
@@ -1763,6 +2154,834 @@ test("Chat uses a native Responses target and preserves billing usage", async ({
     });
 });
 
+test.for(
+    [
+        "openai/gpt-6.2-sol",
+        "openai/gpt-6.2-astra",
+        "openai/gpt-6.3-astra",
+    ].flatMap((model) =>
+        ["max_tokens", "max_completion_tokens", "max_output_tokens"].map(
+            (field) => ({ model, field }),
+        ),
+    ),
+)(
+    "applies the Azure output minimum before dispatch for $model ($field)",
+    async ({ model, field }, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const responses = field === "max_output_tokens";
+        const path = responses ? "/v1/responses" : "/v1/chat/completions";
+        const post = async (
+            limits: Record<string, number>,
+            stream: boolean,
+        ) => {
+            const prompt = crypto.randomUUID();
+            const { response, wait } = await fetchWorker(path, {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${key}`,
+                },
+                body: JSON.stringify({
+                    model,
+                    stream,
+                    ...limits,
+                    ...(responses
+                        ? { input: prompt }
+                        : { messages: [{ role: "user", content: prompt }] }),
+                }),
+            });
+            const text = await response.text();
+            await wait();
+            return { status: response.status, text };
+        };
+        const { requests } = mocks.responsesDirect.state;
+        const invalid = await post({ [field]: 0 }, false);
+        expect(invalid.status).toBe(400);
+        expect(requests).toHaveLength(0);
+        expect(
+            (await getUserBalance(drizzle(env.DB), userId)).packBalance,
+        ).toBe(100);
+
+        expect(
+            mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+        ).toBe(false);
+        mocks.responsesDirect.state.failResponse = "unavailable";
+        const retry = await post({ [field]: 1 }, false);
+        expect(retry.status, retry.text.slice(0, 200)).toBe(200);
+        const deployment = model.slice("openai/".length);
+        expect(
+            requests.map(({ body }) => [body.model, body.max_output_tokens]),
+        ).toEqual([
+            [deployment, 16],
+            [`global.openai.${deployment}`, 16],
+        ]);
+        mocks.responsesDirect.state.failResponse = false;
+
+        for (const [limit, stream, expected] of [
+            [1, false, 16],
+            [15, true, 16],
+            [16, false, 16],
+            [32, true, 32],
+        ] as const) {
+            const { status, text } = await post({ [field]: limit }, stream);
+            expect(status, text.slice(0, 200)).toBe(200);
+            expect(requests.at(-1)?.body.max_output_tokens).toBe(expected);
+        }
+        if (field === "max_tokens") {
+            // Chat normalizes max_tokens first when both limits are supplied.
+            const both = await post(
+                { max_tokens: 15, max_completion_tokens: 32 },
+                false,
+            );
+            expect(both.status).toBe(200);
+            expect(requests.at(-1)?.body.max_output_tokens).toBe(16);
+        }
+        expect((await post({}, false)).status).toBe(200);
+        expect(requests.at(-1)?.body.max_output_tokens).toBeUndefined();
+        expect(requests).toHaveLength(field === "max_tokens" ? 8 : 7);
+
+        expect(
+            await env.DB.prepare("SELECT id FROM wallet_hold WHERE user_id = ?")
+                .bind(userId)
+                .first(),
+        ).toBeNull();
+    },
+);
+
+test.for([
+    { model: "openai/gpt-6-astra", questAccess: true },
+    { model: "openai/gpt-6.2-astra", questAccess: true },
+    { model: "openai/gpt-6.3-astra", questAccess: true },
+    { model: "openai/gpt-6.2-sol", questAccess: true },
+    { model: "openai/gpt-5-nano", questAccess: false },
+])(
+    "Quest-only Chat access for $model is $questAccess",
+    async ({ model, questAccess }, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const caller = await createTestApiKey({
+            user: { tierBalance: 100, packBalance: 0 },
+        });
+        const { response, wait } = await fetchWorker("/v1/chat/completions", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${caller.key}`,
+            },
+            body: JSON.stringify({
+                model,
+                messages: [{ role: "user", content: crypto.randomUUID() }],
+            }),
+        });
+
+        const body = await response.text();
+        expect(response.status, body).toBe(200);
+        await wait();
+
+        const balance = await getUserBalance(drizzle(env.DB), caller.userId);
+        const billed = mocks.tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        expect(balance.packBalance).toBe(0);
+        if (questAccess) {
+            expect(body).toContain("direct response");
+            expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+            expect(billed).toHaveLength(1);
+            expect(billed[0].modelUsed).toBe(model);
+            expect(balance.tierBalance).toBeLessThan(100);
+            expect(balance.tierBalance).toBeCloseTo(
+                100 - billed[0].totalPrice,
+                8,
+            );
+        } else {
+            expect(body).toMatch(/This model uses the paid balance only/);
+            expect(mocks.responsesDirect.state.requests).toHaveLength(0);
+            expect(billed).toHaveLength(0);
+            expect(balance.tierBalance).toBe(100);
+        }
+    },
+);
+
+test("large Responses keep the 32 MiB inline boundary and reject invalid uploads before dispatch", async ({
+    mocks,
+    paidApiKey,
+}) => {
+    await mocks.enable("tinybird", "responsesDirect");
+    const image = `data:image/png;base64,${png1x1Base64}`;
+    const post = async (url: string, size: number, authenticated = true) => {
+        const json = JSON.stringify({
+            model: "openai/gpt-6.3-astra",
+            input: [
+                {
+                    role: "user",
+                    content: [{ type: "input_image", image_url: url }],
+                },
+            ],
+        });
+        const body = new Blob([json, " ".repeat(size - json.length)]);
+        const result = await fetchWorker("/v1/responses", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                "content-length": String(size),
+                ...(authenticated && { authorization: `Bearer ${paidApiKey}` }),
+            },
+            body: body.stream(),
+        });
+        await result.response.text();
+        await result.wait();
+        return result.response.status;
+    };
+    const limit = 32 * 1024 * 1024;
+    expect(await post(image, limit)).toBe(200);
+    expect(mocks.responsesDirect.state.requests[0].body.input).toMatchObject([
+        { content: [{ image_url: image }] },
+    ]);
+    expect(await post(image, limit + 1, false)).toBe(401);
+    expect(await post("data:text/html;base64,YQ==", limit + 1)).toBe(400);
+    expect(
+        await post(
+            `data:image/png;base64,${"A".repeat(20 * 1024 * 1024)}`,
+            limit + 1,
+        ),
+    ).toBe(413);
+    expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+});
+
+test("large Responses at exactly 100 MiB reuse the same Media URL as Chat", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "responsesDirect");
+    const { key } = await createTestApiKey({ user: { packBalance: 100 } });
+    const model = "openai/gpt-6.3-astra";
+    const base64 = "A".repeat(12 * 1024 * 1024);
+    const uri = `data:image/png;base64,${base64}`;
+    const chatPart = new Blob([
+        JSON.stringify({
+            type: "image_url",
+            image_url: { url: uri },
+        }),
+    ]);
+    const image = new Blob([
+        JSON.stringify({ type: "input_image", image_url: uri }),
+    ]);
+    const state = mocks.responsesDirect.state;
+    const json = new Blob([
+        `{"model":"${model}","input":[{"role":"user","content":[`,
+        ...Array.from({ length: 8 }, (_, i) =>
+            i ? [",", image] : [image],
+        ).flat(),
+        "]}]}",
+    ]);
+    const length = 100 * 1024 * 1024;
+    const large = new Blob([json, " ".repeat(length - json.size)]);
+    const chat = new Blob([
+        `{"model":"${model}","messages":[{"role":"user","content":[`,
+        chatPart,
+        ",",
+        chatPart,
+        "]}]}",
+    ]);
+    for (const [path, body] of [
+        ["responses", large],
+        ["chat/completions", chat],
+    ] as const) {
+        const result = await fetchWorker(`/v1/${path}`, {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                "content-length": String(body.size),
+                authorization: `Bearer ${key}`,
+            },
+            body: body.stream(),
+        });
+        const text = await result.response.text();
+        await result.wait();
+        expect(result.response.status, text.slice(0, 200)).toBe(200);
+    }
+    expect(state.requests.map((r) => r.body.model)).toEqual([
+        "gpt-6.3-astra",
+        "gpt-6.3-astra",
+    ]);
+    const urls = state.requests.map((r) =>
+        (
+            r.body.input as Array<{ content: Array<{ image_url: string }> }>
+        )[0].content.map((p) => p.image_url),
+    );
+    expect(urls.map((list) => list.length)).toEqual([8, 2]);
+    expect(new Set(urls.flat()).size).toBe(1);
+    expect(urls[0][0]).toMatch(
+        /^https:\/\/media\.pollinations\.ai\/i_[a-f0-9]{64}$/,
+    );
+    expect(await env.MEDIA.has(new URL(urls[0][0]).pathname.slice(1))).toBe(
+        true,
+    );
+    expect(
+        mocks.tinybird.state.events.filter((e) => e.isBilledUsage),
+    ).toHaveLength(2);
+}, 30_000); // Parsing 100 MiB and uploading through Media can exceed 5 s on shared CI runners.
+
+test("large Responses count stored images and PDFs together before adapted Bedrock dispatch", async ({
+    mocks,
+    paidApiKey,
+}) => {
+    await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
+    const payload = "A".repeat(17 * 1024 * 1024);
+    const body = new Blob([
+        '{"model":"anthropic/claude-fable-5","input":[{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,',
+        payload,
+        '"},{"type":"input_file","file_data":"data:application/pdf;base64,',
+        payload,
+        '"}]}]}',
+    ]);
+    const { response, wait } = await fetchWorker("/v1/responses", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            "content-length": String(body.size),
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body: body.stream(),
+    });
+    const text = await response.text();
+    await wait();
+    expect(response.status, text.slice(0, 200)).toBe(400);
+    expect(text).toContain("20 MiB");
+    expect(mocks.portkeyDirect.state.requests).toHaveLength(0);
+    expect(mocks.responsesDirect.state.requests).toHaveLength(0);
+});
+test("large Responses skip a backup that cannot inline 27 MiB of repeated images", async ({
+    mocks,
+    paidApiKey,
+}) => {
+    await mocks.enable("tinybird", "responsesDirect");
+    const state = mocks.responsesDirect.state;
+    state.failResponse = "unavailable";
+    const image = JSON.stringify({
+        type: "input_image",
+        image_url: `data:image/png;base64,${"A".repeat(12 * 1024 * 1024)}`,
+    });
+    const body = new Blob([
+        '{"model":"openai/gpt-6.2-astra","input":[{"role":"user","content":[',
+        image,
+        ",",
+        image,
+        ",",
+        image,
+        "]}]}",
+    ]);
+    const { response, wait } = await fetchWorker("/v1/responses", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            "content-length": String(body.size),
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body: body.stream(),
+    });
+    const text = await response.text();
+    await wait();
+    expect(response.status, text.slice(0, 200)).toBe(200);
+    expect(state.requests.map((r) => new URL(r.url).hostname)).toEqual([
+        "myceli-prod-eastus-b.openai.azure.com",
+        "api.openai.com",
+    ]);
+    expect(state.requests[1].body.input).toEqual(state.requests[0].body.input);
+    expect(
+        mocks.tinybird.state.events.filter((e) => e.isBilledUsage),
+    ).toHaveLength(1);
+});
+
+test.for(["openai/gpt-6.3-astra", "anthropic/claude-haiku-4.5"])(
+    "large Responses use known PDF size and route-specific format on %s",
+    async (model, { mocks }) => {
+        await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
+        const state = mocks.responsesDirect.state;
+        state.failResponse = "unavailable";
+        const { key } = await createTestApiKey({
+            user: { packBalance: 2, tierBalance: 0 },
+        });
+        const file = {
+            type: "input_file",
+            filename: "tiny.pdf",
+            file_data: "data:application/pdf;base64,JVBERi0=",
+        };
+        const json = JSON.stringify({
+            model,
+            input: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "input_text", text: "Read this PDF" },
+                        file,
+                    ],
+                },
+            ],
+        });
+        const body = new Blob([
+            json,
+            " ".repeat(32 * 1024 * 1024 + 1 - json.length),
+        ]);
+        const { response, wait } = await fetchWorker("/v1/responses", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                "content-length": String(body.size),
+                authorization: `Bearer ${key}`,
+            },
+            body: body.stream(),
+        });
+        const text = await response.text();
+        await wait();
+        expect(response.status, text.slice(0, 200)).toBe(200);
+        if (model.startsWith("openai/")) {
+            expect(state.requests[0].body.input).toEqual([
+                {
+                    role: "user",
+                    content: [
+                        expect.anything(),
+                        {
+                            type: "input_file",
+                            file_url: expect.stringMatching(
+                                /^https:\/\/media\.pollinations\.ai\/i_/,
+                            ),
+                        },
+                    ],
+                },
+            ]);
+            expect(state.requests[1].body).toMatchObject({
+                model: "global.openai.gpt-6.3-astra",
+                input: [{ content: [expect.anything(), file] }],
+            });
+        } else {
+            expect(mocks.portkeyDirect.state.requests[0]).toMatchObject({
+                messages: [
+                    {
+                        content: [
+                            expect.anything(),
+                            {
+                                type: "file",
+                                file: {
+                                    file_data: "JVBERi0=",
+                                    mime_type: "application/pdf",
+                                },
+                            },
+                        ],
+                    },
+                ],
+            });
+        }
+        expect(
+            mocks.tinybird.state.events.filter((e) => e.isBilledUsage),
+        ).toHaveLength(1);
+    },
+);
+
+test("large Responses stream retries from stored input when the backup needs base64", async ({
+    mocks,
+    paidApiKey,
+}) => {
+    await mocks.enable("tinybird", "responsesDirect");
+    const state = mocks.responsesDirect.state;
+    state.failResponse = "unavailable";
+    const image = `data:image/png;base64,${png1x1Base64}`;
+    const json = JSON.stringify({
+        model: "openai/gpt-6.3-astra",
+        stream: true,
+        input: [
+            {
+                type: "function_call",
+                name: "capture",
+                call_id: "shot",
+                arguments: "{}",
+            },
+            {
+                type: "function_call_output",
+                call_id: "shot",
+                output: [{ type: "input_image", image_url: image }],
+            },
+            {
+                role: "user",
+                content: [{ type: "input_image", image_url: image }],
+            },
+        ],
+    });
+    // The first byte above the inline boundary takes the Media path.
+    const body = new Blob([
+        json,
+        " ".repeat(32 * 1024 * 1024 + 1 - json.length),
+    ]);
+    const { response, wait } = await fetchWorker("/v1/responses", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            "content-length": String(body.size),
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body: body.stream(),
+    });
+    const text = await response.text();
+    await wait();
+    expect(response.status, text.slice(0, 200)).toBe(200);
+    expect(text).toContain("response.completed");
+    expect(state.requests.map((r) => r.body)).toMatchObject([
+        {
+            model: "gpt-6.3-astra",
+            input: [
+                expect.anything(),
+                {
+                    output: [
+                        {
+                            image_url: expect.stringMatching(
+                                /^https:\/\/media\.pollinations\.ai\/i_/,
+                            ),
+                        },
+                    ],
+                },
+                {
+                    content: [
+                        {
+                            image_url: expect.stringMatching(
+                                /^https:\/\/media\.pollinations\.ai\/i_/,
+                            ),
+                        },
+                    ],
+                },
+            ],
+        },
+        {
+            model: "global.openai.gpt-6.3-astra",
+            input: [
+                expect.anything(),
+                { output: [{ image_url: image }] },
+                { content: [{ image_url: image }] },
+            ],
+        },
+    ]);
+    expect(
+        mocks.tinybird.state.events.filter((e) => e.isBilledUsage),
+    ).toHaveLength(1);
+});
+
+test.for([false, true])(
+    "rejects nested 12h cache breakpoints before dispatch (stream=%s)",
+    async (stream, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { response, wait } = await fetchWorker("/v1/responses", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${paidApiKey}`,
+            },
+            body: JSON.stringify({
+                model: "openai/gpt-6.3-astra",
+                stream,
+                input: [
+                    {
+                        role: "user",
+                        content: [
+                            {
+                                type: "input_text",
+                                text: "prefix",
+                                prompt_cache_breakpoint: {
+                                    mode: "explicit",
+                                    ttl: "12h",
+                                },
+                            },
+                        ],
+                    },
+                ],
+            }),
+        });
+        const body = await response.text();
+        await wait();
+        expect(response.status, body).toBe(400);
+        expect(body).toContain("30m");
+        expect(mocks.responsesDirect.state.requests).toHaveLength(0);
+    },
+);
+
+test.for(["early_tool", "malformed_tool"] as const)(
+    "malformed native streamed tool records only our cost (%s)",
+    async (failure, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.reportMedia = true;
+        mocks.responsesDirect.state.failResponse = failure;
+        const caller = await createTestApiKey({
+            user: { packBalance: 100, tierBalance: 0 },
+        });
+        const content = crypto.randomUUID();
+        const { response, wait } = await fetchWorker("/v1/responses", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${caller.key}`,
+            },
+            body: JSON.stringify({
+                model: "openai/gpt-6.3-astra",
+                stream: true,
+                input: content,
+            }),
+        });
+        const text = await response.text();
+        await wait();
+        expect(response.status).toBe(200);
+        expect(text).toContain("error");
+        expect(text).not.toMatch(
+            /broken|must stay hidden|unbilledUsage|video_tokens|response.completed|\[DONE\]/,
+        );
+        expect(mocks.tinybird.state.events).toHaveLength(1);
+        const [event] = mocks.tinybird.state.events;
+        expect(event).toMatchObject({
+            isBilledUsage: false,
+            tokenCountPromptVideo: 3,
+            tokenCountPromptAudio: 2,
+            totalPrice: 0,
+        });
+        expect(event.totalCost).toBeCloseTo(0.0003628, 12);
+        expect(
+            (await getUserBalance(drizzle(env.DB), caller.userId)).packBalance,
+        ).toBe(100);
+    },
+);
+
+test.for([true, false])(
+    "malformed tools never override a provider refusal on buffered routes (chat=%s)",
+    async (chat, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const state = mocks.responsesDirect.state;
+        state.failResponse = "early_tool_filter";
+        state.reportMedia = true;
+        const content = crypto.randomUUID();
+        const { response, wait } = await fetchWorker(
+            chat ? "/v1/chat/completions" : "/v1/responses",
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${paidApiKey}`,
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-6.3-astra",
+                    stream: false,
+                    ...(chat
+                        ? { messages: [{ role: "user", content }] }
+                        : { input: content }),
+                }),
+            },
+        );
+        const text = await response.text();
+        await wait();
+        expect(state.requests).toHaveLength(1);
+        expect(response.status).toBe(chat ? 422 : 200);
+        if (!chat)
+            expect(JSON.parse(text)).toMatchObject({
+                status: "failed",
+                error: { code: "content_filter" },
+            });
+        expect(mocks.tinybird.state.events).toHaveLength(1);
+        const [event] = mocks.tinybird.state.events;
+        expect(event).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+            tokenCountPromptVideo: 3,
+        });
+        expect(event.totalCost).toBeCloseTo(0.0003628, 12);
+    },
+);
+
+test.for(["early_tool", "malformed_tool"] as const)(
+    "JSON Responses discard %s, keep its cost and bill only the valid retry",
+    async (failure, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.reportMedia = true;
+        mocks.responsesDirect.state.failResponse = failure;
+        const { response, wait } = await fetchWorker("/v1/responses", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${paidApiKey}`,
+            },
+            body: JSON.stringify({
+                model: "openai/gpt-6.3-astra",
+                input: crypto.randomUUID(),
+                stream: false,
+            }),
+        });
+        const text = await response.text();
+        await wait();
+        expect(response.status, text.slice(0, 200)).toBe(200);
+        expect(text).not.toMatch(/broken|function_call|unbilledUsage/);
+        expect(
+            mocks.responsesDirect.state.requests.map((r) => r.body.model),
+        ).toEqual(["gpt-6.3-astra", "global.openai.gpt-6.3-astra"]);
+        expect(mocks.tinybird.state.events).toHaveLength(2);
+        for (const event of mocks.tinybird.state.events) {
+            expect(event.tokenCountPromptVideo).toBe(3);
+            expect(event.totalCost).toBeCloseTo(0.0003628, 12);
+            expect(event.isBilledUsage).toBe(
+                event.modelUsed === "openai/gpt-6.3-astra:aws",
+            );
+            expect(event.totalPrice).toBeCloseTo(
+                event.isBilledUsage ? 0.0002721 : 0,
+                10,
+            );
+        }
+    },
+);
+test.for([
+    { chat: true, stream: false, failed: false },
+    { chat: true, stream: true, failed: false },
+    { chat: false, stream: false, failed: false },
+    { chat: false, stream: true, failed: false },
+    { chat: true, stream: false, failed: true },
+    { chat: false, stream: false, failed: true },
+    { chat: true, stream: true, failed: true },
+    { chat: false, stream: true, failed: true },
+])(
+    "Astra media accounting chat=$chat stream=$stream failed=$failed",
+    async ({ chat, stream, failed }, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.reportMedia = true;
+        mocks.responsesDirect.state.failResponse = failed && "content_filter";
+        const caller = await createTestApiKey({
+            user: { packBalance: 100, tierBalance: 0 },
+        });
+        const content = crypto.randomUUID();
+        const { response, wait } = await fetchWorker(
+            chat ? "/v1/chat/completions" : "/v1/responses",
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${caller.key}`,
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-6.3-astra",
+                    stream,
+                    ...(chat
+                        ? { messages: [{ role: "user", content }] }
+                        : { input: content }),
+                }),
+            },
+        );
+        const body = await response.text();
+        await wait();
+        expect(response.status, body).toBe(failed && chat ? 422 : 200);
+        if (failed && chat)
+            expect(body).not.toMatch(/unbilledUsage|audio_tokens|video_tokens/);
+        expect(mocks.tinybird.state.events).toHaveLength(1);
+        const [event] = mocks.tinybird.state.events;
+        expect(event).toMatchObject({
+            tokenCountPromptText: 4,
+            tokenCountPromptAudio: 2,
+            tokenCountPromptVideo: 3,
+            tokenCountPromptCached: 2,
+            tokenCountPromptCacheWrite: 1,
+            tokenPricePromptAudio: 6e-6,
+            tokenPricePromptVideo: 6e-6,
+            isBilledUsage: !failed,
+        });
+        const cost = (9 * 8 + 2 * 0.4 + 10 + 7 * 40) / 1e6;
+        const price = failed ? 0 : cost * 0.75;
+        expect(event.totalCost).toBeCloseTo(cost, 12);
+        expect(event.totalPrice).toBeCloseTo(price, 10);
+        const balance = await getUserBalance(drizzle(env.DB), caller.userId);
+        expect(balance.packBalance).toBeCloseTo(100 - price, 8);
+    },
+);
+
+test.for([
+    {
+        deployment: "gpt-6.3-astra",
+        cost: 0.0003628,
+        price: 0.0002721,
+        failure: "malformed_tool",
+    },
+    {
+        deployment: "gpt-6.3-astra",
+        cost: 0.0003628,
+        price: 0.0002721,
+        failure: "nested_error",
+    },
+    {
+        deployment: "gpt-6.3-astra",
+        cost: 0.0003628,
+        price: 0.0002721,
+        failure: "early_tool",
+        stream: true,
+    },
+    {
+        deployment: "gpt-6.3-astra",
+        cost: 0.0003628,
+        price: 0.0002721,
+        failure: "duplicate_tool",
+        stream: true,
+    },
+    {
+        deployment: "gpt-6.2-astra",
+        cost: 0.0003628,
+        price: 0.0002721,
+        failure: "server_error",
+    },
+    // The ledger rounds the customer quote to eight decimal places.
+    {
+        deployment: "gpt-6.2-sol",
+        cost: 0.0000907,
+        price: 0.00006803,
+        failure: "server_error",
+    },
+] as const)(
+    "Global retry accounting for $deployment after $failure (stream=$stream) records both costs and charges once",
+    async ({ deployment, cost, price, failure, ...options }, { mocks }) => {
+        const model = `openai/${deployment}`;
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.reportMedia = true;
+        mocks.responsesDirect.state.failResponse = failure;
+        const caller = await createTestApiKey({
+            user: { packBalance: 100, tierBalance: 0 },
+        });
+        const { response, wait } = await fetchWorker("/v1/chat/completions", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${caller.key}`,
+            },
+            body: JSON.stringify({
+                model,
+                messages: [{ role: "user", content: crypto.randomUUID() }],
+                ...options,
+            }),
+        });
+        const body = await response.text();
+        await wait();
+        expect(response.status, body).toBe(200);
+        expect(body).not.toMatch(
+            /broken|must stay hidden|provider failed|unbilledUsage/,
+        );
+        expect(
+            mocks.responsesDirect.state.requests.map((r) => r.body.model),
+        ).toEqual([deployment, `global.openai.${deployment}`]);
+        expect(mocks.tinybird.state.events).toHaveLength(2);
+        for (const event of mocks.tinybird.state.events) {
+            expect(event.tokenCountPromptVideo).toBe(3);
+            expect(event.tokenCountPromptAudio).toBe(2);
+            expect(event.totalCost).toBeCloseTo(cost, 12);
+            expect(event.isBilledUsage).toBe(
+                event.modelUsed === `${model}:aws`,
+            );
+            expect(event.totalPrice).toBeCloseTo(
+                event.isBilledUsage ? price : 0,
+                10,
+            );
+        }
+        const balance = await getUserBalance(drizzle(env.DB), caller.userId);
+        expect(balance.packBalance).toBeCloseTo(100 - price, 8);
+    },
+);
+
 test("Chat-over-Responses streaming converts events and bills terminal usage", async ({
     paidApiKey,
     mocks,
@@ -1854,11 +3073,785 @@ test("Chat-over-Responses stream without usage fails closed and remains unbilled
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
 });
 
-test("Chat-over-Responses stream failure is tracked as an upstream error and remains unbilled", async ({
+test("Chat-over-Responses stream that fails before output is served by the fallback", async ({
+    mocks,
+    paidApiKey,
+}) => {
+    await mocks.enable("tinybird", "responsesDirect");
+    mocks.responsesDirect.state.failResponse = "server_error";
+    const { response, wait } = await fetchWorker("/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body: JSON.stringify({
+            model: "openai/gpt-5.6-sol",
+            stream: true,
+            messages: [{ role: "user", content: crypto.randomUUID() }],
+        }),
+    });
+
+    const stream = await response.text();
+    await wait();
+    expect(response.status, stream).toBe(200);
+    expect(stream).toContain('"content":"direct response"');
+    expect(stream).toContain("data: [DONE]");
+    expect(stream).not.toContain("provider failed");
+    expect(
+        mocks.responsesDirect.state.requests.map((r) => r.body.model),
+    ).toEqual(["gpt-5.6-sol", "global.openai.gpt-5.6-sol"]);
+
+    const { events } = mocks.tinybird.state;
+    expect(events).toHaveLength(2);
+    expect(events.find((event) => !event.isFinal)).toMatchObject({
+        responseStatus: 502,
+        modelUsed: "openai/gpt-5.6-sol",
+        isBilledUsage: false,
+        errorMessage: "server_error",
+    });
+    expect(events.find((event) => event.isFinal)).toMatchObject({
+        responseStatus: 200,
+        modelUsed: "openai/gpt-5.6-sol:aws",
+        fallbackUsed: true,
+        isBilledUsage: true,
+    });
+});
+
+const malformedTool = {
+    type: "response.output_item.done",
+    item: { type: "function_call", call_id: "broken", name: "", arguments: "" },
+};
+const refusalMessage = {
+    type: "message",
+    id: "msg_refused",
+    role: "assistant",
+    status: "completed",
+    content: [{ type: "refusal", refusal: "I can't help with that." }],
+};
+const refusedUsage = { input_tokens: 9, output_tokens: 3, total_tokens: 12 };
+const filtered = {
+    status: "incomplete",
+    incomplete_details: { reason: "content_filter" },
+    output: [],
+};
+// JSON only: a stream needs no output list to end with `content_filter`.
+const filteredWithoutOutput = {
+    type: "response.incomplete",
+    response: { ...filtered, output: undefined, usage: refusedUsage },
+};
+const announcedRefusal = {
+    type: "response.content_part.added",
+    item_id: "msg_refused",
+    part: { type: "refusal", refusal: "" },
+};
+const failed = (error: object, extra = {}) => ({
+    type: "response.failed",
+    response: {
+        status: "failed",
+        output: [],
+        error: { ...error, usage: refusedUsage },
+        usage: refusedUsage,
+        ...extra,
+    },
+});
+const refusals: [string, Record<string, unknown>[]][] = [
+    [
+        "a policy failure",
+        [failed({ code: "cyber_policy", message: "Declined" })],
+    ],
+    [
+        "a standalone policy error",
+        [
+            {
+                type: "error",
+                code: "cyber_policy",
+                message: "Declined",
+                usage: refusedUsage,
+            },
+        ],
+    ],
+    [
+        "a standalone policy error with a response object",
+        [
+            {
+                type: "error",
+                response: {
+                    error: { code: "cyber_policy", message: "Declined" },
+                    usage: refusedUsage,
+                },
+            },
+        ],
+    ],
+    // The refusal can sit on the event while its response has a generic error.
+    ...(["error", "response.failed"] as const).flatMap((type) =>
+        [{ error_type: "refusal" }, { code: "cyber_policy" }].map(
+            (outer): [string, Record<string, unknown>[]] => [
+                `${Object.values(outer)[0]} on an outer ${type} event`,
+                [
+                    {
+                        ...failed({
+                            code: "server_error",
+                            message: "Provider returned error",
+                        }),
+                        type,
+                        ...outer,
+                    },
+                ],
+            ],
+        ),
+    ),
+    [
+        "a policy code under a generic outer code",
+        [
+            {
+                ...failed({ code: "cyber_policy", message: "Declined" }),
+                code: "server_error",
+            },
+        ],
+    ],
+    [
+        "a policy error beside a generic response error",
+        [
+            {
+                ...failed({ code: "server_error", message: "Provider failed" }),
+                error: { code: "cyber_policy", message: "Declined" },
+            },
+        ],
+    ],
+    [
+        "a refusal message under a generic outer message",
+        [
+            {
+                ...failed({
+                    code: "server_error",
+                    message: "Content flagged for violence",
+                }),
+                message: "Provider failed",
+            },
+        ],
+    ],
+    [
+        "a refusal named only in the raw provider error",
+        [
+            failed({
+                code: "server_error",
+                message: "Provider returned error",
+                metadata: { raw: "Content flagged for violence" },
+            }),
+        ],
+    ],
+    [
+        "a policy failure without a response object",
+        [
+            {
+                type: "response.failed",
+                error: { code: "cyber_policy", message: "Declined" },
+                usage: refusedUsage,
+            },
+        ],
+    ],
+    [
+        "a policy failure after a malformed tool",
+        [malformedTool, failed({ code: "cyber_policy", message: "Declined" })],
+    ],
+    [
+        "a refusal message after a malformed tool",
+        [
+            malformedTool,
+            {
+                type: "response.completed",
+                response: {
+                    status: "completed",
+                    output: [refusalMessage],
+                    usage: refusedUsage,
+                },
+            },
+        ],
+    ],
+    [
+        "a content filter stop after a malformed tool",
+        [
+            malformedTool,
+            {
+                type: "response.incomplete",
+                response: { ...filtered, usage: refusedUsage },
+            },
+        ],
+    ],
+    [
+        "a typed refusal with a generic message",
+        [
+            failed(
+                { code: "server_error", message: "Provider returned error" },
+                { error_type: "refusal" },
+            ),
+        ],
+    ],
+    [
+        "a failure after a refusal is announced without text",
+        [
+            announcedRefusal,
+            failed({ code: "server_error", message: "Provider failed" }),
+        ],
+    ],
+    ["an announced refusal without a final event", [announcedRefusal]],
+    [
+        "an announced refusal with empty usage",
+        [
+            announcedRefusal,
+            {
+                type: "response.completed",
+                response: { status: "completed", output: [], usage: {} },
+            },
+        ],
+    ],
+    [
+        "a content filter stop without usage",
+        [{ type: "response.incomplete", response: filtered }],
+    ],
+];
+
+const refusalCases = [
+    ...refusals.flatMap(([name, events]) => [
+        { name, events, chat: true, stream: true },
+        { name, events, chat: true, stream: false },
+        // A native stream opens at once, so only its JSON form can fall back.
+        { name, events, chat: false, stream: false },
+    ]),
+    ...[true, false].map((chat) => ({
+        name: "a content filter stop without an output list",
+        events: [filteredWithoutOutput],
+        chat,
+        stream: false,
+    })),
+];
+
+test.for(
+    refusalCases.flatMap((refusal) => [
+        { ...refusal, reset: false },
+        { ...refusal, reset: true },
+    ]),
+)(
+    "a refusal never reaches the fallback: $name (chat=$chat, stream=$stream, reset=$reset)",
+    async ({ events, chat, stream, reset }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.firstEvents = events;
+        mocks.responsesDirect.state.dropAfterFirstEvents = reset;
+        const content = crypto.randomUUID();
+        const { response, wait } = await fetchWorker(
+            chat ? "/v1/chat/completions" : "/v1/responses",
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${paidApiKey}`,
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-5.6-sol",
+                    stream,
+                    ...(chat
+                        ? { messages: [{ role: "user", content }] }
+                        : { input: content }),
+                }),
+            },
+        );
+        const body = await response.text();
+        await wait();
+        expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+        expect(response.status, body).toBe(422);
+        expect(body).not.toContain("_tokens");
+        expect(mocks.tinybird.state.events).toHaveLength(1);
+        expect(mocks.tinybird.state.events[0]).toMatchObject({
+            isFinal: true,
+            isBilledUsage: false,
+        });
+    },
+);
+
+const paths = [
+    { chat: true, stream: true },
+    { chat: true, stream: false },
+    { chat: false, stream: false },
+];
+const inputErrors = [
+    "invalid_prompt",
+    "invalid_image",
+    "invalid_base64_image",
+    "image_parse_error",
+    "empty_image_file",
+    "invalid_image_format",
+    "invalid_image_mode",
+    "unsupported_image_media_type",
+    "image_too_large",
+    "image_too_small",
+    "image_file_too_large",
+    "image_file_not_found",
+];
+
+async function callSol(
+    { chat, stream }: { chat: boolean; stream: boolean },
+    key: string,
+    model = "openai/gpt-5.6-sol",
+) {
+    const content = crypto.randomUUID();
+    const { response, wait } = await fetchWorker(
+        chat ? "/v1/chat/completions" : "/v1/responses",
+        {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${key}`,
+            },
+            body: JSON.stringify({
+                model,
+                stream,
+                ...(chat
+                    ? { messages: [{ role: "user", content }] }
+                    : { input: content }),
+            }),
+        },
+    );
+    const body = await response.text();
+    await wait();
+    return { response, body };
+}
+
+test.for([
+    ...inputErrors.flatMap((code) =>
+        paths.map((path) => ({
+            code,
+            message: "Unusable input",
+            status: 400,
+            ...path,
+        })),
+    ),
+    ...paths.map((path) => ({
+        code: "invalid_prompt",
+        message: "Your prompt was flagged",
+        status: 422,
+        ...path,
+    })),
+    // No backup route guarantees a region.
+    ...paths.map((path) => ({
+        code: "data_residency_mismatch",
+        message: "Region not allowed",
+        status: 502,
+        ...path,
+    })),
+    // The control: a provider failure still pays for one backup.
+    ...paths.map((path) => ({
+        code: "server_error",
+        message: "Provider failed",
+        status: 200,
+        ...path,
+    })),
+])(
+    "a streamed $code returns $status (chat=$chat, stream=$stream)",
+    async ({ code, message, status, ...path }, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.firstEvents = [failed({ code, message })];
+        const caller = await createTestApiKey({
+            user: { packBalance: 100, tierBalance: 0 },
+        });
+        const { response, body } = await callSol(path, caller.key);
+        expect(response.status, body).toBe(status);
+        const { events } = mocks.tinybird.state;
+        const retried = status === 200;
+        expect(mocks.responsesDirect.state.requests).toHaveLength(
+            retried ? 2 : 1,
+        );
+        expect(events).toHaveLength(retried ? 2 : 1);
+        const primary = events.find(
+            (event) => event.modelUsed === "openai/gpt-5.6-sol",
+        );
+        expect(primary).toMatchObject({ isBilledUsage: false, totalPrice: 0 });
+        expect(primary?.totalCost).toBeGreaterThan(0);
+        expect(events.filter((event) => event.isBilledUsage)).toHaveLength(
+            retried ? 1 : 0,
+        );
+        const { packBalance } = await getUserBalance(
+            drizzle(env.DB),
+            caller.userId,
+        );
+        if (retried) expect(packBalance).toBeLessThan(100);
+        else {
+            expect(packBalance).toBe(100);
+            expect(body).not.toContain("_tokens");
+        }
+    },
+);
+
+test.for(
+    [true, false].flatMap((stream) => [
+        { stream, reset: false },
+        { stream, reset: true },
+    ]),
+)(
+    "a complete failed native response keeps its usage private (stream=$stream, reset=$reset)",
+    async ({ stream, reset }, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const event = failed(
+            { code: "server_error", message: "Provider failed" },
+            { id: "resp_failed", object: "response", model: "gpt-5.6-sol" },
+        );
+        mocks.responsesDirect.state.firstEvents = [event];
+        mocks.responsesDirect.state.dropAfterFirstEvents = reset;
+        const caller = await createTestApiKey({
+            user: { packBalance: 100, tierBalance: 0 },
+        });
+        const { response, body } = await callSol(
+            { chat: false, stream },
+            caller.key,
+        );
+        expect(response.status, body).toBe(200);
+        expect(body).toContain('"status":"failed"');
+        expect(body).toContain('"usage":null');
+        expect(body).toContain('"message":"Provider failed"');
+        expect(body).not.toContain("_tokens");
+        expect([...response.headers.keys()].join()).not.toContain("usage");
+        expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+        const { events } = mocks.tinybird.state;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+        });
+        expect(events[0].totalCost).toBeGreaterThan(0);
+        const balance = await getUserBalance(drizzle(env.DB), caller.userId);
+        expect(balance.packBalance).toBe(100);
+    },
+);
+
+test.for(paths)(
+    "an outer error never hides a residency mismatch (chat=$chat, stream=$stream)",
+    async (path, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.firstEvents = [
+            {
+                type: "error",
+                code: "server_error",
+                message: "Provider failed",
+                response: {
+                    status: "failed",
+                    error: { code: "data_residency_mismatch" },
+                    usage: refusedUsage,
+                },
+            },
+        ];
+        const { response, body } = await callSol(path, paidApiKey);
+        expect(response.status, body).toBe(502);
+        expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+    },
+);
+
+test.for(
+    paths.flatMap((path) => [
+        { code: "image_file_not_found", status: 400, attempts: 2, ...path },
+        // The control: this 400 is about one route's own limits.
+        { code: "unsupported_parameter", status: 200, attempts: 3, ...path },
+    ]),
+)(
+    "a backup's $code ends after $attempts attempts (chat=$chat, stream=$stream)",
+    async ({ code, status, attempts, ...path }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { state } = mocks.responsesDirect;
+        state.firstEvents = [
+            failed({ code: "server_error", message: "Provider failed" }),
+        ];
+        state.backupRejection = { code, message: "Rejected" };
+        const { response, body } = await callSol(
+            path,
+            paidApiKey,
+            "openai/gpt-5.6-terra",
+        );
+        expect(response.status, body).toBe(status);
+        expect(state.requests).toHaveLength(attempts);
+    },
+);
+
+test.for([
+    { shape: "reset before separator", chat: true, stream: true, status: 422 },
+    ...paths.flatMap((path) => [
+        { shape: "HTTP refusal", ...path, status: 422 },
+        { shape: "HTTP image error", ...path, status: 400 },
+        { shape: "rate-limited missing file", ...path, status: 400 },
+    ]),
+    {
+        shape: "incomplete JSON refusal",
+        chat: false,
+        stream: false,
+        status: 422,
+    },
+])(
+    "a terminal $shape stops fallback and keeps cost private (chat=$chat, stream=$stream)",
+    async ({ shape, chat, stream, status }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { state } = mocks.responsesDirect;
+        const wrappedRefusal = {
+            code: "cyber_policy",
+            error: {
+                code: "server_error",
+                message: "Declined",
+                usage: refusedUsage,
+            },
+        };
+        let model = "openai/gpt-5.6-sol";
+        switch (shape) {
+            case "reset before separator":
+                state.firstEvents = [
+                    failed({ code: "cyber_policy", message: "Declined" }),
+                ];
+                state.omitFinalSeparator = true;
+                state.dropAfterFirstEvents = true;
+                break;
+            case "HTTP refusal":
+                state.firstHttpError = { status: 503, body: wrappedRefusal };
+                break;
+            case "HTTP image error":
+                state.firstHttpError = {
+                    status: 400,
+                    body: {
+                        error: {
+                            code: "invalid_image",
+                            message: "Invalid image",
+                            usage: refusedUsage,
+                        },
+                    },
+                };
+                break;
+            case "incomplete JSON refusal":
+                model = "qwen/qwen3.8-flash";
+                state.firstEvents = [
+                    { response: { status: "failed", ...wrappedRefusal } },
+                ];
+                break;
+            case "rate-limited missing file":
+                state.firstEvents = [
+                    {
+                        ...failed({
+                            code: "image_file_not_found",
+                            message: "File missing",
+                        }),
+                        code: "rate_limit_exceeded",
+                    },
+                ];
+                break;
+        }
+        const { response, body } = await callSol(
+            { chat, stream },
+            paidApiKey,
+            model,
+        );
+        expect(state.requests).toHaveLength(1);
+        expect(response.status, body).toBe(status);
+        expect(body).not.toContain("_tokens");
+        expect(mocks.tinybird.state.events).toHaveLength(1);
+        const [event] = mocks.tinybird.state.events;
+        expect(event).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+            tokenCountPromptText: 9,
+        });
+        expect(event.totalCost).toBeGreaterThan(0);
+    },
+);
+
+const receipt = { id: "resp_failed", object: "response", model: "gpt-5.6-sol" };
+test.for([
+    ...[{}, receipt].flatMap((extra) =>
+        [...paths, { chat: false, stream: true }].map((path) => ({
+            extra,
+            model: "openai/gpt-5.6-sol",
+            complete: "id" in extra,
+            ...path,
+        })),
+    ),
+    // This route answers with JSON instead of a collected stream.
+    {
+        extra: receipt,
+        model: "qwen/qwen3.8-flash",
+        complete: true,
+        chat: false,
+        stream: false,
+    },
+])(
+    "usage only in a failed response's error is recorded ($model, chat=$chat, stream=$stream, complete=$complete)",
+    async ({ extra, model, chat, stream }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { state } = mocks.responsesDirect;
+        state.firstEvents = [
+            failed(
+                { code: "invalid_prompt", message: "Unusable input" },
+                { ...extra, usage: null },
+            ),
+        ];
+        const { response, body } = await callSol(
+            { chat, stream },
+            paidApiKey,
+            model,
+        );
+        expect(body).toContain("Unusable input");
+        expect(body).not.toContain("_tokens");
+        expect([...response.headers.keys()].join()).not.toContain("usage");
+        expect(state.requests).toHaveLength(1);
+        const { events } = mocks.tinybird.state;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+            tokenCountPromptText: 9,
+        });
+        expect(events[0].totalCost).toBeGreaterThan(0);
+    },
+);
+
+test.for(["error", "response.failed"])(
+    "a native %s named only by its SSE event keeps usage private",
+    async (name, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const { state } = mocks.responsesDirect;
+        state.firstEventName = name;
+        const error = {
+            code: "server_error",
+            message: "Provider failed",
+            usage: refusedUsage,
+        };
+        state.firstEvents = [
+            name === "error" ? { error } : { response: { error } },
+        ];
+        const { body } = await callSol(
+            { chat: false, stream: true },
+            paidApiKey,
+        );
+        expect(body).toContain("Provider failed");
+        expect(body).not.toContain("_tokens");
+        const { events } = mocks.tinybird.state;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            isBilledUsage: false,
+            tokenCountPromptText: 9,
+        });
+    },
+);
+
+test.for([
+    { shape: "event", event: { usage: refusedUsage } },
+    { shape: "response", event: { response: { usage: refusedUsage } } },
+    {
+        shape: "error",
+        event: {
+            error: {
+                code: "server_error",
+                message: "Provider failed",
+                usage: refusedUsage,
+            },
+        },
+    },
+    {
+        shape: "response error",
+        event: {
+            response: {
+                error: {
+                    code: "server_error",
+                    message: "Provider failed",
+                    usage: refusedUsage,
+                },
+            },
+        },
+    },
+])(
+    "a native error stream keeps usage on its $shape private",
+    async ({ event }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        mocks.responsesDirect.state.firstEvents = [
+            {
+                type: "error",
+                code: "server_error",
+                message: "Provider failed",
+                ...event,
+            },
+        ];
+        const { body } = await callSol(
+            { chat: false, stream: true },
+            paidApiKey,
+        );
+        expect(body).toContain("Provider failed");
+        expect(body).not.toContain("_tokens");
+        const { events } = mocks.tinybird.state;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            isBilledUsage: false,
+            totalPrice: 0,
+            tokenCountPromptText: 9,
+        });
+        expect(events[0].totalCost).toBeGreaterThan(0);
+    },
+);
+
+test.for([
+    { name: "keeps a finished answer", finished: true, attempts: 1 },
+    { name: "tries the backup without one", finished: false, attempts: 2 },
+])(
+    "a reset connection $name in buffered Chat",
+    async ({ finished, attempts }, { mocks, paidApiKey }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const response = {
+            id: "resp_finished",
+            object: "response",
+            model: "gpt-5.6-sol",
+        };
+        mocks.responsesDirect.state.firstEvents = [
+            { type: "response.created", response },
+            ...(finished
+                ? [
+                      {
+                          type: "response.completed",
+                          response: {
+                              ...response,
+                              status: "completed",
+                              output: [
+                                  {
+                                      ...refusalMessage,
+                                      content: [
+                                          { type: "output_text", text: "Done" },
+                                      ],
+                                  },
+                              ],
+                              usage: refusedUsage,
+                          },
+                      },
+                  ]
+                : []),
+        ];
+        mocks.responsesDirect.state.dropAfterFirstEvents = true;
+        const { response: reply, wait } = await fetchWorker(
+            "/v1/chat/completions",
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${paidApiKey}`,
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-5.6-sol",
+                    messages: [{ role: "user", content: crypto.randomUUID() }],
+                }),
+            },
+        );
+        const body = await reply.text();
+        await wait();
+        expect(reply.status, body).toBe(200);
+        expect(body).toContain(finished ? "Done" : "direct response");
+        expect(mocks.responsesDirect.state.requests).toHaveLength(attempts);
+    },
+);
+
+test("Chat-over-Responses stream failure after output is tracked as an upstream error and remains unbilled", async ({
     mocks,
 }) => {
     await mocks.enable("tinybird", "responsesDirect");
-    mocks.responsesDirect.state.failStream = true;
+    mocks.responsesDirect.state.failResponse = "late_server_error";
     const caller = await createTestApiKey({
         name: "failed-adapted-responses-stream",
         user: { packBalance: 100 },
@@ -1892,8 +3885,8 @@ test("Chat-over-Responses stream failure is tracked as an upstream error and rem
         modelUsed: "openai/gpt-5.6-luna",
         isBilledUsage: false,
         totalPrice: 0,
-        errorResponseCode: "upstream_error",
-        errorMessage: "provider failed",
+        errorResponseCode: "server_error",
+        errorMessage: expect.not.stringContaining("provider failed"),
     });
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
 });
@@ -1910,7 +3903,7 @@ test("direct Responses JSON preserves protocol and bills once", async ({
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "direct responses json",
             text: {
                 format: {
@@ -1930,7 +3923,7 @@ test("direct Responses JSON preserves protocol and bills once", async ({
     });
 
     expect(response.status).toBe(200);
-    expect(response.headers.get("x-model-used")).toBe("qwen/qwen3.7-plus");
+    expect(response.headers.get("x-model-used")).toBe("qwen/qwen3.8-flash");
     expect(response.headers.get("x-usage-prompt-text-tokens")).toBe("9");
     expect(response.headers.get("x-usage-prompt-cached-tokens")).toBe("2");
     expect(response.headers.get("x-usage-prompt-cache-write-tokens")).toBe("1");
@@ -1948,13 +3941,13 @@ test("direct Responses JSON preserves protocol and bills once", async ({
     expect(mocks.responsesDirect.state.requests).toHaveLength(1);
     expect(mocks.responsesDirect.state.requests[0]).toMatchObject({
         body: {
-            model: "qwen/qwen3.7-plus",
+            model: "qwen3.8-flash",
             input: "direct responses json",
             store: false,
             text: { format: { type: "json_schema" } },
             tools: [{ type: "function", name: "lookup" }],
         },
-        headers: { authorization: "Bearer openrouter-test-key" },
+        headers: { authorization: "Bearer test-dashscope-key" },
     });
     expect(mocks.responsesDirect.state.requests[0].body).not.toHaveProperty(
         "messages",
@@ -1962,8 +3955,8 @@ test("direct Responses JSON preserves protocol and bills once", async ({
     expect(mocks.tinybird.state.events).toHaveLength(1);
     expect(mocks.tinybird.state.events[0]).toMatchObject({
         eventType: "generate.text",
-        modelRequested: "qwen/qwen3.7-plus",
-        modelUsed: "qwen/qwen3.7-plus",
+        modelRequested: "qwen/qwen3.8-flash",
+        modelUsed: "qwen/qwen3.8-flash",
         tokenCountPromptText: 9,
         tokenCountPromptCached: 2,
         tokenCountPromptCacheWrite: 1,
@@ -2046,7 +4039,7 @@ test("direct Responses JSON rejects a successful envelope without usage", async 
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "missing usage must fail",
         }),
     });
@@ -2060,12 +4053,15 @@ test("direct Responses JSON rejects a successful envelope without usage", async 
     });
     await wait();
 
-    expect(mocks.responsesDirect.state.requests).toHaveLength(1);
-    expect(mocks.tinybird.state.events).toHaveLength(1);
-    expect(mocks.tinybird.state.events[0]).toMatchObject({
-        responseStatus: 502,
-        isBilledUsage: false,
-    });
+    // OpenRouter and the Alibaba fallback both omit usage; neither bills.
+    expect(mocks.responsesDirect.state.requests).toHaveLength(2);
+    expect(mocks.tinybird.state.events).toHaveLength(2);
+    for (const event of mocks.tinybird.state.events) {
+        expect(event).toMatchObject({
+            responseStatus: 502,
+            isBilledUsage: false,
+        });
+    }
 });
 
 test("direct Responses SSE is unchanged and terminal usage bills once", async ({
@@ -2080,7 +4076,7 @@ test("direct Responses SSE is unchanged and terminal usage bills once", async ({
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "direct responses stream",
             stream: true,
         }),
@@ -2096,7 +4092,7 @@ test("direct Responses SSE is unchanged and terminal usage bills once", async ({
     expect(mocks.responsesDirect.state.requests).toHaveLength(1);
     expect(mocks.tinybird.state.events).toHaveLength(1);
     expect(mocks.tinybird.state.events[0]).toMatchObject({
-        modelUsed: "qwen/qwen3.7-plus",
+        modelUsed: "qwen/qwen3.8-flash",
         tokenCountPromptText: 9,
         tokenCountPromptCached: 2,
         tokenCountCompletionText: 4,
@@ -2107,7 +4103,7 @@ test("direct Responses SSE is unchanged and terminal usage bills once", async ({
 
 test("direct Responses stream failure remains unbilled", async ({ mocks }) => {
     await mocks.enable("tinybird", "responsesDirect");
-    mocks.responsesDirect.state.failStream = true;
+    mocks.responsesDirect.state.failResponse = "server_error";
     const caller = await createTestApiKey({
         name: "failed-native-responses-stream",
         user: { packBalance: 100 },
@@ -2122,7 +4118,7 @@ test("direct Responses stream failure remains unbilled", async ({ mocks }) => {
             authorization: `Bearer ${caller.key}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "provider failure",
             stream: true,
         }),
@@ -2137,11 +4133,11 @@ test("direct Responses stream failure remains unbilled", async ({ mocks }) => {
     expect(mocks.tinybird.state.events).toHaveLength(1);
     expect(mocks.tinybird.state.events[0]).toMatchObject({
         responseStatus: 502,
-        modelRequested: "qwen/qwen3.7-plus",
-        modelUsed: "qwen/qwen3.7-plus",
+        modelRequested: "qwen/qwen3.8-flash",
+        modelUsed: "qwen/qwen3.8-flash",
         isBilledUsage: false,
         totalPrice: 0,
-        errorResponseCode: "upstream_finish_reason_error",
+        errorResponseCode: "server_error",
     });
     expect(await getUserBalance(db, caller.userId)).toEqual(balanceBefore);
 });
@@ -2165,7 +4161,7 @@ test("Responses streaming without usage fails closed and remains unbilled", asyn
             authorization: `Bearer ${caller.key}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "missing Responses stream usage",
             stream: true,
         }),
@@ -2204,7 +4200,7 @@ test("direct Responses tracks terminal type supplied only by the SSE event field
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "event field terminal",
             stream: true,
         }),
@@ -2235,7 +4231,7 @@ test("direct Responses rejects a non-SSE upstream before rewriting content-type"
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "wrong content type",
             stream: true,
         }),
@@ -2246,11 +4242,14 @@ test("direct Responses rejects a non-SSE upstream before rewriting content-type"
         error: { message: expect.stringContaining("content-type") },
     });
     await wait();
-    expect(mocks.tinybird.state.events).toHaveLength(1);
-    expect(mocks.tinybird.state.events[0]).toMatchObject({
-        responseStatus: 502,
-        isBilledUsage: false,
-    });
+    // OpenRouter and the Alibaba fallback fail the same way; neither bills.
+    expect(mocks.tinybird.state.events).toHaveLength(2);
+    for (const event of mocks.tinybird.state.events) {
+        expect(event).toMatchObject({
+            responseStatus: 502,
+            isBilledUsage: false,
+        });
+    }
 });
 
 test("direct Responses returns 400 for reusable input state", async ({
@@ -2266,7 +4265,7 @@ test("direct Responses returns 400 for reusable input state", async ({
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: [{ type: "item_reference", id: "item_123" }],
         }),
     });
@@ -2371,14 +4370,14 @@ test.for([
 test.for([
     {
         direction: "native to adapted",
-        primary: "meta/llama-3.3-70b-instruct",
-        fallback: "meta/llama-3.3-70b-instruct:deepinfra",
+        primary: "mistralai/mistral-small-3.2",
+        fallback: "mistralai/mistral-small-3.2:deepinfra",
         failing: "responsesDirect",
     },
     {
         direction: "adapted to native",
-        primary: "anthropic/claude-haiku-4.5",
-        fallback: "anthropic/claude-haiku-4.5:openrouter:vertex-global",
+        primary: "anthropic/claude-fable-5",
+        fallback: "anthropic/claude-fable-5:openrouter:vertex-global",
         failing: "portkeyDirect",
     },
 ] as const)(
@@ -2452,6 +4451,162 @@ test.for([
             events[1].totalPrice,
             12,
         );
+    },
+);
+
+test.for(["chat/completions", "responses"] as const)(
+    "Gemma inlines remote images on direct DeepInfra fallback and bills the Chutes rate (%s)",
+    async (protocol) => {
+        const model = "google/gemma-4-26b-a4b-it";
+        const remoteImage = "https://gemma-reference.test/example.png";
+        const text = "What color is the image?";
+        const calls: string[] = [];
+        const mocks = createFetchMock({
+            tinybird: createMockTinybird(),
+            upstreams: {
+                state: {},
+                reset: () => {},
+                handlerMap: {
+                    "openrouter.ai": async (request) => {
+                        calls.push("openrouter");
+                        expect(await request.json()).toMatchObject({
+                            provider: {
+                                only: ["chutes/fp4"],
+                                allow_fallbacks: false,
+                            },
+                        });
+                        return Response.json(
+                            { error: { message: "Chutes unavailable" } },
+                            { status: 503 },
+                        );
+                    },
+                    "gemma-reference.test": async (request) => {
+                        calls.push("image");
+                        expect(request.url).toBe(remoteImage);
+                        return new Response(
+                            Buffer.from(png1x1Base64, "base64"),
+                            {
+                                headers: { "content-type": "image/png" },
+                            },
+                        );
+                    },
+                    [deepInfraHost]: async (request) => {
+                        calls.push("deepinfra");
+                        expect(new URL(request.url).pathname).toBe(
+                            "/v1/openai/chat/completions",
+                        );
+                        expect(await request.json()).toMatchObject({
+                            model: "google/gemma-4-26B-A4B-it",
+                            messages: [
+                                {
+                                    role: "user",
+                                    content: [
+                                        { type: "text", text },
+                                        {
+                                            type: "image_url",
+                                            image_url: {
+                                                url: `data:image/png;base64,${png1x1Base64}`,
+                                            },
+                                        },
+                                    ],
+                                },
+                            ],
+                        });
+                        return Response.json({
+                            id: "gemma-fallback-test",
+                            object: "chat.completion",
+                            created: 1,
+                            model: "google/gemma-4-26B-A4B-it",
+                            choices: [
+                                {
+                                    index: 0,
+                                    message: {
+                                        role: "assistant",
+                                        content: "Red",
+                                    },
+                                    finish_reason: "stop",
+                                },
+                            ],
+                            usage: {
+                                prompt_tokens: 283,
+                                completion_tokens: 2,
+                                total_tokens: 285,
+                            },
+                        });
+                    },
+                },
+            },
+        });
+        await mocks.enable("tinybird", "upstreams");
+        const caller = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 100 },
+        });
+        const { response, wait } = await fetchWorker(
+            `/v1/${protocol}`,
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${caller.key}`,
+                },
+                body: JSON.stringify({
+                    model,
+                    ...(protocol === "responses"
+                        ? {
+                              input: [
+                                  {
+                                      role: "user",
+                                      content: [
+                                          { type: "input_text", text },
+                                          {
+                                              type: "input_image",
+                                              image_url: remoteImage,
+                                              detail: "auto",
+                                          },
+                                      ],
+                                  },
+                              ],
+                          }
+                        : {
+                              messages: [
+                                  {
+                                      role: "user",
+                                      content: [
+                                          { type: "text", text },
+                                          {
+                                              type: "image_url",
+                                              image_url: { url: remoteImage },
+                                          },
+                                      ],
+                                  },
+                              ],
+                          }),
+                }),
+            },
+            withInlineGenerationCoordinator({
+                ...env,
+                OPENROUTER_API_KEY: "test-openrouter",
+                DEEPINFRA_API_KEY: "test-deepinfra",
+            }),
+        );
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get("x-model-used")).toBe(`${model}:deepinfra`);
+        expect(await response.text()).toContain("Red");
+        await wait();
+        expect(calls).toEqual(["openrouter", "image", "deepinfra"]);
+        const billed = mocks.tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            modelUsed: `${model}:deepinfra`,
+            modelProviderUsed: "deepinfra",
+            totalPrice: 0.00001225,
+        });
+        expect(billed[0].totalCost).toBeCloseTo(0.00002049, 12);
+        const balance = await getUserBalance(drizzle(env.DB), caller.userId);
+        expect(balance.packBalance).toBeCloseTo(100 - billed[0].totalPrice, 12);
     },
 );
 
@@ -3220,15 +5375,513 @@ test("simple text prompts can include slashes", async ({
     await expect(response.text()).resolves.toBe("snapshot slash response");
 });
 
-test("flux falls back to DeepInfra when the Vast pool is empty", async ({
+test.for([
+    {
+        primary: "openai/gpt-5-nano",
+        target: "qwen/qwen3.7-plus",
+        stream: false,
+        packBalance: 100,
+        repeatPrimary: false,
+    },
+    {
+        primary: "openai/gpt-5-nano",
+        target: "qwen/qwen3.7-plus",
+        stream: true,
+        packBalance: 100,
+        repeatPrimary: false,
+    },
+    {
+        primary: "qwen/qwen3.7-plus",
+        target: "openai/gpt-5-nano",
+        stream: false,
+        packBalance: 100,
+        repeatPrimary: false,
+    },
+    {
+        primary: "x-ai/grok-4.6",
+        target: "qwen/qwen3.7-plus",
+        stream: false,
+        packBalance: 0,
+        repeatPrimary: false,
+    },
+    {
+        primary: "openai/gpt-5-nano",
+        target: "qwen/qwen3.7-plus",
+        stream: false,
+        packBalance: 100,
+        repeatPrimary: true,
+    },
+] as const)(
+    "caller-list billing uses the serving choice ($primary -> $target, stream=$stream, paid=$packBalance, repeat=$repeatPrimary)",
+    async ({ primary, target, stream, packBalance, repeatPrimary }, {
+        mocks,
+    }) => {
+        await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
+        const caller = await createTestApiKey({
+            user: { tierBalance: 100, packBalance },
+            pollenBudget: 1,
+        });
+        const db = drizzle(env.DB);
+        await env.KV.put(
+            "model-stats-v3",
+            JSON.stringify({
+                ttl: 3600,
+                value: {
+                    data: [
+                        { model: primary, avg_cost_usd: 0.01 },
+                        { model: target, avg_cost_usd: 0.1 },
+                    ],
+                },
+            }),
+        );
+        const result = await fetchWorker("/v1/chat/completions", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${caller.key}`,
+            },
+            body: JSON.stringify({
+                model: [
+                    ...(repeatPrimary ? [primary, primary] : [primary]),
+                    target,
+                ].join(","),
+                stream,
+                messages: [
+                    {
+                        role: "user",
+                        content: `caller-list fail ${primary} ${crypto.randomUUID()}`,
+                    },
+                ],
+            }),
+        });
+        const body = await result.response.text();
+        await result.wait();
+        const billed = mocks.tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        const balance = await getUserBalance(db, caller.userId);
+        const [key] = await db
+            .select()
+            .from(apiKeyTable)
+            .where(eq(apiKeyTable.id, caller.id));
+        if (packBalance === 0) {
+            // The unaffordable paid-only choice is skipped, so the failure of
+            // the model that ran answers.
+            expect(result.response.status).toBe(503);
+            expect(mocks.portkeyDirect.state.requests).toHaveLength(1);
+            expect(billed).toHaveLength(0);
+            expect(balance).toEqual({ tierBalance: 100, packBalance: 0 });
+            expect(key.pollenBalance).toBe(1);
+            return;
+        }
+        expect(result.response.status).toBe(200);
+        expect(body).toContain(
+            stream ? "snapshot stream" : "snapshot response",
+        );
+        expect(mocks.portkeyDirect.state.requests).toHaveLength(
+            repeatPrimary ? 3 : 2,
+        );
+        expect(billed).toHaveLength(1);
+        expect(billed[0].modelUsed).toBe(target);
+        expect(billed[0].resolvedModelRequested).toBe(primary);
+        const definition = getRegistryModelDefinition(target);
+        const price = getPriceDefinitionForModel(definition);
+        const charge =
+            7 * (price.promptTextTokens ?? 0) +
+            3 * (price.completionTextTokens ?? 0);
+        expect(billed[0].totalPrice).toBeCloseTo(charge, 8);
+        expect(billed[0].totalCost).toBeCloseTo(
+            7 * (definition.cost.promptTextTokens ?? 0) +
+                3 * (definition.cost.completionTextTokens ?? 0),
+            8,
+        );
+        expect(balance.tierBalance).toBeCloseTo(
+            100 - (definition.paidOnly ? 0 : charge),
+            8,
+        );
+        expect(balance.packBalance).toBeCloseTo(
+            packBalance - (definition.paidOnly ? charge : 0),
+            8,
+        );
+        expect(key.pollenBalance).toBeCloseTo(1 - charge, 8);
+    },
+);
+
+test("a caller-list payment refusal is not replayed to a funded caller", async ({
     mocks,
 }) => {
+    await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
+    const unfunded = await createTestApiKey({
+        user: { tierBalance: 0, packBalance: 0 },
+    });
+    const funded = await createTestApiKey({
+        user: { tierBalance: 100, packBalance: 100 },
+    });
+    const body = JSON.stringify({
+        model: "openai-fast,qwen3.7-plus",
+        messages: [
+            {
+                role: "user",
+                content: `caller-list fail gpt-5-nano ${crypto.randomUUID()}`,
+            },
+        ],
+    });
+    const bindings = withInlineGenerationCoordinator(env);
+    const results = await Promise.all(
+        [unfunded, funded].map((caller) =>
+            fetchWorker(
+                "/v1/chat/completions",
+                {
+                    method: "POST",
+                    headers: {
+                        "content-type": "application/json",
+                        authorization: `Bearer ${caller.key}`,
+                    },
+                    body,
+                },
+                bindings,
+            ),
+        ),
+    );
+    // Text routes answer the refusal as a chat reply that links the fix.
+    const [refused, served] = await Promise.all(
+        results.map(async (result) => {
+            const text = await result.response.text();
+            await result.wait();
+            return { status: result.response.status, text };
+        }),
+    );
+    expect(refused.status).toBe(200);
+    expect(refused.text).toContain("/top-up?ref=agent_low_balance_topup");
+    expect(served.status).toBe(200);
+    expect(served.text).toContain("snapshot response");
+    expect(mocks.portkeyDirect.state.requests).toHaveLength(2);
+    expect(
+        mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+    ).toHaveLength(1);
+});
+
+test("caller-list skips a choice over a finite key budget", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
+    const caller = await createTestApiKey({
+        user: { tierBalance: 100, packBalance: 100 },
+        pollenBudget: 0.04,
+    });
+    await env.KV.put(
+        "model-stats-v3",
+        JSON.stringify({
+            ttl: 3600,
+            value: {
+                data: [
+                    { model: "openai/gpt-5-nano", avg_cost_usd: 0.01 },
+                    { model: "qwen/qwen3.7-plus", avg_cost_usd: 0.1 },
+                ],
+            },
+        }),
+    );
+    const result = await fetchWorker("/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${caller.key}`,
+        },
+        body: JSON.stringify({
+            model: "openai-fast,qwen3.7-plus",
+            messages: [
+                {
+                    role: "user",
+                    content: `caller-list fail gpt-5-nano ${crypto.randomUUID()}`,
+                },
+            ],
+        }),
+    });
+    // The first choice runs and fails; the second is over budget and skipped.
+    expect(result.response.status).toBe(503);
+    await result.wait();
+    expect(mocks.portkeyDirect.state.requests).toHaveLength(1);
+    expect(
+        mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+    ).toHaveLength(0);
+    const db = drizzle(env.DB);
+    const [key] = await db
+        .select()
+        .from(apiKeyTable)
+        .where(eq(apiKeyTable.id, caller.id));
+    expect(key.pollenBalance).toBe(0.04);
+    expect(await getUserBalance(db, caller.userId)).toEqual({
+        tierBalance: 100,
+        packBalance: 100,
+    });
+});
+
+test("caller-list answers the first refusal when no choice is affordable", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
+    const caller = await createTestApiKey({
+        user: { tierBalance: 0, packBalance: 0 },
+        pollenBudget: 1,
+    });
+    const result = await fetchWorker("/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${caller.key}`,
+        },
+        body: JSON.stringify({
+            model: "openai-fast,qwen3.7-plus",
+            // JSON output gets the plain HTTP error instead of a chat notice.
+            response_format: { type: "json_object" },
+            messages: [
+                {
+                    role: "user",
+                    content: `caller-list none ${crypto.randomUUID()}`,
+                },
+            ],
+        }),
+    });
+    expect(result.response.status).toBe(402);
+    expect(await result.response.json()).toMatchObject({
+        error: {
+            code: "INSUFFICIENT_BALANCE",
+            fixUrl: "https://enter.pollinations.ai/top-up?ref=agent_low_balance_topup",
+        },
+    });
+    await result.wait();
+    expect(mocks.portkeyDirect.state.requests).toHaveLength(0);
+    expect(
+        mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+    ).toHaveLength(0);
+    expect(mocks.tinybird.state.events).toContainEqual(
+        expect.objectContaining({
+            responseStatus: 402,
+            errorResponseCode: "INSUFFICIENT_BALANCE",
+            isBilledUsage: false,
+            totalPrice: 0,
+        }),
+    );
+    const db = drizzle(env.DB);
+    const [key] = await db
+        .select()
+        .from(apiKeyTable)
+        .where(eq(apiKeyTable.id, caller.id));
+    expect(key.pollenBalance).toBe(1);
+    expect(await getUserBalance(db, caller.userId)).toEqual({
+        tierBalance: 0,
+        packBalance: 0,
+    });
+});
+
+test.for([false, true])(
+    "caller-list skips an unaffordable first choice for one it can afford (stream=%s)",
+    async (stream, { mocks }) => {
+        await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
+        const caller = await createTestApiKey({
+            user: { tierBalance: 100, packBalance: 0 },
+            pollenBudget: 1,
+        });
+        await env.KV.put(
+            "model-stats-v3",
+            JSON.stringify({
+                ttl: 3600,
+                value: {
+                    data: [
+                        { model: "x-ai/grok-4.6", avg_cost_usd: 0.01 },
+                        { model: "qwen/qwen3.7-plus", avg_cost_usd: 0.1 },
+                    ],
+                },
+            }),
+        );
+        const { response, wait } = await fetchWorker("/v1/chat/completions", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${caller.key}`,
+            },
+            body: JSON.stringify({
+                model: "qwen3.7-plus,grok-4.6",
+                stream,
+                messages: [
+                    {
+                        role: "user",
+                        content: `caller-list skip ${crypto.randomUUID()}`,
+                    },
+                ],
+            }),
+        });
+        const body = await response.text();
+        await wait();
+
+        // The paid-only first choice is skipped without calling its provider.
+        expect(response.status).toBe(200);
+        expect(body).toContain(
+            stream ? "snapshot stream" : "snapshot response",
+        );
+        expect(mocks.portkeyDirect.state.requests).toHaveLength(1);
+        expect(mocks.portkeyDirect.state.requests[0]).toMatchObject({
+            model: "grok-4.6",
+        });
+        const billed = mocks.tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        expect(billed).toHaveLength(1);
+        expect(billed[0].modelUsed).toBe("x-ai/grok-4.6");
+        const db = drizzle(env.DB);
+        const balance = await getUserBalance(db, caller.userId);
+        expect(balance.packBalance).toBe(0);
+        expect(balance.tierBalance).toBeCloseTo(100 - billed[0].totalPrice, 8);
+    },
+);
+
+test("caller-list cannot reach a disallowed choice through its internal fallback", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
+    const caller = await createTestApiKey({
+        user: { packBalance: 100 },
+        allowedModels: ["openai/gpt-5-nano"],
+    });
+    const result = await fetchWorker("/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${caller.key}`,
+        },
+        body: JSON.stringify({
+            model: "openai-fast,perplexity/sonar",
+            messages: [
+                {
+                    role: "user",
+                    content: `caller-list fail gpt-5-nano ${crypto.randomUUID()}`,
+                },
+            ],
+        }),
+    });
+    expect(result.response.status).toBe(503);
+    await result.response.text();
+    await result.wait();
+    expect(mocks.portkeyDirect.state.requests).toHaveLength(1);
+    expect(
+        mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+    ).toHaveLength(0);
+});
+
+test("a comma-separated model list serves with its first entry", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "portkeyDirect");
+
+    const { response, wait } = await fetchWorker(
+        "/text/vcr%20model%20list?model=openai-fast,openai&seed=42",
+        {
+            headers: { authorization: `Bearer ${paidApiKey}` },
+        },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-model-requested")).toBe("openai/gpt-5-nano");
+    await response.text();
+    await wait();
+
+    expect(mocks.tinybird.state.events).toHaveLength(1);
+    expect(mocks.tinybird.state.events[0]).toMatchObject({
+        modelRequested: "openai-fast,openai",
+        resolvedModelRequested: "openai/gpt-5-nano",
+        modelUsed: "openai/gpt-5-nano",
+        responseStatus: 200,
+        fallbackUsed: false,
+        isFinal: true,
+    });
+});
+
+test.for([
+    ["openai/gpt-6.2-astra", "responsesDirect", 1],
+    // Azure DataZone is still available to Quest callers before direct xAI.
+    ["x-ai/grok-4.7", "portkeyDirect", 2],
+] as const)(
+    "%s tries only Quest-eligible routes before explaining the paid backup",
+    async ([model, provider, attempts], { mocks }) => {
+        // Today's Quest backup budget is spent.
+        await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
+        await mocks.enable("tinybird", provider);
+        mocks[provider].state.failStatus = 503;
+        const caller = await createTestApiKey({
+            user: { tierBalance: 100, packBalance: 0 },
+        });
+        const { response, wait } = await fetchWorker("/v1/chat/completions", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${caller.key}`,
+            },
+            body: JSON.stringify({
+                model,
+                messages: [{ role: "user", content: crypto.randomUUID() }],
+            }),
+        });
+        const body = await response.text();
+        expect(response.status, body).toBe(503);
+        expect(body).toContain("backup route needs paid credit");
+        expect(body).toContain("charges your paid balance");
+        expect(body).toContain("/top-up");
+        await wait();
+        expect(mocks[provider].state.requests).toHaveLength(attempts);
+        expect(
+            mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+        ).toBe(false);
+    },
+);
+
+test.for([
+    ["a Quest-only key", true, 1, "/edit-key"],
+    ["insufficient paid credit", false, 0.00000001, "/top-up"],
+] as const)(
+    "%s skips DeepInfra before dispatch",
+    async ([, questPollenOnly, packBalance, fix], { mocks }) => {
+        // Today's Quest backup budget is spent.
+        await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
+        const existing = await env.KV.list({
+            prefix: "image:server:test:flux:",
+        });
+        await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));
+        await mocks.enable("tinybird", "deepInfra");
+        const { key, userId } = await createTestApiKey({
+            questPollenOnly,
+            user: { tierBalance: 100, packBalance },
+        });
+        const before = await getUserBalance(drizzle(env.DB), userId);
+        const { response, wait } = await fetchWorker(
+            "/image/quest%20backup?model=flux&width=1280&height=720&seed=42",
+            { headers: { authorization: `Bearer ${key}` } },
+        );
+        expect(response.status).toBe(503);
+        const { error } = await response.json<{
+            error: { message: string; fixUrl: string };
+        }>();
+        expect(error.message).toContain("backup route needs paid credit");
+        expect(error.fixUrl).toContain(fix);
+        await wait();
+        expect(mocks.deepInfra.state.requests).toHaveLength(0);
+        expect(mocks.tinybird.state.events.some((e) => e.isBilledUsage)).toBe(
+            false,
+        );
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
+    },
+);
+
+test("flux charges the paid balance on DeepInfra once the Quest backup budget is spent", async ({
+    mocks,
+}) => {
+    await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
     const existing = await env.KV.list({ prefix: "image:server:test:flux:" });
     await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));
     await mocks.enable("tinybird", "deepInfra");
-    const { key } = await createTestApiKey({
+    const { key, userId } = await createTestApiKey({
         allowedModels: ["black-forest-labs/flux.1-schnell"],
-        user: { tierBalance: 100 },
+        user: { tierBalance: 100, packBalance: 0.01 },
     });
 
     const { response, wait } = await fetchWorker(
@@ -3246,15 +5899,24 @@ test("flux falls back to DeepInfra when the Vast pool is empty", async ({
         "black-forest-labs/flux.1-schnell:deepinfra",
     );
     expect(response.headers.get("x-fallback-target")).toBe("config.targets[1]");
+    expect(response.headers.get("x-image-dimensions")).toBe("1x1");
     await response.arrayBuffer();
     await wait();
 
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.tierBalance).toBe(100);
+    expect(balance.packBalance).toBeLessThan(0.01);
+    expect(balance.packBalance).toBeCloseTo(
+        0.01 - mocks.tinybird.state.events[1].totalPrice,
+        8,
+    );
     expect(mocks.deepInfra.state.requests).toEqual([
         {
             prompt: "vcr red square",
             width: 1280,
             height: 720,
             num_images: 1,
+            num_inference_steps: 4,
             seed: 42,
         },
     ]);
@@ -3277,6 +5939,7 @@ test("flux falls back to DeepInfra when the Vast pool is empty", async ({
         modelProviderUsed: "deepinfra",
         responseStatus: 200,
         fallbackUsed: true,
+        selectedMeterSlug: "v1:meter:pack",
         isFinal: true,
         isBilledUsage: true,
     });
@@ -3308,7 +5971,7 @@ test("fallback-only provider routes cannot be called directly", async ({
     expect(mocks.deepInfra.state.requests).toHaveLength(0);
 });
 
-test("OpenAI image generation returns token usage", async ({
+test("OpenAI image generation returns token usage and preserves produced dimensions in cache", async ({
     paidApiKey,
     mocks,
 }) => {
@@ -3328,26 +5991,33 @@ test("OpenAI image generation returns token usage", async ({
     expect(registerResponse.status).toBe(200);
     await mocks.enable("tinybird", "imageBackend");
 
-    const { response, wait } = await fetchWorker("/v1/images/generations", {
-        method: "POST",
-        headers: {
-            authorization: `Bearer ${paidApiKey}`,
-            "content-type": "application/json",
-        },
-        body: JSON.stringify({
-            model: "black-forest-labs/flux.1-schnell",
-            prompt: "vcr red square",
-            size: "1280x720",
-            seed: 42,
-            response_format: "b64_json",
-        }),
-    });
+    const generate = (
+        response_format: "b64_json" | "url",
+        output_format?: "png",
+    ) =>
+        fetchWorker("/v1/images/generations", {
+            method: "POST",
+            headers: {
+                authorization: `Bearer ${paidApiKey}`,
+                "content-type": "application/json",
+            },
+            body: JSON.stringify({
+                model: "black-forest-labs/flux.1-schnell",
+                prompt: "vcr red square",
+                size: "1280x720",
+                seed: 42,
+                response_format,
+                output_format,
+            }),
+        });
+    const { response, wait } = await generate("b64_json");
 
     expect(response.status).toBe(200);
     expect(response.headers.get("x-cache")).toBe("MISS");
     expect(response.headers.get("x-cache-type")).toBeNull();
+    expect(response.headers.get("x-image-dimensions")).toBe("1x1");
     await expect(response.json()).resolves.toMatchObject({
-        data: [{ b64_json: expect.any(String) }],
+        data: [{ b64_json: expect.any(String), media_type: "image/jpeg" }],
         usage: {
             input_tokens: 0,
             output_tokens: 1,
@@ -3359,24 +6029,73 @@ test("OpenAI image generation returns token usage", async ({
         },
     });
     await wait();
+
+    const cached = await generate("url");
+    expect(cached.response.status).toBe(200);
+    expect(cached.response.headers.get("x-cache")).toBe("HIT");
+    expect(cached.response.headers.get("x-image-dimensions")).toBe("1x1");
+    await expect(cached.response.json()).resolves.toMatchObject({
+        data: [{ url: expect.any(String) }],
+    });
+    await cached.wait();
+
+    const png = await generate("b64_json", "png");
+    expect(png.response.status).toBe(200);
+    expect(png.response.headers.get("x-cache")).toBe("MISS");
+    const {
+        data: [item],
+    } = await png.response.json<{
+        data: { b64_json: string; media_type: string }[];
+    }>();
+    expect(item.media_type).toBe("image/png");
+    const bytes = Buffer.from(item.b64_json, "base64");
+    expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    await png.wait();
+    const repeat = await generate("b64_json", "png");
+    expect(repeat.response.headers.get("x-cache")).toBe("HIT");
+    await expect(repeat.response.json()).resolves.toMatchObject({
+        data: [item],
+    });
+    await repeat.wait();
 });
 
-test.for(["openai/gpt-image-2", "tongyi-mai/z-image-turbo"])(
-    "%s rejects transparent backgrounds with 400",
-    async (model, { paidApiKey, mocks }) => {
+test.for(
+    ["openai/gpt-image-2", "tongyi-mai/z-image-turbo"].flatMap((model) =>
+        ["GET", "POST"].flatMap((method) =>
+            ["transparent", "background"].map((parameter) => ({
+                model,
+                method,
+                parameter,
+            })),
+        ),
+    ),
+)(
+    "$model $method $parameter rejects transparent backgrounds with 400",
+    async ({ model, method, parameter }, { paidApiKey, mocks }) => {
         await mocks.enable("tinybird");
 
-        const { response, wait } = await fetchWorker("/v1/images/generations", {
-            method: "POST",
+        const transparent =
+            parameter === "background"
+                ? { background: "transparent" }
+                : { transparent: true };
+        const url =
+            method === "POST"
+                ? "/v1/images/generations"
+                : `/image/transparent?model=${model}&${parameter}=${parameter === "background" ? "transparent" : "true"}`;
+        const { response, wait } = await fetchWorker(url, {
+            method,
             headers: {
                 "content-type": "application/json",
                 authorization: `Bearer ${paidApiKey}`,
             },
-            body: JSON.stringify({
-                model,
-                prompt: "transparent",
-                transparent: true,
-            }),
+            body:
+                method === "POST"
+                    ? JSON.stringify({
+                          model,
+                          prompt: "transparent",
+                          ...transparent,
+                      })
+                    : undefined,
         });
 
         expect(response.status).toBe(400);
@@ -3398,6 +6117,32 @@ test.for(["openai/gpt-image-2", "tongyi-mai/z-image-turbo"])(
     },
 );
 
+test.for([
+    [
+        "image=https%3A%2F%2Fgpt-reference.test%2Fref.png",
+        "does not accept image input",
+    ],
+    ["transparent=true", "Transparent backgrounds are not supported"],
+])(
+    "caller-list alternatives preserve the requested image capabilities (%s)",
+    async ([query, message], { mocks }) => {
+        await mocks.enable("tinybird", "gptImage", "deepInfra");
+        const { key } = await createTestApiKey({ user: { packBalance: 100 } });
+        const result = await fetchWorker(
+            `/image/caller-capability-${crypto.randomUUID()}?model=gpt-image-2,flux&${query}`,
+            { headers: { authorization: `Bearer ${key}` } },
+        );
+        expect(result.response.status).toBe(400);
+        expect(await result.response.text()).toContain(message);
+        await result.wait();
+        expect(mocks.deepInfra.state.requests).toHaveLength(0);
+        expect(mocks.gptImage.state.openAIRequests).toHaveLength(0);
+        expect(
+            mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+        ).toHaveLength(0);
+    },
+);
+
 // 429: rate limited. 404: Azure lost the deployment (DeploymentNotFound).
 // 403: Azure blocked the resource. 500 and 524: Azure failed or timed out.
 test.for([429, 404, 403, 500, 524])(
@@ -3407,7 +6152,7 @@ test.for([429, 404, 403, 500, 524])(
         mocks.gptImage.state.azureStatus = azureStatus;
         const { key } = await createTestApiKey({
             allowedModels: ["openai/gpt-image-2"],
-            user: { tierBalance: 100 },
+            user: { packBalance: 100 },
         });
 
         const { response, wait } = await fetchWorker(
@@ -3455,7 +6200,7 @@ test("gpt-image-2 tries its fallback when the reference image host is over capac
     await mocks.enable("tinybird", "gptImage");
     const { key } = await createTestApiKey({
         allowedModels: ["openai/gpt-image-2"],
-        user: { tierBalance: 100 },
+        user: { packBalance: 100 },
     });
     const { response, wait } = await fetchWorker(
         "/image/image-host-capacity?model=gpt-image-2&quality=low&width=1024&height=1024&image=https%3A%2F%2Fgpt-reference.test%2Finput.png&seed=9350",
@@ -3491,7 +6236,7 @@ test("gpt-image-2 does not retry a dead reference image link on OpenAI", async (
     await mocks.enable("tinybird", "gptImage");
     const { key } = await createTestApiKey({
         allowedModels: ["openai/gpt-image-2"],
-        user: { tierBalance: 100 },
+        user: { packBalance: 100 },
     });
     const { response, wait } = await fetchWorker(
         "/image/dead-reference?model=gpt-image-2&quality=low&width=1024&height=1024&image=https%3A%2F%2Fgpt-dead-reference.test%2Finput.png&seed=9351",
@@ -3505,9 +6250,17 @@ test("gpt-image-2 does not retry a dead reference image link on OpenAI", async (
 });
 
 test("the sana alias routes to the dreamshaper pool and records its flat price", async ({
-    paidApiKey,
     mocks,
 }) => {
+    // DreamShaper is reserved for the Classic API's account
+    const { key: classicApiKey } = await createTestApiKey({
+        // Above the account's refill line, so no refill runs
+        user: {
+            id: INTERNAL_AUTOMATION_USER_ID,
+            tierBalance: 50,
+            packBalance: 50,
+        },
+    });
     const existing = await env.KV.list({ prefix: "image:server:test:sana:" });
     await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));
 
@@ -3526,12 +6279,12 @@ test("the sana alias routes to the dreamshaper pool and records its flat price",
     expect(registerResponse.status).toBe(200);
     await mocks.enable("tinybird", "imageBackend");
 
-    // Requested as "sana" on purpose: the old name has to keep working for the
-    // legacy image proxy worker and existing callers.
+    // Requested as "sana" on purpose: the Classic image API calls it by this
+    // old name.
     const { response, wait } = await fetchWorker(
         "/image/fast%20flower?model=sana&width=512&height=512&seed=42",
         {
-            headers: { authorization: `Bearer ${paidApiKey}` },
+            headers: { authorization: `Bearer ${classicApiKey}` },
         },
     );
 
@@ -3692,6 +6445,65 @@ test("image backend validation errors return client-facing 400", async ({
     await waitEmptyBody400();
 });
 
+test("refused large JSON image edits return tracked 400", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+
+    // Over 1 MiB, so Media reads it; the data URL is not valid base64.
+    const body = JSON.stringify({
+        model: "bytedance/seedream-4.0",
+        prompt: "make it blue",
+        image: `data:image/png;base64,${"A".repeat(1024 * 1024)}!`,
+    });
+    const { response, wait } = await fetchWorker("/v1/images/edits", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            "content-length": String(body.length),
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body,
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+        error: { message: "Invalid inline image data URL" },
+    });
+    await wait();
+
+    expect(mocks.tinybird.state.events).toHaveLength(1);
+    expect(mocks.tinybird.state.events[0]).toMatchObject({
+        eventType: "generate.image",
+        responseStatus: 400,
+        modelRequested: "bytedance/seedream-4.0",
+    });
+});
+
+test("a refused image edit is attributed to the requested model", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+
+    const form = new FormData();
+    form.set("model", "bytedance/seedream-4.0");
+    form.set("prompt", new Blob(["make it blue"]), "prompt.txt");
+    const { response, wait } = await fetchWorker("/v1/images/edits", {
+        method: "POST",
+        headers: { authorization: `Bearer ${paidApiKey}` },
+        body: form,
+    });
+
+    expect(response.status).toBe(400);
+    await wait();
+    expect(mocks.tinybird.state.events[0]).toMatchObject({
+        responseStatus: 400,
+        modelRequested: "bytedance/seedream-4.0",
+    });
+});
+
 test("malformed image edit multipart bodies return tracked 400", async ({
     paidApiKey,
     mocks,
@@ -3716,12 +6528,13 @@ test("malformed image edit multipart bodies return tracked 400", async ({
         body: malformedMultipart,
     });
 
+    // RFC 7578 requires a name on every part.
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({
         success: false,
         error: {
             code: "BAD_REQUEST",
-            message: "Invalid multipart form data",
+            message: "Multipart part has no field name",
         },
     });
     await wait();
@@ -3730,6 +6543,39 @@ test("malformed image edit multipart bodies return tracked 400", async ({
     expect(mocks.tinybird.state.events[0]).toMatchObject({
         eventType: "generate.image",
         responseStatus: 400,
+    });
+});
+
+test("image edit bodies that are neither JSON nor multipart return tracked 400", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+
+    const { response, wait } = await fetchWorker("/v1/images/edits", {
+        method: "POST",
+        headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body: "prompt=cat&image=https%3A%2F%2Fexample.com%2Fcat.png",
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+        success: false,
+        error: {
+            code: "BAD_REQUEST",
+            message: "Send a JSON or multipart/form-data body",
+        },
+    });
+    await wait();
+
+    expect(mocks.tinybird.state.events).toHaveLength(1);
+    expect(mocks.tinybird.state.events[0]).toMatchObject({
+        eventType: "generate.image",
+        responseStatus: 400,
+        modelRequested: "openai/gpt-image-1-mini",
     });
 });
 

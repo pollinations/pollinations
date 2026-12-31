@@ -182,21 +182,6 @@ export async function ensureUpstreamOk(
     });
 }
 
-/** FastAPI bodies: `{"detail": "..."}` or `{"detail": [{"loc": [...], "msg": "..."}]}`. */
-function detailMessage(detail: unknown): string | undefined {
-    if (typeof detail === "string") return detail;
-    if (!Array.isArray(detail)) return undefined;
-    const messages = detail.flatMap((item) => {
-        if (typeof item?.msg !== "string") return [];
-        // Only the leading "body" is FastAPI's marker; a field may be named "body".
-        const field = Array.isArray(item.loc)
-            ? (item.loc[0] === "body" ? item.loc.slice(1) : item.loc).join(".")
-            : "";
-        return [field ? `${field}: ${item.msg}` : item.msg];
-    });
-    return messages.join("; ") || undefined;
-}
-
 function extractUpstreamMessage(body: string): string {
     try {
         const parsed = JSON.parse(body);
@@ -211,6 +196,21 @@ function extractUpstreamMessage(body: string): string {
         // Not JSON — fall through to raw body
     }
     return body;
+}
+
+/** FastAPI bodies: `{"detail": "..."}` or `{"detail": [{"loc": [...], "msg": "..."}]}`. */
+function detailMessage(detail: unknown): string | undefined {
+    if (typeof detail === "string") return detail;
+    if (!Array.isArray(detail)) return undefined;
+    const messages = detail.flatMap((item) => {
+        if (typeof item?.msg !== "string") return [];
+        // Only the leading "body" is FastAPI's marker; a field may be named "body".
+        const field = Array.isArray(item.loc)
+            ? (item.loc[0] === "body" ? item.loc.slice(1) : item.loc).join(".")
+            : "";
+        return [field ? `${field}: ${item.msg}` : item.msg];
+    });
+    return messages.join("; ") || undefined;
 }
 
 /**

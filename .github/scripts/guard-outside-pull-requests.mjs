@@ -25,18 +25,20 @@ const PRIVILEGED = [
 ];
 const TOKENS =
     /id-token|ACTIONS_ID_TOKEN_REQUEST|ACTIONS_RUNTIME_TOKEN|secrets["']?\s*:\s*["']?inherit|pull_request_target/i;
-const INSTALL_SCRIPT = /"(pre|post)?(install|prepare)"|"prepublish"/;
+// npm runs these by itself on install, pack or publish.
+const INSTALL_SCRIPT =
+    /"(pre|post)?(install|prepare|pack)"|"prepublish(Only)?"/;
 // The package commands that production deploys and npm releases run.
 const RELEASE_PACKAGE =
     /^((enter|gen)\.)?pollinations\.ai\/package\.json$|^packages\/[^/]+\/package\.json$/;
 const RELEASE_COMMAND =
-    /"(pre|post)?(build|deploy|docs|migrate|publish|push-secrets)(:[\w:-]+)?"\s*:/;
+    /"(pre|post)?(build|deploy|docs|migrate|publish|push-secrets)(:[\w:-]+)?"\s*(:|$)/;
 const BUILD_FILE =
     /(^|\/)(package\.json|Dockerfile[^/]*|Makefile|wrangler\.\w+|[^/]+\.config\.[cm]?[jt]s|[^/]+\.sh)$|(^|\/)scripts\//;
-// A web address other than our own or this machine, or a download command
-// whose address isn't on the same line.
+// A web address other than our own or this machine, or a transfer command
+// that doesn't plainly name one of ours.
 const OUTSIDE_HOST =
-    /(https?|wss?):\/\/(?!(([\w-]+\.)*(pollinations|myceli)\.ai|localhost|127\.0\.0\.1)(:\d+)?([/\s"'`)]|$))|\b(curl|wget|ncat?)\s(?!.*https?:\/\/)/i;
+    /(https?|wss?):\/\/(?!(([\w-]+\.)*(pollinations|myceli)\.ai|localhost|127\.0\.0\.1)(:\d+)?([/\s"'`)]|$))|\bnc(at)?\s|\b(curl|wget)\s(?!(?=.*https?:\/\/)[^$`#]*$)/i;
 const MEDIA =
     /\.(png|jpe?g|gif|webp|avif|ico|mp[34]|wav|webm|woff2?|ttf|pdf)$/i;
 const EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
@@ -73,11 +75,12 @@ export function findings(files, sha) {
         if (tokens.length) add("asks for tokens or secrets", tokens);
         if (path.endsWith("package.json")) {
             const scripts = matching(INSTALL_SCRIPT);
-            if (scripts.length) add("adds an install script", scripts);
+            // All changed lines: a command can be on the line after its name.
+            if (scripts.length) add("adds an install script", changed);
         }
         if (RELEASE_PACKAGE.test(path)) {
             const commands = matching(RELEASE_COMMAND);
-            if (commands.length) add("changes a release command", commands);
+            if (commands.length) add("changes a release command", changed);
         }
         // People run the GPU setup scripts on rented servers; CI doesn't.
         if (
@@ -126,7 +129,9 @@ export function message(repo, pull, found) {
 
 async function send(webhook, content) {
     // Without wait, Discord also answers 204 when it couldn't save the message.
-    const response = await fetch(`${webhook}?wait=true`, {
+    const url = new URL(webhook);
+    url.searchParams.set("wait", "true");
+    const response = await fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),

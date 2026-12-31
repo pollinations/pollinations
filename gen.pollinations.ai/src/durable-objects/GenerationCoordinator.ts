@@ -12,6 +12,7 @@ import {
     GENERATION_HANDOFF_HEADER,
     GENERATION_HANDOFF_PATH,
     readHandoffResponse,
+    renewGenerationHold,
 } from "@/utils/execute-generation.ts";
 import { deleteSession } from "../routes/elevenRealtimeSession.ts";
 import {
@@ -387,7 +388,11 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             const endsAt = Date.now() + STEP_MS;
             this.step = { nonce, endsAt, polling: !!job.providerJob };
             // Also wake after a hard cutoff, when the catch below cannot run.
-            if (job.providerJob) await this.ctx.storage.setAlarm(endsAt);
+            if (job.providerJob) {
+                await this.ctx.storage.setAlarm(endsAt);
+                // A failed renewal must retry the saved job before either executor runs.
+                await renewGenerationHold(job, this.env, this.ctx);
+            }
             const body = await this.restoreBody(bodyChunks);
             const origin = this.env.GENERATION_EXECUTION_ORIGIN;
             if (origin) {

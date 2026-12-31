@@ -1,6 +1,8 @@
-import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
+import { renewWalletHold } from "@shared/billing/wallet-holds.ts";
+import { nameD1Caller, rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
+import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import type { Env } from "@/env.ts";
 import { authFromSnapshot } from "@/middleware/auth.ts";
@@ -209,6 +211,19 @@ export async function executeGeneration(
         await settlement;
         throw error;
     }
+}
+
+/** A 14-minute polling step fits inside the 20-minute wallet and key reservation. */
+export async function renewGenerationHold(
+    job: GenerationJob,
+    env: CloudflareBindings,
+    ctx: DurableObjectState,
+): Promise<void> {
+    const hold = job.providerJob?.hold;
+    if (!hold) return;
+    await withD1Calls("gen", env, ctx, rpcCaller("generation.renewHold"), () =>
+        renewWalletHold(drizzle(env.DB), job.auth.user.id, hold.id),
+    );
 }
 
 export const GENERATION_HANDOFF_PATH = "/internal/generation";

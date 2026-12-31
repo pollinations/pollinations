@@ -7,8 +7,13 @@ import {
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import {
+    keyBudgetLeft,
+    reserveWalletHold,
+} from "@shared/billing/wallet-holds.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type {
@@ -1339,17 +1344,24 @@ describe("GenerationCoordinator", () => {
     });
 
     it.each([
-        ["Replicate", false],
-        ["Replicate", true],
-        ["fal", false],
-        ["fal with a unit price", false],
+        ["Replicate", false, false],
+        ["Replicate", false, true],
+        ["Replicate", true, false],
+        ["fal", false, false],
+        ["fal with a unit price", false, false],
     ] as const)(
-        "resumes an interrupted %s job once across disconnect, rejoin and R2 replay (origin=%s)",
+        "resumes an interrupted %s job once across disconnect, rejoin and R2 replay (origin=%s, renewal failure=%s)",
         { timeout: 15_000 },
-        async (provider, origin) => {
+        async (provider, origin, blockRenewal) => {
             const priced = provider === "fal with a unit price";
             const fal = provider === "fal" || priced;
-            const { key, userId } = await createTestApiKey({
+            const db = drizzle(env.DB);
+            const {
+                key,
+                userId,
+                id: apiKeyId,
+            } = await createTestApiKey({
+                pollenBudget: 100,
                 user: { packBalance: 100 },
             });
             env.REPLICATE_API_TOKEN = "workers-test-only";
@@ -1372,6 +1384,8 @@ describe("GenerationCoordinator", () => {
             const secondPoll = Promise.withResolvers<void>();
             const release = Promise.withResolvers<void>();
             let polls = 0;
+            let competingHold: boolean | undefined;
+            let keyLeft: number | undefined;
             const output = Uint8Array.of(0, 0, 0, 24);
             vi.spyOn(globalThis, "fetch").mockImplementation(
                 async (input, init) => {
@@ -1454,13 +1468,28 @@ describe("GenerationCoordinator", () => {
                     if (
                         url.host === "replicate.delivery" ||
                         url.host === "v3.fal.media"
-                    )
+                    ) {
+                        // Seven minutes into the second step, the original
+                        // reservation would be 21 minutes old without renewal.
+                        if (competingHold === undefined) {
+                            await db.run(
+                                sql`UPDATE wallet_hold SET created_at = created_at - 7 * 60 WHERE user_id = ${userId}`,
+                            );
+                            keyLeft = (await keyBudgetLeft(db, apiKeyId))?.left;
+                            competingHold = await reserveWalletHold(db, {
+                                id: crypto.randomUUID(),
+                                userId,
+                                bucket: "pack",
+                                amount: 100,
+                            });
+                        }
                         return new Response(output, {
                             headers: {
                                 "content-type": "video/mp4",
                                 "content-length": String(output.length),
                             },
                         });
+                    }
                     if (url.pathname === "/v0/pipes/public_model_stats.json")
                         return Response.json({ data: [] });
                     const handler = tinybird.handlerMap[url.host];
@@ -1509,6 +1538,10 @@ describe("GenerationCoordinator", () => {
                 state.storage.get<GenerationJob>("job"),
             );
             if (!job) throw new Error("Missing generation job");
+            // Advance the hold to the coordinator's first handoff.
+            await db.run(
+                sql`UPDATE wallet_hold SET created_at = unixepoch() - 14 * 60 WHERE user_id = ${userId}`,
+            );
             if (late) {
                 cutoff.reject(new Error("Origin connection closed"));
                 try {
@@ -1555,6 +1588,37 @@ describe("GenerationCoordinator", () => {
                         ),
                     ).toBeGreaterThan(0),
                 );
+                if (blockRenewal) {
+                    await db.run(
+                        sql.raw(`CREATE TRIGGER block_renewal BEFORE UPDATE OF created_at ON wallet_hold
+                        WHEN OLD.user_id = '${userId}' BEGIN SELECT RAISE(ABORT, 'renewal blocked'); END`),
+                    );
+                    try {
+                        await runInDurableObject(
+                            resumed,
+                            async (coordinator, state) => {
+                                await coordinator.alarm();
+                                const pending =
+                                    await state.storage.get<GenerationJob>(
+                                        "job",
+                                    );
+                                expect(pending?.providerJob?.id).toBe(
+                                    "long-edit",
+                                );
+                                expect(
+                                    await state.storage.getAlarm(),
+                                ).not.toBeNull();
+                            },
+                        );
+                        expect(calls).toHaveLength(1);
+                    } finally {
+                        await db.run(sql`DROP TRIGGER block_renewal`);
+                    }
+                    // A delayed retry must also renew an expired hold.
+                    await db.run(
+                        sql`UPDATE wallet_hold SET created_at = unixepoch() - 1300 WHERE user_id = ${userId}`,
+                    );
+                }
                 await runInDurableObject(resumed, (coordinator) =>
                     coordinator.alarm(),
                 );
@@ -1562,6 +1626,8 @@ describe("GenerationCoordinator", () => {
             const response = await joined;
             expect(response.status).toBe(200);
             expect(await response.bytes()).toEqual(output);
+            expect(competingHold).toBe(false);
+            expect(keyLeft).toBeLessThan(100);
             const replay = await SELF.fetch(request());
             expect(replay.headers.get("x-cache")).toBe("HIT");
             expect(await replay.bytes()).toEqual(output);

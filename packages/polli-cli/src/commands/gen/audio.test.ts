@@ -94,6 +94,42 @@ describe("gen audio output", () => {
         }
     });
 
+    it("keeps the requested format filename even when the server returns WAV", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+        try {
+            process.chdir(folder);
+            setKeyOverride("sk_test");
+            setOutputMode("json");
+            const output: string[] = [];
+            vi.spyOn(process.stdout, "write").mockImplementation((value) => {
+                output.push(String(value));
+                return true;
+            });
+            // An explicit --format must win over the WAV content-type override.
+            vi.stubGlobal(
+                "fetch",
+                async () =>
+                    new Response(
+                        Buffer.from("RIFF\u0000\u0000\u0000\u0000WAVE"),
+                        {
+                            headers: { "Content-Type": "audio/wav" },
+                        },
+                    ),
+            );
+
+            await createAudioCommand().parseAsync(
+                ["Hello", "--format", "mp3"],
+                { from: "user" },
+            );
+
+            const meta = JSON.parse(output.join(""));
+            expect(meta.path).toBe("speech.mp3");
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+
     it.each(["mp3", "opus", "aac", "flac", "wav"])(
         "uses the requested %s format for the default filename",
         async (format) => {

@@ -9,6 +9,7 @@ import { rdapTools } from "./tools/rdap.js";
 import { reverseDnsTools } from "./tools/reverse-dns.js";
 import { subnetTools } from "./tools/subnet.js";
 import { torTools } from "./tools/tor.js";
+import { torExitTools } from "./tools/tor-exit.js";
 
 const handler = createMcpHandler(
     () => {
@@ -26,6 +27,7 @@ const handler = createMcpHandler(
             ...reverseDnsTools,
             ...subnetTools,
             ...torTools,
+            ...torExitTools,
         ]) {
             server.registerTool(
                 name,

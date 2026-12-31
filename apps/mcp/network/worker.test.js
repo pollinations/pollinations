@@ -67,6 +67,7 @@ for (const modern of [false, true])
             "ip_whois",
             "reverse_dns",
             "subnet_ops",
+            "tor_exit_check",
             "tor_relays",
         ]);
         // Only the network tools reach the open world; the inspectors are local.
@@ -83,6 +84,7 @@ for (const modern of [false, true])
                 "http_probe",
                 "ip_whois",
                 "reverse_dns",
+                "tor_exit_check",
                 "tor_relays",
             ],
         );
@@ -1324,4 +1326,103 @@ test("Tor relays reject bad inputs before I/O and expose upstream errors without
     });
     assert.equal(malformed.isError, true);
     assert.match(malformed.content[0].text, /unexpected response/);
+});
+
+test("tor_exit_check checks normalized IPv4 and IPv6 addresses against the bulk exit list", async (t) => {
+    const list = [
+        "171.25.193.25",
+        "80.67.167.81",
+        "2001:db8::1",
+        "",
+        "not-an-address",
+    ].join("\n");
+    let requests = 0;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        requests += 1;
+        const url = new URL(String(input));
+        const headers = new Headers(init.headers);
+        assert.equal(url.origin, "https://check.torproject.org");
+        assert.equal(url.pathname, "/torbulkexitlist");
+        assert.equal(
+            headers.get("user-agent"),
+            "Pollinations-Network/0.1 (hello@pollinations.ai)",
+        );
+        assert.equal(headers.get("authorization"), null);
+        assert.equal(headers.get("cookie"), null);
+        assert.equal(init.redirect, "follow");
+        assert.ok(init.signal instanceof AbortSignal);
+        return new Response(list, {
+            status: 200,
+            headers: { "content-type": "text/plain" },
+        });
+    });
+    const c = await clientFor(t);
+    const read = async (ip) => {
+        const result = await c.callTool({
+            name: "tor_exit_check",
+            arguments: { ip },
+        });
+        assert.notEqual(result.isError, true, JSON.stringify(result));
+        return JSON.parse(result.content[0].text);
+    };
+    assert.deepEqual(await read("80.67.167.81"), {
+        ip: "80.67.167.81",
+        is_exit_node: true,
+        exit_nodes_checked: 3,
+        source_url: "https://check.torproject.org/torbulkexitlist",
+    });
+    assert.equal((await read("8.8.8.8")).is_exit_node, false);
+    const ipv6 = await read("2001:0db8:0:0:0:0:0:1");
+    assert.equal(ipv6.ip, "2001:db8::1");
+    assert.equal(ipv6.is_exit_node, true);
+    assert.equal(requests, 3);
+});
+
+test("tor_exit_check rejects invalid inputs before I/O and reports upstream or list failures", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(null, {
+                status: 429,
+                headers: { "retry-after": "60" },
+            }),
+    );
+    const c = await clientFor(t);
+    for (const ip of [
+        "not-an-ip",
+        "fe80::1%eth0",
+        "010.0.0.1",
+        "",
+        "x".repeat(101),
+    ]) {
+        assert.equal(
+            (await c.callTool({ name: "tor_exit_check", arguments: { ip } }))
+                .isError,
+            true,
+            ip,
+        );
+    }
+    assert.equal(stub.mock.callCount(), 0);
+    const limited = await c.callTool({
+        name: "tor_exit_check",
+        arguments: { ip: "8.8.8.8" },
+    });
+    assert.equal(limited.isError, true);
+    assert.match(limited.content[0].text, /429.*60/);
+    assert.equal(stub.mock.callCount(), 1);
+    stub.mock.mockImplementation(
+        async () =>
+            new Response("\n# no addresses here\n", {
+                status: 200,
+                headers: { "content-type": "text/plain" },
+            }),
+    );
+    const empty = await c.callTool({
+        name: "tor_exit_check",
+        arguments: { ip: "8.8.8.8" },
+    });
+    assert.equal(empty.isError, true);
+    assert.match(empty.content[0].text, /no valid addresses/);
+    assert.equal(stub.mock.callCount(), 2);
 });

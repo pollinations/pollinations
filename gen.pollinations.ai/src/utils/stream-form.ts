@@ -46,6 +46,16 @@ export function streamForm(
     }
     parts.push(encoder.encode(`--${boundary}--`));
 
+    return {
+        body: streamParts(parts),
+        contentType: `multipart/form-data; boundary=${boundary}`,
+    };
+}
+
+/** Writes files and bytes, in order, as one body. */
+export function streamParts(
+    parts: (Uint8Array | StreamedFile)[],
+): ReadableStream<Uint8Array> {
     // A known length keeps Content-Length on the request.
     const { readable, writable } = new FixedLengthStream(
         parts.reduce(
@@ -58,10 +68,7 @@ export function streamForm(
     // A failed read fails the request through the stream. A provider that
     // answers before reading everything stops the writes, which is fine.
     writeParts(parts, writable).catch(() => {});
-    return {
-        body: readable,
-        contentType: `multipart/form-data; boundary=${boundary}`,
-    };
+    return readable;
 }
 
 // Slices, because File.stream() copies the whole file at once.

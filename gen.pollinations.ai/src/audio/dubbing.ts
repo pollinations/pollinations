@@ -12,7 +12,7 @@ import { sleep } from "../image/util.ts";
 import { fetchUpstream } from "../image/utils/fetchUpstream.ts";
 import { providerJob, runProviderAttempt } from "../image/utils/providerJob.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
-import { streamForm } from "../utils/stream-form.ts";
+import { streamForm, streamParts } from "../utils/stream-form.ts";
 import { type CleanAudio, cleanAudio } from "./clean-audio.ts";
 import { audioUploadCost } from "./stem-separation.ts";
 
@@ -21,6 +21,9 @@ export const DUBBING_MODEL = "elevenlabs/dubbing-v2.5";
 export const DUBBING_GUARD = "elevenlabs:dubbing";
 const ENDPOINT = "https://api.elevenlabs.io/v1/dubbing/project";
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+// Cloudflare refuses bodies over 100 MiB sent by a Durable Object. Decoded
+// 48 kHz stereo passes that after four and a half minutes.
+const MAX_DIRECT_BYTES = 90 * 1024 * 1024;
 // Ten minutes, plus the silence MP3 encoders add at the ends.
 const MAX_SECONDS = 600.1;
 const POLL_INTERVAL_MS = 3_000;
@@ -183,6 +186,7 @@ async function createDub(
                 message: "New dubs are temporarily paused.",
             });
         const project = await createProject(
+            c.env.MEDIA,
             headers,
             audio,
             targetLanguage,
@@ -239,7 +243,9 @@ async function createDub(
             const error = project.error ?? language.error;
             throw UpstreamError.fromProvider(
                 project.status === "rejected" ||
-                    error?.code.startsWith("source_")
+                    (error?.code.startsWith("source_") &&
+                        // The link is ours, not the caller's.
+                        error.code !== "source_download_failed")
                     ? 400
                     : 502,
                 { message: error?.message ?? "ElevenLabs dubbing failed." },
@@ -324,16 +330,31 @@ function withReason(error: unknown): unknown {
 }
 
 async function createProject(
+    media: CloudflareBindings["MEDIA"],
     headers: Record<string, string>,
     audio: CleanAudio,
     targetLanguage: string,
     reference: string,
 ): Promise<Project> {
+    // Like other models' large inputs, a large file is fetched from Media,
+    // which deletes it after two days. The random ID keeps the link private.
+    const source: [string, string | CleanAudio] =
+        audio.size > MAX_DIRECT_BYTES
+            ? [
+                  "source_url",
+                  await media.storeInput(
+                      `i_${(crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "")}`,
+                      streamParts([audio]),
+                      audio.size,
+                      audio.type,
+                  ),
+              ]
+            : ["file", audio];
     const { body, contentType } = streamForm([
         ["model_id", "dubbing_v2.5"],
         ["target_language", targetLanguage],
         ["reference", reference],
-        ["file", audio],
+        source,
     ]);
     try {
         const response = await fetchUpstream(ENDPOINT, {

@@ -82,7 +82,7 @@ function nudge(
     // A tie still needs the smallest quest reward to pass, not 0.
     const target = (
         <>
-            <Amount value={Math.max(gap, 0.25)} /> more to pass @
+            <Amount value={Math.max(gap, 0.25)} /> more to {action} @
             {above.githubLogin}
         </>
     );

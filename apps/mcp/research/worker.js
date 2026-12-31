@@ -8,6 +8,7 @@ import { cveTools } from "./tools/cve.js";
 import { dataciteTools } from "./tools/datacite.js";
 import { europePmcTools } from "./tools/europe-pmc.js";
 import { gbifTools } from "./tools/gbif.js";
+import { nsfAwardsTools } from "./tools/nsf-awards.js";
 import { openFdaTools } from "./tools/openfda.js";
 import { openLibraryTools } from "./tools/openlibrary.js";
 import { preprintTools } from "./tools/preprint.js";
@@ -41,6 +42,7 @@ const handler = () =>
                 ...crossRefTools,
                 ...pubChemTools,
                 ...gbifTools,
+                ...nsfAwardsTools,
                 ...uniProtTools,
                 ...clinicalTrialsTools,
                 ...dataciteTools,

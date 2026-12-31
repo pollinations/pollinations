@@ -927,6 +927,7 @@ for (const modern of [false, true]) {
                 "datacite_search",
                 "datacite_doi",
                 "cve_record",
+                "public_holidays",
             ].sort(),
         );
     });
@@ -2820,4 +2821,187 @@ test("cve_record lists affected products from other publishers like CVE-2023-444
     assert.equal(other.total, 12);
     assert.equal(other.truncated, true);
     assert.equal(other.items.length, 10);
+});
+test("public_holidays reads OpenHolidays public holidays only and keeps caller credentials away", async (t) => {
+    let seen;
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        seen = new URL(request.url);
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(
+            request.headers.get("user-agent"),
+            /Pollinations-Research/,
+        );
+        return Response.json([
+            {
+                id: "1",
+                startDate: "2026-01-01",
+                endDate: "2026-01-01",
+                type: "Public",
+                name: [
+                    { language: "DE", text: "Neujahr" },
+                    { language: "EN", text: "New Year's Day" },
+                ],
+                nationwide: true,
+                subdivisions: [],
+            },
+            {
+                id: "2",
+                startDate: "2026-01-06",
+                endDate: "2026-01-06",
+                type: "Public",
+                name: [{ language: "EN", text: "Epiphany" }],
+                nationwide: false,
+                subdivisions: [
+                    { code: "DE-BW", shortName: "BW" },
+                    { code: "DE-BY", shortName: "BY" },
+                ],
+            },
+            {
+                id: "3",
+                startDate: "2026-05-01",
+                endDate: "2026-05-01",
+                type: "Bank",
+                name: [{ language: "EN", text: "Bank Holiday" }],
+                nationwide: true,
+                subdivisions: [],
+            },
+            {
+                id: "4",
+                startDate: "2026-12-24",
+                endDate: "2026-12-24",
+                type: "Optional",
+                name: [{ language: "EN", text: "Christmas Eve" }],
+                nationwide: true,
+                subdivisions: [],
+            },
+        ]);
+    });
+
+    const result = await call(await client(t), "public_holidays", {
+        country: "de",
+        year: 2026,
+    });
+
+    assert.equal(seen.origin, "https://openholidaysapi.org");
+    assert.equal(seen.pathname, "/PublicHolidays");
+    assert.equal(seen.searchParams.get("countryIsoCode"), "DE");
+    assert.equal(seen.searchParams.get("languageIsoCode"), "EN");
+    assert.equal(seen.searchParams.get("validFrom"), "2026-01-01");
+    assert.equal(seen.searchParams.get("validTo"), "2026-12-31");
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result), [
+        {
+            date: "2026-01-01",
+            weekday: "Thursday",
+            name: "New Year's Day",
+            national: true,
+            subdivisions: [],
+        },
+        {
+            date: "2026-01-06",
+            weekday: "Tuesday",
+            name: "Epiphany",
+            national: false,
+            subdivisions: ["DE-BW", "DE-BY"],
+        },
+    ]);
+});
+
+test("public_holidays defaults to the current UTC year", async (t) => {
+    let seen;
+    mock.method(globalThis, "fetch", async (input) => {
+        seen = new URL(String(input));
+        return Response.json([]);
+    });
+
+    const c = await client(t);
+    const result = await call(c, "public_holidays", { country: "ZA" });
+    const year = new Date().getUTCFullYear();
+
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(seen.searchParams.get("validFrom"), `${year}-01-01`);
+    assert.equal(seen.searchParams.get("validTo"), `${year}-12-31`);
+    assert.deepEqual(value(result), []);
+});
+
+test("public_holidays rejects countries outside OpenHolidays coverage before fetch", async (t) => {
+    let count = 0;
+    mock.method(globalThis, "fetch", async () => {
+        count++;
+        throw new Error("unexpected");
+    });
+    const c = await client(t);
+    for (const country of ["US", "ID", "JP", "XX"]) {
+        const result = await call(c, "public_holidays", { country });
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /does not publish holidays/);
+        assert.match(result.content[0].text, /AD, AL, AT/);
+    }
+    assert.equal(count, 0);
+});
+
+test("public_holidays throws on a non-empty non-JSON or non-list reply", async (t) => {
+    mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response("<html>maintenance</html>", {
+                status: 200,
+                headers: { "content-type": "text/html" },
+            }),
+    );
+    const c = await client(t);
+    let result = await call(c, "public_holidays", {
+        country: "DE",
+        year: 2026,
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /non-JSON reply/);
+
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ error: "nope" }),
+    );
+    result = await call(c, "public_holidays", { country: "DE", year: 2026 });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /expected a list of holidays/);
+});
+
+test("public_holidays returns an empty list only for an empty reply", async (t) => {
+    mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response(null, { status: 204 }),
+    );
+
+    const result = await call(await client(t), "public_holidays", {
+        country: "DE",
+        year: 2026,
+    });
+
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result), []);
+});
+
+test("public_holidays rejects bad country codes and years before fetch", async (t) => {
+    let count = 0;
+    mock.method(globalThis, "fetch", async () => {
+        count++;
+        throw new Error("unexpected");
+    });
+    const c = await client(t);
+    for (const args of [
+        { country: "DEU" },
+        { country: "D1" },
+        { country: "" },
+        { country: "DE", year: 1.5 },
+        { country: "DE", year: 99999 },
+    ]) {
+        const result = await call(c, "public_holidays", args).catch(() => ({
+            isError: true,
+        }));
+        assert.equal(result.isError, true);
+    }
+    assert.equal(count, 0);
 });

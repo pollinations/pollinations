@@ -13,6 +13,7 @@ import { openLibraryTools } from "./tools/openlibrary.js";
 import { preprintTools } from "./tools/preprint.js";
 import { pubChemTools } from "./tools/pubchem.js";
 import { rfcTools } from "./tools/rfc.js";
+import { secFilingsTools } from "./tools/sec-filings.js";
 import { uniProtTools } from "./tools/uniprot.js";
 import { wikidataTools } from "./tools/wikidata.js";
 import { wikipediaTools } from "./tools/wikipedia.js";
@@ -45,6 +46,7 @@ const handler = () =>
                 ...clinicalTrialsTools,
                 ...dataciteTools,
                 ...cveTools,
+                ...secFilingsTools,
                 ...openFdaTools,
             ]) {
                 server.registerTool(

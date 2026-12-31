@@ -56,7 +56,7 @@ export function SpotlightCarousel({ apps }: { apps: DirectoryApp[] }) {
                 direction={direction === -1 ? "back" : "forward"}
                 action={
                     apps.length > 1 ? (
-                        <div className="flex items-center gap-2">
+                        <div className="grid grid-cols-2 gap-x-2 gap-y-1">
                             <Button
                                 size="icon"
                                 intent="neutral"
@@ -73,6 +73,14 @@ export function SpotlightCarousel({ apps }: { apps: DirectoryApp[] }) {
                             >
                                 <ArrowRightIcon className="size-4" />
                             </Button>
+                            <span
+                                aria-live={focusWithin ? "polite" : "off"}
+                                aria-atomic="true"
+                                className="col-span-2 text-center text-sm tabular-nums text-theme-text-muted"
+                            >
+                                <span className="sr-only">{app.name}, </span>
+                                {activeIndex + 1} of {apps.length}
+                            </span>
                         </div>
                     ) : undefined
                 }

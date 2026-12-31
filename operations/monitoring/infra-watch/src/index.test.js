@@ -3068,35 +3068,6 @@ it("alerts once for confirmed backup failure, holds on missing data, then edits 
     expect(world.posts).toBe(1);
 });
 
-it("alerts once for a dubbing review, holds on missing data, then closes when it is cleared", async () => {
-    const stub = watch();
-    const report = async (review) => {
-        if (review)
-            await env.GEN_KV.put("dubbing-review", JSON.stringify(review));
-        else await env.GEN_KV.delete("dubbing-review");
-        await stub.check();
-        await settle(stub);
-    };
-    await report({ paused: false, events: 0 });
-    expect(world.posts).toBe(0);
-    await report({ paused: true, events: 0 });
-    const { messageId } = (await stored(stub, "state")).open.dubbing;
-    const posted = world.writes.find((w) => w.ok && w.method === "POST");
-    expect(posted.text).toContain("new dubs: length mismatch");
-    expect(posted.text).toContain("#dubbing-review");
-    expect(posted.users.length).toBeGreaterThan(0);
-    await report(null);
-    expect((await stored(stub, "state")).open.dubbing.messageId).toBe(
-        messageId,
-    );
-    await report({ paused: false, events: 2 });
-    expect(edits(messageId).at(-1).text).toContain("2 unconfirmed");
-    await report({ paused: false, events: 0 });
-    expect((await stored(stub, "state")).open.dubbing).toBeUndefined();
-    expect(edits(messageId).at(-1).text).toContain("RECOVERED");
-    expect(world.posts).toBe(1);
-});
-
 it("distinguishes a retired backup from a successful probe", async () => {
     const stub = watch();
     const put = async (routes) => {

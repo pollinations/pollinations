@@ -10,13 +10,7 @@ export const providerJob = new AsyncLocalStorage<{
     id?: string;
     /** Price looked up before submitting, saved with the job. */
     unitPrice?: number;
-    onSubmitted: (
-        id: string,
-        priceCap?: number,
-        overrun?: string,
-    ) => Promise<void>;
-    /** Throws only when the answer is lost, so the caller can repeat it. */
-    onOverrun?: (overrun: string) => Promise<void>;
+    onSubmitted: (id: string) => Promise<void>;
 }>();
 
 type JobContext = {
@@ -51,7 +45,7 @@ export async function endProviderJob(
     if (!ended) throw stopTracking(c);
 }
 
-/** On success the caller decides when to end the job. Dubs wait for billing. */
+/** On success the caller decides when to end the job. */
 export async function runProviderAttempt<T>(
     c: Context<Env>,
     model: string,
@@ -63,13 +57,11 @@ export async function runProviderAttempt<T>(
     const job: NonNullable<ReturnType<typeof providerJob.getStore>> = {
         admittedAt: execution.admittedAt ?? Date.now(),
         id: execution.providerJob?.id,
-        async onSubmitted(id, priceCap, overrun) {
+        async onSubmitted(id) {
             const submitted = {
                 id,
                 model,
                 hold: c.var.walletHold,
-                priceCap,
-                overrun,
             };
             const saved = await update(
                 execution.providerJob?.id,
@@ -77,10 +69,6 @@ export async function runProviderAttempt<T>(
             ).catch(() => false);
             if (!saved) throw stopTracking(c);
             execution.providerJob = submitted;
-        },
-        async onOverrun(overrun) {
-            const saved = execution.providerJob;
-            if (saved) await update(saved.id, { ...saved, overrun });
         },
     };
     try {

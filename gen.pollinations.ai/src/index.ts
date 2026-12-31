@@ -46,7 +46,6 @@ import {
     GENERATION_HANDOFF_PATH,
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
-import { reportDubbingReview } from "./audio/dubbing.ts";
 import { refreshCommunityCatalog } from "./community-models.ts";
 import { checkGpuBackups } from "./image/gpuBackup.ts";
 import {
@@ -470,11 +469,6 @@ async function runScheduled(
     ctx.waitUntil(
         checkGpuBackups(env, controller.scheduledTime).catch(() => {
             console.error("GPU backup health snapshot failed");
-        }),
-    );
-    ctx.waitUntil(
-        reportDubbingReview(env).catch((error) => {
-            console.error("Dubbing review report failed", error);
         }),
     );
     if (isIsolatedStaging(env)) return keepSandboxes(env, ctx);

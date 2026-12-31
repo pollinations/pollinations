@@ -3348,7 +3348,6 @@
       "aliases": [],
       "modelLabels": {
         "audio_isolation": "eleven-voice-isolator",
-        "dubbing_v2_5": "elevenlabs/dubbing-v2.5",
         "eleven_flash_v2_5": "elevenflash",
         "eleven_flash_v2": "elevenlabs/eleven-flash-v2",
         "eleven_multilingual_sts_v2": "eleven-voice-changer",

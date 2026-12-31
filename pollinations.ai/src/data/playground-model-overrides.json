@@ -77,11 +77,6 @@
         "source": "gen.pollinations.ai/src/image/models/openRouterImageModel.ts",
         "supports4K": true
     },
-    "elevenlabs/dubbing-v2.5": {
-        "reason": "The request needs a target language, which Play cannot send yet.",
-        "source": "gen.pollinations.ai/src/audio/dubbing.ts",
-        "hidden": true
-    },
     "elevenlabs/eleven-text-to-sound-v2": {
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",

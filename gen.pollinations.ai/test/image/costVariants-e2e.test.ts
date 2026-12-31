@@ -372,7 +372,7 @@ test.for([
         const saved = update.mock.calls[0]?.[2];
         expect(saved?.id).toBeTruthy();
         expect(update).toHaveBeenCalledTimes(2);
-        // Only a dub keeps its job until it can save a billing event with it.
+        // Image and video jobs end before storage and use ordinary billing.
         const [, id, job, billed] = update.mock.calls[1];
         expect([id, job, billed]).toEqual([saved?.id, undefined, undefined]);
         await vi.waitFor(() =>

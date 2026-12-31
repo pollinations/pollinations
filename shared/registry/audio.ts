@@ -623,27 +623,6 @@ const AUDIO_BASE_SERVICES = {
         voices: ELEVENLABS_VOICES as string[],
         supportedEndpoints: ["/v1/audio/voice-changer"],
     },
-    "elevenlabs/dubbing-v2.5": {
-        aliases: [],
-        provider: "elevenlabs",
-        publisher: "ElevenLabs",
-        category: "audio",
-        paidOnly: true,
-        addedDate: new Date("2026-12-29").getTime(),
-        priceMultiplier: 1,
-        cost: {
-            // ElevenLabs charges our account $1.54 per source minute, measured
-            // 2026-12-29. Its list price is $2.20, with no published reason or
-            // end date for the lower charge.
-            promptAudioSeconds: 1.54 / 60,
-        },
-        title: "Dubbing v2.5",
-        description:
-            "Translate the speech in a recording into another language, keeping each speaker's own voice and timing.",
-        inputModalities: ["audio"],
-        outputModalities: ["audio"],
-        supportedEndpoints: ["/v1/audio/voice-changer"],
-    },
     "elevenlabs/voice-design-v4": {
         aliases: [],
         provider: "elevenlabs",

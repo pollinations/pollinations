@@ -97,6 +97,103 @@ describe("model rate limiting", () => {
         );
     });
 
+    it("limits MOSS to three active generations across keys and keeps 20 RPM", async () => {
+        const id = "openmoss/moss-image";
+        const definition = IMAGE_SERVICES[id];
+        expect(definition.perUserRpm).toBe(20);
+        const user = crypto.randomUUID();
+        const started = Promise.withResolvers<void>();
+        const finish = Promise.withResolvers<void>();
+        let running = 0;
+        const app = new Hono<Env>();
+        app.get("/:user/:key/:action", async (c) => {
+            const { user, key, action } = c.req.param();
+            c.set("auth", {
+                requireUser: () => ({ id: user }),
+                apiKey: { id: key },
+            } as never);
+            const candidates: FallbackCandidate[] = [{ id, definition }];
+            if (action === "list") candidates.push({ id: "next" });
+            const { result } = await withModelFallback(
+                candidates,
+                async ({ id }) => {
+                    if (action === "fail") throw new UpstreamError(503);
+                    if (action === "hold") {
+                        if (++running === 3) started.resolve();
+                        await finish.promise;
+                    }
+                    return id;
+                },
+                [],
+                (candidate) =>
+                    enforceModelRateLimit(c, candidate, action === "list"),
+            );
+            return c.text(result);
+        });
+        app.onError((error, c) => {
+            if (!(error instanceof UpstreamError)) throw error;
+            return c.text(error.errorCode ?? "", error.status);
+        });
+        const get = (path: string) => app.request(path, {}, env);
+        // A failed attempt must free its slot before the next request.
+        expect((await get(`/${user}/1/fail`)).status).toBe(503);
+        const pending = Promise.all(
+            [1, 2, 3].map((key) => get(`/${user}/${key}/hold`)),
+        );
+        try {
+            await started.promise;
+            const blocked = await get(`/${user}/4/start`);
+            expect(blocked.status).toBe(429);
+            expect(await blocked.text()).toBe("CONCURRENCY_LIMIT");
+            expect(blocked.headers.get("Retry-After")).toMatch(/^[1-9]\d*$/);
+            expect((await get(`/${crypto.randomUUID()}/1/start`)).status).toBe(
+                200,
+            );
+            const skipped = await get(`/${user}/4/list`);
+            expect(await skipped.text()).toBe("next");
+            expect(skipped.headers.get("Retry-After")).toBeNull();
+        } finally {
+            finish.resolve();
+            await pending;
+        }
+        expect((await get(`/${user}/4/start`)).status).toBe(200);
+    });
+
+    it("keeps live slots across eviction and expires only abandoned ones", async () => {
+        const ns = env.COMMUNITY_MODEL_RATE_LIMITER;
+        const stub = ns.get(
+            ns.newUniqueId(),
+        ) as DurableObjectStub<CommunityModelRateLimiter>;
+        const now = Date.now();
+        await runInDurableObject(stub, async (_, state) => {
+            await state.storage.put("state", {
+                rpm: 1,
+                tokens: 1,
+                updatedAt: now,
+                active: [
+                    { id: "abandoned", until: now - 1 },
+                    { id: "live", until: now + 60_000 },
+                ],
+            });
+        });
+        await evictDurableObject(stub);
+        const check = () => stub.check(1, undefined, 2);
+        expect(await check()).toMatchObject({ allowed: true });
+        await evictDurableObject(stub);
+        await stub.release("abandoned");
+        expect(await check()).toMatchObject({
+            allowed: false,
+            concurrent: true,
+        });
+        await stub.release("live");
+        // Releasing a slot does not refund the RPM token.
+        expect(await check()).toEqual({
+            allowed: false,
+            daily: false,
+            retryAfterSeconds: expect.any(Number),
+        });
+    });
+
     it("keeps other configured catalog model limits at 60 RPM or higher", () => {
         for (const model of getModels()) {
             const limit = getRegistryModelDefinition(model).perUserRpm;

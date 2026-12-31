@@ -32,6 +32,8 @@ and `community_model_rate_limit` and `CONCURRENCY_LIMIT` on `429`.
 
 A `429 community_model_rate_limit` can indicate a model-specific rate or a shared free-model limit. Zero-price models share 20 requests per minute and 2,000 requests per rolling 24 hours per account. This includes paid-only models and excludes agents. Check the message for the limit reached and wait the number of seconds in `Retry-After` before retrying. If you reach the rolling 24-hour limit, you can switch to a [priced model](https://enter.pollinations.ai/models) your balance covers.
 
+`openmoss/moss-image` allows three concurrent generations per account across all API keys, alongside its 20 requests per minute limit. A fourth simultaneous generation returns `429 CONCURRENCY_LIMIT`. Wait for a generation to finish and respect `Retry-After` before retrying.
+
 ### Text input size and provider capacity
 
 If a provider reports that the input exceeds the model’s context window, the request returns `400 context_length_exceeded`. Shorten the input before resubmitting. A confirmed temporary provider rate limit allows the configured fallback to run. If the final attempt is throttled, the request returns `503 provider_rate_limit`. Reduce concurrency and retry with backoff. The `Retry-After` header carries the provider’s delay when available. If a model's provider fails and its backup route rejects the request without giving a reason, the request returns `502 BAD_GATEWAY`. These codes apply to HTTP errors before streaming begins. Messages uses its protocol’s `invalid_request_error` and `overloaded_error` types.

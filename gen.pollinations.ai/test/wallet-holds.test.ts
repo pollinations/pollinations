@@ -43,6 +43,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { checkWallet } from "../snippets/empty-wallet.ts";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
 import * as modelRegistry from "../src/model-registry.ts";
@@ -714,6 +715,88 @@ describe("text requests through the gateway", () => {
         await waitOnExecutionContext(ctx);
         return { status: response.status, headers: response.headers, text };
     }
+
+    it("blocks only confirmed empty staging keys before Gen, including chat notices", async () => {
+        const empty = await account({});
+        const quest = await account({ tier: 1 });
+        const second = await createTestApiKey({ userId: empty.userId });
+        const limited = await createTestApiKey({
+            userId: empty.userId,
+            pollenBudget: 0,
+        });
+        const bindings = holdEnv();
+        bindings.ENVIRONMENT = "staging";
+        bindings.STAGING_ALLOWED_EMAILS = [empty, quest]
+            .map((u) => `${u.userId}@test.local`)
+            .join(",");
+        const dispatched = mockProvider(async () => completion(5));
+        let calls = 0;
+        const fromEdge = async (key: string, body: Record<string, unknown>) => {
+            const ctx = createExecutionContext();
+            const req = new Request(
+                "https://gen.pollinations.dev/v1/chat/completions",
+                {
+                    method: "POST",
+                    headers: {
+                        authorization: `Bearer ${key}`,
+                        "content-type": "application/json",
+                    },
+                    body: JSON.stringify(body),
+                },
+            );
+            const response = await checkWallet(req, async (r) => {
+                calls++;
+                return worker.fetch(r, bindings, ctx);
+            });
+            const text = await response.text();
+            await waitOnExecutionContext(ctx);
+            return { status: response.status, headers: response.headers, text };
+        };
+        const json = { response_format: { type: "json_object" } };
+        const marker = "X-Pollinations-Empty-Wallet";
+        const refused = await fromEdge(empty.key, request(json));
+        expect(refused.status, refused.text).toBe(402);
+        expect(refused.headers.has(marker)).toBe(false);
+        expect(refused.headers.get("retry-after")).toBe("30");
+        const retry = await fromEdge(empty.key, request(json));
+        expect(retry.status).toBe(402);
+        expect(retry.headers.has(marker)).toBe(false);
+        expect(calls).toBe(1);
+        const notice = await fromEdge(second.key, request());
+        expect(notice.status, notice.text).toBe(200);
+        expect(notice.headers.get("X-Pollinations-Notice")).toBe(
+            "INSUFFICIENT_BALANCE",
+        );
+        expect((await fromEdge(second.key, request())).status).toBe(402);
+        expect(calls).toBe(2);
+        const budget = await fromEdge(limited.key, request(json));
+        expect(JSON.parse(budget.text).error.code).toBe("KEY_BUDGET_EXHAUSTED");
+        expect(budget.headers.has(marker)).toBe(false);
+        const paid = await fromEdge(
+            quest.key,
+            request({ ...json, model: "amazon/nova-micro-v1" }),
+        );
+        expect(paid.status, paid.text).toBe(402);
+        expect(paid.headers.has(marker)).toBe(false);
+        expect((await fromEdge(quest.key, request())).status).toBe(200);
+        expect(calls).toBe(5);
+        expect(dispatched).toHaveLength(1);
+
+        await db
+            .update(userTable)
+            .set({ tierBalance: 1 })
+            .where(eq(userTable.id, empty.userId));
+        // Even a warm key-auth snapshot must not re-arm the wait on a new balance.
+        const refreshed = await chat(empty.key, request(json), bindings);
+        expect(refreshed.status, refreshed.text).toBe(200);
+        expect((await fromEdge(empty.key, request(json))).status).toBe(402);
+        expect(calls).toBe(5);
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31_000);
+        const after = await fromEdge(empty.key, request(json));
+        expect(after.status, after.text).toBe(200);
+        expect(calls).toBe(6);
+        expect(dispatched).toHaveLength(3);
+    });
 
     /** Classic's Nemotron on Fireworks, and the usage events sent. */
     function mockNemotronClassic() {

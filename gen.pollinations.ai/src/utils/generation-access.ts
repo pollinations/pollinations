@@ -296,7 +296,44 @@ async function requireListAccess(
 
 export const generationAccess = createMiddleware<GenerationAccessEnv>(
     async (c, next) => {
-        await requireListAccess(c.var, c.env);
+        try {
+            await requireListAccess(c.var, c.env);
+        } catch (error) {
+            const { auth, balance } = c.var;
+            const user = auth.user;
+            if (
+                c.env.ENVIRONMENT !== "staging" ||
+                c.req.path !== "/v1/chat/completions" ||
+                !user ||
+                !auth.apiKey?.rawKey?.startsWith("sk_") ||
+                !(error instanceof PaymentRequiredError) ||
+                !error.retryAfter ||
+                (user.tierBalance ?? 0) > 0 ||
+                (user.packBalance ?? 0) > 0
+            )
+                throw error;
+
+            // A cached zero can outlive a top-up. Only a live, fully empty
+            // wallet may ask the Snippet to block all models for this key.
+            const live = await balance.getBalance(user.id);
+            if (
+                live.tierBalance <= 0 &&
+                live.packBalance <= 0 &&
+                !live.questPollenRestricted
+            ) {
+                c.header("X-Pollinations-Empty-Wallet", "1");
+                throw error;
+            }
+            const refreshed = {
+                ...user,
+                ...live,
+                questPollenRestricted: live.questPollenRestricted ?? false,
+            };
+            await requireListAccess(
+                { ...c.var, auth: { ...auth, user: refreshed } },
+                c.env,
+            );
+        }
         await next();
     },
 );

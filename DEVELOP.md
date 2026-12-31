@@ -66,7 +66,6 @@ Run these from the service directory (for example `cd enter.pollinations.ai`) an
 | :--- | :--- |
 | `sops -d secrets/dev.vars.json` | View decrypted content |
 | `sops edit secrets/dev.vars.json` | Edit encrypted file directly (set `EDITOR` env var) |
-| `sops -e .dev.vars > secrets/dev.vars.json` | Encrypt `.dev.vars` → `secrets/dev.vars.json` |
 
 
 ##### Running Multiple Services
@@ -88,7 +87,7 @@ npm run dev:gen
 The `npm run dev` command uses `concurrently` to run all services with colored output and automatic restart on failure.
 
 ##### Debugging
-There is no root `npm start` script; use `npm run dev` (or `npm run dev:enter` / `npm run dev:gen`). Local services already log everything (`LOG_LEVEL=trace`). To change that, edit these under `[vars]` in the service's `wrangler.toml` and don't commit the change:
+There is no root `npm start` script; use `npm run dev` (or `npm run dev:enter` / `npm run dev:gen`). Local services already log everything (`LOG_LEVEL=trace`). To change that, edit these in the service's `wrangler.toml` (`[env.local.vars]` for Enter, `[vars]` for Gen) and don't commit the change:
 
 ```toml
 LOG_LEVEL = "info"    # trace, debug, info, warning, error or fatal

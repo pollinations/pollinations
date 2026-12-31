@@ -67,6 +67,9 @@ SOURCES = ["Team", "Community", "Agent", "Apps", "Quests"]
 LABEL_SOURCES = [("Apps", "APP-SUBMISSION"), ("Quests", "QUEST")]
 # Census responses and community polls are not work: no Area, priority or reward.
 NOT_WORK_LABELS = {"BEE-CENSUS", "HONEY-CENSUS", "VOTING"}
+# App listings have their own reward; access requests earn none. An app entry can open before its label is set. Same titles as
+# ISSUE_REPORT_EXCLUDED_TITLE in enter.pollinations.ai/src/services/quests/groups/github-contributions.ts.
+NO_REWARD_TITLE = re.compile(r"\[(?:App|Project) Submission\]|^\[Community(?: Model)? Publisher Access\]", re.I)
 APP_SUBMISSION_AREA = "App catalog & showcase"
 # Same date as REWARDS_START in enter.pollinations.ai/src/services/quests/groups/github-contributions.ts.
 REWARDS_START = "2026-11-05T00:00:00Z"
@@ -441,8 +444,7 @@ def classification_answer(raw: dict, areas: list) -> dict:
 
 def reward_eligible():
     labels = {label["name"].upper() for label in ITEM_DATA.get("labels", [])}
-    excluded_issue = (labels & (NOT_WORK_LABELS | {"APP-SUBMISSION"}) or
-                      re.match(r"\[Community(?: Model)? Publisher Access\]", ISSUE_TITLE, re.I))
+    excluded_issue = labels & (NOT_WORK_LABELS | {"APP-SUBMISSION"}) or NO_REWARD_TITLE.search(ISSUE_TITLE)
     return (GITHUB_EVENT.get("action") == "opened" and ITEM_DATA.get("user", {}).get("type") != "Bot"
             and ITEM_DATA.get("created_at", "") >= REWARDS_START and (IS_PULL_REQUEST or not excluded_issue))
 
@@ -522,8 +524,6 @@ def main():
     set_field(item_id, fields["Source"], source)
     set_field(item_id, fields["Priority"], priority)
 
-    # App listings have their own reward; access requests earn none. Same rules as
-    # ISSUE_REPORT_EXCLUDED_TITLE in enter.pollinations.ai/src/services/quests/groups/github-contributions.ts.
     write_reward_comment()
 
 

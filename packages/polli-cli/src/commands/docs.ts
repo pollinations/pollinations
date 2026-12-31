@@ -105,7 +105,7 @@ export const docsCommand = new Command("docs")
                                 section;
                         } else if (
                             section
-                                .split("\n")[0]
+                                .split("\n")[0].replace(/ /g, "-")
                                 .toLowerCase()
                                 .includes(needle)
                         ) {

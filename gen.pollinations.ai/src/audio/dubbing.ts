@@ -29,7 +29,6 @@ const MAX_SECONDS = 600.1;
 const POLL_INTERVAL_MS = 3_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 5 * 60_000;
-// Three stalled downloads must fit in one coordinator step.
 const DOWNLOAD_TIMEOUT_MS = 4 * 60_000;
 // Includes ElevenLabs' queue: it runs three dubs at once for our account.
 const MAX_WAIT_MS = 60 * 60_000;
@@ -123,10 +122,20 @@ export async function handleDubbing(
             const dub = await runProviderAttempt(c, id, () =>
                 createDub(c, apiKey, input),
             );
-            c.set("generationMediaStream", {
-                body: dub.stream,
-                length: dub.length,
-            });
+            // The project is paid. A failed transfer must leave its ID saved
+            // so the coordinator can resume it and obtain a fresh signed URL.
+            const response = dub.url
+                ? await fetchUpstream(dub.url, {
+                      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+                      errorLabel: "Failed to download the ElevenLabs dub",
+                  })
+                : undefined;
+            const length = Number(response?.headers.get("content-length"));
+            if (!response?.body || !length)
+                throw UpstreamError.fromProvider(502, {
+                    message: "ElevenLabs returned no dubbed audio.",
+                });
+            c.set("generationMediaStream", { body: response.body, length });
             return new Response(null, {
                 headers: {
                     "Content-Type": "audio/flac",
@@ -246,31 +255,9 @@ async function createDub(
                 { message: error?.message ?? "ElevenLabs dubbing failed." },
             );
         }
-        if (language.status === "completed") break;
+        if (language.status === "completed")
+            return { url: language.outputs?.lossless_audio, seconds };
     }
-
-    // Its signed link lasts an hour, so each download asks for a new one.
-    const download = async () => {
-        const url = (await readLanguage()).outputs?.lossless_audio;
-        const response = url
-            ? await fetchUpstream(url, {
-                  signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-                  errorLabel: "Failed to download the ElevenLabs dub",
-              })
-            : undefined;
-        const length = Number(response?.headers.get("content-length"));
-        if (!response?.body || !length) {
-            throw UpstreamError.fromProvider(502, {
-                message: "ElevenLabs returned no dubbed audio.",
-            });
-        }
-        return { stream: response.body, length };
-    };
-    return {
-        ...(await download().catch(download)),
-        reopen: download,
-        seconds,
-    };
 }
 
 /** Copies the guard's state to KV, where Infra Watch reads it for its alert. */

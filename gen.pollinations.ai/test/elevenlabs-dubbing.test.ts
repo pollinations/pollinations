@@ -287,71 +287,89 @@ describe("ElevenLabs Dubbing", () => {
         });
     }, 30_000);
 
-    it("buys one dub for a disconnected, rejoined and broken-download request", async () => {
-        const { upstream, billed } = mockElevenLabs();
-        upstream.completed = false;
-        upstream.seconds = 1.99;
-        let broken = 0;
-        upstream.download = () => {
-            if (++broken > 1)
-                return new Response(FLAC, {
+    it.each(["truncated", "unavailable"])(
+        "buys one dub for a disconnected, rejoined and broken-download request (%s)",
+        async (failure) => {
+            const { upstream, billed } = mockElevenLabs();
+            upstream.completed = false;
+            upstream.seconds = 1.99;
+            let firstDownload = 0;
+            upstream.download = () => {
+                // An outage lasts longer than three immediate store attempts.
+                firstDownload ||= Date.now();
+                if (Date.now() - firstDownload >= 4000)
+                    return new Response(FLAC, {
+                        headers: { "content-length": String(FLAC.length) },
+                    });
+                if (failure === "unavailable")
+                    return new Response(null, { status: 503 });
+                // Ends before the length it promised.
+                return new Response(FLAC.slice(0, 4), {
                     headers: { "content-length": String(FLAC.length) },
                 });
-            // Ends before the length it promised.
-            return new Response(FLAC.slice(0, 4), {
-                headers: { "content-length": String(FLAC.length) },
+            };
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
             });
-        };
-        const { key, userId } = await createTestApiKey({
-            user: { packBalance: 100 },
-        });
-        const existing = await listDurableObjectIds(env.GENERATION_COORDINATOR);
-        const abort = new AbortController();
-        const first = SELF.fetch(dubRequest(key, {}, abort.signal)).then(
-            (response) => response.status,
-            (error: Error) => error.name,
-        );
-        await vi.waitFor(
-            () => expect(upstream.count(`GET ${LANGUAGE}`)).toBeGreaterThan(0),
-            { timeout: 15_000 },
-        );
-        expect(await holdsOf(userId)).toEqual([
-            expect.objectContaining({
-                amount: expect.closeTo(PER_SECOND * 2, 6),
-            }),
-        ]);
-        abort.abort();
-        expect(await first).toBe("AbortError");
-        expect(await newJobCoordinatorIds(existing)).toHaveLength(1);
-        const joined = send(dubRequest(key));
-        upstream.completed = true;
-        const { response, body } = await joined;
-        expect(response.status).toBe(200);
-        expect(response.headers.get("content-type")).toBe("audio/flac");
-        expect(body).toEqual(FLAC);
-        expect(broken).toBe(2);
+            const existing = await listDurableObjectIds(
+                env.GENERATION_COORDINATOR,
+            );
+            const abort = new AbortController();
+            const first = SELF.fetch(dubRequest(key, {}, abort.signal)).then(
+                (response) => response.status,
+                (error: Error) => error.name,
+            );
+            await vi.waitFor(
+                () =>
+                    expect(upstream.count(`GET ${LANGUAGE}`)).toBeGreaterThan(
+                        0,
+                    ),
+                { timeout: 15_000 },
+            );
+            expect(await holdsOf(userId)).toEqual([
+                expect.objectContaining({
+                    amount: expect.closeTo(PER_SECOND * 2, 6),
+                }),
+            ]);
+            abort.abort();
+            expect(await first).toBe("AbortError");
+            expect(await newJobCoordinatorIds(existing)).toHaveLength(1);
+            const joined = send(dubRequest(key));
+            upstream.completed = true;
+            const { response, body } = await joined;
+            expect(response.status).toBe(200);
+            expect(response.headers.get("content-type")).toBe("audio/flac");
+            expect(body).toEqual(FLAC);
+            expect(upstream.count("download")).toBe(2);
 
-        const cached = await send(dubRequest(key));
-        expect(cached.response.headers.get("x-cache")).toBe("HIT");
-        expect(cached.body).toEqual(FLAC);
+            const cached = await send(dubRequest(key));
+            expect(cached.response.headers.get("x-cache")).toBe("HIT");
+            expect(cached.body).toEqual(FLAC);
 
-        expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
-        await vi.waitFor(() =>
-            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
-        );
-        expect(upstream.form?.get("model_id")).toBe("dubbing_v2.5");
-        expect(upstream.form?.get("target_language")).toBe("es");
-        const sent = upstream.form?.get("file") as File;
-        expect(sent.name).toBe("audio.wav");
-        expect(sent.size).toBe(8258 + 2 * 8000 * 4);
+            expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
+            await vi.waitFor(() =>
+                expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
+            );
+            expect(upstream.form?.get("model_id")).toBe("dubbing_v2.5");
+            expect(upstream.form?.get("target_language")).toBe("es");
+            const sent = upstream.form?.get("file") as File;
+            expect(sent.name).toBe("audio.wav");
+            expect(sent.size).toBe(8258 + 2 * 8000 * 4);
 
-        // The provider's own seconds, not ours, are billed.
-        await vi.waitFor(() => expect(billed()).toHaveLength(1));
-        expect(billed()[0]).toMatchObject({ modelUsed: MODEL });
-        expect(billed()[0].totalPrice).toBeCloseTo(PER_SECOND * 1.99, 8);
-        await vi.waitFor(async () => expect(await holdsOf(userId)).toEqual([]));
-        expect(await balanceOf(userId)).toBeCloseTo(100 - PER_SECOND * 1.99, 6);
-    }, 60_000);
+            // The provider's own seconds, not ours, are billed.
+            await vi.waitFor(() => expect(billed()).toHaveLength(1));
+            expect(billed()[0]).toMatchObject({ modelUsed: MODEL });
+            expect(billed()[0].totalPrice).toBeCloseTo(PER_SECOND * 1.99, 8);
+            await vi.waitFor(async () =>
+                expect(await holdsOf(userId)).toEqual([]),
+            );
+            expect(await balanceOf(userId)).toBeCloseTo(
+                100 - PER_SECOND * 1.99,
+                6,
+            );
+        },
+        60_000,
+    );
 
     /** Waits until the running request saved its dub, and returns its job. */
     async function savedJob(existing: DurableObjectId[]) {
@@ -371,6 +389,34 @@ describe("ElevenLabs Dubbing", () => {
         );
         return { id, job };
     }
+    it("stops retrying a broken download at the job deadline and deletes the project", async () => {
+        const { upstream, billed } = mockElevenLabs();
+        upstream.download = () => new Response(null, { status: 503 });
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const existing = await listDurableObjectIds(env.GENERATION_COORDINATOR);
+        const sent = send(dubRequest(key));
+        const { id, job } = await savedJob(existing);
+        // The first download fails after the hour for this purchase has elapsed.
+        await runInDurableObject(
+            env.GENERATION_COORDINATOR.get(id),
+            (_, state) =>
+                state.storage.put("job", {
+                    ...job,
+                    admittedAt: Date.now() - 61 * 60_000,
+                }),
+        );
+        expect((await sent).response.status).toBe(503);
+        await vi.waitFor(() =>
+            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
+        );
+        expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
+        expect(upstream.count("download")).toBe(1);
+        expect(billed()).toEqual([]);
+        expect(await balanceOf(userId)).toBe(100);
+    }, 20_000);
+
     const interrupt = (id: DurableObjectId) =>
         expect(
             runInDurableObject(env.GENERATION_COORDINATOR.get(id), (_, state) =>
@@ -663,20 +709,19 @@ describe("ElevenLabs Dubbing", () => {
         60_000,
     );
 
-    it.each([false, true])(
-        "delivers and bills once when the answer to ending the job is lost, origin=%s",
-        async (origin) => {
+    it.each([
+        ["saving", false],
+        ["saving", true],
+        ["ending", false],
+        ["ending", true],
+    ] as const)(
+        "delivers and bills once when the answer to %s the job is lost, origin=%s",
+        async (step, origin) => {
             if (origin) useOrigin();
             const { upstream, billed } = mockElevenLabs();
-            upstream.completed = false;
             const { key, userId } = await createTestApiKey({
                 user: { packBalance: 100 },
             });
-            const existing = await listDurableObjectIds(
-                env.GENERATION_COORDINATOR,
-            );
-            const sent = send(dubRequest(key));
-            await savedJob(existing);
             let lost = 0;
             const update = GenerationCoordinatorV2.prototype.updateProviderJob;
             vi.spyOn(
@@ -686,13 +731,15 @@ describe("ElevenLabs Dubbing", () => {
                 this: GenerationCoordinatorV2,
                 ...args
             ) {
-                await update.apply(this, args);
+                const saved = await update.apply(this, args);
+                if (lost || (args[2] ? "saving" : "ending") !== step)
+                    return saved;
                 lost++;
                 throw new Error("Network connection lost.");
             });
-            upstream.completed = true;
-            const { response, body } = await sent;
+            const { response, body } = await send(dubRequest(key));
             expect(lost).toBe(1);
+            expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
             expect(response.status).toBe(200);
             expect(body).toEqual(FLAC);
             await vi.waitFor(() =>

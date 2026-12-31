@@ -4,7 +4,7 @@ import { stripMarkupTags } from "./markup.js";
 // bioRxiv and medRxiv share this API and the 10.1101 DOI prefix.
 const API_ROOT = "https://api.biorxiv.org/details";
 const DOI_PREFIX = /^https?:\/\/(?:dx\.)?doi\.org\//i;
-const DOI_PATTERN = /^10\.1101\/[A-Za-z0-9._()\-;]+$/;
+const DOI_PATTERN = /^10\.1101\/[A-Za-z0-9][A-Za-z0-9._()\-;]*$/;
 const AUTHORS_LIMIT = 20;
 const VERSIONS_LIMIT = 20;
 const TITLE_LIMIT = 500;

@@ -1096,6 +1096,7 @@ test("preprint_lookup supports medRxiv and rejects bad or missing DOIs", async (
     for (const args of [
         { server: "biorxiv", doi: "https://example.com/x" },
         { server: "biorxiv", doi: "10.1101/foo..bar" },
+        { server: "biorxiv", doi: "10.1101/." },
         { server: "medrxiv", doi: "not-a-doi" },
         { server: "biorxiv", doi: "" },
     ]) {

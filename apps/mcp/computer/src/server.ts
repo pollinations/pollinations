@@ -101,10 +101,18 @@ async function run(
     onExec: () => void,
 ): Promise<CallToolResult> {
     try {
+        if (signal.aborted) return abortedResult();
         await workspace.fs
             .mkdir(options.cwd, { recursive: true })
             .catch(() => undefined);
+        if (signal.aborted) return abortedResult();
         await workspace.fs.mkdir(TMP_DIR, { recursive: true });
+        if (signal.aborted) {
+            await workspace.fs
+                .rm(TMP_DIR, { recursive: true })
+                .catch(() => undefined);
+            return abortedResult();
+        }
         const handle = await workspace.runtime.exec(source, {
             ...options,
             encoding: "utf8",
@@ -115,6 +123,7 @@ async function run(
         onExec();
         const onAbort = () => void handle.kill().catch(() => undefined);
         signal.addEventListener("abort", onAbort, { once: true });
+        if (signal.aborted) onAbort();
         try {
             const result = await handle.result();
             return {
@@ -142,21 +151,28 @@ async function run(
     }
 }
 
+function abortedResult(): CallToolResult {
+    return {
+        isError: true,
+        content: [{ type: "text", text: "Request aborted" }],
+    };
+}
+
 function formatOutput(result: {
     exitCode: number;
     stdout: string;
     stderr: string;
     value?: unknown;
 }) {
-    const parts = [truncate(result.stdout)];
+    const parts = [result.stdout];
     if (result.stderr.length > 0) {
-        parts.push(`[stderr]\n${truncate(result.stderr)}`);
+        parts.push(`[stderr]\n${result.stderr}`);
     }
     // Only JavaScript returns a value; a module without a default export
     // returns null.
     if (result.value != null) {
-        parts.push(`[result]\n${truncate(JSON.stringify(result.value))}`);
+        parts.push(`[result]\n${JSON.stringify(result.value)}`);
     }
     if (result.exitCode !== 0) parts.push(`[exit code ${result.exitCode}]`);
-    return parts.join("\n");
+    return truncate(parts.join("\n"));
 }

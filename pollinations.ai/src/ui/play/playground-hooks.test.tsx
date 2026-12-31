@@ -6,7 +6,10 @@ import { createRunStore } from "./run-store";
 import { useClipDurations } from "./use-clip-durations";
 import { useLinkedParams } from "./use-linked-params";
 import { useMediaQueue } from "./use-media-queue";
-import { useReferenceUploads } from "./use-reference-uploads";
+import {
+    useReferenceImagePaste,
+    useReferenceUploads,
+} from "./use-reference-uploads";
 import { useRun } from "./use-run";
 
 let renderer: ReactTestRenderer | undefined;
@@ -210,5 +213,59 @@ it("useReferenceUploads rejects while signed out", async () => {
     const uploads = await renderHook(() => useReferenceUploads(null));
     await expect(uploads.current.upload(new File([], "a"))).rejects.toThrow(
         "Connect",
+    );
+});
+
+describe("pasting reference images into the prompt", () => {
+    const image = new File(["png"], "paste.png", { type: "image/png" });
+    const text = new File(["text"], "note.txt", { type: "text/plain" });
+    const options = () => ({
+        accept: "image/*",
+        maxFiles: 2,
+        maxSizeBytes: 4,
+        value: [image],
+        onChange: vi.fn(),
+        onReject: vi.fn(),
+    });
+
+    it("appends only images and respects the remaining slots", async () => {
+        const props = options();
+        const paste = await renderHook(() => useReferenceImagePaste(props));
+        const other = new File([], "two.jpg", { type: "image/jpeg" });
+        await act(async () => {
+            expect(paste.current([text, other, image])).toBe(true);
+        });
+        expect(props.onChange).toHaveBeenCalledWith([image, other]);
+        expect(props.onReject).toHaveBeenCalledWith([
+            { file: image, reason: "count" },
+        ]);
+    });
+
+    it("keeps oversized images out of the preview queue", async () => {
+        const props = options();
+        const paste = await renderHook(() => useReferenceImagePaste(props));
+        const large = new File(["12345"], "big.png", { type: "image/png" });
+        await act(async () => {
+            expect(paste.current([large])).toBe(true);
+        });
+        expect(props.onReject).toHaveBeenCalledWith([
+            { file: large, reason: "size" },
+        ]);
+        expect(props.onChange).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])(
+        "leaves ordinary paste alone (disabled: %s)",
+        async (disabled) => {
+            const props = options();
+            const paste = await renderHook(() =>
+                useReferenceImagePaste({ ...props, disabled }),
+            );
+            expect(paste.current([])).toBe(false);
+            expect(paste.current([text])).toBe(false);
+            if (disabled) expect(paste.current([image])).toBe(false);
+            expect(props.onChange).not.toHaveBeenCalled();
+            expect(props.onReject).not.toHaveBeenCalled();
+        },
     );
 });

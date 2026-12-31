@@ -234,6 +234,14 @@ export const CreateMessageRequestSchema = z
                         schema: z.record(z.string(), z.unknown()).optional(),
                     })
                     .passthrough()
+                    .refine(
+                        ({ type, schema }) => type !== "json_schema" || schema,
+                        {
+                            path: ["schema"],
+                            message:
+                                "schema is required when format.type is json_schema",
+                        },
+                    )
                     .nullish(),
             })
             .passthrough()

@@ -1585,6 +1585,13 @@ describe("POST /v1/messages", () => {
             status: 400,
             type: "invalid_request_error",
         },
+        {
+            name: "a json_schema format without a schema",
+            body: { model, output_config: { format: { type: "json_schema" } } },
+            auth: true,
+            status: 400,
+            type: "invalid_request_error",
+        },
     ])(
         "returns an Anthropic error for $name",
         async ({ body, auth, status, type }) => {

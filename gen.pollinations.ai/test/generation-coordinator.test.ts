@@ -1341,6 +1341,7 @@ describe("GenerationCoordinator", () => {
     it.each([
         ["Replicate", false],
         ["Replicate", true],
+        ["Replicate with a paid scan", false],
         ["fal", false],
         ["fal with a unit price", false],
     ] as const)(
@@ -1349,11 +1350,15 @@ describe("GenerationCoordinator", () => {
         async (provider, origin) => {
             const priced = provider === "fal with a unit price";
             const fal = provider === "fal" || priced;
+            const scanned = provider === "Replicate with a paid scan";
             const { key, userId } = await createTestApiKey({
                 user: { packBalance: 100 },
             });
             env.REPLICATE_API_TOKEN = "workers-test-only";
             env.FAL_KEY = "workers-test-only";
+            env.AWS_ACCESS_KEY_ID = "workers-test-only";
+            env.AWS_SECRET_ACCESS_KEY = "workers-test-only";
+            let scans = 0;
             const falJob =
                 "https://queue.fal.run/fal-ai/kling-video/requests/long";
             let priceLookups = 0;
@@ -1385,6 +1390,13 @@ describe("GenerationCoordinator", () => {
                             return cutoff.promise;
                         }
                         return worker.fetch(req, env, ctx);
+                    }
+                    if (url.host.startsWith("bedrock-runtime.")) {
+                        scans++;
+                        return Response.json({
+                            action: "NONE",
+                            usage: { contentPolicyUnits: 1 },
+                        });
                     }
                     if (url.host === "api.replicate.com") {
                         calls.push(`${req.method} ${url.pathname}`);
@@ -1472,7 +1484,7 @@ describe("GenerationCoordinator", () => {
                 fal
                     ? `model=${priced ? "alibaba/happywan&duration=3" : "kwaivgi/kling-v3.0-std"}`
                     : "model=bytedance/seedance-2.0-mini&duration=5"
-            }&seed=42`;
+            }&seed=42${scanned ? "&safe=sexual" : ""}`;
             const request = (signal?: AbortSignal) =>
                 new Request(url, {
                     signal,
@@ -1595,12 +1607,22 @@ describe("GenerationCoordinator", () => {
             const billed = tinybird.state.events.filter(
                 (event) => event.isBilledUsage,
             );
-            expect(billed).toHaveLength(1);
-            expect(billed[0].totalPrice).toBeGreaterThan(0);
+            // The resumed step checks the prompt again, but its fee is paid once.
+            expect(scans).toBe(scanned ? 2 : 0);
+            const [fees, generations] = [true, false].map((fee) =>
+                billed.filter(
+                    (event) => (event.eventType === "safety.scan") === fee,
+                ),
+            );
+            expect(generations).toHaveLength(1);
+            expect(generations[0].totalPrice).toBeGreaterThan(0);
             const after = await getUserBalance(drizzle(env.DB), userId);
             expect(before.packBalance - after.packBalance).toBeCloseTo(
-                billed[0].totalPrice,
+                generations[0].totalPrice + (scanned ? 0.00015 : 0),
                 8,
+            );
+            expect(fees.map((event) => event.totalPrice)).toEqual(
+                scanned ? [0.00015] : [],
             );
         },
     );

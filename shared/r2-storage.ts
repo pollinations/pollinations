@@ -1,6 +1,40 @@
-const R2_LIFECYCLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const R2_LIFECYCLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const RETRYABLE_R2_WRITE_CODES = new Set(["10001", "10043", "10058"]);
 
 export const DEFAULT_R2_TTL_REFRESH_AGE_MS = R2_LIFECYCLE_TTL_MS / 2;
+
+/** Retry only the R2 put: the provider response is already fully buffered. */
+export async function putGenerationResult(
+    bucket: R2Bucket,
+    key: string,
+    bytes: ArrayBuffer | Uint8Array,
+    options: R2PutOptions,
+    binding: "TEXT_BUCKET" | "MEDIA_BUCKET",
+    requestId: string | undefined,
+): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await bucket.put(key, bytes, options);
+            return;
+        } catch (error) {
+            const code =
+                error instanceof Error
+                    ? /\((\d+)\)$/.exec(error.message)?.[1]
+                    : undefined;
+            const details = { requestId, binding, attempt, code };
+            if (attempt === 3 || !RETRYABLE_R2_WRITE_CODES.has(code ?? "")) {
+                console.error("Failed to save generation result", details);
+                throw error;
+            }
+            console.warn("Retrying R2 generation write", details);
+            // R2 limits writes to the same key to one per second.
+            const minDelayMs =
+                code === "10058" ? 1000 : 250 * 2 ** (attempt - 1);
+            const delayMs = minDelayMs * (1 + Math.random());
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+        }
+    }
+}
 
 type RefreshR2ObjectTtlOptions = {
     minRefreshAgeMs?: number;
@@ -28,6 +62,19 @@ async function writeReadableToWritable(
         reader.releaseLock();
         writer.releaseLock();
     }
+}
+
+// A renewal may only rewrite the exact upload it read. A new generation can
+// have identical bytes (and ETag). R2 gives ETag checks precedence over date
+// checks, so match the millisecond upload time alone. uploadedAfter also
+// requires the key to still exist, making concurrent deletion win.
+export function matchR2UploadTime(object: R2Object): R2Conditional {
+    const time = object.uploaded.getTime();
+    return {
+        uploadedAfter: new Date(time - 1),
+        uploadedBefore: new Date(time + 1),
+        secondsGranularity: false,
+    };
 }
 
 export function refreshR2ObjectTtl(
@@ -66,7 +113,7 @@ export function refreshR2ObjectTtl(
                 // a concurrent delete (or replacement) must win, or the
                 // refresh would silently resurrect an object that can no
                 // longer be deleted through any API.
-                onlyIf: { etagMatches: object.etag },
+                onlyIf: matchR2UploadTime(object),
             }),
         ])
             .then(() => undefined)

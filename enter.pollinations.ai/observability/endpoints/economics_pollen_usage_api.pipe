@@ -1,5 +1,5 @@
 DESCRIPTION >
-    Canonical Pollen economics endpoint backed only by the
+    Canonical credit usage endpoint backed only by the
     economics_pollen_usage materialization. The March 2026 flux and zimage
     io.net label is normalized to vast.ai at the documented registry cutover.
 

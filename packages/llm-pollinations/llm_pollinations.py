@@ -27,13 +27,13 @@ def fetch_models(key: str) -> list[dict]:
         timeout=10,
     )
     response.raise_for_status()
-    return response.json()["data"]
+    return response.json().get("data") or []
 
 
 def _is_chat_model(model: dict) -> bool:
     return (
-        "/v1/chat/completions" in model["supported_endpoints"]
-        and "text" in model["output_modalities"]
+        "/v1/chat/completions" in (model.get("supported_endpoints") or [])
+        and "text" in (model.get("output_modalities") or [])
     )
 
 
@@ -54,7 +54,7 @@ def register_models(register):
             "model_id": f"pollinations/{model['id']}",
             "model_name": model["id"],
             "api_base": API_BASE,
-            "vision": "image" in model["input_modalities"],
+            "vision": "image" in (model.get("input_modalities") or []),
             "supports_tools": model.get("tools") is True,
             "reasoning": model.get("reasoning") is True,
         }

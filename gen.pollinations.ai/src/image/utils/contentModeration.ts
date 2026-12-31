@@ -1,3 +1,7 @@
+import { isAccountLevelBlock } from "@shared/error.ts";
+
+export { isAccountLevelBlock, providerErrorText } from "@shared/error.ts";
+
 /**
  * Content-policy detection for upstream generation providers.
  *
@@ -23,6 +27,7 @@ const MODERATION_PATTERNS = [
     "green net", // Alibaba DashScope "Green net check failed ..."
     "inappropriate", // "... may contain inappropriate content"
     "content filter",
+    "content management policy", // Azure OpenAI prompt refusal
     "content polic", // "Content policy violation ..." (Vertex AI)
     "content_policy_violation", // OpenAI-compatible error codes
     "contentmoderation", // Replicate "ContentModerationError" (one word —
@@ -31,6 +36,7 @@ const MODERATION_PATTERNS = [
     "flagged", // Replicate "Content flagged for ...", "flagged as sensitive"
     "illegal material",
     "unsafe content", // Azure Content Safety "contains unsafe content"
+    "moderation_blocked", // OpenAI GPT Image error code
     "nsfw", // Replicate Qwen Image Edit "... contained NSFW content ..."
     "content_safety_violation", // Azure MAI image 400 body "code":"content_safety_violation"
     "prohibited_content", // Gemini/OpenRouter text rejection
@@ -38,30 +44,10 @@ const MODERATION_PATTERNS = [
     "output audio may be related to copyright restrictions", // Seedance
 ];
 
-// Provider-side blocks that quote content-policy wording but are NOT about this
-// request. Azure suspends the whole deployment (our account) after aggregate
-// abuse, and every prompt then fails identically until Azure lifts it. The
-// message says "content policy", so the patterns above would match it — these
-// take precedence so an outage stays a 5xx instead of telling each caller to
-// "adjust your input".
-const ACCOUNT_BLOCK_PATTERNS = [
-    "your resource has been temporarily blocked", // Azure OpenAI deployment block
-];
-
-/**
- * True when the provider blocked our account/deployment, not the user's input.
- *
- * Exported so the GPT Image endpoint failover can retry on another region: the
- * block is per-resource, so a sibling deployment still serves. A genuine content
- * rejection must NOT be retried — every region would refuse the same prompt.
- */
-export function isAccountLevelBlock(
-    message: string | null | undefined,
-): boolean {
-    if (!message) return false;
-    const lower = message.toLowerCase();
-    return ACCOUNT_BLOCK_PATTERNS.some((pattern) => lower.includes(pattern));
-}
+// Azure and OpenAI GPT Image. The sentence must end there: "... safety system
+// being unavailable" is an outage.
+const SAFETY_SYSTEM_REFUSAL =
+    /request was rejected (?:by the|as a result of our) safety system\s*(?:[.;]|$)/;
 
 /** True when an upstream error message indicates a content-policy rejection. */
 export function isContentPolicyViolation(
@@ -70,7 +56,15 @@ export function isContentPolicyViolation(
     if (!message) return false;
     if (isAccountLevelBlock(message)) return false;
     const lower = message.toLowerCase();
-    return MODERATION_PATTERNS.some((pattern) => lower.includes(pattern));
+    // Azure's refusal code can arrive without a message. The metadata
+    // field content_filter_results alone says nothing about refusal.
+    return (
+        /(?:^|; )content_?filter(?:; |$)|"code"\s*:\s*"content_?filter"/.test(
+            lower,
+        ) ||
+        SAFETY_SYSTEM_REFUSAL.test(lower) ||
+        MODERATION_PATTERNS.some((pattern) => lower.includes(pattern))
+    );
 }
 
 /**
@@ -85,35 +79,6 @@ export function firstContentPolicyMessage(
     return messages.find((message): message is string =>
         isContentPolicyViolation(message),
     );
-}
-
-/** Inspect error fields, not echoed prompts or inputs; keep the public body untouched. */
-export function providerErrorText(
-    body: string | null | undefined,
-): string | undefined {
-    if (!body) return undefined;
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(body);
-    } catch {
-        return body;
-    }
-    function messages(value: unknown): string[] {
-        if (typeof value === "string") return [value];
-        if (Array.isArray(value)) return value.flatMap(messages);
-        if (!value || typeof value !== "object") return [];
-        const error = value as Record<string, unknown>;
-        return [
-            "error",
-            "details",
-            "detail",
-            "message",
-            "msg",
-            "code",
-            "type",
-        ].flatMap((key) => messages(error[key]));
-    }
-    return messages(parsed).join("; ") || undefined;
 }
 
 /**

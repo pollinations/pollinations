@@ -1,0 +1,20 @@
+TOKEN infra_watch_read READ
+
+DESCRIPTION >
+    D1 overloads and mean wall time per call from Gen and Enter over the
+    last three completed UTC minutes. Each minute combines all isolate sums.
+
+NODE infra_watch_d1_minutes
+SQL >
+    SELECT
+        toStartOfMinute(timestamp) AS minute,
+        sumIf(calls, error_code = 'D1_OVERLOADED') AS overloads,
+        sum(total_ms) / sum(calls) AS mean_ms
+    FROM d1_call_event
+    WHERE environment = 'production'
+        AND timestamp >= toStartOfMinute(now()) - INTERVAL 3 MINUTE
+        AND timestamp < toStartOfMinute(now())
+    GROUP BY minute
+    ORDER BY minute
+
+TYPE endpoint

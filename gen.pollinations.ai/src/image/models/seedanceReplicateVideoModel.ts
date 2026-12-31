@@ -12,7 +12,7 @@
  */
 
 import debug from "debug";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
@@ -21,6 +21,7 @@ import {
     runReplicatePrediction,
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const logOps = debug("pollinations:seedance:ops");
 const logError = debug("pollinations:seedance:error");
@@ -69,33 +70,20 @@ interface SeedanceModelConfig {
     trackingLabel: string;
     /** Display name for error context. */
     displayName: string;
-    /** Default duration in seconds when the request omits it. */
-    defaultDuration: number;
-    /** Max duration accepted by the upstream (Replicate caps at 12). */
-    maxDuration: number;
 }
 
 const SEEDANCE_PRO_FAST_CONFIG: SeedanceModelConfig = {
     model: "bytedance/seedance-1-pro-fast",
-    trackingLabel: "bytedance/seedance-1-pro-fast",
+    trackingLabel: "bytedance/seedance-1-pro-fast:replicate",
     displayName: "Seedance 1.0 Pro Fast",
-    defaultDuration: 5,
-    maxDuration: 10,
 };
 
 async function generateSeedanceVideo(
     config: SeedanceModelConfig,
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
-    // Replicate's duration range is [2, 12]. Clamp to upstream + our config max.
-    const requestedDuration = Math.floor(
-        safeParams.duration ?? config.defaultDuration,
-    );
-    const duration = Math.max(
-        2,
-        Math.min(config.maxDuration, requestedDuration),
-    );
+): Promise<StreamedVideoGenerationResult> {
+    const duration = safeParams.duration ?? 5;
 
     const images = safeParams.image ?? [];
 
@@ -117,12 +105,6 @@ async function generateSeedanceVideo(
 
     if (images.length >= 1) input.image = await toDataUri(images[0]);
 
-    logOps(`${config.displayName} input:`, {
-        ...input,
-        prompt: prompt.slice(0, 80),
-        image: input.image ? "[data uri]" : undefined,
-    });
-
     let videoUrl: string;
     let actualDurationSeconds: number | undefined;
     try {
@@ -133,12 +115,11 @@ async function generateSeedanceVideo(
         videoUrl = result.output;
         actualDurationSeconds = result.videoOutputDurationSeconds;
         logOps(`${config.displayName} prediction succeeded:`, {
-            id: result.id,
             predict_time: result.predictTimeSeconds,
             video_output_duration: actualDurationSeconds,
         });
     } catch (err) {
-        logError(`${config.displayName} prediction call failed:`, err);
+        logError(`${config.displayName} prediction call failed`);
         throw toReplicateUpstreamError(
             err,
             `${config.displayName} generation failed`,
@@ -148,20 +129,13 @@ async function generateSeedanceVideo(
     const videoResponse = await fetchUpstream(videoUrl, {
         errorLabel: `Failed to download ${config.displayName} output video`,
     });
-    const buffer = Buffer.from(await videoResponse.arrayBuffer());
-    logOps(
-        `${config.displayName} video downloaded:`,
-        (buffer.length / 1024 / 1024).toFixed(2),
-        "MB",
-    );
 
     // Bill on the actual output length Replicate reports; fall back to the
     // requested duration if the metric is missing.
     const billedDuration = actualDurationSeconds ?? duration;
 
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(videoResponse),
         durationSeconds: billedDuration,
         trackingData: {
             actualModel: config.trackingLabel,
@@ -178,5 +152,5 @@ async function generateSeedanceVideo(
 export const callSeedanceProAPI = (
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> =>
+): Promise<StreamedVideoGenerationResult> =>
     generateSeedanceVideo(SEEDANCE_PRO_FAST_CONFIG, prompt, safeParams);

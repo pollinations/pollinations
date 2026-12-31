@@ -21,11 +21,30 @@ type WebSocketResponse = Response & { webSocket?: WebSocket };
  * session.update flow): the proxy enables transcription by default on
  * connect, so a default session transcribes and reports usage.
  */
-test("gpt-live-transcribe enables transcription by default on connect", async () => {
+test("gpt-live-transcribe enables transcription by default on Azure", () =>
+    assertDefaultTranscription(false));
+
+test("gpt-live-transcribe switches to OpenAI and enables transcription after an Azure 429", () =>
+    assertDefaultTranscription(true));
+
+test("gpt-live-transcribe skips direct OpenAI without paid balance after an Azure 429", () =>
+    assertDefaultTranscription(true, true));
+
+async function assertDefaultTranscription(
+    fallback: boolean,
+    questOnly = false,
+) {
+    const deployment = fallback
+        ? "gpt-live-transcribe"
+        : "test-gpt-live-transcribe";
+    const azureUrl =
+        "https://myceli-prod-swedencentral.openai.azure.com/openai/v1/realtime?intent=transcription";
     const { key } = await createTestApiKey({
         name: "live-transcribe-default-key",
         pollenBudget: 1,
-        user: { tierBalance: 1, packBalance: 0 },
+        user: questOnly
+            ? { tierBalance: 1, packBalance: 0 }
+            : { tierBalance: 0, packBalance: 1 },
     });
 
     let upstreamRequest: Request | undefined;
@@ -33,11 +52,14 @@ test("gpt-live-transcribe enables transcription by default on connect", async ()
     let upstreamServer: WebSocket | undefined;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
         const request = new Request(input, init);
-        if (request.url.includes("/v0/events?name=generation_event_v2")) {
+        if (request.url.includes("/v0/events?name=")) {
             return new Response("", { status: 202 });
         }
         if (request.url.includes("public_model_stats.json")) {
             return Response.json({ data: [] });
+        }
+        if (fallback && request.url === azureUrl) {
+            return new Response("overloaded", { status: 429 });
         }
         upstreamRequest = request;
         const pair = new WebSocketPair();
@@ -91,10 +113,31 @@ test("gpt-live-transcribe enables transcription by default on connect", async ()
         env,
         ctx,
     )) as WebSocketResponse;
+    if (questOnly) {
+        expect(response.status).toBe(502);
+        const body = await response.text();
+        expect(body).toContain("Realtime backups always require paid credit");
+        expect(body).not.toContain("used up");
+        expect(
+            await env.DB.prepare(
+                "SELECT amount FROM quest_backup_spend",
+            ).first(),
+        ).toBeNull();
+        expect(upstreamRequest).toBeUndefined();
+        await waitOnExecutionContext(ctx);
+        return;
+    }
     expect(response.status).toBe(101);
     expect(upstreamRequest?.url).toBe(
-        "https://myceli-prod-swedencentral.openai.azure.com/openai/v1/realtime?intent=transcription",
+        fallback
+            ? "https://api.openai.com/v1/realtime?intent=transcription"
+            : azureUrl,
     );
+    if (fallback) {
+        expect(upstreamRequest?.headers.get("authorization")).toBe(
+            `Bearer ${env.OPENAI_API_KEY}`,
+        );
+    }
 
     const client = response.webSocket;
     if (!client) throw new Error("Expected downstream WebSocket");
@@ -135,7 +178,7 @@ test("gpt-live-transcribe enables transcription by default on connect", async ()
         session: {
             audio: {
                 input: {
-                    transcription: { model: "test-gpt-live-transcribe" },
+                    transcription: { model: deployment },
                 },
             },
         },
@@ -159,7 +202,7 @@ test("gpt-live-transcribe enables transcription by default on connect", async ()
                 audio: {
                     input: {
                         format: { type: "audio/pcm", rate: 24000 },
-                        transcription: { model: "test-gpt-live-transcribe" },
+                        transcription: { model: deployment },
                         noise_reduction: null,
                         turn_detection: {
                             type: "server_vad",
@@ -199,4 +242,4 @@ test("gpt-live-transcribe enables transcription by default on connect", async ()
     client.close();
     (upstreamClient as WebSocket).close();
     await waitOnExecutionContext(ctx);
-});
+}

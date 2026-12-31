@@ -73,18 +73,32 @@ export const sandboxCommand = new Command("sandbox")
                 "Keep it running this long without ssh, paid 10 minutes at a time; 0 never expires",
                 parseTimeout,
             )
+            .option(
+                "--auto-resume",
+                "Resume it when a request reaches one of its ports while paused, 5 minutes prepaid per resume (E2B templates)",
+            )
             .action(
-                async (template: string, { timeout }: { timeout?: number }) => {
+                async (
+                    template: string,
+                    {
+                        timeout,
+                        autoResume,
+                    }: { timeout?: number; autoResume?: boolean },
+                ) => {
                     requireKey();
                     try {
-                        const { sandboxID } = await createSandbox(
+                        const { sandboxID, notice } = await createSandbox(
                             template,
                             timeout,
+                            autoResume,
                         );
                         try {
                             setupSsh();
                         } catch (err) {
-                            printResult({ id: sandboxID });
+                            printResult({
+                                id: sandboxID,
+                                ...(notice && { notice }),
+                            });
                             fail(
                                 `Sandbox ${sandboxID} created, but failed to set up ssh`,
                                 err,
@@ -98,6 +112,7 @@ export const sandboxCommand = new Command("sandbox")
                         printResult({
                             id: sandboxID,
                             ssh: `ssh ${sandboxID}.polli`,
+                            ...(notice && { notice }),
                         });
                     } catch (err) {
                         fail("Failed to create sandbox", err);
@@ -149,6 +164,7 @@ export const sandboxCommand = new Command("sandbox")
                     printSuccess(
                         `Sandbox ${id} ${runsUntil(seconds, Date.parse(endAt))}.`,
                     );
+                    if (getOutputMode() === "json") printResult({ id, endAt });
                 } catch (err) {
                     fail(`Failed to set the timeout of sandbox ${id}`, err);
                 }
@@ -167,6 +183,7 @@ export const sandboxCommand = new Command("sandbox")
                     printSuccess(
                         `Sandbox ${id} paused. Resume it with \`ssh ${id}.polli\` or \`polli sandbox timeout ${id} <seconds>\`.`,
                     );
+                    if (getOutputMode() === "json") printResult({ id });
                 } catch (err) {
                     fail(`Failed to pause sandbox ${id}`, err);
                 }
@@ -207,6 +224,7 @@ export const sandboxCommand = new Command("sandbox")
                         await killSandbox(id);
                         printSuccess(`Sandbox ${id} killed.`);
                     }
+                    if (getOutputMode() === "json") printResult({ ids });
                 } catch (err) {
                     fail("Failed to kill sandboxes", err);
                 }
@@ -223,6 +241,8 @@ export const sandboxCommand = new Command("sandbox")
                     printSuccess(
                         "ssh, scp and rsync now reach <sandbox-id>.polli",
                     );
+                    if (getOutputMode() === "json")
+                        printResult({ configured: true });
                 } catch (err) {
                     fail("Failed to set up ssh", err);
                 }

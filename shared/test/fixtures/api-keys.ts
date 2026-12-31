@@ -27,12 +27,15 @@ export type CreateTestApiKeyOptions = {
     user?: CreateTestUserOptions;
     name?: string;
     type?: ApiKeyType;
+    createdVia?: string;
     expiresIn?: number;
     allowedModels?: string[] | null;
     pollenBudget?: number | null;
     accountPermissions?: string[] | null;
     questPollenOnly?: boolean;
     metadata?: CallerMetadata;
+    /** As Enter sets on keys a sign-in key creates. */
+    signInApp?: string;
 };
 
 export async function createTestUser(opts: CreateTestUserOptions = {}) {
@@ -77,7 +80,8 @@ export async function createTestApiKey(opts: CreateTestApiKeyOptions = {}) {
         accountPermissions: opts.accountPermissions,
         questPollenOnly: opts.questPollenOnly,
         metadata: opts.metadata,
-        defaultCreatedVia: "test",
+        signInApp: opts.signInApp,
+        defaultCreatedVia: opts.createdVia ?? "test",
     });
 
     if (type === "publishable" && testPollenBudget != null) {

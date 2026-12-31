@@ -66,11 +66,14 @@ jobs:
         run: |
           name=$(node -p "require('./package.json').name")
           v=$(node -p "require('./package.json').version")
-          if npm view "$name@$v" version >/dev/null 2>&1; then
+          if lookup=$(npm view "$name@$v" version --json); then
             echo "Version $v already on npm — skipping publish"
             echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
+          elif printf '%s' "$lookup" | node -e 'try { const result = JSON.parse(require("node:fs").readFileSync(0, "utf8")); process.exit(result.error?.code === "E404" ? 0 : 1); } catch { process.exit(1); }'; then
             echo "skip=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Could not determine whether $name@$v is published; refusing to publish."
+            exit 1
           fi
 
       - name: Publish to NPM
@@ -111,11 +114,14 @@ jobs:
         run: |
           name=$(node -p "require('./package.json').name")
           v=$(node -p "require('./package.json').version")
-          if npm view "$name@$v" version >/dev/null 2>&1; then
+          if lookup=$(npm view "$name@$v" version --json); then
             echo "Version $v already on npm — skipping publish"
             echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
+          elif printf '%s' "$lookup" | node -e 'try { const result = JSON.parse(require("node:fs").readFileSync(0, "utf8")); process.exit(result.error?.code === "E404" ? 0 : 1); } catch { process.exit(1); }'; then
             echo "skip=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Could not determine whether $name@$v is published; refusing to publish."
+            exit 1
           fi
 
       - name: Publish to NPM
@@ -156,11 +162,14 @@ jobs:
         run: |
           name=$(node -p "require('./package.json').name")
           v=$(node -p "require('./package.json').version")
-          if npm view "$name@$v" version >/dev/null 2>&1; then
+          if lookup=$(npm view "$name@$v" version --json); then
             echo "Version $v already on npm — skipping publish"
             echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
+          elif printf '%s' "$lookup" | node -e 'try { const result = JSON.parse(require("node:fs").readFileSync(0, "utf8")); process.exit(result.error?.code === "E404" ? 0 : 1); } catch { process.exit(1); }'; then
             echo "skip=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Could not determine whether $name@$v is published; refusing to publish."
+            exit 1
           fi
 
       - name: Publish to NPM

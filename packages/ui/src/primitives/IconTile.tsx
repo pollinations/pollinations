@@ -4,7 +4,7 @@ import type { IconProps } from "./icons/types.ts";
 
 const toneClasses = {
     neutral: "polli:bg-theme-bg-subtle polli:text-theme-text-strong",
-    // The wallet's Paid and Quest Pollen colours, for rows about money.
+    // The wallet's paid and quest credit colours, for rows about money.
     paid: "polli-wallet-chip-paid",
     tier: "polli-wallet-chip-tier",
     info: "polli:bg-intent-info-bg-light polli:text-intent-info-text",

@@ -1,5 +1,7 @@
 import { SELF } from "cloudflare:test";
-import { expect } from "vitest";
+import { getLogger } from "@logtape/logtape";
+import { expect, vi } from "vitest";
+import { fetchTinybirdRows } from "../src/services/tinybird.ts";
 import { createApiKeyViaApi, test } from "./fixtures.ts";
 
 const authHeaders = (accountToken: string) => ({
@@ -92,10 +94,15 @@ test("activity filters, cursors and exports keep the exact recorded model ID", a
     );
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
-        usage: Array<{ model: string; cursor_event_id: string }>;
+        usage: Array<{
+            model: string;
+            cursor_event_id: string;
+            input_video_tokens: number;
+        }>;
     };
     expect(body.usage.map((row) => row.model)).toEqual(ids);
     expect(body.usage[0].cursor_event_id).toBe("event-0");
+    expect(body.usage[0].input_video_tokens).toBe(0);
 
     // The real route must pass each exact selection through to Tinybird;
     // mapping an old ID to the current model would change historical meaning.
@@ -441,9 +448,10 @@ test("GET /api/account/usage forwards stable cursor and returns event cursor", a
     mocks.tinybird.state.usageResponse = [
         {
             cursor_event_id: "event-2",
+            warning: "reasoning_exhausted",
             timestamp: "2026-04-14 12:10:00",
             type: "generate.text",
-            model: "openai/gpt-5-nano",
+            model: "deepseek/deepseek-v4.1-flash-1017",
             api_key_id: "key_abc123",
             api_key: "alpha",
             api_key_type: "secret",
@@ -453,8 +461,8 @@ test("GET /api/account/usage forwards stable cursor and returns event cursor", a
             input_audio_tokens: 0,
             input_audio_seconds: 0,
             input_image_tokens: 0,
-            output_text_tokens: 20,
-            output_reasoning_tokens: 0,
+            output_text_tokens: 0,
+            output_reasoning_tokens: 3000,
             output_audio_tokens: 0,
             output_audio_seconds: 0,
             output_image_tokens: 0,
@@ -473,6 +481,10 @@ test("GET /api/account/usage forwards stable cursor and returns event cursor", a
     const body = (await response.json()) as {
         usage: Array<Record<string, unknown>>;
     };
+    expect(body.usage[0]).toMatchObject({
+        warning: "reasoning_exhausted",
+        output_reasoning_tokens: 3000,
+    });
     expect(body.usage[0].cursor_event_id).toBe("event-2");
     expect(body.usage[0].api_key_id).toBe("key_abc123");
 
@@ -614,6 +626,7 @@ test("GET /api/account/usage?format=csv renders rows and sets filename from limi
             input_audio_tokens: 0,
             input_audio_seconds: 0,
             input_image_tokens: 0.9216,
+            input_video_tokens: 317,
             output_text_tokens: 20,
             output_reasoning_tokens: 0,
             output_audio_tokens: 0,
@@ -644,6 +657,11 @@ test("GET /api/account/usage?format=csv renders rows and sets filename from limi
     expect(lines[1]).toContain("alpha");
     const columns = lines[0].split(",");
     const values = lines[1].split(",");
+    expect(columns.slice(-2)).toEqual([
+        "response_time_ms",
+        "input_video_tokens",
+    ]);
+    expect(values.at(-1)).toBe("317");
     expect(values[columns.indexOf("input_image_tokens")]).toBe("0.9216");
     expect(values[columns.indexOf("output_image_tokens")]).toBe("2.0736");
     expect(columns.indexOf("input_cache_write_tokens")).toBe(
@@ -659,6 +677,7 @@ test("GET /api/account/usage?format=csv renders rows and sets filename from limi
     const body = (await jsonResponse.json()) as {
         usage: Array<Record<string, unknown>>;
     };
+    expect(body.usage[0].input_video_tokens).toBe(317);
     expect(body.usage[0].input_image_tokens).toBe(0.9216);
     expect(body.usage[0].output_image_tokens).toBe(2.0736);
     expect(body.usage[0].input_cache_write_tokens).toBe(10089);
@@ -712,4 +731,72 @@ test("GET /api/account/usage?format=csv neutralizes spreadsheet formulas", async
     const lines = csv.trim().split("\n");
     expect(lines[1]).toContain(",'=1+1,");
     expect(lines[1]).toContain(`"'+SUM(1,1)"`);
+});
+
+test("Tinybird failures keep query values, headers and response bodies out of diagnostics", async ({
+    mocks,
+}) => {
+    mocks.tinybird.handlerMap["localhost:7181"] = async () =>
+        new Response("private-body", {
+            status: 500,
+            headers: { "x-request-id": "private-header" },
+        });
+    await mocks.enable("tinybird");
+    const log = getLogger(["enter", "tinybird"]);
+    const debug = vi.spyOn(log, "debug");
+    const errors = vi.spyOn(log, "error");
+    await expect(
+        fetchTinybirdRows(
+            "http://localhost:7181",
+            "/v0/pipes/usage.json",
+            "private-token",
+            {
+                user_id: "private-query",
+            },
+        ),
+    ).rejects.toThrow(/^Tinybird error: 500$/);
+    expect(debug).toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ status: 500, pipe: "/v0/pipes/usage.json" }),
+    );
+    expect(JSON.stringify([debug.mock.calls, errors.mock.calls])).not.toContain(
+        "private-",
+    );
+});
+
+test("analytics timeouts stay 504 across activity routes instead of becoming generic 500s", async ({
+    accountToken,
+    mocks,
+}) => {
+    for (const [host, handler] of Object.entries(mocks.tinybird.handlerMap)) {
+        mocks.tinybird.handlerMap[host] = async (request) =>
+            new URL(request.url).pathname.startsWith("/v0/pipes/")
+                ? Response.json(
+                      { error: "Timeout exceeded: maximum 20000 ms" },
+                      { status: 408 },
+                  )
+                : handler(request);
+    }
+    await mocks.enable("tinybird");
+    for (const path of [
+        "usage/daily",
+        "usage",
+        "earnings",
+        "earnings/transactions",
+    ]) {
+        const response = await SELF.fetch(
+            `http://localhost:3000/api/account/${path}`,
+            {
+                headers: authHeaders(accountToken),
+            },
+        );
+        expect(response.status).toBe(504);
+        expect(await response.json()).toMatchObject({
+            error: {
+                code: "GATEWAY_TIMEOUT",
+                message: "Analytics query timed out. Please try again.",
+            },
+        });
+    }
 });

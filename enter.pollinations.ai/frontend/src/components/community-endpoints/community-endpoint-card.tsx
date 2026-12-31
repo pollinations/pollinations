@@ -3,15 +3,15 @@ import {
     BeakerIcon,
     BotIcon,
     CardIcon,
-    CheckIcon,
     Chip,
-    ClipboardIcon,
     CopyButton,
+    CopyStateIcon,
     currentPeriod,
     ExternalLinkIcon,
     GitHubIcon,
     GlobeIcon,
     IconButton,
+    LinkIcon,
     LockIcon,
     PencilIcon,
     Surface,
@@ -20,7 +20,6 @@ import {
     XIcon,
 } from "@pollinations/ui";
 import { communityEndpointPriceFieldsForModality } from "@shared/community-endpoints.ts";
-import { isModelReliable } from "@shared/model-health.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -31,6 +30,7 @@ import { ResourceCardHeader } from "../resource-card-header.tsx";
 import { EndpointHealth } from "./endpoint-health.tsx";
 import {
     type CommunityEndpoint,
+    effectiveEndpointRpm,
     type ManagedAgent,
     openWebUiTestableModelId,
     type ProxyCommunityEndpoint,
@@ -55,12 +55,11 @@ export function CommunityEndpointCard({
     onEdit,
     onDelete,
 }: CommunityEndpointCardProps) {
+    const rpm = effectiveEndpointRpm(endpoint);
     const isPublic = endpoint.visibility === "public";
     const isAgent = endpoint.type !== "proxy";
-    const filteredByReliability =
-        isPublic &&
-        endpoint.type === "proxy" &&
-        !isModelReliable(health?.success_rate);
+    const endpointLabel = endpoint.title.trim() || endpoint.modelId;
+    const filteredByReliability = isPublic && health?.listed === false;
     const hasUpstreamEndpoint =
         endpoint.type === "proxy" || endpoint.type === "endpoint_agent";
     const priceGroups =
@@ -93,6 +92,8 @@ export function CommunityEndpointCard({
                         <Chip intent={isPublic ? "news" : "neutral"} size="sm">
                             {isPublic ? (
                                 <GlobeIcon className="h-3 w-3" />
+                            ) : endpoint.visibility === "unlisted" ? (
+                                <LinkIcon className="h-3 w-3" />
                             ) : (
                                 <LockIcon className="h-3 w-3" />
                             )}
@@ -108,21 +109,10 @@ export function CommunityEndpointCard({
                             data-tone="quiet"
                             to="/activity"
                             search={{
-                                usageGranularity: "day",
-                                usagePeriod: currentPeriod().period,
-                                usageBucket: undefined,
-                                usageAnchor: undefined,
-                                earningsGranularity: "day",
-                                earningsPeriod: currentPeriod().period,
-                                earningsBucket: undefined,
-                                earningsAnchor: undefined,
-                                earningsModels: [endpoint.modelId],
-                                usageMetric: undefined,
-                                usageGroup: undefined,
-                                usageKeys: undefined,
-                                usageModels: undefined,
-                                earningsMetric: undefined,
-                                earningsApps: undefined,
+                                granularity: "day",
+                                period: currentPeriod().period,
+                                tab: "earnings",
+                                models: [endpoint.modelId],
                             }}
                             className="polli-link"
                         >
@@ -136,6 +126,7 @@ export function CommunityEndpointCard({
                             <IconButton
                                 intent="info"
                                 title={isAgent ? "Edit agent" : "Edit model"}
+                                aria-label={`${isAgent ? "Edit agent" : "Edit model"} ${endpointLabel}`}
                                 onClick={onEdit}
                             >
                                 <PencilIcon className="h-4 w-4" />
@@ -144,6 +135,7 @@ export function CommunityEndpointCard({
                         <IconButton
                             intent="danger"
                             title={isAgent ? "Delete agent" : "Delete model"}
+                            aria-label={`${isAgent ? "Delete agent" : "Delete model"} ${endpointLabel}`}
                             onClick={onDelete}
                         >
                             <XIcon className="h-4 w-4" />
@@ -154,10 +146,27 @@ export function CommunityEndpointCard({
 
             <PendingChangeNotice endpoint={endpoint} />
 
+            {endpoint.noSuccess && (
+                <Alert
+                    intent={isPublic ? "warning" : "danger"}
+                    className="mt-3"
+                    title={
+                        isPublic
+                            ? `Will be made private on ${new Date(endpoint.noSuccess.unpublishAt).toLocaleDateString()}`
+                            : "Made private: no successful calls"
+                    }
+                >
+                    {isPublic
+                        ? "No call to this model has succeeded for a week. One successful call keeps it public; calls refused for the caller's balance don't count."
+                        : "No call to this model succeeded for two weeks. Fix your endpoint, then publish the model again."}
+                </Alert>
+            )}
+
             {endpoint.type === "proxy" && !isPublic && (
                 <p className="mt-3 px-2 text-sm text-theme-text-muted">
-                    Private calls are free. Your prices, Paid Pollen setting,
-                    and fallbacks are saved for when you publish.
+                    {VISIBILITY_LABELS[endpoint.visibility]} calls cost $0 for
+                    generation; safety fees still apply. Your prices, accepted
+                    balance, and fallbacks are saved for when you publish.
                 </p>
             )}
 
@@ -174,7 +183,7 @@ export function CommunityEndpointCard({
                 </Alert>
             )}
 
-            {isPublic && endpoint.type === "proxy" && healthUnavailable && (
+            {isPublic && healthUnavailable && (
                 <Alert
                     intent="warning"
                     className="mt-3"
@@ -190,14 +199,14 @@ export function CommunityEndpointCard({
                     icon={<TokensIcon className="h-3.5 w-3.5" />}
                     label="Model ID"
                     value={endpoint.modelId}
-                    copyLabel="Copy model id"
+                    copyLabel={`Copy model id for ${endpointLabel}`}
                 />
                 {agent?.type === "code_agent" && (
                     <CommunityDetailRow
                         icon={<GitHubIcon className="h-3.5 w-3.5" />}
                         label="Source"
                         value={`${agent.repository}/agent.ts @ ${agent.deployedCommitSha.slice(0, 7)}`}
-                        copyLabel="Copy source"
+                        copyLabel={`Copy source for ${endpointLabel}`}
                     />
                 )}
                 {hasUpstreamEndpoint && (
@@ -210,7 +219,7 @@ export function CommunityEndpointCard({
                                 ? endpoint.url
                                 : endpoint.baseUrl
                         }
-                        copyLabel="Copy endpoint"
+                        copyLabel={`Copy endpoint for ${endpointLabel}`}
                     />
                 )}
                 {hasUpstreamEndpoint && (
@@ -230,11 +239,11 @@ export function CommunityEndpointCard({
                                 value={endpoint.upstreamModel}
                             />
                         )}
-                        {endpoint.perUserRpm !== null && (
+                        {rpm !== null && (
                             <CommunityDetailRow
                                 icon={<TerminalIcon className="h-3.5 w-3.5" />}
                                 label="Per-user limit"
-                                value={`${endpoint.perUserRpm} RPM/user`}
+                                value={`${rpm} RPM/user`}
                             />
                         )}
                     </>
@@ -252,9 +261,7 @@ export function CommunityEndpointCard({
             <EndpointHealth
                 id={endpoint.id}
                 proxy={endpoint.type === "proxy"}
-                listing={
-                    isPublic && endpoint.type === "proxy" ? health : undefined
-                }
+                listing={isPublic ? health : undefined}
             />
         </Surface>
     );
@@ -286,7 +293,7 @@ function PendingChangeNotice({ endpoint }: { endpoint: CommunityEndpoint }) {
                 <span>
                     Visibility: {VISIBILITY_LABELS[visibility]}
                     {pendingProxy &&
-                        ` · ${pendingProxy.paidOnly ? "Paid Pollen only" : "Quest and Paid Pollen"}`}
+                        ` · ${pendingProxy.paidOnly ? "Uses paid balance only" : "Uses Quest or paid balance"}`}
                 </span>
                 {pendingProxy && (
                     <span className="flex flex-wrap items-center gap-1.5">
@@ -343,17 +350,15 @@ function CommunityDetailRow({
                 {copyLabel && copyValue && (
                     <CopyButton
                         value={copyValue}
-                        tooltip={copyLabel}
-                        copiedTooltip="Copied"
-                        className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-theme-text-muted transition-colors hover:bg-theme-bg-active hover:text-theme-text-strong"
+                        aria-label={copyLabel}
+                        className="inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-md p-1 text-theme-text-muted transition-colors hover:bg-theme-fill-wash hover:text-theme-text-strong"
                     >
-                        {(copied: boolean) =>
-                            copied ? (
-                                <CheckIcon className="h-3.5 w-3.5" />
-                            ) : (
-                                <ClipboardIcon className="h-3.5 w-3.5" />
-                            )
-                        }
+                        {(copied: boolean) => (
+                            <CopyStateIcon
+                                copied={copied}
+                                className="h-3.5 w-3.5"
+                            />
+                        )}
                     </CopyButton>
                 )}
             </span>

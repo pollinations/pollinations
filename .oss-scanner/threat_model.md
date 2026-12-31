@@ -2,8 +2,8 @@
 
 Pollinations.ai is an open-source AI API and application platform. It accepts
 untrusted requests, authenticates users and API keys, routes generation to
-providers, and charges a Pollen wallet. Applications also use its SDK and
-Bring Your Own Pollen authorization flow. See `/src/SECURITY.md` for the existing
+providers, and deducts API credits from a wallet. Applications also use its SDK and
+Pollinations Pay authorization flow. See `/src/SECURITY.md` for the existing
 security policy; the published security contact is hello@pollinations.ai.
 
 ## Priority components and boundaries
@@ -41,9 +41,8 @@ authorization, and disconnect/rejoin behavior that could execute or bill a
 generation more than once. Provider responses must not become trusted billing
 or privileged instructions without the checks required by their protocol.
 
-Publishable keys are intentionally usable by browser clients. Their mere
-presence in frontend code is not a leak; demonstrate a violation of their
-intended restrictions. Arbitrary model output is not itself a vulnerability:
+Publishable keys (`pk_`) are public App Key identifiers and never authenticate
+requests. Their presence in frontend code is not a leak. Arbitrary model output is not itself a vulnerability:
 show a concrete security boundary crossed in Pollinations-owned code.
 
 ## Build and offline reproduction
@@ -58,7 +57,7 @@ Cloudflare Workers test pool, local bindings/migrations, and synthetic fixtures.
 Run the focused security regression suites from `/src`:
 
 ```sh
-npm test --workspace pollinations-enter -- test/oauth-code.test.ts test/account-key.test.ts test/balance-check.test.ts
+npm test --workspace pollinations-enter -- test/oauth-code.test.ts test/account-key.test.ts test/balance-check.unit.test.ts
 npm test --workspace pollinations-gen -- test/billing-deduction.test.ts test/generation-deduplication.test.ts test/media-cache.test.ts
 npm test --workspace @pollinations/auth
 npm test --workspace @pollinations/sdk

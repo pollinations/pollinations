@@ -3,11 +3,12 @@ import * as schema from "@shared/db/better-auth.ts";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, vi } from "vitest";
-import economicsApp from "../../operations/economics/web/worker/index";
-import kpiApp from "../../operations/kpi/worker/index";
-import { createObservabilityApp } from "../../operations/observability/src/app";
+import economicsApp from "../../operations/dashboards/economics/web/worker/index";
+import kpiApp from "../../operations/dashboards/kpi/worker/index";
+import { createTinybirdQueue } from "../../operations/dashboards/kpi/worker/tinybird-queue.ts";
+import { createObservabilityApp } from "../../operations/dashboards/observability/src/app";
 import { createPollinationsAuth } from "../../packages/auth/src/server";
-import { test } from "./fixtures.ts";
+import { confirmDashboardAccount, test } from "./fixtures.ts";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -55,7 +56,7 @@ const apps = [
     },
 }));
 function bindings(app: (typeof apps)[number]) {
-    return {
+    const env = {
         POLLINATIONS_AUTH_BASE_URL: ENTER,
         POLLINATIONS_OAUTH_CLIENT_ID: app.clientId,
         POLLINATIONS_AUTH_SESSION_SECRET: app.config.sessionSecret,
@@ -65,6 +66,8 @@ function bindings(app: (typeof apps)[number]) {
         TINYBIRD_POLLEN_PIPE: "economics_pollen_usage_snapshot_api",
         ASSETS: { fetch },
     };
+    const queue = createTinybirdQueue(env);
+    return { ...env, KPI_TINYBIRD_QUEUE: { getByName: () => queue } };
 }
 function cookie(response: Response, name: string) {
     const value = response.headers
@@ -75,8 +78,12 @@ function cookie(response: Response, name: string) {
 }
 async function login(app: (typeof apps)[number], enterCookie: string) {
     const auth = createPollinationsAuth(app.config);
-    const login = await auth.handle(new Request(`${app.origin}/auth/login`));
-    if (!login) throw new Error("Missing login response");
+    const login = await app.app.request(
+        `${app.origin}/auth/login`,
+        undefined,
+        bindings(app),
+    );
+    expect(login.status).toBe(302);
     const authorization = await SELF.fetch(
         login.headers.get("Location") || "",
         {
@@ -84,9 +91,14 @@ async function login(app: (typeof apps)[number], enterCookie: string) {
             headers: { Cookie: enterCookie, Accept: "text/html" },
         },
     );
-    expect(authorization.status).toBe(302);
+    const callbackUrl = await confirmDashboardAccount(
+        authorization,
+        enterCookie,
+    );
+    expect(callbackUrl.origin).toBe(app.origin);
+    expect(callbackUrl.pathname).toBe("/auth/callback");
     const callback = await auth.handle(
-        new Request(authorization.headers.get("Location") || "", {
+        new Request(callbackUrl, {
             headers: { Cookie: cookie(login, "pollinations_oauth_flow") },
         }),
     );
@@ -94,7 +106,7 @@ async function login(app: (typeof apps)[number], enterCookie: string) {
     return callback;
 }
 
-test("all three apps use real identity OAuth and keep sign-out independent", async ({
+test("all three apps confirm the account and keep sign-out independent", async ({
     sessionToken,
     mocks,
 }) => {
@@ -229,7 +241,10 @@ test("all three apps use real identity OAuth and keep sign-out independent", asy
         expect(response.status).toBe(200);
         expect(vi.mocked(fetch)).toHaveBeenCalledWith(
             `http://localhost:7181/v0/pipes/${pipe === "economics_pollen_usage_api" ? "economics_pollen_usage_snapshot_api" : pipe}.json`,
-            { headers: { Authorization: "Bearer test_economics_read_token" } },
+            {
+                headers: { Authorization: "Bearer test_economics_read_token" },
+                signal: expect.any(AbortSignal),
+            },
         );
     }
     const unknown = await economics.app.request(
@@ -329,7 +344,8 @@ test("all three apps use real identity OAuth and keep sign-out independent", asy
     }
     await drizzle(env.DB, { schema })
         .update(schema.user)
-        .set({ banned: true })
+        // The role decides on the next recheck. Banning deletes the sessions.
+        .set({ role: "user" })
         .where(
             and(
                 eq(schema.user.id, user.id),

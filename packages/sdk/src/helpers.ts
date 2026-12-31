@@ -52,11 +52,15 @@ import type {
     Message,
     ModelInfo,
     ModelKind,
+    ResponsesEvent,
+    ResponsesOptions,
+    ResponsesResult,
     Site,
     SiteFile,
     SitesResponse,
     TextGenerateOptions,
     TranscribeOptions,
+    TranscriptionDiarizedResponse,
     TranscriptionResponse,
     TranscriptionVerboseResponse,
     UploadOptions,
@@ -241,6 +245,18 @@ export async function generateVideo(
  */
 export async function generateText(
     prompt: string,
+    options: TextGenerateOptions & { raw: true },
+): Promise<ChatResponseExt>;
+export async function generateText(
+    prompt: string,
+    options?: TextGenerateOptions & { raw?: false },
+): Promise<string>;
+export async function generateText(
+    prompt: string,
+    options?: TextOptionsWithRaw,
+): Promise<string | ChatResponseExt>;
+export async function generateText(
+    prompt: string,
     options?: TextOptionsWithRaw,
 ): Promise<string | ChatResponseExt> {
     const { raw = false, ...textOptions } = options || {};
@@ -311,6 +327,36 @@ export async function* chatStream(
     yield* getClient().chatStream(messages, options);
 }
 
+/**
+ * Create a response with the stateless Responses API
+ *
+ * @example
+ * ```ts
+ * const { output, usage } = await responses({ input: 'Hello!' });
+ * ```
+ */
+export async function responses(
+    options: ResponsesOptions,
+): Promise<ResponsesResult> {
+    return getClient().responses(options);
+}
+
+/**
+ * Stream a response as native Responses events
+ *
+ * @example
+ * ```ts
+ * for await (const event of responsesStream({ input: 'Write a poem' })) {
+ *   if (event.type === 'response.output_text.delta') process.stdout.write(event.delta);
+ * }
+ * ```
+ */
+export async function* responsesStream(
+    options: ResponsesOptions,
+): AsyncGenerator<ResponsesEvent> {
+    yield* getClient().responsesStream(options);
+}
+
 // ============================================================================
 // Audio Functions
 // ============================================================================
@@ -359,10 +405,15 @@ export async function getModels(kind?: ModelKind): Promise<ModelInfo[]> {
  * @example
  * ```ts
  * import fs from 'fs';
- * const audio = fs.readFileSync('speech.mp3');
+ * const file = fs.readFileSync('speech.mp3');
+ * const audio = Uint8Array.from(file).buffer;
  * const { text } = await transcribe(audio);
  * ```
  */
+export async function transcribe(
+    audio: ArrayBuffer | Blob,
+    options: TranscribeOptions & { responseFormat: "diarized_json" },
+): Promise<TranscriptionDiarizedResponse>;
 export async function transcribe(
     audio: ArrayBuffer | Blob,
     options: TranscribeOptions & { responseFormat: "verbose_json" },
@@ -374,8 +425,8 @@ export async function transcribe(
 export async function transcribe(
     audio: ArrayBuffer | Blob,
     options?: TranscribeOptions,
-): Promise<TranscriptionResponse | TranscriptionVerboseResponse> {
-    return getClient().transcribe(audio, options as TranscribeOptions);
+): Promise<TranscriptionResponse> {
+    return getClient().transcribe(audio, options);
 }
 
 // ============================================================================
@@ -520,9 +571,15 @@ export async function getUsage(
  * Get usage history for the currently configured API key only.
  */
 export async function getKeyUsage(
+    options: KeyUsageOptions & { format: "csv" },
+): Promise<string>;
+export async function getKeyUsage(
     options?: KeyUsageOptions,
-): Promise<UsageResponse> {
-    return getClient().accountKeyUsage(options);
+): Promise<UsageResponse>;
+export async function getKeyUsage(
+    options?: KeyUsageOptions,
+): Promise<UsageResponse | string> {
+    return getClient().accountKeyUsage(options as KeyUsageOptions);
 }
 
 /**

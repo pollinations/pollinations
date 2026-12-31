@@ -1,7 +1,6 @@
 DESCRIPTION >
     Stripe balance transactions, one source fact per account and transaction ID. No checkout or monthly summaries.
 
-TOKEN "operations_read" READ
 TOKEN "operations_ingest" READ
 TOKEN "operations_ingest" APPEND
 
@@ -12,6 +11,7 @@ SCHEMA >
     `created` DateTime64(3) `json:$.created`,
     `available_on` DateTime64(3) `json:$.available_on`,
     `currency` LowCardinality(String) `json:$.currency`,
+    `balance_type` LowCardinality(String) `json:$.balance_type`,
     `amount` Int64 `json:$.amount`,
     `fee` Int64 `json:$.fee`,
     `net` Int64 `json:$.net`,

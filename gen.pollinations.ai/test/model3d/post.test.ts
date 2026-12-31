@@ -18,6 +18,7 @@ import { withInlineGenerationCoordinator } from "../helpers/inline-generation-co
 
 type ProviderBody = Record<string, unknown>;
 let reportedFalUnits: number | undefined;
+let reportedInferenceportCost: number | undefined;
 
 function create3dMocks() {
     const inferenceportBodies: ProviderBody[] = [];
@@ -44,9 +45,32 @@ function create3dMocks() {
                         inferenceportBodies.push(await request.json());
                         return Response.json({ job_id: "job-1" });
                     }
+                    const ip3d = String(
+                        inferenceportBodies.at(-1)?.model,
+                    ).startsWith("ip3d-");
+                    const glb = Buffer.alloc(24);
+                    glb.write("glTF");
+                    glb.writeUInt32LE(2, 4);
+                    glb.writeUInt32LE(24, 8);
+                    glb.writeUInt32LE(4, 12);
+                    glb.write("JSON{}  ", 16);
                     return Response.json({
                         status: "completed",
-                        data: [{ model_glb_b64_bytes: btoa("glTF") }],
+                        data: [
+                            {
+                                model_glb_b64_bytes: ip3d
+                                    ? glb.toString("base64")
+                                    : btoa("glTF"),
+                            },
+                        ],
+                        ...(reportedInferenceportCost === undefined
+                            ? {}
+                            : {
+                                  usage: {
+                                      payg_credits_charged:
+                                          reportedInferenceportCost,
+                                  },
+                              }),
                     });
                 },
             },
@@ -116,6 +140,7 @@ let mocks: ReturnType<typeof create3dMocks>;
 
 beforeEach(() => {
     reportedFalUnits = undefined;
+    reportedInferenceportCost = undefined;
     mocks = create3dMocks();
 });
 
@@ -141,6 +166,69 @@ async function fetch3d(
     await waitOnExecutionContext(ctx);
     return response;
 }
+
+test("IP3D v1.0 quotes reference costs and settles the actual provider receipt once", async () => {
+    await mocks.enable("tinybird", "inferenceport");
+    const model = "inferenceport-ai/ip3d-v1.0";
+    const image = [
+        "https://example.com/ref1.png",
+        "https://example.com/ref2.jpg",
+    ];
+    const prompt = `chair-${crypto.randomUUID()}`;
+    const path = `/3d/${prompt}`;
+    const body = JSON.stringify({ model, image });
+    const request = (key: string) => ({
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+        },
+        body,
+    });
+    const tooLow = await createTestApiKey({
+        user: { tierBalance: 10, packBalance: 0.49 },
+    });
+    expect((await fetch3d(path, request(tooLow.key))).status).toBe(402);
+    const questOnly = await createTestApiKey({
+        user: { tierBalance: 10, packBalance: 0 },
+    });
+    expect((await fetch3d(path, request(questOnly.key))).status).toBe(402);
+    expect(mocks.inferenceport.state.bodies).toHaveLength(0);
+
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 10, packBalance: 5 },
+    });
+    reportedInferenceportCost = 0.49 + 0.06;
+    const bindings = withInlineGenerationCoordinator({
+        ...env,
+        INFERENCEPORT_API_KEY: "test-only",
+    });
+    const response = await fetch3d(path, request(key), bindings);
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(response.headers.get("content-type")).toContain("model/gltf-binary");
+    const first = await response.arrayBuffer();
+    const cache = await fetch3d(path, request(key), bindings);
+    expect(cache.headers.get("x-cache")).toBe("HIT");
+    expect(await cache.arrayBuffer()).toEqual(first);
+    expect(mocks.inferenceport.state.bodies).toEqual([
+        { model: "ip3d-v1.0", prompt, image_urls: image, resolution: "medium" },
+    ]);
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: model,
+        modelProviderUsed: "inferenceport",
+        tokenCountPromptImage: 2,
+        tokenCountCompletionImage: 1,
+    });
+    expect(billed[0].totalPrice).toBeCloseTo(0.49 + 0.06, 10);
+    expect(billed[0].totalCost).toBeCloseTo(0.49 + 0.06, 10);
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.tierBalance).toBe(10);
+    expect(balance.packBalance).toBeCloseTo(5 - 0.49 - 0.06, 10);
+}, 15000);
 
 test("POST /3d caches distinct JSON Trellis parameter sets", async () => {
     syncModel3dEnvironment({
@@ -465,4 +553,122 @@ test("Tripo P2 bills provider usage once across joined requests and cached retri
     );
     expect(rejected.status).toBe(402);
     expect(mocks.fal.state.bodies).toHaveLength(1);
+}, 15000);
+
+test("refuses 3D generation before upstream when paid balance cannot cover the option price", async () => {
+    syncModel3dEnvironment({
+        ...env,
+        INFERENCEPORT_API_KEY: "ip_test_token",
+        FAL_KEY: "fal_test_token",
+    } as CloudflareBindings);
+    await mocks.enable("tinybird", "inferenceport", "fal");
+
+    const belowTripo = await createTestApiKey({
+        user: { packBalance: 1.09999999 },
+        allowedModels: ["tripo3d/p2"],
+    });
+    const tripoPost = await fetch3d(`/3d/${crypto.randomUUID()}`, {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${belowTripo.key}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ model: "tripo3d/p2", seed: 1 }),
+    });
+    expect(tripoPost.status).toBe(402);
+    const tripoGet = await fetch3d(
+        `/3d/${crypto.randomUUID()}?model=tripo3d%2Fp2`,
+        { headers: { Authorization: `Bearer ${belowTripo.key}` } },
+    );
+    expect(tripoGet.status).toBe(402);
+    expect(mocks.fal.state.bodies).toHaveLength(0);
+
+    const exactTripo = await createTestApiKey({
+        user: { packBalance: 1.1 },
+        allowedModels: ["tripo3d/p2"],
+    });
+    reportedFalUnits = 110;
+    const funded = await fetch3d(
+        `/3d/${crypto.randomUUID()}?model=tripo3d%2Fp2`,
+        { headers: { Authorization: `Bearer ${exactTripo.key}` } },
+        withInlineGenerationCoordinator({ ...env, FAL_KEY: "fal_test_token" }),
+    );
+    expect(funded.status).toBe(200);
+    expect(mocks.fal.state.bodies).toHaveLength(1);
+    expect(
+        (await getUserBalance(drizzle(env.DB), exactTripo.userId)).packBalance,
+    ).toBe(0);
+
+    const quarterBalance = await createTestApiKey({
+        user: { packBalance: 0.25 },
+        allowedModels: ["microsoft/trellis-2"],
+    });
+    const highTrellis = await fetch3d(`/3d/${crypto.randomUUID()}`, {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${quarterBalance.key}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+            model: "trellis-2",
+            resolution: "high",
+            image: ["https://example.com/ref.jpg"],
+        }),
+    });
+    expect(highTrellis.status).toBe(402);
+    expect(mocks.inferenceport.state.bodies).toHaveLength(0);
+
+    const lowTrellis = await fetch3d(
+        `/3d/${crypto.randomUUID()}?model=trellis-2&resolution=low&image=${encodeURIComponent("https://example.com/ref.jpg")}`,
+        { headers: { Authorization: `Bearer ${quarterBalance.key}` } },
+    );
+    expect(lowTrellis.status).toBe(200);
+    expect(mocks.inferenceport.state.bodies).toHaveLength(1);
+    expect(
+        (await getUserBalance(drizzle(env.DB), quarterBalance.userId))
+            .packBalance,
+    ).toBeCloseTo(0.01, 10);
+}, 15000);
+
+test("Meshy requests an untextured GLB and bills fal's reported units", async () => {
+    reportedFalUnits = 1.25;
+    await mocks.enable("tinybird", "fal");
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 2, packBalance: 2 },
+    });
+    const prompt = "A ceramic cup";
+    const response = await fetch3d(
+        `/3d/${encodeURIComponent(prompt)}`,
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            // Meshy has no seed; it only keys the cache, as on other models.
+            body: JSON.stringify({ model: "meshy/meshy-7.5", seed: 42 }),
+        },
+        withInlineGenerationCoordinator({ ...env, FAL_KEY: "fal_test_key" }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("model/gltf-binary");
+    expect(mocks.fal.state.bodies).toEqual([
+        { prompt, mode: "preview", target_formats: ["glb"] },
+    ]);
+    const billed = mocks.tinybird.state.events.filter(
+        (row) => row.isBilledUsage,
+    );
+    expect(billed).toEqual([
+        expect.objectContaining({
+            modelUsed: "meshy/meshy-7.5",
+            modelProviderUsed: "fal",
+            totalCost: 1,
+            totalPrice: 1,
+        }),
+    ]);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 2,
+        packBalance: 1,
+    });
 }, 15000);

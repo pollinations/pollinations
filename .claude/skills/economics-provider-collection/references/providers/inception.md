@@ -24,9 +24,9 @@ Collection steps:
 2. Save the most granular model/request export or screenshots available.
 3. Check 2026-07-28 onward separately and record zero or any unexpected usage.
 4. Record whether usage was free-tier, prepaid, or cash-billed; never infer the
-   funding source from OP Pollen.
+   funding source from the credit usage ledger.
 5. Preserve evidence in `<collection-dir>/evidence/inception/` and Google Drive.
-6. Reconcile only the direct period against `inception/mercury` OP Pollen rows.
+6. Reconcile only the direct period against `inception/mercury` credit usage rows.
    Reconcile later Mercury traffic under OpenRouter.
 
 Captured evidence:

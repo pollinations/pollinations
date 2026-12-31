@@ -16,7 +16,7 @@ type SessionStatus =
 
 type CheckoutConfirmationProps = {
     sessionId: string;
-    /** Reload the wallet and billing once the Pollen is in. */
+    /** Reload the wallet and billing once the credit arrives. */
     onCredited?: () => void;
     /** Start a new checkout after an expired or failed one. */
     onRetry?: () => void;

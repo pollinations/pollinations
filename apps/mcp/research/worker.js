@@ -7,6 +7,7 @@ import { crossRefTools } from "./tools/crossref.js";
 import { cveTools } from "./tools/cve.js";
 import { dataciteTools } from "./tools/datacite.js";
 import { europePmcTools } from "./tools/europe-pmc.js";
+import { federalRegisterTools } from "./tools/federal-register.js";
 import { gbifTools } from "./tools/gbif.js";
 import { openLibraryTools } from "./tools/openlibrary.js";
 import { pubChemTools } from "./tools/pubchem.js";
@@ -30,6 +31,7 @@ const handler = () =>
                 ...rfcTools,
                 ...wikidataTools,
                 ...europePmcTools,
+                ...federalRegisterTools,
                 ...arxivTools,
                 ...openLibraryTools,
                 ...worldBankTools,

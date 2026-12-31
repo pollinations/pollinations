@@ -123,7 +123,7 @@ describe("quests human output", () => {
 });
 
 describe("quests zero-reward display", () => {
-    it("shows severity-based instead of $0 for a severity-priced security quest", async () => {
+    it("shows varies instead of $0 for a quest without a fixed amount", async () => {
         setKeyOverride("sk_test");
         setOutputMode("human");
         const printed: string[] = [];
@@ -144,14 +144,16 @@ describe("quests zero-reward display", () => {
         };
         vi.stubGlobal("fetch", async (url: string) =>
             Response.json(
-                url.endsWith("/quests/rewards") ? { rewards: [] } : { quests: [quest] },
+                url.endsWith("/quests/rewards")
+                    ? { rewards: [] }
+                    : { quests: [quest] },
             ),
         );
 
         await questsCommand.parseAsync([], { from: "user" });
 
         const out = printed.join("");
-        expect(out).toContain("severity-based");
+        expect(out).toContain("varies");
         expect(out).not.toContain("$0");
     });
 });

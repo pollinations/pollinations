@@ -23,6 +23,10 @@ describe("ensureUpstreamOk error bodies", () => {
             '{"detail":[{"loc":["body","width"],"msg":"too small"},{"loc":["body","height"],"msg":"too small"}]}',
             "width: too small; height: too small",
         ],
+        [
+            '{"detail":[{"loc":["body","body","width"],"msg":"invalid"}]}',
+            "body.width: invalid",
+        ],
         ['{"detail":"prompt is too long"}', "prompt is too long"],
     ])("reads a FastAPI detail body as the message", async (body, message) => {
         const error = await ensureUpstreamOk(

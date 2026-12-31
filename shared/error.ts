@@ -188,8 +188,9 @@ function detailMessage(detail: unknown): string | undefined {
     if (!Array.isArray(detail)) return undefined;
     const messages = detail.flatMap((item) => {
         if (typeof item?.msg !== "string") return [];
+        // Only the leading "body" is FastAPI's marker; a field may be named "body".
         const field = Array.isArray(item.loc)
-            ? item.loc.filter((part: unknown) => part !== "body").join(".")
+            ? (item.loc[0] === "body" ? item.loc.slice(1) : item.loc).join(".")
             : "";
         return [field ? `${field}: ${item.msg}` : item.msg];
     });

@@ -718,6 +718,8 @@ describe("GPT Image edit inputs", () => {
         ["webp", flareImages.webp, "image/webp"],
         ["jpeg", legacyJpeg, "image/jpeg"],
         ["gif", flareImages.gif, "image/jpeg"],
+        // PNG bytes with the wrong declared type.
+        ["jpeg", alphaPng, "image/png"],
     ])(
         "uploads a %s input as matching bytes and type",
         async (format, base64, expectedType) => {
@@ -747,7 +749,7 @@ describe("GPT Image edit inputs", () => {
             expect(file.type).toBe(expectedType);
             expect(detectImageMimeType(bytes)).toBe(expectedType);
             // PNG color type 6 is RGBA: the alpha channel survives.
-            if (format === "png") expect(bytes[25]).toBe(6);
+            if (expectedType === "image/png") expect(bytes[25]).toBe(6);
 
             const moderation = fetchMock.mock.calls.find(([url]) =>
                 String(url).includes("image:analyze"),

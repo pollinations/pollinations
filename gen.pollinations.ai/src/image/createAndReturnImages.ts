@@ -790,13 +790,16 @@ const callGPTImageWithEndpoint = async (
                     });
                 }
 
-                // JPEG has no alpha channel, so PNG and WebP keep their format
+                // JPEG has no alpha channel, so PNG and WebP keep their format.
+                // Hosts often mislabel images, so go by the bytes first.
+                const inputType =
+                    detectImageMimeType(originalBuffer) ?? mimeType;
                 const buffer =
-                    mimeType === "image/png" || mimeType === "image/webp"
+                    inputType === "image/png" || inputType === "image/webp"
                         ? await resizeInputImageForGptImage(
                               originalBuffer,
                               inputMaxDimension,
-                              mimeType,
+                              inputType,
                           )
                         : jpegBuffer;
 

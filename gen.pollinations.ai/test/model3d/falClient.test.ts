@@ -22,10 +22,8 @@ afterEach(() => {
 
 describe("runFalJob", () => {
     it("retains the full provider body through the public error adapter", async () => {
-        const body = JSON.stringify({
-            detail: "x".repeat(20000),
-            token: "test-only",
-        });
+        const detail = "x".repeat(20000);
+        const body = JSON.stringify({ detail, token: "test-only" });
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(body, { status: 429 }),
         );
@@ -38,7 +36,8 @@ describe("runFalJob", () => {
             upstreamStatus: 429,
             responseBody: body,
         });
-        expect(error.message).toContain(body);
+        expect(error.message).toContain(detail);
+        expect(error.message).not.toContain("test-only");
     });
 
     it("submits, polls status, and fetches the final result", async () => {

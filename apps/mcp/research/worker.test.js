@@ -927,6 +927,7 @@ for (const modern of [false, true]) {
                 "datacite_search",
                 "datacite_doi",
                 "cve_record",
+                "openfda_drug_label",
             ].sort(),
         );
     });
@@ -2820,4 +2821,123 @@ test("cve_record lists affected products from other publishers like CVE-2023-444
     assert.equal(other.total, 12);
     assert.equal(other.truncated, true);
     assert.equal(other.items.length, 10);
+});
+
+test("openfda_drug_label queries brand and generic names and trims long sections", async (t) => {
+    const seen = [];
+    const longWarnings = `Warnings ${"word ".repeat(400)}`;
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        seen.push(url);
+        assert.equal(url.hostname, "api.fda.gov");
+        assert.equal(url.pathname, "/drug/label.json");
+        assert.equal(
+            url.searchParams.get("search"),
+            'openfda.brand_name:"advil" OR openfda.generic_name:"advil"',
+        );
+        assert.equal(url.searchParams.get("limit"), "2");
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(
+            request.headers.get("user-agent"),
+            /hello@pollinations\.ai/,
+        );
+        return Response.json({
+            meta: { results: { total: 41 } },
+            results: [
+                {
+                    id: "label-1",
+                    set_id: "set-1",
+                    openfda: {
+                        brand_name: ["Advil"],
+                        generic_name: ["IBUPROFEN", "Ibuprofen", "IBUPROFEN"],
+                        manufacturer_name: ["Haleon"],
+                        product_type: ["HUMAN OTC DRUG"],
+                        route: ["ORAL"],
+                    },
+                    purpose: ["Pain   reliever"],
+                    indications_and_usage: [
+                        "Temporarily relieves minor aches and pains.",
+                    ],
+                    dosage_and_administration: ["Take 1 tablet every 6 hours."],
+                    warnings: [longWarnings],
+                },
+            ],
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "openfda_drug_label", {
+        name: " advil ",
+        limit: 2,
+    });
+    assert.notEqual(result.isError, true);
+    const body = value(result);
+    assert.equal(body.query, "advil");
+    assert.equal(body.total, 41);
+    assert.equal(body.results.length, 1);
+    const label = body.results[0];
+    assert.equal(label.id, "label-1");
+    assert.equal(label.setId, "set-1");
+    assert.deepEqual(label.brandNames, ["Advil"]);
+    assert.deepEqual(label.genericNames, ["IBUPROFEN", "Ibuprofen"]);
+    assert.deepEqual(label.manufacturers, ["Haleon"]);
+    assert.deepEqual(label.productTypes, ["HUMAN OTC DRUG"]);
+    assert.deepEqual(label.routes, ["ORAL"]);
+    assert.equal(label.purpose, "Pain reliever");
+    assert.equal(
+        label.indicationsAndUsage,
+        "Temporarily relieves minor aches and pains.",
+    );
+    assert.equal(label.dosageAndAdministration, "Take 1 tablet every 6 hours.");
+    assert.ok(label.warnings.startsWith("Warnings word word"));
+    assert.ok(label.warnings.endsWith("..."));
+    assert.ok(label.warnings.length <= 1203);
+    assert.equal(seen.length, 1);
+});
+
+test("openfda_drug_label maps missing and malformed responses to clear errors", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(
+                '{"error":{"code":"NOT_FOUND","message":"No matches found!"}}',
+                { status: 404 },
+            ),
+    );
+    const c = await client(t);
+    const missing = await call(c, "openfda_drug_label", {
+        name: "notadrug",
+    });
+    assert.equal(missing.isError, true);
+    assert.match(
+        missing.content[0].text,
+        /No FDA drug label matched "notadrug"/,
+    );
+    stub.mock.mockImplementation(async () => Response.json({ meta: {} }));
+    const malformed = await call(c, "openfda_drug_label", {
+        name: "advil",
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /unexpected response/);
+});
+
+test("openfda_drug_label rejects unsafe names and bad limits without I/O", async (t) => {
+    const stub = t.mock.method(globalThis, "fetch", () =>
+        assert.fail("Unexpected upstream call"),
+    );
+    const c = await client(t);
+    for (const args of [
+        { name: 'advil" OR warnings:x' },
+        { name: "advil\\x" },
+        { name: "advil\nx" },
+        { name: "" },
+        { name: "advil", limit: 0 },
+        { name: "advil", limit: 6 },
+    ]) {
+        const result = await call(c, "openfda_drug_label", args);
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
+    assert.equal(stub.mock.callCount(), 0);
 });

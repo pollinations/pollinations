@@ -931,11 +931,179 @@ for (const modern of [false, true]) {
                 "datacite_search",
                 "datacite_doi",
                 "cve_record",
+                "federal_register_search",
                 "openfda_drug_label",
             ].sort(),
         );
     });
 }
+
+test("federal_register_search applies filters, asks for compact fields and honors limit=1", async (t) => {
+    let seen;
+    mock.method(globalThis, "fetch", async (url, options) => {
+        const target = new URL(String(url));
+        const headers = new Headers(options?.headers);
+        seen = { target, headers, options };
+        assert.equal(target.origin, "https://www.federalregister.gov");
+        assert.equal(target.pathname, "/api/v1/documents.json");
+        assert.equal(
+            target.searchParams.get("conditions[term]"),
+            '"breach notification"',
+        );
+        assert.deepEqual(target.searchParams.getAll("conditions[agencies][]"), [
+            "health-and-human-services-department",
+        ]);
+        assert.deepEqual(target.searchParams.getAll("conditions[type][]"), [
+            "RULE",
+        ]);
+        assert.equal(
+            target.searchParams.get("conditions[publication_date][gte]"),
+            "2024-01-01",
+        );
+        assert.equal(
+            target.searchParams.get("conditions[publication_date][lte]"),
+            "2024-12-31",
+        );
+        assert.equal(target.searchParams.get("order"), "newest");
+        assert.equal(target.searchParams.get("per_page"), "2");
+        assert.deepEqual(target.searchParams.getAll("fields[]"), [
+            "document_number",
+            "title",
+            "type",
+            "publication_date",
+            "agencies",
+            "abstract",
+            "html_url",
+            "pdf_url",
+            "citation",
+        ]);
+        assert.equal(headers.get("authorization"), null);
+        assert.equal(headers.get("cookie"), null);
+        assert.match(headers.get("user-agent"), /hello@pollinations.ai/);
+        assert.equal(options?.redirect, "follow");
+        return Response.json({
+            count: 36,
+            results: [
+                {
+                    document_number: "2024-12345",
+                    title: "  Example   Rule  ",
+                    type: "Rule",
+                    publication_date: "2024-12-31",
+                    citation: "89 FR 12345",
+                    agencies: [
+                        {
+                            name: "Health and Human Services Department",
+                            raw_name: "DEPARTMENT OF HEALTH AND HUMAN SERVICES",
+                        },
+                        {
+                            raw_name:
+                                "Administration for Children and Families",
+                        },
+                        { name: "Health and Human Services Department" },
+                    ],
+                    abstract: `  ${"Long abstract text. ".repeat(80)}  `,
+                    html_url:
+                        "https://www.federalregister.gov/documents/2024/12/31/2024-12345/example",
+                    pdf_url: "javascript:alert(1)",
+                },
+                {
+                    document_number: "2024-99999",
+                    title: "Second document",
+                },
+            ],
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "federal_register_search", {
+        query: '"breach notification"',
+        agency: "health-and-human-services-department",
+        document_type: "RULE",
+        start_date: "2024-01-01",
+        end_date: "2024-12-31",
+        limit: 1,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = value(result);
+    assert.equal(payload.query, '"breach notification"');
+    assert.equal(payload.agency, "health-and-human-services-department");
+    assert.equal(payload.document_type, "RULE");
+    assert.equal(payload.start_date, "2024-01-01");
+    assert.equal(payload.end_date, "2024-12-31");
+    assert.equal(payload.order, "newest");
+    assert.equal(payload.total, 36);
+    assert.equal(payload.returned, 1);
+    assert.equal(payload.results.length, 1);
+    const [document] = payload.results;
+    assert.equal(document.document_number, "2024-12345");
+    assert.equal(document.title, "Example Rule");
+    assert.equal(document.title_truncated, false);
+    assert.equal(document.type, "Rule");
+    assert.equal(document.publication_date, "2024-12-31");
+    assert.equal(document.citation, "89 FR 12345");
+    assert.deepEqual(document.agencies, [
+        "Health and Human Services Department",
+        "Administration for Children and Families",
+    ]);
+    assert.equal(document.abstract.length, 500);
+    assert.equal(document.abstract_truncated, true);
+    assert.equal(
+        document.html_url,
+        "https://www.federalregister.gov/documents/2024/12/31/2024-12345/example",
+    );
+    assert.equal(document.pdf_url, null);
+    assert.equal(seen.target.searchParams.get("per_page"), "2");
+});
+
+test("federal_register_search validates dates and bounds before fetching and handles empty or malformed responses", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({ count: 0, results: [] });
+    });
+    const c = await client(t);
+    for (const args of [
+        { query: "x".repeat(301) },
+        { agency: "Health and Human Services" },
+        { agency: "health and human" },
+        { document_type: "INVALID" },
+        { start_date: "2024-02-30" },
+        { end_date: "2024-13-01" },
+        { start_date: "2024-12-31", end_date: "2024-01-01" },
+        { limit: 0 },
+        { limit: 21 },
+        { query: "   " },
+    ]) {
+        const invalid = await call(c, "federal_register_search", args);
+        assert.equal(invalid.isError, true, JSON.stringify(args));
+    }
+    assert.equal(requests, 0);
+    const empty = await call(c, "federal_register_search", {
+        query: "zzzz-no-such-document",
+    });
+    assert.notEqual(empty.isError, true, JSON.stringify(empty));
+    assert.deepEqual(value(empty), {
+        query: "zzzz-no-such-document",
+        agency: null,
+        document_type: null,
+        start_date: null,
+        end_date: null,
+        order: "newest",
+        total: 0,
+        returned: 0,
+        results: [],
+    });
+    assert.equal(requests, 1);
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () => Response.json({}));
+    const malformed = await call(c, "federal_register_search", {
+        query: "artificial intelligence",
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(
+        malformed.content[0].text,
+        /Federal Register returned an unexpected response/,
+    );
+});
 
 test("preprint_lookup returns the latest bioRxiv version with bounded metadata and version history", async (t) => {
     let seen;

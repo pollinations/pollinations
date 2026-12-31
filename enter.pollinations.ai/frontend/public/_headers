@@ -1,0 +1,32 @@
+# Signed-in and sign-in flow pages: keep them out of search results.
+# robots.txt must not block these, or crawlers never see this header.
+/account
+  X-Robots-Tag: noindex
+/activity
+  X-Robots-Tag: noindex
+/keys
+  X-Robots-Tag: noindex
+/media
+  X-Robots-Tag: noindex
+/my-apps
+  X-Robots-Tag: noindex
+/my-models
+  X-Robots-Tag: noindex
+/pollen
+  X-Robots-Tag: noindex
+/top-up
+  X-Robots-Tag: noindex
+/edit-key
+  X-Robots-Tag: noindex
+/device
+  X-Robots-Tag: noindex
+/grant
+  X-Robots-Tag: noindex
+/authorize
+  X-Robots-Tag: noindex
+/sign-in
+  X-Robots-Tag: noindex
+/app/sign-in
+  X-Robots-Tag: noindex
+/error
+  X-Robots-Tag: noindex

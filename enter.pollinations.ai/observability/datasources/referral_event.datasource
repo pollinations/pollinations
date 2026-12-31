@@ -1,5 +1,4 @@
-TOKEN tinybird_ingest APPEND
-TOKEN tinybird_read READ
+TOKEN tinybird_enter_append APPEND
 
 DESCRIPTION >
 Visits to enter.pollinations.ai from tracked referral links.

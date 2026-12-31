@@ -1,14 +1,8 @@
-import {
-    useAccountBalance,
-    useAccountKey,
-    useAccountProfile,
-    useAuthActions,
-    useAuthState,
-} from "@pollinations/sdk/react";
-import { useEffect } from "react";
 import { AccountMenu } from "../../compositions/AccountMenu.tsx";
+import { useAppUserAccount } from "../../hooks/use-app-user-account.ts";
 import { cn } from "../../lib/cn.ts";
 import { BrandMark } from "../../primitives/BrandMark.tsx";
+import { Button } from "../../primitives/Button.tsx";
 import { DropdownItem } from "../../primitives/DropdownItem.tsx";
 import {
     AppIcon,
@@ -19,11 +13,7 @@ import {
     PowerIcon,
     WalletIcon,
 } from "../../primitives/icons/index.tsx";
-import { LoginButton } from "../auth/sdk.ts";
-import {
-    AccountPollen,
-    type AccountPollenSource,
-} from "../wallet/AccountPollen.tsx";
+import { AccountPollen } from "../wallet/AccountPollen.tsx";
 
 export type AppUserMenuLabels = {
     authorize: string;
@@ -44,6 +34,8 @@ export type AppUserMenuProps = {
     dashboardHref?: string;
     /** Larger logged-out action for prominent placements such as a page hero. */
     connectSize?: keyof typeof CONNECT_SIZES;
+    /** Override Connect to save local work before starting SDK login. */
+    onConnect?: () => void;
     labels?: Partial<AppUserMenuLabels>;
     /** Class for the dropdown panel, which renders in a portal outside the menu. */
     menuClassName?: string;
@@ -56,10 +48,10 @@ export type AppUserMenuProps = {
 };
 
 const defaultLabels: AppUserMenuLabels = {
-    authorize: "Pollinations Connect",
+    authorize: "Connect your Pollinations account",
     appUserMenu: "App user menu",
     permissions: "Permissions",
-    buyPollen: "Buy Pollen",
+    buyPollen: "Top up",
     logout: "Disconnect",
 };
 
@@ -77,6 +69,7 @@ const CONNECT_SIZES = {
 export function AppUserMenu({
     dashboardHref,
     connectSize = "md",
+    onConnect,
     labels: labelOverrides,
     menuClassName,
     menuLinks = [],
@@ -84,55 +77,17 @@ export function AppUserMenu({
 }: AppUserMenuProps) {
     const labels = { ...defaultLabels, ...labelOverrides };
     const size = CONNECT_SIZES[connectSize];
-    const { logout, enterUrl } = useAuthActions();
-    const { isLoggedIn } = useAuthState();
-    const profile = useAccountProfile({ enabled: isLoggedIn });
-    const key = useAccountKey({ enabled: isLoggedIn });
-    // The wallet is shown only for an unlimited key that may read it; ask only then.
-    const canReadWallet =
-        key.data?.pollenBudget === null &&
-        (key.data.permissions?.account?.includes("usage") ?? false);
-    const balance = useAccountBalance({
-        enabled: isLoggedIn && canReadWallet,
-    });
-    const wallet = balance.data?.accountBalance;
-    useEffect(() => {
-        if (!isLoggedIn) return;
-        const onVisible = () => {
-            if (document.visibilityState !== "visible") return;
-            void key.refresh();
-            void balance.refresh();
-        };
-        document.addEventListener("visibilitychange", onVisible);
-        return () =>
-            document.removeEventListener("visibilitychange", onVisible);
-    }, [isLoggedIn, key.refresh, balance.refresh]);
-    const returnUrl =
-        typeof window === "undefined" ? undefined : window.location.href;
-    const topUpUrl = new URL("/top-up", enterUrl);
-    if (returnUrl) topUpUrl.searchParams.set("redirect", returnUrl);
-    const keyId = key.data?.id;
-    let editKeyUrl: URL | undefined;
-    if (keyId) {
-        editKeyUrl = new URL("/edit-key", enterUrl);
-        editKeyUrl.searchParams.set("id", keyId);
-        if (returnUrl) editKeyUrl.searchParams.set("redirect", returnUrl);
-    }
-    let pollenSource: AccountPollenSource | undefined;
-    if (key.data && key.data.pollenBudget !== null) {
-        pollenSource = {
-            type: "budget",
-            remaining: key.data.pollenBudget,
-            generationEnabled: key.data.permissions?.models?.length !== 0,
-        };
-    } else if (wallet) {
-        pollenSource = {
-            type: "wallet",
-            balances: { paid: wallet.paid, quest: wallet.tier },
-        };
-    } else if (key.data && !canReadWallet) {
-        pollenSource = { type: "budget", remaining: null };
-    }
+    const {
+        isLoggedIn,
+        login,
+        logout,
+        name,
+        avatarUrl,
+        pollen,
+        dashboardUrl,
+        topUpUrl,
+        editKeyUrl,
+    } = useAppUserAccount();
 
     return (
         <div
@@ -140,7 +95,8 @@ export function AppUserMenu({
             className="polli:flex polli:shrink-0 polli:justify-end"
         >
             {!isLoggedIn ? (
-                <LoginButton
+                <Button
+                    onClick={onConnect ?? (() => login())}
                     intent="brand"
                     className={cn(
                         "polli:gap-2 polli:py-0 polli:whitespace-nowrap",
@@ -149,25 +105,17 @@ export function AppUserMenu({
                 >
                     <BrandMark className={size.mark} />
                     {labels.authorize}
-                </LoginButton>
+                </Button>
             ) : (
                 <AccountMenu
-                    name={
-                        profile.data?.name ||
-                        profile.data?.githubUsername ||
-                        "Connected user"
-                    }
-                    avatarUrl={profile.data?.image}
-                    dashboardHref={
-                        dashboardHref ?? new URL("/pollen", enterUrl).href
-                    }
+                    name={name ?? "Connected user"}
+                    avatarUrl={avatarUrl}
+                    dashboardHref={dashboardHref ?? dashboardUrl}
                     menuLabel={labels.appUserMenu}
                     className="polli:max-w-80"
                     menuClassName={menuClassName}
                     secondaryContent={
-                        pollenSource ? (
-                            <AccountPollen source={pollenSource} />
-                        ) : undefined
+                        pollen ? <AccountPollen source={pollen} /> : undefined
                     }
                 >
                     {(close) => (
@@ -203,7 +151,7 @@ export function AppUserMenu({
                             {editKeyUrl && (
                                 <DropdownItem
                                     as="a"
-                                    href={editKeyUrl.href}
+                                    href={editKeyUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     onClick={close}
@@ -222,7 +170,7 @@ export function AppUserMenu({
                             {showBuyPollen && (
                                 <DropdownItem
                                     as="a"
-                                    href={topUpUrl.href}
+                                    href={topUpUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     onClick={close}

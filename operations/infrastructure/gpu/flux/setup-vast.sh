@@ -1,4 +1,6 @@
 #!/bin/bash
+# With GPU_DIRECT_URL, recheck Vast's public IP and VAST_TCP_PORT_8443
+# after each restart against DNS and the Origin Rule. See ../dreamshaper/README.md.
 # Flux Schnell worker setup for a Vast.ai instance (single GPU).
 #
 # Vast instances are docker containers (root, no systemd), so this installs
@@ -35,9 +37,8 @@
 #                     use mit-han-lab/svdq-int4-flux.1-schnell on Ada GPUs
 #   MAX_PIXELS        default 1048576 (1024x1024, matches FP4/5090);
 #                     use 810000 on RTX 4090
-#   QUEUE_LIMIT       default 3 (intended as one running plus two waiting;
-#                     synchronous inference currently prevents this from being
-#                     a reliable hard cap — see GPU_INSTANCES.md)
+#   QUEUE_LIMIT       default 5 (one running plus four waiting; the next
+#                     request gets 503 and spills to DeepInfra)
 #   SERVICE_TYPE      default flux
 #   HEARTBEAT_ENABLED default false; enable only for an approved production worker
 #   TUNNEL_ENABLED    default false; enable only after human promotion approval
@@ -54,6 +55,13 @@ QUANT_MODEL_PATH="${QUANT_MODEL_PATH:-mit-han-lab/svdq-fp4-flux.1-schnell}"
 MAX_PIXELS="${MAX_PIXELS:-1048576}"
 SERVICE_TYPE="${SERVICE_TYPE:-flux}"
 HEARTBEAT_ENABLED="${HEARTBEAT_ENABLED:-false}"
+if [ -n "${GPU_DIRECT_URL:-}" ]; then
+    : "${REGISTER_URL:?Set the explicit HTTPS registry for backup routing}"
+    if [[ "$REGISTER_URL" != https://* || "$GPU_DIRECT_URL" != https://* ]]; then
+        echo "Backup routing requires HTTPS" >&2
+        exit 1
+    fi
+fi
 TUNNEL_ENABLED="${TUNNEL_ENABLED:-false}"
 HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
 PUBLIC_HOSTNAME="${PUBLIC_HOSTNAME:-localhost}"
@@ -100,16 +108,7 @@ if find /usr/local -maxdepth 3 -path '/usr/local/cuda-*/compat/libcuda.so*' -pri
     $SUDO ldconfig
 fi
 
-if ! command -v cloudflared >/dev/null || \
-    ! cloudflared tunnel run --help 2>&1 | grep -q -- '--token-file'; then
-    log "Installing cloudflared..."
-    curl -fsSL --retry 5 -o /tmp/cloudflared.deb \
-        https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
-    $SUDO dpkg -i /tmp/cloudflared.deb >/dev/null
-fi
-
 # token-file keeps the remotely-managed tunnel token out of process listings.
-# It requires cloudflared 2025.4.0 or newer; fresh hosts install latest above.
 TUNNEL_TOKEN_FILE="$HOME/.cloudflared/tunnel-token"
 TUNNEL_ENABLED_FILE="$HOME/.cloudflared/tunnel-enabled"
 TUNNEL_DNS_FALLBACK_MARKER="$HOME/.cloudflared/use-local-doh"
@@ -160,6 +159,8 @@ else
         https://github.com/pollinations/pollinations.git "$WORK_DIR"
 fi
 
+bash "$WORK_DIR/operations/infrastructure/gpu/install-cloudflared.sh"
+
 NUNCHAKU_DIR="$WORK_DIR/operations/infrastructure/gpu/flux"
 cd "$NUNCHAKU_DIR"
 
@@ -196,9 +197,13 @@ log "Writing run environment to $NUNCHAKU_DIR/.env.flux..."
     printf 'export PUBLIC_IP=%q\n' "$PUBLIC_IP"
     printf 'export SERVICE_TYPE=%q\n' "$SERVICE_TYPE"
     printf 'export HEARTBEAT_ENABLED=%q\n' "$HEARTBEAT_ENABLED"
+    printf 'export GPU_DIRECT_URL=%q\n' "${GPU_DIRECT_URL:-}"
+    if [ -n "${GPU_DIRECT_URL:-}" ]; then
+        printf 'export REGISTER_URL=%q\n' "$REGISTER_URL"
+    fi
     printf 'export QUANT_MODEL_PATH=%q\n' "$QUANT_MODEL_PATH"
     printf 'export MAX_PIXELS=%q\n' "$MAX_PIXELS"
-    printf 'export QUEUE_LIMIT=%q\n' "${QUEUE_LIMIT:-3}"
+    printf 'export QUEUE_LIMIT=%q\n' "${QUEUE_LIMIT:-5}"
     printf 'export CUDA_VISIBLE_DEVICES=%q\n' "${CUDA_VISIBLE_DEVICES:-0}"
     printf 'export HF_HUB_DISABLE_XET=%q\n' "$HF_HUB_DISABLE_XET"
 } > "$NUNCHAKU_DIR/.env.flux"

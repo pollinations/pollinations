@@ -190,6 +190,29 @@ describe("POST /api/auth/delete-user", () => {
                 reward: unknown;
             }>;
         };
+        // A pending reward from the deleted account cannot be claimed either.
+        await db.insert(rewardsTable).values({
+            id: "previous-pending",
+            idempotencyKey: `quest:use_app:github:${user.githubId}`,
+            questId: "use_app",
+            title: "Use an app",
+            pollenAmount: 1,
+            balanceBucket: "tier",
+        });
+        const dashboard = await SELF.fetch(
+            "http://localhost:3000/api/account/quests/rewards",
+            {
+                headers: {
+                    Authorization: `Bearer ${await mintAccountToken(replacementSessionToken)}`,
+                },
+            },
+        );
+        expect(dashboard.status).toBe(200);
+        await expect(dashboard.json()).resolves.toEqual({
+            rewards: [],
+            previousClaims: { first_api_key: "claimed", use_app: "unclaimed" },
+        });
+
         // The replacement account sees the quest as open — quest status is
         // scoped to its own rewards. Re-earning it is still a no-op: the
         // idempotency key carries the GitHub id, as asserted above.

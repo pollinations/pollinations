@@ -1,5 +1,6 @@
 import { Command } from "commander";
 import { gen, requireKey } from "../lib/api.js";
+import { numberOption } from "../lib/number-option.js";
 import {
     fail,
     getOutputMode,
@@ -38,7 +39,7 @@ export const earningsCommand = new Command("earnings")
     .option("--days <n>", "Rolling window in days", "30")
     .action(async (opts) => {
         const key = requireKey();
-        const days = opts.days;
+        const days = numberOption("--days", opts.days, 1, 365, true);
 
         try {
             const data = await gen<EarningsResponse>(
@@ -58,7 +59,7 @@ export const earningsCommand = new Command("earnings")
 
             const total = totalPollenEarned(data.perEntity);
             printResult({
-                total_pollen: total.toFixed(4),
+                total_earned: `$${total.toFixed(4)}`,
                 window_days: days,
             });
             printTable(
@@ -66,7 +67,7 @@ export const earningsCommand = new Command("earnings")
                     entity: row.entity_name,
                     source: row.source,
                     requests: row.requests,
-                    pollen: row.pollen_earned.toFixed(4),
+                    earned: `$${row.pollen_earned.toFixed(4)}`,
                     volume: `$${row.cost_usd.toFixed(2)}`,
                 })),
             );

@@ -1,4 +1,11 @@
+import { createHmac } from "node:crypto";
+import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { UpstreamError } from "@shared/error.ts";
+import {
+    priceSafetyScan,
+    publisherSafetyFeatures,
+    SAFETY_MAX_TEXT_CHARS,
+} from "@shared/registry/safety-pricing.ts";
 import type {
     CreateChatCompletionRequest,
     MessageContentPart,
@@ -13,24 +20,36 @@ import {
 } from "@shared/schemas/safety.ts";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { routePath } from "hono/route";
 import type { Env } from "@/env.ts";
 import {
     applyGuardrail,
+    type BedrockGuardrailEnv,
     type BedrockResponse,
+    checkShield,
+    isSensitiveOnly,
+    resolveBedrockCredentials,
     resolveBedrockGuardrailEnv,
 } from "@/utils/bedrock-guardrail.ts";
 import { classifyTriggers } from "@/utils/safety-features.ts";
+import { scanSensitiveMessages } from "../utils/bedrock-sensitive-cache.ts";
+import {
+    finishSafetyScan,
+    reserveSafetyScan,
+} from "../utils/safety-scan-billing.ts";
+import type { WalletHold } from "../utils/wallet-hold.ts";
 import { getRequiredSafetyFeatures } from "./model.ts";
 
 type SafetyContext = Context<Env>;
 type ChatBody = CreateChatCompletionRequest & Record<string, unknown>;
 type ChatMessage = ChatBody["messages"][number];
 const SAFETY_HEADERS_KEY = "safetyHeaders";
-const SAFETY_MAX_TEXT_CHARS = 50_000;
 const SAFETY_MAX_TEXT_PARTS = 25;
 
 export type SafetyVariables = {
     safetyHeaders?: Record<string, string>;
+    /** Internal replay can repeat enforcement for input scanned at admission. */
+    safetyScanSettled?: boolean;
 };
 
 type SafetyInput = string | string[] | ChatBody;
@@ -71,32 +90,137 @@ async function checkSafetyTexts(
     bodySafe?: SafeValue,
 ): Promise<string[]> {
     const safeValue = resolveSafeValue(c, bodySafe);
-    const features = getRequestFeatures(safeValue);
-    for (const feature of getRequiredSafetyFeatures(c.var.model)) {
-        features.add(feature);
-    }
+    const requestedFeatures = getRequestFeatures(safeValue);
+    const requiredFeatures = getRequiredSafetyFeatures(c.var.model);
+    const features = new Set([...requestedFeatures, ...requiredFeatures]);
     if (features.size === 0) return texts;
 
     const guardrailInputs = selectGuardrailInputs(texts);
     if (guardrailInputs.length === 0) return texts;
+    const scannedTexts = guardrailInputs.map((input) => input.text);
+    const scannedCharacters = scannedTexts.reduce(
+        (length, text) => length + text.length,
+        0,
+    );
+    const inlineEnabled = c.env.BEDROCK_SHIELD_INLINE === "on";
+    const inlineShield = inlineEnabled && features.has("shield");
+    const legacyFeatures = new Set(features);
+    if (inlineShield) legacyFeatures.delete("shield");
+    const separateSensitiveFeatures = new Set<"privacy" | "secrets">();
+    // A legacy content block can replace redaction output and mark PII as blocked.
+    if (
+        inlineEnabled &&
+        features.has("privacy") &&
+        (features.has("sexual") || features.has("violence"))
+    ) {
+        for (const feature of ["privacy", "secrets"] as const) {
+            if (legacyFeatures.delete(feature))
+                separateSensitiveFeatures.add(feature);
+        }
+    }
+    const guardrailEnv = legacyFeatures.size
+        ? resolveBedrockGuardrailEnv(c.env, legacyFeatures)
+        : undefined;
+    const redactionEnv = separateSensitiveFeatures.size
+        ? resolveBedrockGuardrailEnv(c.env, separateSensitiveFeatures)
+        : undefined;
+    const shieldCredentials = inlineShield
+        ? resolveBedrockCredentials(c.env)
+        : undefined;
 
     setSafetyHeader(c, "X-Safety-Applied", [...features].join(","));
+    if (
+        (legacyFeatures.size && !guardrailEnv) ||
+        (separateSensitiveFeatures.size && !redactionEnv) ||
+        (inlineShield && !shieldCredentials)
+    ) {
+        setSafetyHeader(c, "X-Safety-Status", "misconfigured");
+        throw new HTTPException(503, {
+            message: "Safety service not configured",
+        });
+    }
 
-    let response: BedrockResponse;
-    try {
-        const guardrailEnv = resolveBedrockGuardrailEnv(c.env);
-        if (!guardrailEnv) {
-            setSafetyHeader(c, "X-Safety-Status", "misconfigured");
-            throw new HTTPException(503, {
-                message: "Safety service not configured",
-            });
-        }
-        response = await applyGuardrail(
-            guardrailInputs.map((input) => input.text),
-            "INPUT",
-            guardrailEnv,
+    let response: BedrockResponse | undefined;
+    let shield: Awaited<ReturnType<typeof checkShield>> | undefined;
+    let redaction: BedrockResponse | undefined;
+    let cacheReusedParts: number | undefined;
+    const userId = c.var.auth?.user?.id;
+    let bedrockCalls = 0;
+    let bedrockInputParts = 0;
+    let bedrockInputCharacters = 0;
+    function recordBedrockInput(input: string[]) {
+        bedrockCalls++;
+        bedrockInputParts += input.length;
+        bedrockInputCharacters += input.reduce(
+            (total, text) => total + text.length,
+            0,
         );
+    }
+    // Caller and publisher checks share one scan, billed per policy once.
+    // Checks the platform requires on its own models carry no fee.
+    const publisherFeatures = publisherSafetyFeatures(c.var.model);
+    const billedFeatures = [...features].filter(
+        (feature) =>
+            publisherFeatures.includes(feature) ||
+            !requiredFeatures.includes(feature),
+    );
+    // The legacy APIs bill our own account and may overdraw: no scan hold.
+    const maximum =
+        c.var.safetyScanSettled ||
+        mayOverdraw(userId, c.var.auth?.apiKey?.id, c.var.model?.resolved ?? "")
+            ? 0
+            : priceSafetyScan(billedFeatures, scannedCharacters).price;
+    let hold: WalletHold | undefined;
+    async function beforePaidScan() {
+        if (maximum) hold ??= await reserveSafetyScan(c, maximum);
+    }
+    function scanBedrock(input: string[], config: BedrockGuardrailEnv) {
+        recordBedrockInput(input);
+        return applyGuardrail(input, "INPUT", config);
+    }
+    const scanStartedAt = Date.now();
+    try {
+        if (
+            c.env.BEDROCK_SENSITIVE_MESSAGE_CACHE === "on" &&
+            features.size === 2 &&
+            isSensitiveOnly(features) &&
+            guardrailEnv &&
+            userId &&
+            c.env.BETTER_AUTH_SECRET
+        ) {
+            const result = await scanSensitiveMessages({
+                texts,
+                parts: guardrailInputs,
+                guardrail: guardrailEnv,
+                secret: c.env.BETTER_AUTH_SECRET,
+                account: userId,
+                model: c.var.model?.resolved,
+                requestUrl: c.req.url,
+                scan: async (input) => {
+                    await beforePaidScan();
+                    return scanBedrock(input, guardrailEnv);
+                },
+                cacheWrite: (write) => c.executionCtx.waitUntil(write),
+            });
+            response = result.response;
+            cacheReusedParts = result.reusedParts;
+        } else {
+            await beforePaidScan();
+            if (shieldCredentials) recordBedrockInput(scannedTexts);
+            [response, redaction, shield] = await Promise.all([
+                guardrailEnv
+                    ? scanBedrock(scannedTexts, guardrailEnv)
+                    : undefined,
+                redactionEnv
+                    ? scanBedrock(scannedTexts, redactionEnv)
+                    : undefined,
+                shieldCredentials
+                    ? checkShield(scannedTexts, shieldCredentials)
+                    : undefined,
+            ]);
+        }
     } catch (error) {
+        if (hold) await finishSafetyScan(c, hold);
         if (error instanceof HTTPException) throw error;
         c.get("log").error("Bedrock guardrail failed: {error}", {
             error: String(error),
@@ -107,12 +231,110 @@ async function checkSafetyTexts(
         });
     }
 
-    if (response.action !== "GUARDRAIL_INTERVENED") return texts;
+    const legacyTriggers = classifyTriggers(response ?? {}, legacyFeatures);
+    const sensitiveTriggers = redaction
+        ? classifyTriggers(redaction, separateSensitiveFeatures)
+        : undefined;
+    const blockedFeatures = legacyTriggers.blockedFeatures;
+    for (const feature of sensitiveTriggers?.blockedFeatures ?? []) {
+        blockedFeatures.add(feature);
+    }
+    if (shield?.blocked) blockedFeatures.add("shield");
+    const redactedIds =
+        sensitiveTriggers?.redactedIds ?? legacyTriggers.redactedIds;
+    const inputFingerprint =
+        userId && c.env.BETTER_AUTH_SECRET
+            ? createHmac("sha256", c.env.BETTER_AUTH_SECRET)
+                  .update(
+                      inlineShield || redactionEnv
+                          ? "guardrail-input:inline-shield-v2\0"
+                          : "guardrail-input:v1\0",
+                  )
+                  .update(
+                      JSON.stringify([
+                          c.env.ENVIRONMENT,
+                          userId,
+                          guardrailEnv?.region ?? shieldCredentials?.region,
+                          guardrailEnv?.guardrailIdentifier,
+                          guardrailEnv?.guardrailVersion,
+                          [...features].sort(),
+                          scannedTexts,
+                          ...(redactionEnv
+                              ? [
+                                    redactionEnv.guardrailIdentifier,
+                                    redactionEnv.guardrailVersion,
+                                ]
+                              : []),
+                      ]),
+                  )
+                  .digest("hex")
+            : undefined;
+    const redactionUnits = redaction?.usage?.sensitiveInformationPolicyUnits;
+    const sensitiveInformationPolicyUnits = redaction
+        ? redactionUnits === undefined
+            ? undefined
+            : (response?.usage?.sensitiveInformationPolicyUnits ?? 0) +
+              redactionUnits
+        : response?.usage?.sensitiveInformationPolicyUnits;
 
-    const { blockedFeatures, redactedIds } = classifyTriggers(
-        response,
-        features,
-    );
+    // The request logger's context can contain prompts from the request URL.
+    console.info({
+        message: "Bedrock guardrail usage",
+        environment: c.env.ENVIRONMENT,
+        route: routePath(c),
+        model: c.var.model?.resolved,
+        requestId: c.var.requestId,
+        inputFingerprint,
+        scanStartedAt,
+        requestedFeatures: [...requestedFeatures],
+        requiredFeatures,
+        scannedCharacters,
+        scannedParts: guardrailInputs.length,
+        bedrockCalls,
+        bedrockInputParts,
+        bedrockInputCharacters,
+        ...(cacheReusedParts !== undefined && { cacheReusedParts }),
+        guardrailAction:
+            shield?.blocked || redaction?.action === "GUARDRAIL_INTERVENED"
+                ? "GUARDRAIL_INTERVENED"
+                : (response?.action ?? "NONE"),
+        blockedFeatures: [...blockedFeatures],
+        contentPolicyUnits: response?.usage?.contentPolicyUnits,
+        sensitiveInformationPolicyUnits,
+        ...(shield && {
+            promptAttackPolicyUnits: shield.promptAttackPolicyUnits,
+            inlineContentPolicyUnits: shield.inlineContentPolicyUnits,
+        }),
+    });
+
+    if (hold) {
+        const content = response?.usage?.contentPolicyUnits;
+        // In legacy mode Shield shares the content filter. Bill this policy once.
+        const legacyShieldUnits =
+            !inlineShield &&
+            !billedFeatures.some(
+                (feature) => feature === "sexual" || feature === "violence",
+            )
+                ? content
+                : 0;
+        // Text reused from the account's cache never reached Bedrock.
+        const sent = Math.min(bedrockInputCharacters, scannedCharacters);
+        const receipt = priceSafetyScan(billedFeatures, sent, {
+            sensitive: sensitiveInformationPolicyUnits,
+            content,
+            attack: shield ? shield.promptAttackPolicyUnits : legacyShieldUnits,
+            misconduct: shield
+                ? shield.inlineContentPolicyUnits
+                : legacyShieldUnits,
+        });
+        await finishSafetyScan(c, hold, receipt);
+    }
+    // A replay still enforces every check. The original request paid the scan.
+    if (maximum) c.set("safetyScanSettled", true);
+
+    if (!shield && !redaction && response?.action !== "GUARDRAIL_INTERVENED")
+        return texts;
+
     if (blockedFeatures.size > 0) {
         throw new UpstreamError(400, {
             message: `Request blocked by safety filter: ${[...blockedFeatures].join(", ")}`,
@@ -120,12 +342,17 @@ async function checkSafetyTexts(
         });
     }
 
-    if (!features.has("privacy")) return texts;
+    const redactedResponse = redaction ?? response;
+    if (
+        !features.has("privacy") ||
+        redactedResponse?.action !== "GUARDRAIL_INTERVENED"
+    )
+        return texts;
 
     const safeTexts = [...texts];
     let changed = false;
     for (const [outputIndex, input] of guardrailInputs.entries()) {
-        const redacted = response.outputs?.[outputIndex]?.text;
+        const redacted = redactedResponse.outputs?.[outputIndex]?.text;
         if (!redacted || redacted === input.text) continue;
         safeTexts[input.originalIndex] =
             texts[input.originalIndex].slice(0, input.offset) + redacted;
@@ -148,8 +375,8 @@ function selectGuardrailInputs(texts: string[]) {
     let remainingChars = SAFETY_MAX_TEXT_CHARS;
     let remainingParts = SAFETY_MAX_TEXT_PARTS;
 
-    // Keep safety to one Bedrock call. For large requests, scan the latest
-    // text window and leave earlier context unchanged.
+    // For large requests, scan the latest text window and leave earlier
+    // context unchanged.
     for (
         let index = texts.length - 1;
         index >= 0 && remainingChars > 0 && remainingParts > 0;

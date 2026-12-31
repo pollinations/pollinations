@@ -6,10 +6,20 @@ const element = (attributes: Record<string, string>) => ({
 });
 
 describe("connectMenuOptions", () => {
+    test("sets the button text from label and ignores a blank one", () => {
+        expect(
+            connectMenuOptions(element({ label: " Connect account " })).labels,
+        ).toEqual({ authorize: "Connect account" });
+        expect(
+            connectMenuOptions(element({ label: "  " })).labels,
+        ).toBeUndefined();
+    });
+
     test("keeps the default menu and accepts a docs footer configuration", () => {
         expect(connectMenuOptions(element({}))).toEqual({
             showBuyPollen: true,
             menuLinks: [],
+            labels: undefined,
         });
         const links = [
             {
@@ -25,7 +35,11 @@ describe("connectMenuOptions", () => {
                     "menu-links": JSON.stringify(links),
                 }),
             ),
-        ).toEqual({ showBuyPollen: false, menuLinks: links });
+        ).toEqual({
+            showBuyPollen: false,
+            menuLinks: links,
+            labels: undefined,
+        });
     });
 
     test("ignores malformed menu configuration without blocking sign-in", () => {
@@ -42,6 +56,7 @@ describe("connectMenuOptions", () => {
             ).toEqual({
                 showBuyPollen: true,
                 menuLinks: [],
+                labels: undefined,
             });
         }
     });

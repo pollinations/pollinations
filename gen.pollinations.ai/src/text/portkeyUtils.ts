@@ -22,11 +22,13 @@ async function resolveAuthKey(
 
 // Gateway-internal config keys that must not be forwarded as x-portkey-* headers.
 const SKIPPED_CONFIG_KEYS = new Set([
+    "aiSdkFinishReasons",
     "authKey",
     "useUserApiKey",
     "defaultOptions",
     "requiresBase64ImageUrls",
     "supportsMaxCompletionTokens",
+    "supportsReasoningHistory",
     "supportsStreamOptions",
 ]);
 

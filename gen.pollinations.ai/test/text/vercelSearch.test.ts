@@ -1,3 +1,4 @@
+import { openaiUsageToUsage } from "@shared/registry/usage-headers.ts";
 import { describe, expect, it } from "vitest";
 import type {
     OpenAIClientConfig,
@@ -30,6 +31,11 @@ const combined = {
     completion_tokens_details: { reasoning_tokens: 15 },
 };
 const metadata = { gateway: { gatewayToolCalls: { exa_search: 1 } } };
+// What a failure after the paid search step still bills.
+const searchCharge = {
+    billedUsage: openaiUsageToUsage(firstUsage),
+    billedOutput: expect.objectContaining({ usage: firstUsage }),
+};
 const format = {
     type: "json_schema",
     json_schema: {
@@ -181,8 +187,83 @@ describe("Vercel search then JSON formatting", () => {
             ]);
             await expect(
                 callVercelSearch(messages, options, config),
-            ).rejects.toMatchObject({ status: 502 });
+            ).rejects.toMatchObject({ status: 502, ...searchCharge });
             expect(requests).toHaveLength(1);
+        },
+    );
+    it("refuses a filtered search with 422 and bills the search step", async () => {
+        const { config, requests } = upstream([
+            Response.json({
+                ...completion(firstUsage, ""),
+                choices: [
+                    {
+                        index: 0,
+                        message: { role: "assistant", content: "" },
+                        finish_reason: "content-filter",
+                    },
+                ],
+            }),
+        ]);
+        await expect(
+            callVercelSearch(
+                messages,
+                { ...options, modelConfig: { aiSdkFinishReasons: true } },
+                config,
+            ),
+        ).rejects.toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+            ...searchCharge,
+        });
+        expect(requests).toHaveLength(1);
+    });
+    it.each([
+        [
+            "the formatting call fails",
+            false,
+            () =>
+                Response.json(
+                    { error: { message: "Unavailable" } },
+                    { status: 503 },
+                ),
+            "Unavailable",
+        ],
+        [
+            "the streamed formatting call fails",
+            true,
+            () =>
+                Response.json(
+                    { error: { message: "Unavailable" } },
+                    { status: 503 },
+                ),
+            "Unavailable",
+        ],
+        [
+            "the formatting answer omits usage",
+            false,
+            () => Response.json(completion(undefined)),
+            "omitted usage",
+        ],
+        [
+            "the formatting answer omits its charge",
+            false,
+            () => Response.json(completion({ ...lastUsage, cost: undefined })),
+            "omitted its provider charge",
+        ],
+    ])(
+        "bills the paid search step when %s",
+        async (_name, stream, formatting, message) => {
+            const { config, requests } = upstream([
+                Response.json(completion(firstUsage)),
+                formatting(),
+            ]);
+            await expect(
+                callVercelSearch(messages, { ...options, stream }, config),
+            ).rejects.toMatchObject({
+                message: expect.stringContaining(message),
+                ...searchCharge,
+            });
+            expect(requests).toHaveLength(2);
         },
     );
     it("rejects a formatting answer without usage", async () => {

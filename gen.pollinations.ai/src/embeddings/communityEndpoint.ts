@@ -1,15 +1,18 @@
+import { Buffer } from "node:buffer";
 import { communityEmbeddingsUrl } from "@shared/community-endpoint-urls.ts";
 import {
     COMMUNITY_ENDPOINT_TIMEOUT_MS,
     type CommunityEndpointRuntime,
     normalizeCommunityEndpointBearerToken,
 } from "@shared/community-endpoints.ts";
+import { MAX_COMMUNITY_MEDIA_RESPONSE_BYTES } from "@shared/community-media.ts";
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
 import {
     buildUsageHeaders,
     getOpenAIEmbeddingUsage,
 } from "@shared/registry/usage-headers.ts";
+import { readResponseText } from "@shared/response-bytes.ts";
 import { decryptSecret } from "@shared/secret-encryption.ts";
 import { CreateEmbeddingResponseSchema } from "@/schemas/embeddings.ts";
 import { badRequest, inputToText, normalizeInputs } from "./input.ts";
@@ -79,7 +82,22 @@ export async function generateCommunityEmbeddings(
     }
 
     await ensureUpstreamOk(response, upstreamUrl);
-    const body = await response.json().catch(() => null);
+    const text = await readResponseText(
+        response,
+        MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
+        () => {
+            throw new UpstreamError(502, {
+                message: "Community embedding response is too large",
+                requestUrl: new URL(upstreamUrl),
+            });
+        },
+    );
+    let body: unknown = null;
+    try {
+        body = JSON.parse(text);
+    } catch {
+        body = null;
+    }
     const usage = getOpenAIEmbeddingUsage(body);
 
     const parsed = CreateEmbeddingResponseSchema.safeParse({
@@ -122,6 +140,18 @@ export async function generateCommunityEmbeddings(
         throw invalidResponse(
             upstreamUrl,
             "Community embedding endpoint did not return positive prompt token usage required for billing",
+        );
+    }
+    // Never bill more than a token per input byte plus 64 special or
+    // instruction tokens per input.
+    const limit = inputs.reduce(
+        (sum, input) => sum + Buffer.byteLength(input) + 64,
+        0,
+    );
+    if (usage.prompt_tokens > limit) {
+        throw invalidResponse(
+            upstreamUrl,
+            `Community embedding endpoint reported ${usage.prompt_tokens} prompt tokens, more than its input can hold (${limit})`,
         );
     }
     const billableUsage: Usage = { promptTextTokens: usage.prompt_tokens };

@@ -5,7 +5,7 @@ import { removeUnset } from "./util.ts";
 export type TinybirdErrorEvent = {
     timestamp: string;
     kind: "server_error";
-    severity: "error";
+    severity: "error" | "warning";
     request_id?: string;
     environment?: string;
     route_path?: string;
@@ -15,15 +15,11 @@ export type TinybirdErrorEvent = {
     error_code?: string;
     error_class?: string;
     message?: string;
-    stack?: string;
     upstream_host?: string;
     upstream_status?: number;
-    upstream_body?: string;
     edge_colo?: string;
-    upstream_headers?: string;
     model_requested?: string;
     resolved_model_requested?: string;
-    request_inputs?: string;
     user_id?: string;
     user_tier?: string;
     api_key_id?: string;
@@ -64,13 +60,12 @@ export async function sendToTinybird(
         });
 
         if (!response.ok) {
-            log.error("Tinybird API error: status={status} error={error}", {
+            log.error("Tinybird API error: status={status}", {
                 status: response.status,
-                error: await response.text(),
             });
         }
-    } catch (error) {
-        log.error("Failed to send event to Tinybird: {error}", { error });
+    } catch {
+        log.error("Failed to send event to Tinybird");
     }
 }
 
@@ -98,8 +93,8 @@ export async function sendErrorEventToTinybird(
                 status: response.status,
             });
         }
-    } catch (error) {
-        log.warn("Tinybird error event ingest failed: {error}", { error });
+    } catch {
+        log.warn("Tinybird error event ingest failed");
     }
 }
 

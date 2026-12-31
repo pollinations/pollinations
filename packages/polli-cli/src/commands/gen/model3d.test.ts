@@ -109,16 +109,39 @@ describe("gen 3d output", () => {
                 "https://example.com/a.png",
                 "--image",
                 "https://example.com/b.png",
+                "--safe",
             ],
             "model/gltf-binary",
         );
         const query = new URLSearchParams(request.split("?")[1]);
+        expect(query.get("safe")).toBe("true");
         expect(query.get("model")).toBe("microsoft/trellis-2");
         expect(query.get("resolution")).toBe("high");
         expect(query.get("seed")).toBe("7");
         expect(query.get("image")).toBe(
             "https://example.com/a.png|https://example.com/b.png",
         );
+    });
+
+    it("rejects an empty --output before fetching", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        const errors: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            errors.push(String(value));
+            return true;
+        });
+        const fetch = vi.fn();
+        vi.stubGlobal("fetch", fetch);
+
+        await expect(
+            createModel3dCommand().parseAsync(["a fox", "--output", ""], {
+                from: "user",
+            }),
+        ).rejects.toThrow();
+
+        expect(fetch).not.toHaveBeenCalled();
+        expect(errors.join("")).toContain("empty output path");
     });
 
     it("rejects a local --image path before fetching", async () => {

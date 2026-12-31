@@ -1,14 +1,61 @@
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import {
+    calculateUsageBilling,
+    isFreeModel,
+} from "@shared/registry/registry.ts";
+import {
     buildUsageHeaders,
     createAudioSecondsUsage,
 } from "@shared/registry/usage-headers.ts";
 import type { Context } from "hono";
+import { createMiddleware } from "hono/factory";
 import { parseBuffer } from "music-metadata";
 import type { Env } from "../env.ts";
+import { withModelFallbackResponse } from "../fallback.ts";
+import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 
 export const STEM_VARIATIONS = ["two_stems_v1", "six_stems_v1"] as const;
 export type StemVariation = (typeof STEM_VARIATIONS)[number];
+
+/**
+ * Sets at least the uploaded audio's listed charge for its duration as each
+ * attempt's hold: stem separation, voice changer, voice isolator and
+ * transcription. Billed length can exceed container metadata duration, so
+ * `{ atLeast }` leaves room for settlement while blocking unaffordable long
+ * files up front. A file without a readable duration (such as a video) keeps
+ * the usual unsized hold.
+ */
+export const audioUploadCost = createMiddleware<Env>(async (c, next) => {
+    const form = c.get("formData");
+    const file = form?.get("file") ?? form?.get("audio");
+    // Only stem separation prices by variation; its handler rejects an
+    // invalid one, so the estimate never depends on it being valid.
+    const variation = form?.get("stem_variation_id") ?? undefined;
+    let seconds: number | undefined;
+    // The route's body limit already bounds the file's size.
+    if (file instanceof File && file.size > 0) {
+        try {
+            seconds = await stemInputSeconds(file);
+        } catch {
+            seconds = undefined;
+        }
+    }
+    c.set("attemptCost", ({ id, definition }) => {
+        if (!definition || seconds === undefined) return undefined;
+        const price = calculateUsageBilling({
+            model: id,
+            usage: { promptAudioSeconds: seconds },
+            servedBy: definition,
+            input: { stemVariation: variation as StemVariation | undefined },
+        }).price.totalPrice;
+        return price > 0
+            ? { atLeast: price }
+            : isFreeModel(definition)
+              ? 0
+              : undefined;
+    });
+    await next();
+});
 
 // MP3 metadata duration includes encoder delay and padding. ElevenLabs meters
 // decoded samples instead. Read the gapless Xing/LAME extension when present.
@@ -129,46 +176,59 @@ export async function handleStemSeparation(c: Context<Env>): Promise<Response> {
             message: "Stem separation is not configured.",
         });
     }
-    const body = new FormData();
-    body.set("file", file, file.name);
-    body.set("stem_variation_id", variation);
     const endpoint =
         "https://api.elevenlabs.io/v1/music/stem-separation?output_format=mp3_44100_128";
-    const response = await ensureUpstreamOk(
-        await fetch(endpoint, {
-            method: "POST",
-            headers: {
-                "xi-api-key": c.env.ELEVENLABS_API_KEY,
-                Accept: "application/zip",
-            },
-            body,
-        }),
-        endpoint,
-    );
-    // audio/* would otherwise pass audio billing and caching.
-    if (!response.headers.get("content-type")?.startsWith("application/zip")) {
-        await response.body?.cancel();
-        throw new UpstreamError(502, {
-            message: "Stem separation returned an invalid archive response.",
-        });
-    }
-    // No usage headers are returned; bill the decoded input duration, which
-    // matches workspace analytics. Upload headers (MP3 Xing, FLAC, Ogg, M4A)
-    // can under-report it, so never bill less than the output: one 128 kbps
-    // MP3 per stem, 16,000 bytes a second plus under 1 KB of headers.
-    const stems = variation === "two_stems_v1" ? 2 : 6;
-    const outputSeconds =
-        (Number(response.headers.get("content-length")) - stems * 1000) /
-        (stems * 16_000);
-    const billedSeconds = Math.max(inputSeconds, outputSeconds || 0);
-    return new Response(response.body, {
-        headers: {
-            "Content-Type": "application/zip",
-            "Content-Disposition": 'attachment; filename="stems.zip"',
-            ...buildUsageHeaders(
-                c.var.model.resolved,
-                createAudioSecondsUsage(billedSeconds),
-            ),
+    return withModelFallbackResponse(
+        c.var.model,
+        async (candidate) => {
+            const body = new FormData();
+            body.set("file", file, file.name);
+            body.set("stem_variation_id", variation);
+            const response = await ensureUpstreamOk(
+                await fetch(endpoint, {
+                    method: "POST",
+                    headers: {
+                        "xi-api-key": c.env.ELEVENLABS_API_KEY,
+                        Accept: "application/zip",
+                    },
+                    body,
+                }),
+                endpoint,
+            );
+            // audio/* would otherwise pass audio billing and caching.
+            if (
+                !response.headers
+                    .get("content-type")
+                    ?.startsWith("application/zip")
+            ) {
+                await response.body?.cancel();
+                throw new UpstreamError(502, {
+                    message:
+                        "Stem separation returned an invalid archive response.",
+                });
+            }
+            // No usage headers are returned; bill the decoded input duration, which
+            // matches workspace analytics. Upload headers (MP3 Xing, FLAC, Ogg, M4A)
+            // can under-report it, so never bill less than the output: one 128 kbps
+            // MP3 per stem, 16,000 bytes a second plus under 1 KB of headers.
+            const stems = variation === "two_stems_v1" ? 2 : 6;
+            const outputSeconds =
+                (Number(response.headers.get("content-length")) -
+                    stems * 1000) /
+                (stems * 16_000);
+            const billedSeconds = Math.max(inputSeconds, outputSeconds || 0);
+            return new Response(response.body, {
+                headers: {
+                    "Content-Type": "application/zip",
+                    "Content-Disposition": 'attachment; filename="stems.zip"',
+                    ...buildUsageHeaders(
+                        candidate.id,
+                        createAudioSecondsUsage(billedSeconds),
+                    ),
+                },
+            });
         },
-    });
+        c.var.track.attempts,
+        (candidate) => requireModelAttemptAccess(c, candidate),
+    );
 }

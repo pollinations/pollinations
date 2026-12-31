@@ -1,5 +1,5 @@
 DESCRIPTION >
-    Materializes canonical Pollen economics directly from generation_event_v2.
+    Materializes canonical credit usage directly from generation_event_v2.
     The January 2026 combined meter is attributed from its recorded balance
     priority (Quest first, then paid), and the retired crypto meter is paid.
     Azure-2 and BPAI are the time-bounded Pointsflyer grant through April 2026.

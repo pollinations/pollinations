@@ -31,3 +31,21 @@ it("reads optional stdin to EOF once data starts within the wait", async () => {
     setTimeout(() => stdin.end("context"), 50);
     await expect(text).resolves.toBe("some context");
 });
+
+it("clears the optional stdin timer when reading fails", async () => {
+    const stdin = openStdin();
+    vi.useFakeTimers();
+    try {
+        const error = new Error("stdin read failed");
+        const text = readStdin(3000);
+        stdin.emit("error", error);
+        await expect(text).rejects.toBe(error);
+        expect(vi.getTimerCount()).toBe(0);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(stdin.destroyed).toBe(false);
+        expect(process.stderr.write).not.toHaveBeenCalled();
+    } finally {
+        vi.useRealTimers();
+        stdin.destroy();
+    }
+});

@@ -1,8 +1,23 @@
 import type { Logger } from "@logtape/logtape";
 import { cached } from "../cache.ts";
 
-export const TINYBIRD_MODEL_STATS_URL =
-    "https://api.europe-west2.gcp.tinybird.co/v0/pipes/public_model_stats.json?token=p.eyJ1IjogImFjYTYzZjc5LThjNTYtNDhlNC05NWJjLWEyYmFjMTY0NmJkMyIsICJpZCI6ICI5ZWZmMGM3Ni1kOTZkLTQwYjgtYWQwOC1mNDFlMmRiYjBmYTIiLCAiaG9zdCI6ICJnY3AtZXVyb3BlLXdlc3QyIn0.6VnVkAQ5h_fkcDZVDUoU38dzTxaw0xo3DnmKkhECbA8&limit=5000";
+export function fetchStatsPipe(
+    token: string,
+    pipe: string,
+    { params, ...init }: RequestInit & { params?: URLSearchParams } = {},
+) {
+    if (!token) throw new Error("Missing Tinybird stats token");
+    const url = new URL(
+        `https://api.europe-west2.gcp.tinybird.co/v0/pipes/${pipe}.json`,
+    );
+    if (params) url.search = params.toString();
+    return fetch(url, {
+        ...init,
+        headers: { Authorization: `Bearer ${token}` },
+        redirect: "manual",
+    });
+}
+
 const CACHE_KEY = "model-stats-v3";
 const CACHE_TTL = 3600; // 1 hour
 
@@ -18,28 +33,36 @@ export type TinybirdModelStats = {
 };
 
 export async function getModelStats(
-    kv: KVNamespace,
+    env: { KV: KVNamespace; TINYBIRD_GEN_STATS_READ_TOKEN: string },
     log: Logger,
-): Promise<TinybirdModelStats> {
-    return await cached(fetchModelStats, {
-        log,
-        ttl: CACHE_TTL,
-        kv,
-        keyGenerator: () => CACHE_KEY,
-    })(log);
-}
-
-async function fetchModelStats(log: Logger): Promise<TinybirdModelStats> {
+): Promise<TinybirdModelStats | null> {
+    // Failures stay outside the cache, so the next request retries instead of
+    // serving empty stats for an hour.
     try {
-        const response = await fetch(TINYBIRD_MODEL_STATS_URL);
-        if (!response.ok) {
-            throw new Error(`Tinybird API error: ${response.status}`);
-        }
-        return (await response.json()) as TinybirdModelStats;
+        return await cached(
+            () => fetchModelStats(env.TINYBIRD_GEN_STATS_READ_TOKEN),
+            {
+                log,
+                ttl: CACHE_TTL,
+                kv: env.KV,
+                keyGenerator: () => CACHE_KEY,
+            },
+        )();
     } catch (error) {
         log.error("Failed to fetch model stats from Tinybird: {error}", {
             error,
         });
-        return { data: [] };
+        return null;
     }
+}
+
+async function fetchModelStats(token: string): Promise<TinybirdModelStats> {
+    const response = await fetchStatsPipe(token, "public_model_stats", {
+        // Balance estimates need models beyond the pipe's default top 50.
+        params: new URLSearchParams({ limit: "5000" }),
+    });
+    if (!response.ok) {
+        throw new Error(`Tinybird API error: ${response.status}`);
+    }
+    return (await response.json()) as TinybirdModelStats;
 }

@@ -25,7 +25,10 @@ const key = (pollenBalance: number): ApiKey => ({
 
 it("opens the editor with the key's current budget, not the one loaded with the page", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    // Loaded with 5 Pollen; API calls have since spent 3 of them.
+    // The sort popover schedules a DOM check even when closed.
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    // Loaded with 5 credits; API calls have since spent 3 of them.
     const onRefresh = vi.fn(async () => [key(2)]);
     let renderer: ReactTestRenderer | undefined;
     try {
@@ -33,16 +36,19 @@ it("opens the editor with the key's current budget, not the one loaded with the 
             renderer = create(
                 <ApiKeyList
                     apiKeys={[key(5)]}
+                    tab="secret"
+                    onTabChange={vi.fn()}
                     onCreate={vi.fn()}
                     onUpdate={vi.fn()}
                     onDelete={vi.fn()}
+                    onRotate={vi.fn()}
                     onRefresh={onRefresh}
                 />,
             );
         });
         const [edit] =
             renderer?.root.findAll(
-                (node) => node.props.title === "Edit secret key",
+                (node) => node.props.title === "Edit secret key Budgeted key",
             ) ?? [];
         await act(async () => edit?.props.onClick());
 

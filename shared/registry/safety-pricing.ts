@@ -110,7 +110,7 @@ export const GUARDRAILS_DEFINITION: ModelDefinition = {
     aliases: ["guardrails"],
     provider: "aws",
     publisher: "Amazon",
-    category: "text",
+    category: "safety",
     addedDate: new Date("2026-12-21").getTime(),
     paidOnly: true,
     priceMultiplier: 1,

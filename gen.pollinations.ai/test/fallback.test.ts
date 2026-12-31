@@ -432,6 +432,34 @@ describe("registry fallback linking", () => {
             expect(primary.fallbackEntries).toBeUndefined();
         });
 
+        it("links a safety model that chats, not one that only moderates", async () => {
+            const registry = await getGenerationModelRegistry(env);
+            const qwen = registry.resolve("qwen/qwen3guard-gen-8b");
+            const guardrails = registry.resolve("amazon/bedrock-guardrails");
+            if (!qwen || !guardrails) throw new Error("safety models missing");
+            const primary = communityEntry(
+                "owner/primary",
+                "owner",
+                "public",
+                null,
+                [guardrails.id, qwen.id],
+                10,
+                true,
+            );
+            Object.assign(primary.communityEndpoint ?? {}, {
+                promptCachedPrice: 10,
+                promptCacheWritePrice: 10,
+            });
+            linkFallbackEntries(
+                [primary],
+                new Map([qwen, guardrails].map((e) => [e.id, e])),
+            );
+
+            expect(primary.fallbackEntries?.map((e) => e.id)).toEqual([
+                qwen.id,
+            ]);
+        });
+
         it("rejects a paid-only static target for a primary that takes quest credit", () => {
             const anyPollen = communityEntry(
                 "owner/any",
@@ -1223,6 +1251,32 @@ describe("withModelFallback", () => {
         });
         expect(attempt).toHaveBeenCalledTimes(2);
     });
+
+    it.each([
+        ["a publisher's declared backup", "community/primary", 1],
+        ["a model the caller listed", "community/primary,second", 2],
+    ])(
+        "after a residency mismatch, %s: requested %s, %s attempts",
+        async (_name, requested, attempts) => {
+            const primary = communityEntry("community/primary", "owner");
+            const candidates = fallbackCandidates({
+                requested,
+                resolved: primary.id,
+                definition: primary.definition,
+                communityEndpoint: primary.communityEndpoint,
+                fallbackEntries: [registryEntry("second")],
+            });
+            const attempt = vi.fn(async () => "served");
+            attempt.mockRejectedValueOnce(
+                Object.assign(new Error("Region not allowed"), {
+                    status: 502,
+                    details: { error: { code: "data_residency_mismatch" } },
+                }),
+            );
+            await withModelFallback(candidates, attempt).catch(() => {});
+            expect(attempt).toHaveBeenCalledTimes(attempts);
+        },
+    );
 
     it("reports the failed and serving attempts in order", async () => {
         const attempts: FallbackAttempt[] = [];

@@ -84,8 +84,17 @@ describe("createReasoningEffortTransform — strip", () => {
 });
 
 describe("reasoning_effort model wiring", () => {
-    it("leaves Inkling reasoning and tool schemas to OpenRouter", () => {
-        expect(findModelByName("inkling")?.transform).toBeUndefined();
+    it("leaves Inkling reasoning and tool schemas to Vercel", async () => {
+        const messages = [{ role: "user" as const, content: "hi" }];
+        const options = {
+            reasoning_effort: "none",
+            reasoning: { effort: "high" },
+        };
+        const result = await findModelByName("inkling")?.transform?.(
+            messages,
+            options,
+        );
+        expect(result?.options).toEqual(options);
     });
 
     it.each([
@@ -133,6 +142,93 @@ describe("reasoning_effort model wiring", () => {
             reasoning_effort: "none",
         });
         expect(options.reasoning_effort).toBeUndefined();
+    });
+
+    it("turns off DeepSeek V4 Pro reasoning on the fallback via reasoning.enabled", async () => {
+        const transform = findModelByName(
+            "deepseek/deepseek-v4-pro:vercel:alibaba",
+        )?.transform;
+        if (!transform) throw new Error("fallback transform missing");
+        const { options } = await transform([], {
+            reasoning: { enabled: false },
+        });
+        expect(options.reasoning_effort).toBe("none");
+    });
+
+    it.each([
+        [{}, "high"],
+        [{ reasoning_effort: "low" }, "low"],
+        [{ reasoning_effort: "none" }, "none"],
+        [{ reasoning: { enabled: false } }, "none"],
+        [{ reasoning: { effort: "max" } }, "max"],
+        // DeepInfra ignores a forced tool while reasoning is on.
+        [{ tool_choice: "required" }, "none"],
+        [{ reasoning_effort: "high", tool_choice: "required" }, "none"],
+        [{ tool_choice: "auto" }, "high"],
+    ])("sends DeepSeek V4 Pro %j as effort %s", async (supplied, expected) => {
+        const transform = findModelByName(
+            "deepseek/deepseek-v4-pro",
+        )?.transform;
+        if (!transform) throw new Error("DeepSeek V4 Pro transform missing");
+        const { options } = await transform([], supplied);
+        expect(options.reasoning_effort).toBe(expected);
+    });
+
+    it.each([
+        "z-ai/glm-5.4:openrouter:primeintellect",
+        "reflection/beam-1.0:openrouter",
+    ])("sends reasoning off as low on %s", async (model) => {
+        const transform = findModelByName(model)?.transform;
+        if (!transform) throw new Error(`${model} transform missing`);
+        const send = async (supplied: Record<string, unknown>) => {
+            const result = await transform([], { model, ...supplied });
+            const { options } = resolveModelConfig([], result.options);
+            return [options.reasoning_effort, options.reasoning];
+        };
+
+        expect(await send({ reasoning_effort: "none" })).toEqual([
+            "low",
+            undefined,
+        ]);
+        expect(await send({ reasoning: { effort: "none" } })).toEqual([
+            "low",
+            {},
+        ]);
+        // Hidden reasoning stays hidden; a budget sent with off is dropped.
+        expect(
+            await send({
+                reasoning: { enabled: false, exclude: true, max_tokens: 1024 },
+            }),
+        ).toEqual(["low", { exclude: true }]);
+        expect(
+            await send({
+                reasoning_effort: "none",
+                reasoning: { max_tokens: 1024, exclude: true },
+            }),
+        ).toEqual(["low", { exclude: true }]);
+        // Off wins over a conflicting level, whichever field carries it.
+        expect(
+            await send({
+                reasoning_effort: "none",
+                reasoning: { effort: "high" },
+            }),
+        ).toEqual(["low", {}]);
+        expect(
+            await send({
+                reasoning_effort: "high",
+                reasoning: { effort: "none" },
+            }),
+        ).toEqual(["low", {}]);
+        // Everything else is accepted and unchanged.
+        expect(await send({ reasoning: { effort: "xhigh" } })).toEqual([
+            undefined,
+            { effort: "xhigh" },
+        ]);
+        expect(await send({ reasoning_effort: "max" })).toEqual([
+            "max",
+            undefined,
+        ]);
+        expect(await send({})).toEqual([undefined, undefined]);
     });
 
     it.each([

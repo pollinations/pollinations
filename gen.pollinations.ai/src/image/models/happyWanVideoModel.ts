@@ -241,13 +241,16 @@ export async function callHappyWanFalAPI(
         });
     }
 
-    const primary = IMAGE_SERVICES[HAPPYWAN_MODELS[variant]];
+    const listing = IMAGE_SERVICES[HAPPYWAN_MODELS[variant]];
     const outputRate =
-        primary.costVariants?.[resolution]?.completionVideoSeconds ??
-        primary.cost.completionVideoSeconds;
-    // fal's reported units are weighted relative to Standard 480p ($0.05 list).
+        listing.costVariants?.[resolution]?.completionVideoSeconds ??
+        listing.cost.completionVideoSeconds;
+    // fal's reported units are weighted relative to Standard 480p.
     // The catalog API supplies the actual unit price, including a promotion.
-    const billedSeconds = (units * 0.05) / outputRate;
+    const billedSeconds =
+        (units *
+            IMAGE_SERVICES["alibaba/happywan"].cost.completionVideoSeconds) /
+        outputRate;
     return downloadHappyWan(result.video.url, result.duration, {
         actualModel: params.model,
         usage: { completionVideoSeconds: billedSeconds },

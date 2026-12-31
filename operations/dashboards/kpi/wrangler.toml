@@ -19,6 +19,14 @@ run_worker_first = ["/auth/*", "/api/*"]
 binding = "KPI_FINISHED_WEEKS"
 id = "8a087e1c52b84ba286907e62c4e1322e"
 
+[[durable_objects.bindings]]
+name = "KPI_TINYBIRD_QUEUE"
+class_name = "KpiTinybirdQueue"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["KpiTinybirdQueue"]
+
 [vars]
 POLLINATIONS_OAUTH_CLIENT_ID = "pk_Bxny9FSNDpousKqW"
 TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co"

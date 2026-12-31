@@ -56,6 +56,12 @@
         "defaultRatio": "16:9",
         "soundToggleDefault": true
     },
+    "bytedance/seedance-2.6-flash": {
+        "reason": "Expose the optional soundtrack; start in landscape when omitted dimensions would yield a square.",
+        "source": "gen.pollinations.ai/src/image/models/seedanceFlashVercelModel.ts, gen.pollinations.ai/src/image/models/openRouterVideoModel.ts",
+        "defaultRatio": "16:9",
+        "soundToggleDefault": true
+    },
     "bytedance/seedance-2.5-flash": {
         "reason": "Enable optional sound by default.",
         "source": "gen.pollinations.ai/src/image/models/seedanceFlashVercelModel.ts, gen.pollinations.ai/src/image/models/openRouterVideoModel.ts, gen.pollinations.ai/src/image/params.ts",
@@ -90,6 +96,11 @@
         "reason": "The speech endpoint also serves music and sound generation.",
         "source": "shared/registry/audio.ts",
         "audioTask": "music"
+    },
+    "elevenlabs/voice-design-v4": {
+        "reason": "The speech request needs a voice description in instructions.",
+        "source": "gen.pollinations.ai/src/routes/elevenlabs-voice-design.ts",
+        "voiceDescription": true
     },
     "google/gemini-3-pro-image": {
         "reason": "The Vertex adapter maps large dimensions to its 4K image tier.",

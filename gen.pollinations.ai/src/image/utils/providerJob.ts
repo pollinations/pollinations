@@ -6,6 +6,8 @@ import type { Env } from "../../env.ts";
 export const providerJob = new AsyncLocalStorage<{
     admittedAt: number;
     id?: string;
+    /** Price looked up before submitting, saved with the job. */
+    unitPrice?: number;
     onSubmitted: (id: string) => Promise<void>;
 }>();
 

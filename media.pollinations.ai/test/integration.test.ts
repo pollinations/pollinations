@@ -9,6 +9,7 @@ import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { mediaItem, mediaTag } from "@shared/db/media-catalog.ts";
 import { DELETABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
+import { R2_LIFECYCLE_TTL_MS } from "@shared/r2-storage.ts";
 import { storedInputId } from "@shared/stored-input.ts";
 import { createTestR2Bucket } from "@shared/test/mocks/r2.ts";
 import { eq } from "drizzle-orm";
@@ -77,6 +78,7 @@ interface UploadResponse {
     url: string;
     contentType: string;
     size: number;
+    expiresAt: string;
     tags?: string[];
 }
 
@@ -638,7 +640,38 @@ describe("media.pollinations.ai", () => {
         expect(bucket.putCount).toBe(0);
     });
 
-    it("reuses a caller-provided internal ID without replacing its bytes", async () => {
+    it("returns expiresAt with every new link", async () => {
+        const headers = { Authorization: `Bearer ${VALID_KEY}` };
+        const form = new FormData();
+        form.append("file", new File([TINY_PNG], "a.png"));
+        const requests: RequestInit[] = [
+            {
+                headers: { ...headers, "Content-Type": "image/png" },
+                body: new Blob([TINY_PNG]),
+            },
+            { headers, body: form },
+            {
+                headers: { ...headers, "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    data: Buffer.from(TINY_PNG).toString("base64"),
+                }),
+            },
+        ];
+        for (const request of requests) {
+            const res = await SELF.fetch(
+                "https://media.pollinations.ai/upload",
+                { method: "POST", ...request },
+            );
+            expect(res.status).toBe(200);
+            const { id, expiresAt } = (await res.json()) as UploadResponse;
+            const stored = await env.MEDIA_BUCKET.head(id);
+            expect(Date.parse(expiresAt)).toBe(
+                (stored?.uploaded.getTime() ?? 0) + R2_LIFECYCLE_TTL_MS,
+            );
+        }
+    });
+
+    it("reuses a caller-provided internal ID without replacing its bytes or expiry", async () => {
         const id = "d".repeat(64);
         const storage = new MediaUpload(createExecutionContext(), env);
         const input = {
@@ -651,11 +684,13 @@ describe("media.pollinations.ai", () => {
             new Blob([TINY_PNG]).stream(),
             input,
         );
+        await new Promise((resolve) => setTimeout(resolve, 5));
         const second = await storage.upload(
             new Blob([new Uint8Array(TINY_PNG.length)]).stream(),
             input,
         );
         expect(second.url).toBe(first.url);
+        expect(second.expiresAt).toBe(first.expiresAt);
         const stored = await storage.get(id);
         expect(stored).not.toBeNull();
         expect(new Uint8Array(await stored?.arrayBuffer())).toEqual(TINY_PNG);
@@ -1952,6 +1987,91 @@ describe("media.pollinations.ai", () => {
         expect(body.error).toContain("Unsupported content type");
     });
 
+    it("matches multipart and JSON upload types by case-insensitive media type essence", async () => {
+        const jsonBody = JSON.stringify({
+            data: Buffer.from([1, 2, 3]).toString("base64"),
+            contentType: "image/png",
+        });
+        const jsonRes = await SELF.fetch(
+            "https://media.pollinations.ai/upload",
+            {
+                method: "POST",
+                body: jsonBody,
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "Application/JSON; Charset=UTF-8",
+                    "Content-Length": String(
+                        new TextEncoder().encode(jsonBody).byteLength,
+                    ),
+                },
+            },
+        );
+        expect(jsonRes.status).toBe(200);
+        const jsonUpload = (await jsonRes.json()) as UploadResponse;
+        expect(jsonUpload).toMatchObject({
+            contentType: "image/png",
+            size: 3,
+        });
+        expect(
+            new Uint8Array(
+                await (await SELF.fetch(jsonUpload.url)).arrayBuffer(),
+            ),
+        ).toEqual(new Uint8Array([1, 2, 3]));
+
+        const boundary = "upper-multipart";
+        const prefix = new TextEncoder().encode(
+            `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="upper.png"\r\nContent-Type: image/png\r\n\r\n`,
+        );
+        const suffix = new TextEncoder().encode(`\r\n--${boundary}--\r\n`);
+        const multipartRes = await SELF.fetch(
+            "https://media.pollinations.ai/upload",
+            {
+                method: "POST",
+                body: new Blob([prefix, TINY_PNG, suffix]),
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": `Multipart/Form-Data; boundary=${boundary}`,
+                    "Content-Length": String(
+                        prefix.byteLength + TINY_PNG.length + suffix.byteLength,
+                    ),
+                },
+            },
+        );
+        expect(multipartRes.status).toBe(200);
+        const multipartUpload = (await multipartRes.json()) as UploadResponse;
+        expect(multipartUpload).toMatchObject({
+            contentType: "image/png",
+            size: TINY_PNG.length,
+        });
+        const multipartGet = await SELF.fetch(multipartUpload.url);
+        expect(new Uint8Array(await multipartGet.arrayBuffer())).toEqual(
+            TINY_PNG,
+        );
+    });
+
+    it("stores JSON-derived raw media types as raw uploads, not base64 JSON", async () => {
+        const raw = new TextEncoder().encode(
+            '[{"op":"add","path":"/a","value":1}]',
+        );
+        const res = await SELF.fetch("https://media.pollinations.ai/upload", {
+            method: "POST",
+            body: raw,
+            headers: {
+                Authorization: `Bearer ${VALID_KEY}`,
+                "Content-Type": "application/json-patch+json",
+                "Content-Length": String(raw.byteLength),
+            },
+        });
+        expect(res.status).toBe(200);
+        const upload = (await res.json()) as UploadResponse;
+        expect(upload).toMatchObject({
+            contentType: "application/json-patch+json",
+            size: raw.byteLength,
+        });
+        const stored = await SELF.fetch(upload.url);
+        expect(new Uint8Array(await stored.arrayBuffer())).toEqual(raw);
+    });
+
     it("applies the size limit to file bytes, not total request bytes", async () => {
         const bucket = createTestR2Bucket();
         const form = new FormData();
@@ -2256,6 +2376,21 @@ describe("media.pollinations.ai", () => {
             },
         );
         expect(badBase64.status).toBe(400);
+
+        const extraComma = await SELF.fetch(
+            "https://media.pollinations.ai/upload",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    data: `data:image/png;base64,${btoa(String.fromCharCode(...TINY_PNG))},AAAA`,
+                }),
+            },
+        );
+        expect(extraComma.status).toBe(400);
 
         const badJson = await SELF.fetch(
             "https://media.pollinations.ai/upload",

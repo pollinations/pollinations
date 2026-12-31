@@ -88,6 +88,14 @@
     );
 }
 
+/* Browsers count a control behind the pinned footer as visible, so reserve the
+   footer's space while the keyboard focus is in the body. The 3.5rem covers the
+   2rem fade and a checkbox, whose focused input is a pixel above its box. Mouse
+   clicks on buttons and checkboxes never match, so they do not scroll. */
+.polli-dialog-scroller:has(> :first-child :focus-visible) {
+    scroll-padding-bottom: calc(var(--polli-dialog-footer-height) + 3.5rem);
+}
+
 /* Side padding shared by every dialog part. */
 :root {
     --polli-dialog-gutter: 1.5rem;

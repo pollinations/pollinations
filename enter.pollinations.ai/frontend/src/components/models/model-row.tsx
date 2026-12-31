@@ -24,7 +24,6 @@ import { safetyNames } from "../../lib/safety-options.ts";
 import { CatalogCard } from "../catalog-card.tsx";
 import { calculatePerPollen } from "./calculations.ts";
 import { formatModelDuration } from "./formatters.ts";
-import { isModerationModel } from "./model-catalog.ts";
 import { ModelDescription } from "./model-description.tsx";
 import { CAPABILITY_ICON, ContextIcon, MODALITY_ICON } from "./model-icons.tsx";
 import {
@@ -133,11 +132,12 @@ const GUARDRAILS_BALANCE =
     "Checking prompts: Quest balance first, then paid; paid only with a paid-only model. Scoring text: paid only.";
 
 /** Where to try a model: a chat for chat models, Play for the media ones;
- * nowhere for 3D, embedding, realtime and moderation-only models. */
+ * nowhere for 3D, embedding, realtime and safety models without chat. */
 function modelTryUrl(model: ModelPrice): string | undefined {
     if (isOpenWebUiChattable(model)) return openWebUiChatUrl(model.name);
-    if (["3d", "embedding", "realtime"].includes(model.type)) return undefined;
-    if (isModerationModel(model)) return undefined;
+    if (["3d", "embedding", "realtime", "safety"].includes(model.type)) {
+        return undefined;
+    }
     return `${PUBLIC_URLS.root}/play?model=${encodeURIComponent(model.name)}`;
 }
 
@@ -358,7 +358,8 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                             <InlineLink
                                 href={model.brandUrl}
                                 tone="quiet"
-                                className="inline-flex min-w-0 items-center"
+                                // py-1 makes the row a 24px touch target.
+                                className="inline-flex min-w-0 items-center py-1"
                             >
                                 <span className="truncate">{publisher}</span>
                             </InlineLink>

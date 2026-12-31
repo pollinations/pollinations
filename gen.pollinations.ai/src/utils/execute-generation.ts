@@ -76,6 +76,7 @@ function generationExecutor(
     const executor = new Hono<Env>()
         .use("*", async (c, next) => {
             c.set("requestId", job.requestId);
+            if (job.storedInputs) c.set("storedInputs", job.storedInputs);
             if (job.safetyScanSettled) c.set("safetyScanSettled", true);
             c.header("X-Request-Id", job.requestId);
             await next();

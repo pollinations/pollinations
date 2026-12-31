@@ -553,6 +553,7 @@ describe("audio inputs", () => {
             instrumental: true,
             instructions: "calm",
             responseFormat: "wav" as const,
+            safe: true,
         };
         await newClient().audio("lofi beats", options);
         await newClient().audioSpeech("hello", { ...options, speed: 1.5 });
@@ -562,14 +563,26 @@ describe("audio inputs", () => {
             instrumental: "true",
             instructions: "calm",
             response_format: "wav",
+            safe: "true",
         });
         expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
             input: "hello",
             instrumental: true,
             instructions: "calm",
             response_format: "wav",
+            safe: true,
             speed: 1.5,
         });
+    });
+
+    it("sends safe in the chat body", async () => {
+        fetchMock.mockResolvedValue(
+            makeResponse({ choices: [{ message: { content: "ok" } }] }),
+        );
+        await newClient().chat([{ role: "user", content: "hi" }], {
+            safe: true,
+        });
+        expect(bodyOf(fetchMock.mock.calls[0]).safe).toBe(true);
     });
 
     it("sends a reference video in the speech body", async () => {
@@ -3410,4 +3423,134 @@ it("forwards the video reference on synchronous and asynchronous audio GETs", as
             referenceVideo,
         );
     }
+});
+
+describe("reasoning budget warnings", () => {
+    const usage = {
+        prompt_tokens: 2,
+        completion_tokens: 16,
+        total_tokens: 18,
+        completion_tokens_details: { reasoning_tokens: 16 },
+    };
+    const messages = [{ role: "user" as const, content: "test" }];
+    const options = { model: "deepseek", maxTokens: 16 };
+    const answer = {
+        model: "DeepSeek-V4.1-Flash-1017",
+        choices: [
+            {
+                index: 0,
+                message: { content: null, reasoning_content: "private" },
+                finish_reason: "length",
+            },
+        ],
+        usage,
+    };
+
+    it("preserves replies, sends no retries and warns once per client by default", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        fetchMock.mockImplementation(async () => Response.json(answer));
+        const client = newClient();
+        expect(await client.chat(messages, options)).toEqual(answer);
+        await client.chat(messages, options);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining("maxTokens"));
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty(
+            "reasoning_effort",
+        );
+    });
+    it.each([
+        { delta: { reasoning_content: "private" }, done: true, expected: 1 },
+        { delta: { reasoning_content: "private" }, done: false, expected: 0 },
+        { delta: { content: "answer" }, done: true, expected: 0 },
+        { delta: { tool_calls: [{ index: 0 }] }, done: true, expected: 0 },
+        { delta: { refusal: "no" }, done: true, expected: 0 },
+    ])(
+        "waits for terminal usage and DONE ($delta, $done)",
+        async ({ delta, done, expected }) => {
+            const onWarning = vi.fn();
+            const client = new Pollinations({ apiKey: "sk_test", onWarning });
+            const events = [
+                { choices: [{ index: 0, delta, finish_reason: null }] },
+                { choices: [{ index: 0, delta: {}, finish_reason: "length" }] },
+                { choices: [], usage },
+            ];
+            const packets = events.map((chunk) => JSON.stringify(chunk));
+            if (done) packets.push("[DONE]");
+            const wire = packets.map((data) => `data: ${data}\n\n`).join("");
+            fetchMock.mockResolvedValue(new Response(wire));
+            const received = [];
+            for await (const chunk of client.chatStream(messages, {
+                ...options,
+                model: "deepseek/deepseek-v4.1-flash",
+            })) {
+                expect(onWarning).not.toHaveBeenCalled();
+                received.push(chunk);
+            }
+            expect(received).toEqual(events);
+            expect(onWarning).toHaveBeenCalledTimes(expected);
+            if (expected)
+                expect(onWarning).toHaveBeenCalledWith({
+                    code: "reasoning_exhausted",
+                    message: expect.not.stringContaining("private"),
+                    reasoningTokens: 16,
+                });
+        },
+    );
+    it.each([
+        { reasoning: 14, maxTokens: 16, expected: 1 },
+        { reasoning: 14, maxTokens: undefined, expected: 1 },
+        { reasoning: 14, maxTokens: 14, expected: 0 },
+        { reasoning: 0, maxTokens: 16, expected: 0 },
+        { reasoning: 17, maxTokens: 16, expected: 0 },
+    ])(
+        "checks total output for an empty answer with $reasoning reasoning tokens and limit $maxTokens",
+        async ({ reasoning, maxTokens, expected }) => {
+            const onWarning = vi.fn();
+            const client = new Pollinations({ apiKey: "sk_test", onWarning });
+            const completion = {
+                ...answer,
+                choices: [{ ...answer.choices[0], message: { content: "  " } }],
+                usage: {
+                    ...usage,
+                    completion_tokens_details: { reasoning_tokens: reasoning },
+                },
+            };
+            fetchMock.mockResolvedValueOnce(Response.json(completion));
+            expect(
+                await client.chat(messages, { model: "other", maxTokens }),
+            ).toEqual(completion);
+            expect(onWarning).toHaveBeenCalledTimes(expected);
+            if (expected)
+                expect(onWarning).toHaveBeenCalledWith(
+                    expect.objectContaining({ reasoningTokens: reasoning }),
+                );
+        },
+    );
+    it("keeps an observer failure out of the request and ignores unrelated or ambiguous completions", async () => {
+        const onWarning = vi.fn(() => {
+            throw new Error("observer");
+        });
+        const client = new Pollinations({ apiKey: "sk_test", onWarning });
+        fetchMock.mockImplementation(async () => Response.json(answer));
+        fetchMock.mockResolvedValueOnce(
+            Response.json({
+                ...answer,
+                choices: [{ ...answer.choices[0], finish_reason: "stop" }],
+            }),
+        );
+        await client.chat(messages, { model: "other" });
+        await client.chat(messages, { ...options, maxTokens: 100 });
+        await client.chat(messages, { ...options, reasoningEffort: "none" });
+        expect(onWarning).not.toHaveBeenCalled();
+        expect(
+            await client.chat(messages, { ...options, model: "new-alias" }),
+        ).toEqual(answer);
+        expect(onWarning).toHaveBeenCalledTimes(1);
+        expect(onWarning).toHaveBeenCalledWith(
+            expect.objectContaining({
+                message: expect.stringContaining('reasoningEffort: "none"'),
+            }),
+        );
+    });
 });

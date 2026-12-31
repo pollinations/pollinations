@@ -460,6 +460,11 @@ export function skipsModel<E extends object>(
     return error;
 }
 
+// Admission can reserve a slot for the lifetime of this provider attempt.
+type AttemptAdmission =
+    | Promise<void>
+    | Promise<(() => Promise<void>) | undefined>;
+
 /** One upstream call in the fallback loop, in order. */
 export type FallbackAttempt = {
     candidate: FallbackCandidate;
@@ -493,7 +498,7 @@ export async function withModelFallback<
     candidates: Candidate[],
     attempt: (candidate: Candidate) => Promise<T>,
     attempts?: FallbackAttempt[],
-    beforeAttempt?: (candidate: Candidate) => Promise<void>,
+    beforeAttempt?: (candidate: Candidate) => AttemptAdmission,
     shouldFallback: (
         error: unknown,
         candidate: Candidate,
@@ -531,8 +536,9 @@ export async function withModelFallback<
         // Local gates are not upstream failures and must not trigger or be
         // attributed to another fallback candidate. A payment refusal only
         // skips its own model.
+        let release: Awaited<AttemptAdmission>;
         try {
-            await beforeAttempt?.(candidate);
+            release = await beforeAttempt?.(candidate);
         } catch (error) {
             if (
                 !(error instanceof PaymentRequiredError) &&
@@ -571,6 +577,8 @@ export async function withModelFallback<
             first ??= failure;
             attempts?.push(failure);
             if (failure.settled) throw withFirstFailure(error, first);
+        } finally {
+            if (release) await release();
         }
     }
     // The last model that ran ends the request. Only when every model was
@@ -601,7 +609,7 @@ export async function withModelFallbackResponse(
     model: PrimaryModel,
     attempt: (candidate: FallbackCandidate) => Promise<Response>,
     attempts?: FallbackAttempt[],
-    beforeAttempt?: (candidate: FallbackCandidate) => Promise<void>,
+    beforeAttempt?: (candidate: FallbackCandidate) => AttemptAdmission,
     shouldFallback?: (error: unknown, candidate: FallbackCandidate) => boolean,
 ): Promise<Response> {
     const { result, index } = await withModelFallback(

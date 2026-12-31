@@ -82,7 +82,7 @@ body{margin:0;background:${DARK.bg};color:${DARK.text};font-family:Inter,Helveti
 #out{display:inline-block;padding:16px}
 h1{font-size:18px;margin:0 0 12px}
 table{border-collapse:collapse;font-size:14px}
-th,td{border:1px solid ${DARK.border};padding:6px 12px;text-align:left;vertical-align:top;max-width:360px;overflow-wrap:anywhere}
+th,td{border:1px solid ${DARK.border};padding:6px 12px;text-align:start;vertical-align:top;max-width:360px;overflow-wrap:anywhere}
 th{background:${DARK.surface};font-weight:600}
 td{color:${DARK.muted}}
 </style></head><body><div id="out"></div></body></html>`;
@@ -140,8 +140,9 @@ async function drawDiagram({ source, palette }) {
     }
 }
 
-function drawTable({ title, headers, rows }) {
+function drawTable({ title, headers, rows, direction }) {
     const out = document.getElementById("out");
+    if (direction) out.dir = direction;
     if (title) {
         const heading = document.createElement("h1");
         heading.textContent = title;
@@ -152,6 +153,9 @@ function drawTable({ title, headers, rows }) {
         const row = table.insertRow();
         for (const cell of cells) {
             const element = document.createElement(tag);
+            // Let each label or value choose its own text direction without
+            // reversing the caller's column data or the header associations.
+            if (direction) element.dir = "auto";
             element.textContent = cell;
             row.append(element);
         }
@@ -369,6 +373,12 @@ function buildServer(env, deps, reportUsage) {
             inputSchema: z
                 .object({
                     title: z.string().max(200).optional(),
+                    direction: z
+                        .enum(["ltr", "rtl"])
+                        .optional()
+                        .describe(
+                            "Column order and title direction (default ltr). Use rtl for Arabic, Hebrew or Persian, with the first column on the right. Keep headers and rows in logical order.",
+                        ),
                     headers: z
                         .array(z.string().max(200))
                         .min(1)

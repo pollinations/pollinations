@@ -83,4 +83,29 @@ describe("gen audio-voice-change", () => {
             rmSync(folder, { recursive: true });
         }
     });
+
+    it("rejects unsupported --format values before making a paid request", async () => {
+        const folder = mkdtempSync(
+            join(tmpdir(), "polli-voice-change-bad-fmt-"),
+        );
+        try {
+            process.chdir(folder);
+            writeFileSync("talk.mp3", "source audio");
+            setKeyOverride("sk_test");
+            const fetch = vi.fn();
+            vi.stubGlobal("fetch", fetch);
+
+            const cmd = createVoiceChangeCommand().exitOverride();
+            await expect(
+                cmd.parseAsync(["talk.mp3", "--format", "../evil"], {
+                    from: "user",
+                }),
+            ).rejects.toThrow();
+
+            expect(fetch).not.toHaveBeenCalled();
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
 });

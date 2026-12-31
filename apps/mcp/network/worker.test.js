@@ -59,6 +59,7 @@ for (const modern of [false, true])
         assert.deepEqual(tools.map((x) => x.name).sort(), [
             "asn_whois",
             "dns_lookup",
+            "dns_propagation",
             "domain_whois",
             "email_domain_check",
             "http_probe",
@@ -78,6 +79,7 @@ for (const modern of [false, true])
             [
                 "asn_whois",
                 "dns_lookup",
+                "dns_propagation",
                 "domain_whois",
                 "email_domain_check",
                 "http_probe",
@@ -102,6 +104,169 @@ for (const modern of [false, true])
             [true, false, false, false],
         );
     });
+test("dns_propagation compares the three resolvers and normalizes answers", async (t) => {
+    const seen = [];
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        seen.push(url.hostname);
+        assert.equal(url.searchParams.get("name"), "example.com");
+        assert.equal(url.searchParams.get("type"), "A");
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.equal(request.redirect, "manual");
+        assert.match(request.headers.get("user-agent"), /Pollinations-Network/);
+        if (url.hostname === "cloudflare-dns.com") {
+            assert.equal(url.pathname, "/dns-query");
+            assert.equal(request.headers.get("accept"), "application/dns-json");
+            return Response.json({
+                Status: 0,
+                TC: false,
+                Answer: [
+                    {
+                        name: "example.com.",
+                        type: 1,
+                        TTL: 300,
+                        data: "93.184.216.34",
+                    },
+                ],
+            });
+        }
+        if (url.hostname === "dns.google") {
+            assert.equal(url.pathname, "/resolve");
+            assert.equal(request.headers.get("accept"), "application/json");
+            return Response.json({
+                Status: 0,
+                Answer: [
+                    {
+                        name: "example.com.",
+                        type: 1,
+                        TTL: 120,
+                        data: "93.184.216.34",
+                    },
+                ],
+            });
+        }
+        assert.equal(url.hostname, "dns.adguard-dns.com");
+        assert.equal(url.pathname, "/resolve");
+        return Response.json({
+            Status: 0,
+            Answer: [
+                {
+                    name: "example.com.",
+                    type: 1,
+                    TTL: 60,
+                    data: "93.184.216.34",
+                },
+            ],
+        });
+    });
+    const client = await clientFor(t);
+    const response = await client.callTool({
+        name: "dns_propagation",
+        arguments: { name: "example.com" },
+    });
+    assert.notEqual(response.isError, true, JSON.stringify(response));
+    const result = JSON.parse(response.content[0].text);
+    assert.equal(result.name, "example.com");
+    assert.equal(result.type, "A");
+    assert.equal(result.consistent, true);
+    assert.equal(result.responders, 3);
+    assert.deepEqual(
+        result.resolvers.map((resolver) => resolver.provider),
+        ["cloudflare", "google", "adguard"],
+    );
+    assert.deepEqual(result.resolvers[0].dnsStatus, {
+        code: 0,
+        name: "NOERROR",
+    });
+    assert.deepEqual(result.resolvers[0].answers, [
+        {
+            name: "example.com.",
+            type: 1,
+            ttl: 300,
+            data: "93.184.216.34",
+        },
+    ]);
+    assert.deepEqual(seen.sort(), [
+        "cloudflare-dns.com",
+        "dns.adguard-dns.com",
+        "dns.google",
+    ]);
+});
+
+test("dns_propagation reports disagreements, resolver errors and rejects bad input", async (t) => {
+    let mode = "mixed";
+    const stub = t.mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(new Request(input, init).url);
+        if (mode === "none")
+            return new Response("rate limited", { status: 429 });
+        if (url.hostname === "cloudflare-dns.com")
+            return Response.json({
+                Status: 0,
+                Answer: [
+                    {
+                        name: "example.com.",
+                        type: 1,
+                        TTL: 300,
+                        data: "1.1.1.1",
+                    },
+                ],
+            });
+        if (url.hostname === "dns.google")
+            return new Response("rate limited", { status: 429 });
+        return Response.json({
+            Status: 0,
+            Answer: [
+                {
+                    name: "example.com.",
+                    type: 1,
+                    TTL: 300,
+                    data: "2.2.2.2",
+                },
+            ],
+        });
+    });
+    const client = await clientFor(t);
+    const mixed = await client.callTool({
+        name: "dns_propagation",
+        arguments: { name: "example.com", type: "A" },
+    });
+    assert.notEqual(mixed.isError, true, JSON.stringify(mixed));
+    const body = JSON.parse(mixed.content[0].text);
+    assert.equal(body.consistent, false);
+    assert.equal(body.responders, 2);
+    assert.equal(body.resolvers[1].status, "error");
+    assert.match(body.resolvers[1].error, /HTTP 429/);
+
+    const callsBefore = stub.mock.callCount();
+    for (const args of [
+        { name: "bad name" },
+        { name: "example.com", type: "BAD TYPE" },
+        { name: "example.com", type: 65536 },
+        { name: "" },
+    ]) {
+        const rejected = await client.callTool({
+            name: "dns_propagation",
+            arguments: args,
+        });
+        assert.equal(rejected.isError, true, JSON.stringify(args));
+    }
+    assert.equal(stub.mock.callCount(), callsBefore);
+
+    mode = "none";
+    const failed = await client.callTool({
+        name: "dns_propagation",
+        arguments: { name: "example.com" },
+    });
+    assert.equal(failed.isError, true);
+    assert.match(
+        failed.content[0].text,
+        /No DNS resolver answered successfully/,
+    );
+    assert.match(failed.content[0].text, /cloudflare: HTTP 429/);
+});
+
 test("reverse DNS builds correct IPv4 and IPv6 PTR names", () => {
     assert.equal(reverseName("8.8.4.4"), "4.4.8.8.in-addr.arpa");
     assert.equal(

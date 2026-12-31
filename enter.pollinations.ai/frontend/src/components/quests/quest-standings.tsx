@@ -79,11 +79,11 @@ function nudge(
     if (!above) return null;
     const gap = above.totalPollen - you.totalPollen;
     const pass = byReward.find((quest) => quest.reward > gap);
-    // A tie still needs the smallest quest reward to pass, not 0.
+    // Equal totals are ordered by login, so matching a score may not pass it.
     const target = (
         <>
-            <Amount value={Math.max(gap, 0.25)} /> more to pass @
-            {above.githubLogin}
+            <Amount value={gap > 0 ? gap : 0.25} /> more to{" "}
+            {gap > 0 ? "match" : "pass"} @{above.githubLogin}
         </>
     );
     return pass ? (

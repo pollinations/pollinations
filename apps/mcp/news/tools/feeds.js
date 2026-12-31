@@ -18,11 +18,153 @@ const firstText = (...values) =>
 // (<atom:summary>); the close tag must carry the same prefix.
 const escapeXmlText = (value) =>
     value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const escapeInlineXhtml = (xml) =>
-    xml.replace(
-        /(<((?:[A-Za-z_][\w.-]*:)?(?:content|summary|title))\b[^>]*\btype\s*=\s*["']xhtml["'][^>]*?(?<!\/)>)([\s\S]*?)(<\/\2>)/gi,
-        (_, open, _tag, inner, close) => open + escapeXmlText(inner) + close,
-    );
+const isXhtmlContainer = (name) =>
+    /^(?:[A-Za-z_][\w.-]*:)?(?:content|summary|title)$/i.test(name);
+
+// Read one tag or inert XML section starting at `<`, ignoring quoted `>`.
+const readTag = (xml, start) => {
+    if (xml.startsWith("<!--", start)) {
+        const end = xml.indexOf("-->", start + 4);
+        return { kind: "other", end: end < 0 ? xml.length : end + 3 };
+    }
+    if (xml.startsWith("<![CDATA[", start)) {
+        const end = xml.indexOf("]]>", start + 9);
+        return { kind: "other", end: end < 0 ? xml.length : end + 3 };
+    }
+    if (xml.startsWith("<?", start)) {
+        const end = xml.indexOf("?>", start + 2);
+        return { kind: "other", end: end < 0 ? xml.length : end + 2 };
+    }
+    let quote = null;
+    let i = start + 1;
+    for (; i < xml.length; i++) {
+        const ch = xml[i];
+        if (quote) {
+            if (ch === quote) quote = null;
+        } else if (ch === '"' || ch === "'") {
+            quote = ch;
+        } else if (ch === ">") {
+            break;
+        }
+    }
+    if (i >= xml.length) return { kind: "other", end: xml.length };
+    const end = i + 1;
+    const raw = xml.slice(start + 1, i);
+    if (raw.startsWith("/")) {
+        return { kind: "close", name: raw.slice(1).trim(), end };
+    }
+    if (raw.startsWith("!")) return { kind: "other", end };
+    const nameMatch = /^([^\s/>]+)/.exec(raw);
+    if (!nameMatch) return { kind: "other", end };
+    const name = nameMatch[1];
+    let pos = start + 1 + name.length;
+    let selfClosing = false;
+    let xhtmlType = false;
+    while (pos < i) {
+        const ch = xml[pos];
+        if (/\s/.test(ch)) {
+            pos++;
+            continue;
+        }
+        if (ch === "/") {
+            selfClosing = true;
+            pos++;
+            continue;
+        }
+        const attrStart = pos;
+        while (pos < i && !/[\s=/]/.test(xml[pos])) pos++;
+        const attrName = xml.slice(attrStart, pos);
+        if (!attrName) {
+            pos++;
+            continue;
+        }
+        while (pos < i && /\s/.test(xml[pos])) pos++;
+        let value = "";
+        if (xml[pos] === "=") {
+            pos++;
+            while (pos < i && /\s/.test(xml[pos])) pos++;
+            const q = xml[pos];
+            if (q === '"' || q === "'") {
+                pos++;
+                const valueStart = pos;
+                while (pos < i && xml[pos] !== q) pos++;
+                value = xml.slice(valueStart, pos);
+                pos++;
+            } else {
+                const valueStart = pos;
+                while (pos < i && !/[\s/]/.test(xml[pos])) pos++;
+                value = xml.slice(valueStart, pos);
+            }
+        }
+        if (attrName === "type" && value.toLowerCase() === "xhtml") {
+            xhtmlType = true;
+        }
+    }
+    return {
+        kind: "open",
+        name,
+        selfClosing,
+        xhtml: isXhtmlContainer(name) && xhtmlType,
+        end,
+    };
+};
+
+const escapeInlineXhtml = (xml) => {
+    const parts = [];
+    let cursor = 0;
+    let i = 0;
+    while (i < xml.length) {
+        const lt = xml.indexOf("<", i);
+        if (lt < 0) break;
+        const tag = readTag(xml, lt);
+        if (tag.kind !== "open" || !tag.xhtml || tag.selfClosing) {
+            i = tag.end;
+            continue;
+        }
+        const name = tag.name.toLowerCase();
+        let depth = 1;
+        let scan = tag.end;
+        let closeStart = -1;
+        let closeEnd = -1;
+        while (scan < xml.length) {
+            const next = xml.indexOf("<", scan);
+            if (next < 0) break;
+            const inner = readTag(xml, next);
+            if (
+                inner.kind === "open" &&
+                !inner.selfClosing &&
+                inner.name.toLowerCase() === name
+            ) {
+                depth++;
+            } else if (
+                inner.kind === "close" &&
+                inner.name.toLowerCase() === name
+            ) {
+                depth--;
+                if (depth === 0) {
+                    closeStart = next;
+                    closeEnd = inner.end;
+                    break;
+                }
+            }
+            scan = inner.end;
+        }
+        if (closeStart < 0) {
+            i = tag.end;
+            continue;
+        }
+        parts.push(
+            xml.slice(cursor, tag.end),
+            escapeXmlText(xml.slice(tag.end, closeStart)),
+            xml.slice(closeStart, closeEnd),
+        );
+        cursor = closeEnd;
+        i = closeEnd;
+    }
+    if (cursor === 0) return xml;
+    parts.push(xml.slice(cursor));
+    return parts.join("");
+};
 const cutCharacters = (value, limit) => {
     const characters = [...value];
     return characters.length > limit

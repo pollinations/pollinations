@@ -100,6 +100,14 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
             );
         },
         async get(c, cacheKey) {
+            const job = c.var.generationExecution?.providerJob;
+            if (job) {
+                const headers = await c.env.MEDIA.getGenerationUsage(
+                    cacheKey,
+                    job.id,
+                );
+                return headers && new Response(null, { headers });
+            }
             const response = await c.env.MEDIA.get(cacheKey);
             if (!response) return null;
             if (!c.var.generationExecution) {
@@ -165,6 +173,7 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                             stream.body,
                             stream.length,
                             headers,
+                            c.var.generationExecution?.providerJob?.id,
                         )
                       : c.env.MEDIA.put(
                             cacheKey,

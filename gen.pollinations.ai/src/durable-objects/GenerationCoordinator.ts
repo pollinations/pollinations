@@ -1,5 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
+import { getLogger } from "@logtape/logtape";
 import { rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
+import { sendToTinybird } from "@shared/events.ts";
+import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
+import { fetchStatsPipe } from "@shared/utils/model-stats.ts";
 import type {
     AsyncJobRecord,
     GenerationCacheIdentity,
@@ -29,9 +33,19 @@ const REALTIME_CHECK_MS = 5 * 60_000;
 // Without a final record, a session is billed as measured after this long.
 const REALTIME_ESTIMATE_MS = 24 * 60 * 60_000;
 const REALTIME_DELETE_RETRY_MS = 60 * 60_000;
+const FOLLOW_UP_RETRY_MS = 5 * 60_000;
 const REALTIME_TTL_MS = 7 * 24 * 60 * 60_000;
+const FOLLOW_UP_PREFIX = "after:";
+const JOB_TTL_MS = 60 * 60_000;
+const UNBILLED_RETRY_MS = 5 * 60_000;
 const BODY_KEY_PREFIX = "body:";
 const BODY_CHUNK_BYTES = 1_000_000;
+
+type FollowUp = {
+    since: number;
+    event: TinybirdEvent;
+    sentAt?: number;
+};
 
 type PersistedJob = GenerationJob & {
     bodyChunks: number;
@@ -137,7 +151,9 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         await this.ctx.blockConcurrencyWhile(async () => {
             const stored = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
 
-            if (cachePresent) {
+            // A saved provider job is not billed yet, even once its file is
+            // stored, so callers wait for the run that settles it.
+            if (cachePresent && !stored?.providerJob) {
                 await body?.cancel();
                 if (stored) {
                     await this.clear(stored.bodyChunks, true);
@@ -190,9 +206,10 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         body?: ReadableStream<Uint8Array>,
     ): Promise<AsyncJobRecord["status"]> {
         let status: AsyncJobRecord["status"] = "pending";
-        const cachePresent = await cacheExists(this.env, job.cache);
+        const cached = await cacheExists(this.env, job.cache);
         await this.ctx.blockConcurrencyWhile(async () => {
             const stored = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
+            const cachePresent = cached && !stored?.providerJob;
             const previous = await this.readRecord();
             const sameRun = stored && previous?.status === "pending";
             // Every account that submitted this identical request keeps
@@ -218,7 +235,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 ...(cachePresent && { completedAt: Date.now() }),
             });
             if (cachePresent) {
-                await this.ctx.storage.setAlarm(Date.now() + ASYNC_TTL_MS);
+                await this.releaseOrExpire();
                 this.resolveWaiters({ status: "cached" });
             }
         });
@@ -258,6 +275,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         nonce: string,
         expectedId: string | undefined,
         providerJob: ProviderJob | undefined,
+        billed?: TinybirdEvent,
     ): Promise<boolean> {
         const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
         if (
@@ -270,6 +288,13 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         const writes = [this.ctx.storage.put(JOB_KEY, { ...job, providerJob })];
         if (providerJob)
             writes.push(this.ctx.storage.setAlarm(this.step.endsAt));
+        else if (billed)
+            writes.push(
+                this.ctx.storage.put<FollowUp>(FOLLOW_UP_PREFIX + billed.id, {
+                    since: Date.now(),
+                    event: billed,
+                }),
+            );
         await Promise.all(writes);
         return true;
     }
@@ -345,17 +370,88 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         await this.forgetRealtime();
     }
 
+    /** A lookup miss cannot prove that an uncertain write won't arrive later. */
+    private async sendEventOnce(
+        key: string,
+        followUp: FollowUp,
+        event: TinybirdEvent,
+    ): Promise<boolean> {
+        if (followUp.sentAt !== undefined) {
+            if (Date.now() - followUp.sentAt < FOLLOW_UP_RETRY_MS) return false;
+            return this.isEventRecorded(event).catch(() => false);
+        }
+        const url = new URL(this.env.TINYBIRD_INGEST_URL);
+        url.searchParams.set("wait", "true");
+        await this.ctx.storage.put(key, { ...followUp, sentAt: Date.now() });
+        const response = await sendToTinybird(
+            event,
+            url.href,
+            this.env.TINYBIRD_INGEST_TOKEN,
+            getLogger(["durable", "generation"]),
+            AbortSignal.timeout(30_000),
+        );
+        // Only a definite rejection permits a new POST. A repaired token can
+        // recover a 403. A timeout, 202 or partial insert stays lookup-only.
+        if (response && [403, 429, 503].includes(response.status))
+            await this.ctx.storage.put(key, followUp);
+        if (response?.status !== 200) return false;
+        const { successful_rows, quarantined_rows } = await response
+            .json<{ successful_rows?: number; quarantined_rows?: number }>()
+            .catch(() => ({ successful_rows: 0, quarantined_rows: 0 }));
+        return successful_rows === 1 && quarantined_rows === 0;
+    }
+
+    private async isEventRecorded(event: TinybirdEvent): Promise<boolean> {
+        const response = await fetchStatsPipe(
+            this.env.TINYBIRD_GEN_STATS_READ_TOKEN,
+            "generation_event_recorded",
+            {
+                params: new URLSearchParams({
+                    event_id: event.id,
+                    start_time: String(
+                        Math.floor(event.startTime.getTime() / 1000),
+                    ),
+                }),
+                signal: AbortSignal.timeout(30_000),
+            },
+        );
+        if (!response.ok) throw new Error(`Tinybird: ${response.status}`);
+        const { data } = await response.json<{
+            data: { recorded: number }[];
+        }>();
+        return data.length === 1 && data[0].recorded === 1;
+    }
+
+    /** Returns whether some are left to try again later. */
+    private async runFollowUps(prefix = FOLLOW_UP_PREFIX): Promise<boolean> {
+        const saved = await this.ctx.storage.list<FollowUp>({ prefix });
+        let left = false;
+        for (const [key, followUp] of saved) {
+            if (await this.sendEventOnce(key, followUp, followUp.event))
+                await this.ctx.storage.delete(key);
+            else left = true;
+        }
+        return left;
+    }
+
     async alarm(): Promise<void> {
         const realtime =
             await this.ctx.storage.get<SavedElevenSession>(REALTIME_KEY);
         if (realtime) return this.checkRealtime(realtime);
 
         let stored: PersistedJob | undefined;
+        // External I/O must stay outside the gate. A waiting job goes first.
+        const waiting = await this.ctx.storage.get(JOB_KEY);
+        const followUpsLeft = !waiting && (await this.runFollowUps());
 
         await this.ctx.blockConcurrencyWhile(async () => {
             const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
             if (!job) {
-                await this.releaseOrExpire(true);
+                if (followUpsLeft)
+                    await this.ctx.storage.setAlarm(
+                        Date.now() + FOLLOW_UP_RETRY_MS,
+                    );
+                else await this.releaseOrExpire(true);
                 return;
             }
 
@@ -371,7 +467,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
 
         let settlement: Promise<void> | undefined;
         try {
-            if (await cacheExists(this.env, job.cache)) {
+            if (!job.providerJob && (await cacheExists(this.env, job.cache))) {
                 await this.finish({ status: "cached" }, bodyChunks);
                 return;
             }
@@ -402,23 +498,42 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 job,
                 body,
                 this.env,
-                (expectedId, providerJob) =>
-                    this.updateProviderJob(nonce, expectedId, providerJob),
+                (...update) => this.updateProviderJob(nonce, ...update),
             );
             settlement = execution.settlement;
             await this.finish(execution.result, bodyChunks);
         } catch {
             this.step = undefined;
             const pending = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
-            if (
-                pending?.providerJob &&
-                pending.admittedAt &&
-                Date.now() - pending.admittedAt < 60 * 60_000
+            if (pending?.providerJob && pending.admittedAt) {
+                const age = Date.now() - pending.admittedAt;
+                if (age < JOB_TTL_MS) {
+                    await this.ctx.storage.setAlarm(Date.now() + 2000);
+                    return;
+                }
+                // A delivered file is still owed, so its debit gets a day.
+                if (
+                    age < ASYNC_TTL_MS &&
+                    (await cacheExists(this.env, pending.cache).catch(
+                        () => true,
+                    ))
+                ) {
+                    await this.ctx.storage.setAlarm(
+                        Date.now() + UNBILLED_RETRY_MS,
+                    );
+                    return;
+                }
+            } else if (
+                pending &&
+                (await cacheExists(this.env, pending.cache).catch(() => false))
             ) {
-                await this.ctx.storage.setAlarm(Date.now() + 2000);
+                // Only the answer was lost: the job ended and its file is there.
+                await this.finish({ status: "cached" }, bodyChunks);
                 return;
             }
-            console.error("Detached generation failed");
+            console.error(
+                `Detached generation failed: request=${job.requestId} hold=${pending?.providerJob?.hold?.id}`,
+            );
             await this.finish(
                 unavailable("Detached generation failed"),
                 bodyChunks,
@@ -567,7 +682,13 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
      */
     private async releaseOrExpire(reclaimNow = false): Promise<void> {
         const record = await this.readRecord();
-        if (record) {
+        const followUps = await this.ctx.storage.list({
+            prefix: FOLLOW_UP_PREFIX,
+            limit: 1,
+        });
+        if (followUps.size > 0) {
+            await this.ctx.storage.setAlarm(Date.now());
+        } else if (record) {
             await this.ctx.storage.setAlarm(
                 (record.completedAt ?? record.createdAt) + ASYNC_TTL_MS,
             );

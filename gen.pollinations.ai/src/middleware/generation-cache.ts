@@ -5,6 +5,7 @@ import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
+import { endProviderJob } from "@/image/utils/providerJob.ts";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { StoredInput } from "@/middleware/multipart-inputs.ts";
@@ -96,6 +97,11 @@ export type GenerationCacheVariables = {
     generationMediaStream?: {
         body: ReadableStream<Uint8Array>;
         length?: number;
+        /** Downloads a paid result again when its transfer breaks. */
+        reopen?: () => Promise<{
+            stream: ReadableStream<Uint8Array>;
+            length?: number;
+        }>;
     };
     /** Detached media already in memory, which Media receives as bytes. */
     generationMediaBytes?: Uint8Array<ArrayBuffer>;
@@ -119,8 +125,10 @@ export type GenerationCacheVariables = {
     /** The detached executor writes to the identity chosen by its caller. */
     generationExecution?: {
         admittedAt?: number;
+        /** The saved job this run still has to bill or end. */
         providerJob?: ProviderJob;
         updateProviderJob?: UpdateProviderJob;
+        onJobEnded?: () => void;
         cacheKey: string;
         originalPath?: string;
         originalModel?: string;
@@ -359,6 +367,44 @@ export function createGenerationCache(adapter: GenerationCacheAdapter) {
     });
 }
 
+const STORE_ATTEMPTS = 3;
+
+/**
+ * Media is only successful once stored: settle before the outer tracking
+ * middleware bills it, so nobody pays for a lost output. A job that can
+ * deliver its output again is downloaded again instead of bought again.
+ */
+async function storeMedia(
+    c: Context<GenerationCacheEnv>,
+    adapter: GenerationCacheAdapter,
+    cacheKey: string,
+    write: Promise<void>,
+): Promise<void> {
+    const reopen = c.var.generationMediaStream?.reopen;
+    if (!reopen) return write;
+    for (let attempt = 1; ; attempt++) {
+        try {
+            if (attempt === 1) await write;
+            else {
+                const { stream, length } = await reopen();
+                c.set("generationMediaStream", { body: stream, length });
+                await adapter.capture(c, cacheKey, c.res).write;
+            }
+            return;
+        } catch (error) {
+            c.get("log")
+                .getChild(adapter.label)
+                .error("Error storing generated media {cause}", {
+                    attempt,
+                    ...cacheFailureFields(error),
+                });
+            if (attempt < STORE_ATTEMPTS) continue;
+            await endProviderJob(c);
+            throw error;
+        }
+    }
+}
+
 /** Cache lifecycle used only by the detached generation executor. */
 export function createGenerationExecutionCache(
     adapter: GenerationCacheAdapter,
@@ -376,7 +422,15 @@ export function createGenerationExecutionCache(
                 cacheKey,
                 "execution_lookup",
             );
-            if (cached) return cached;
+            if (cached) {
+                if (!execution.providerJob) return cached;
+                // Media matched this job's private metadata and returned only
+                // the headers needed to settle its interrupted debit.
+                c.set("generationCache", { adapter, key: cacheKey });
+                execution.registerCacheWrite(Promise.resolve());
+                cached.headers.set("X-Cache", "MISS");
+                return cached;
+            }
         } catch (error) {
             throw new HTTPException(503, {
                 message: "Generation cache is temporarily unavailable",
@@ -404,10 +458,12 @@ export function createGenerationExecutionCache(
             });
         }
 
-        // Media is only successful once stored: settle before the outer
-        // tracking middleware bills it, so nobody pays for a lost output. Text
-        // stores what the caller reads, so it cannot wait here.
-        if (adapter.storage === "media") await cacheWrite;
-        execution.registerCacheWrite(cacheWrite);
+        // Text stores what the caller reads, so it cannot wait here.
+        const write =
+            adapter.storage === "media"
+                ? storeMedia(c, adapter, cacheKey, cacheWrite)
+                : cacheWrite;
+        if (adapter.storage === "media") await write;
+        execution.registerCacheWrite(write);
     });
 }

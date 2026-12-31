@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import type { Context } from "hono";
 import type { Env } from "../../env.ts";
+import type { GenerationCacheVariables } from "../../middleware/generation-cache.ts";
 
 // Scoped to one provider attempt, including when a fallback serves the request.
 export const providerJob = new AsyncLocalStorage<{
@@ -11,6 +13,39 @@ export const providerJob = new AsyncLocalStorage<{
     onSubmitted: (id: string) => Promise<void>;
 }>();
 
+type JobContext = {
+    var: Pick<GenerationCacheVariables, "generationExecution"> & {
+        track?: { detachedExecutionTracked?: boolean };
+    };
+};
+
+/** A superseded run must neither release the active hold nor try a fallback. */
+function stopTracking(c: JobContext): Error {
+    if (c.var.track) c.var.track.detachedExecutionTracked = true;
+    return new Error("Generation step is no longer active");
+}
+
+/**
+ * Ends the saved job once it is billed or failed without a charge. Throws when
+ * another run took it over. If the answer is lost the job stays with this run,
+ * so the coordinator runs it again.
+ */
+export async function endProviderJob(
+    c: JobContext,
+    billed?: TinybirdEvent,
+): Promise<void> {
+    const execution = c.var.generationExecution;
+    if (!execution?.providerJob) return;
+    const ended = await execution
+        .updateProviderJob?.(execution.providerJob.id, undefined, billed)
+        .catch(() => undefined);
+    if (ended === undefined) throw stopTracking(c);
+    execution.providerJob = undefined;
+    execution.onJobEnded?.();
+    if (!ended) throw stopTracking(c);
+}
+
+/** On success the caller decides when to end the job. */
 export async function runProviderAttempt<T>(
     c: Context<Env>,
     model: string,
@@ -19,37 +54,27 @@ export async function runProviderAttempt<T>(
     const execution = c.var.generationExecution;
     const update = execution?.updateProviderJob;
     if (!update) return run();
-    let id = execution.providerJob?.id;
-    const save = async (submitted?: string) => {
-        if (
-            await update(
+    const job: NonNullable<ReturnType<typeof providerJob.getStore>> = {
+        admittedAt: execution.admittedAt ?? Date.now(),
+        id: execution.providerJob?.id,
+        async onSubmitted(id) {
+            const submitted = {
                 id,
-                submitted
-                    ? { id: submitted, model, hold: c.var.walletHold }
-                    : undefined,
-            ).catch(() => false)
-        )
-            return;
-        // A superseded origin must neither release the active hold nor try a fallback.
-        c.var.track.detachedExecutionTracked = true;
-        throw new Error("Generation step is no longer active");
+                model,
+                hold: c.var.walletHold,
+            };
+            const saved = await update(
+                execution.providerJob?.id,
+                submitted,
+            ).catch(() => false);
+            if (!saved) throw stopTracking(c);
+            execution.providerJob = submitted;
+        },
     };
     try {
-        return await providerJob.run(
-            {
-                admittedAt: execution.admittedAt ?? Date.now(),
-                id,
-                async onSubmitted(submitted) {
-                    await save(submitted);
-                    id = submitted;
-                },
-            },
-            run,
-        );
-    } finally {
-        if (id) {
-            await save();
-            execution.providerJob = undefined;
-        }
+        return await providerJob.run(job, run);
+    } catch (error) {
+        await endProviderJob(c);
+        throw error;
     }
 }

@@ -134,6 +134,30 @@ def test_a_busy_screen_turns_prompts_away(screen):
     assert response.status_code == 503
 
 
+@pytest.mark.parametrize("down", [None, "images", "prompts"])
+def test_health_asks_both_models(monkeypatch, down):
+    async def post(self, url, json):
+        images = url == server.VLM_URL
+        failed = down == ("images" if images else "prompts")
+        answer = (
+            {"message": {"content": "D"}}
+            if images
+            else {"logprobs": {"top_logprobs": [{" Safe": -0.01}]}}
+        )
+        return server.httpx.Response(
+            500 if failed else 200,
+            json={"choices": [answer]},
+            request=server.httpx.Request("POST", url),
+        )
+
+    with TestClient(server.app) as client:
+        monkeypatch.setattr(server.httpx.AsyncClient, "post", post)
+        assert client.get("/health").status_code == 401
+        response = client.get("/health", headers={"authorization": "Bearer new"})
+    assert response.status_code == (503 if down else 200)
+    assert response.json() == {"images": down != "images", "prompts": down != "prompts"}
+
+
 def test_under_18_score_reads_a_real_image():
     out = server.io.BytesIO()
     server.Image.new("RGB", (64, 64), "gray").save(out, "JPEG")

@@ -20,6 +20,7 @@ import httpx
 import timm
 import torch
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from PIL import Image
 from transformers import AutoModel, AutoProcessor, AutoTokenizer
 
@@ -186,11 +187,6 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan, docs_url=None, openapi_url=None)
 
 
-@app.get("/health")
-async def health():
-    return {"ok": True}
-
-
 async def read(request: Request) -> bytes:
     presented = request.headers.get("authorization", "").encode()
     if not any(hmac.compare_digest(presented, f"Bearer {t}".encode()) for t in TOKENS):
@@ -201,6 +197,29 @@ async def read(request: Request) -> bytes:
         if len(raw) > MAX_BYTES:
             raise HTTPException(413)
     return bytes(raw)
+
+
+@app.get("/health")
+async def health(request: Request):
+    """Asks both Qwen models, so a check that cannot answer never looks ready."""
+    await read(request)  # Needs the token: every call costs GPU time.
+    client = request.app.state.client
+    image = io.BytesIO()
+    Image.new("RGB", (64, 64), "gray").save(image, "PNG")
+
+    async def look():
+        loop = asyncio.get_running_loop()
+        _, url = await loop.run_in_executor(pool, first_look, image.getvalue())
+        await ask(client, url)
+
+    images, prompts = await asyncio.gather(
+        look(), screen(client, encode("hello")), return_exceptions=True
+    )
+    ready = {
+        "images": not isinstance(images, Exception),
+        "prompts": not isinstance(prompts, Exception),
+    }
+    return JSONResponse(ready, 200 if all(ready.values()) else 503)
 
 
 @app.post("/prompt")

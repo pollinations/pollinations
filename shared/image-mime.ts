@@ -8,7 +8,7 @@ export type ImageMimeType =
 // A payload that only repeats the first bytes of a signature is not the image
 // the routes would label it as, so the header each format defines is checked
 // where it is longer than its magic number.
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47];
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const RIFF_SIGNATURE = [0x52, 0x49, 0x46, 0x46];
 const WEBP_SIGNATURE = [0x57, 0x45, 0x42, 0x50];
 // GIF87a and GIF89a are the only defined versions; both start with "GIF8".

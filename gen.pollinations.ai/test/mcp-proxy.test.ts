@@ -14,6 +14,7 @@ import { apikey } from "@shared/db/better-auth.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "@shared/mcp-usage.ts";
 import {
+    COMPOSIO_ROUTER_TOOLS,
     MCP_SERVERS,
     MCP_USAGE_HEADERS,
     type McpServerDefinition,
@@ -200,7 +201,39 @@ test("accepts a case-insensitive bearer scheme and extra whitespace", async () =
 test("lists the MCP servers exposed through Gen", async () => {
     const response = await SELF.fetch("https://gen.pollinations.ai/mcp");
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    expect(response.headers.get("cache-control")).toContain("public");
+    const { data } = await response.json<{
+        data: {
+            id: string;
+            tools: {
+                name: string;
+                description: string;
+                inputSchema: { type: string };
+            }[];
+        }[];
+    }>();
+    expect(data.map((server) => server.id)).toEqual(
+        MCP_SERVERS.map((server) => server.id),
+    );
+    for (const { id, tools } of data) {
+        expect(tools.length).toBeGreaterThan(0);
+        const names = tools.map((tool) => tool.name);
+        expect(new Set(names).size).toBe(names.length);
+        if (id === "ffmpeg") expect(names).toContain("runFfmpeg");
+        if (id === "composio")
+            expect(new Set(names)).toEqual(COMPOSIO_ROUTER_TOOLS);
+        for (const tool of tools) {
+            expect(Object.keys(tool).sort()).toEqual([
+                "description",
+                "inputSchema",
+                "name",
+            ]);
+            expect(tool.name).toBeTruthy();
+            expect(tool.description).toBeTruthy();
+            expect(tool.inputSchema.type).toBe("object");
+        }
+    }
+    expect({ data: data.map(({ tools, ...server }) => server) }).toEqual({
         data: [
             {
                 id: "pollinations",
@@ -465,6 +498,25 @@ test("lists the MCP servers exposed through Gen", async () => {
             },
         ],
     });
+});
+
+test("anonymous discovery does not grant access to the MCP transport", async () => {
+    const response = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/ffmpeg",
+        {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                accept: "application/json, text/event-stream",
+            },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "tools/list",
+            }),
+        },
+    );
+    expect(response.status).toBe(401);
 });
 
 test("routes Pollinations MCP with caller authorization for downstream billing", async () => {

@@ -83,10 +83,8 @@ async function checkLimit(
               : result.daily
                 ? `This account has reached the shared limit of ${FREE_MODEL_DAILY_LIMIT.toLocaleString("en-US")} requests in the past 24 hours across all free models and API keys. To continue, choose a priced model your balance covers at ${PUBLIC_URLS.enter.production}/models`
                 : `This account has reached the shared limit of ${limit} requests per minute across all free models and API keys.`,
-        // Kept for API compatibility and the existing model-health exclusion.
-        errorCode: result.concurrent
-            ? "CONCURRENCY_LIMIT"
-            : "community_model_rate_limit",
+        // Infra Watch reserves CONCURRENCY_LIMIT for wallet lockouts.
+        errorCode: "community_model_rate_limit",
     });
     const retryAfter = () =>
         c.header("Retry-After", String(result.retryAfterSeconds));

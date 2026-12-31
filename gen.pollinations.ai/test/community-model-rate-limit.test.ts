@@ -132,7 +132,10 @@ describe("model rate limiting", () => {
         });
         app.onError((error, c) => {
             if (!(error instanceof UpstreamError)) throw error;
-            return c.text(error.errorCode ?? "", error.status);
+            return c.json(
+                { code: error.errorCode, message: error.message },
+                error.status,
+            );
         });
         const get = (path: string) => app.request(path, {}, env);
         // A failed attempt must free its slot before the next request.
@@ -144,7 +147,10 @@ describe("model rate limiting", () => {
             await started.promise;
             const blocked = await get(`/${user}/4/start`);
             expect(blocked.status).toBe(429);
-            expect(await blocked.text()).toBe("CONCURRENCY_LIMIT");
+            expect(await blocked.json()).toMatchObject({
+                code: "community_model_rate_limit",
+                message: expect.stringContaining("3 concurrent requests"),
+            });
             expect(blocked.headers.get("Retry-After")).toMatch(/^[1-9]\d*$/);
             expect((await get(`/${crypto.randomUUID()}/1/start`)).status).toBe(
                 200,
@@ -179,6 +185,14 @@ describe("model rate limiting", () => {
         await evictDurableObject(stub);
         const check = () => stub.check(1, undefined, 2);
         expect(await check()).toMatchObject({ allowed: true });
+        await runInDurableObject(stub, async (_, state) => {
+            const saved = await state.storage.get<{
+                updatedAt: number;
+                active: { until: number }[];
+            }>("state");
+            if (!saved) throw new Error("Missing admission state");
+            expect(saved.active.at(-1)?.until).toBe(saved.updatedAt + 120_000);
+        });
         await evictDurableObject(stub);
         await stub.release("abandoned");
         expect(await check()).toMatchObject({

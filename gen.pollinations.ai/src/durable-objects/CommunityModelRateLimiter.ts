@@ -11,8 +11,8 @@ const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 // Avoid waking high-RPM buckets immediately after they refill.
 const CLEANUP_GRACE_MS = 5 * MINUTE_MS;
-// Recover abandoned slots after the coordinator's 14-minute execution step.
-const LEASE_MS = 15 * MINUTE_MS;
+// Recover MOSS slots if a Worker dies before releasing them.
+const LEASE_MS = 2 * MINUTE_MS;
 
 type RateLimitState = {
     rpm: number;

@@ -559,46 +559,6 @@ async function ingestInput(
 }
 
 export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
-    // THROWAWAY, staging only: stands in for ElevenLabs' upload endpoint.
-    // Only Gen's service binding reaches it. Never merge.
-    async fetch(request: Request): Promise<Response> {
-        const digest = new (
-            crypto as unknown as {
-                DigestStream: new (
-                    name: string,
-                ) => WritableStream<Uint8Array> & {
-                    digest: Promise<ArrayBuffer>;
-                };
-            }
-        ).DigestStream("SHA-256");
-        const writer = digest.getWriter();
-        let bytes = 0;
-        let head = 0;
-        let left = Number(request.headers.get("X-File-Size"));
-        const reader = (request.body as ReadableStream<Uint8Array>).getReader();
-        while (true) {
-            const { done, value: chunk } = await reader.read();
-            if (done) break;
-            bytes += chunk.byteLength;
-            // Hash only the file: skip the headers before it and the end.
-            let data = chunk;
-            if (head < 4) {
-                let i = 0;
-                for (; i < chunk.length && head < 4; i++)
-                    head = chunk[i] === [13, 10, 13, 10][head] ? head + 1 : 0;
-                data = chunk.subarray(i);
-            }
-            data = data.subarray(0, left);
-            left -= data.byteLength;
-            await writer.write(data);
-        }
-        await writer.close();
-        const sha256 = [...new Uint8Array(await digest.digest)]
-            .map((byte) => byte.toString(16).padStart(2, "0"))
-            .join("");
-        return Response.json({ bytes, sha256 });
-    }
-
     /**
      * An upload with a `userId` joins that account's library like its own
      * upload. A repair marker written first lets the cron record or delete

@@ -12,7 +12,7 @@ import { sleep } from "../image/util.ts";
 import { fetchUpstream } from "../image/utils/fetchUpstream.ts";
 import { providerJob, runProviderAttempt } from "../image/utils/providerJob.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
-import { streamForm } from "../utils/stream-form.ts";
+import { streamForm, streamParts } from "../utils/stream-form.ts";
 import { type CleanAudio, cleanAudio } from "./clean-audio.ts";
 import { audioUploadCost } from "./stem-separation.ts";
 
@@ -21,6 +21,9 @@ export const DUBBING_MODEL = "elevenlabs/dubbing-v2.5";
 export const DUBBING_GUARD = "elevenlabs:dubbing";
 const ENDPOINT = "https://api.elevenlabs.io/v1/dubbing/project";
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+// Cloudflare refuses bodies over 100 MiB sent by a Durable Object. Decoded
+// 48 kHz stereo passes that after four and a half minutes.
+const MAX_DIRECT_BYTES = 90 * 1024 * 1024;
 // Ten minutes, plus the silence MP3 encoders add at the ends.
 const MAX_SECONDS = 600.1;
 const POLL_INTERVAL_MS = 3_000;
@@ -95,13 +98,11 @@ export const voiceChangerCost = createMiddleware<Env>(async (c, next) => {
         });
 
     const audio = await cleanAudio(file, MAX_SECONDS);
-    const measuredPrice = calculateUsageBilling({
+    const priceCap = calculateUsageBilling({
         model: DUBBING_MODEL,
         usage: createAudioSecondsUsage(audio.seconds),
         servedBy: c.var.model.definition,
     }).price.totalPrice;
-    // THROWAWAY, staging only: this language never reaches ElevenLabs.
-    const priceCap = targetLanguage === "fake" ? 0.01 : measuredPrice;
     c.set("dubbing", { audio, targetLanguage, priceCap });
     c.set("attemptCost", () => priceCap);
     await next();
@@ -163,9 +164,7 @@ async function createDub(
     /** Both lengths, if ElevenLabs measured more audio than we counted. */
     const overrunOf = (project: Project): string | undefined => {
         seconds = project.media?.duration_s || seconds;
-        // THROWAWAY, staging only: files under 3 s count as an overrun.
-        const slack = audio.seconds < 3 ? -1 : 0.1;
-        if (seconds <= audio.seconds + slack) return;
+        if (seconds <= audio.seconds + 0.1) return;
         const details = {
             reported: seconds,
             measured: audio.seconds,
@@ -186,27 +185,8 @@ async function createDub(
             throw new UpstreamError(503, {
                 message: "New dubs are temporarily paused.",
             });
-        // THROWAWAY, staging only: the Media Worker counts the upload and it
-        // ends as a refusal. No ElevenLabs key is sent.
-        if (targetLanguage === "fake") {
-            const { body, contentType } = streamForm([["file", audio]]);
-            const response = await c.env.MEDIA.fetch("https://fake.invalid/", {
-                method: "POST",
-                headers: {
-                    "Content-Type": contentType,
-                    "X-File-Size": String(audio.size),
-                },
-                body,
-            });
-            const { bytes, sha256 } = await response.json<{
-                bytes: number;
-                sha256: string;
-            }>();
-            throw UpstreamError.fromProvider(400, {
-                message: `Simulated: ${bytes} bytes received for a ${audio.size} byte file of ${audio.seconds} s, sha256 ${sha256}`,
-            });
-        }
         const project = await createProject(
+            c.env.MEDIA,
             headers,
             audio,
             targetLanguage,
@@ -263,7 +243,9 @@ async function createDub(
             const error = project.error ?? language.error;
             throw UpstreamError.fromProvider(
                 project.status === "rejected" ||
-                    error?.code.startsWith("source_")
+                    (error?.code.startsWith("source_") &&
+                        // The link is ours, not the caller's.
+                        error.code !== "source_download_failed")
                     ? 400
                     : 502,
                 { message: error?.message ?? "ElevenLabs dubbing failed." },
@@ -348,16 +330,35 @@ function withReason(error: unknown): unknown {
 }
 
 async function createProject(
+    media: CloudflareBindings["MEDIA"],
     headers: Record<string, string>,
     audio: CleanAudio,
     targetLanguage: string,
     reference: string,
 ): Promise<Project> {
+    // Like other models' large inputs, a large file is fetched from Media,
+    // which deletes it after two days. The random ID keeps the link private.
+    const source: [string, string | CleanAudio] =
+        audio.size > MAX_DIRECT_BYTES
+            ? [
+                  "source_url",
+                  // Throwaway staging test only: the staging Media host is closed, so
+                  // preview.mjs serves this link from Gen.
+                  (
+                      await media.storeInput(
+                          `i_${(crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "")}`,
+                          streamParts([audio]),
+                          audio.size,
+                          audio.type,
+                      )
+                  ).replace("https://media.", "https://gen."),
+              ]
+            : ["file", audio];
     const { body, contentType } = streamForm([
         ["model_id", "dubbing_v2.5"],
         ["target_language", targetLanguage],
         ["reference", reference],
-        ["file", audio],
+        source,
     ]);
     try {
         const response = await fetchUpstream(ENDPOINT, {

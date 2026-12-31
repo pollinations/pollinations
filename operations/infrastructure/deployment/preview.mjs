@@ -393,6 +393,22 @@ export default {
             !request.headers.has("Authorization") &&
             noCookie;
         const denied = () => new Response(null, { status: 403, headers });
+        // Throwaway staging test only: lets ElevenLabs fetch a request's
+        // temporary input by its unguessable 256-bit name. Never merge this.
+        if (
+            gen &&
+            noCookie &&
+            !search &&
+            /^(GET|HEAD)$/.test(request.method) &&
+            /^\/i_[a-f0-9]{64}$/.test(pathname)
+        )
+            return (
+                (await env.MEDIA.get(
+                    pathname.slice(1),
+                    request.headers.get("Range") ?? undefined,
+                    request.method,
+                )) ?? new Response(null, { status: 404, headers })
+            );
         const canGenerate =
             gen &&
             env.PREVIEW_GENERATION === "on" &&

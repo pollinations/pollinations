@@ -45,6 +45,10 @@ export function consumeOAuthCallback(
     if (!code && !error) return EMPTY;
 
     const receivedState = params.get("state");
+    const expectedState = storage.getItem(stateStorageKey);
+    // With no login pending and no state returned, ?code= or ?error= belongs
+    // to the page itself (a promo code, say), not to a login response.
+    if (!expectedState && receivedState === null) return EMPTY;
     const errorDescription = params.get("error_description");
     for (const key of ["code", "state", "error", "error_description"]) {
         params.delete(key);
@@ -52,7 +56,6 @@ export function consumeOAuthCallback(
     const remaining = params.toString();
     const cleanedUrl = `${location.pathname}${remaining ? `?${remaining}` : ""}${location.hash}`;
 
-    const expectedState = storage.getItem(stateStorageKey);
     if (!expectedState || receivedState !== expectedState) {
         return { ...EMPTY, cleanedUrl, invalidState: true };
     }

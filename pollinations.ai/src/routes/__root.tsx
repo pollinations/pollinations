@@ -7,6 +7,7 @@ import {
     useRouterState,
 } from "@tanstack/react-router";
 import { useLayoutEffect, useRef } from "react";
+import { StagingBar } from "../../../shared/staging-bar";
 import { routeHead } from "../routeMeta";
 import { Analytics } from "../ui/site/Analytics";
 import { pageCardClassName } from "../ui/site/PageCard";
@@ -77,6 +78,15 @@ function RootLayout() {
     useLayoutEffect(() => {
         if (previousPath.current === pathname) return;
         previousPath.current = pathname;
+
+        // A client-side navigation keeps focus on the header link that was
+        // activated: a screen reader is never told that the page changed, and
+        // reaching the new content means tabbing through the whole header.
+        const page = mainRef.current;
+        (page?.querySelector<HTMLElement>("h1[tabindex]") ?? page)?.focus({
+            preventScroll: true,
+        });
+
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
             return;
 
@@ -92,16 +102,30 @@ function RootLayout() {
         <div className="flex min-h-dvh flex-col bg-app-bg font-body text-theme-text-base">
             <HeadContent />
             <Analytics />
+            {/* First Tab stop on a fresh page load: route changes already
+                move focus into <main>, this covers arriving here. */}
+            <a
+                href="#main-content"
+                className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-full focus:bg-app-bg focus:px-4 focus:py-2 focus:font-body focus:text-theme-text-base focus:outline-2 focus:outline-theme-border"
+            >
+                Skip to content
+            </a>
             <SiteHeader />
             <div className="site-shell site-page-shell flex flex-1 flex-col sm:mb-6 sm:pt-4 min-[700px]:pt-0">
                 <main
+                    id="main-content"
                     ref={mainRef}
-                    className={cn("flex flex-1 flex-col", pageCardClassName)}
+                    tabIndex={-1}
+                    className={cn(
+                        "flex flex-1 flex-col outline-none",
+                        pageCardClassName,
+                    )}
                 >
                     <Outlet />
                 </main>
             </div>
             <SiteFooter />
+            {import.meta.env.VITE_ISOLATED_STAGING === "1" && <StagingBar />}
         </div>
     );
 }

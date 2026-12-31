@@ -11,17 +11,23 @@ import {
     Dropdown,
     DropdownItem,
     ExpandIcon,
+    formatCount,
     ImageIcon,
+    InfoTip,
     McpIcon,
     MicIcon,
     SearchIcon,
+    ShieldCheckIcon,
     SparklesIcon,
     TokensIcon,
+    ToolIcon,
     Tooltip,
     VideoIcon,
     WalletIcon,
 } from "@pollinations/ui";
+import type { SafetyFeature } from "@shared/schemas/safety.ts";
 import { type FC, type ReactNode, useState } from "react";
+import { formatSafetyPrice, safetyNames } from "../../lib/safety-options.ts";
 import { formatDisplayPrice } from "./formatters.ts";
 import { ContextIcon, PRICE_ICON } from "./model-icons.tsx";
 import { getFixedResolution } from "./model-info.ts";
@@ -45,18 +51,6 @@ const TOKEN_TYPE_LABELS: Record<PriceKind, string> = {
     audioOut: "audio",
 };
 
-const PRICE_UNIT_SUFFIX: Record<
-    Exclude<ModelPriceLine["unit"], "token">,
-    string
-> = {
-    second: "/sec",
-    request: "/gen",
-    megapixel: "/MP",
-    character: "/K chars",
-    byte: "/K bytes",
-    image: "/image",
-};
-
 const PRICE_LINE_LABELS: Record<PriceKind, Record<PriceDirection, string>> = {
     text: { input: "Text in", output: "Text out" },
     image: { input: "Image in", output: "Image out" },
@@ -76,25 +70,23 @@ export const formatPriceLine = ({
     price,
     unit,
 }: ModelPriceLine): { label: string; value: string } => {
-    const { value, tokenScale } = formatDisplayPrice(price, unit === "token");
-    const suffix =
-        unit === "token" ? `/${tokenScale}` : PRICE_UNIT_SUFFIX[unit];
+    const { value, suffix } = formatDisplayPrice(
+        price,
+        unit,
+        kind === "audioIn" || kind === "audioOut",
+    );
     return {
         label: PRICE_LINE_LABELS[kind][direction],
         value: `$${value}${suffix}`,
     };
 };
 
-const compactNumber = new Intl.NumberFormat("en", { notation: "compact" });
-
 const formatAdjustmentUnit = ({
     kind,
     quantity,
     unit,
 }: Pick<ModelPriceAdjustment, "kind" | "quantity" | "unit">): string => {
-    const quantityLabel = compactNumber
-        .format(quantity)
-        .replace(/^1(?=[A-Z])/, "");
+    const quantityLabel = formatCount(quantity).replace(/^1(?=[A-Z])/, "");
     if (kind === "search_request") {
         return quantity === 1 ? "req" : `${quantityLabel} req`;
     }
@@ -107,6 +99,7 @@ const formatAdjustmentUnit = ({
         if (unit === "second") return "sec";
         if (unit === "page") return "page";
         if (unit === "generation") return "gen";
+        if (unit === "call") return "call";
     }
     return `${quantityLabel} ${unit}`;
 };
@@ -116,7 +109,11 @@ export type PriceBadgeConfig = Omit<ModelPriceLine, "direction"> & {
 };
 
 export const PriceBadge: FC<PriceBadgeConfig> = ({ price, unit, subKinds }) => {
-    const displayedPrice = formatDisplayPrice(price, unit === "token");
+    const displayedPrice = formatDisplayPrice(
+        price,
+        unit,
+        subKinds.every((kind) => kind === "audioIn" || kind === "audioOut"),
+    );
     const tokenTypes = [
         ...new Set(subKinds.map((item) => TOKEN_TYPE_LABELS[item])),
     ];
@@ -139,9 +136,7 @@ export const PriceBadge: FC<PriceBadgeConfig> = ({ price, unit, subKinds }) => {
             </span>
             <span>
                 ${displayedPrice.value}
-                {unit === "token"
-                    ? `/${displayedPrice.tokenScale}`
-                    : PRICE_UNIT_SUFFIX[unit]}
+                {displayedPrice.suffix}
             </span>
         </Chip>
     );
@@ -425,7 +420,7 @@ const COMPACT_ADJUSTMENT_LABELS: Record<string, string> = {
     "azure.flux_2_pro.initial_output_megapixel.v1": "Initial output MP",
 };
 
-const LedgerLabel: FC<{
+export const LedgerLabel: FC<{
     label: string;
     displayLabel?: string;
     Icon?: FC<{ className?: string }>;
@@ -462,12 +457,31 @@ export const UsagePriceRows: FC<{
               ? ClockIcon
               : adjustment.kind === "page"
                 ? BookIcon
-                : adjustment.kind === "cache_storage"
-                  ? PRICE_ICON.cached
-                  : adjustment.kind in PRICE_ICON
-                    ? PRICE_ICON[adjustment.kind as PriceKind]
-                    : undefined;
-        const unit = `/${formatAdjustmentUnit(adjustment)}`;
+                : adjustment.kind === "tool_call"
+                  ? ToolIcon
+                  : adjustment.kind === "cache_storage"
+                    ? PRICE_ICON.cached
+                    : adjustment.kind === "content_filter"
+                      ? ShieldCheckIcon
+                      : adjustment.kind in PRICE_ICON
+                        ? PRICE_ICON[adjustment.kind as PriceKind]
+                        : undefined;
+        // A sub-cent rate per second reads better per hour, as on the
+        // Models list's audio rates.
+        const perHour =
+            adjustment.unit === "second" &&
+            adjustment.quantity === 1 &&
+            Number(adjustment.price) < 0.01;
+        // Listed per 1,000 characters; shown per million, like safety checks.
+        const perMillionChars = adjustment.kind === "content_filter";
+        const free = Number(adjustment.price) === 0;
+        const unit = free
+            ? ""
+            : perHour
+              ? "/hr"
+              : perMillionChars
+                ? "/M chars"
+                : `/${formatAdjustmentUnit(adjustment)}`;
         const unitLabel = adjustment.suffix
             ? `${unit} · ${adjustment.suffix}`
             : unit;
@@ -494,7 +508,19 @@ export const UsagePriceRows: FC<{
                     }
                 />
                 <LedgerPriceValue
-                    value={`$${formatDisplayPrice(adjustment.price).value}`}
+                    value={
+                        free
+                            ? "Free"
+                            : perMillionChars
+                              ? `$${(Number(adjustment.price) * 1000).toFixed(2)}`
+                              : `$${
+                                    formatDisplayPrice(
+                                        adjustment.price,
+                                        perHour ? "second" : undefined,
+                                        perHour,
+                                    ).value
+                                }`
+                    }
                 />
                 {adjustment.suffix ? (
                     <Tooltip
@@ -551,6 +577,9 @@ export const ModelPricingLedger: FC<{
     className?: string;
     align?: "left" | "right";
     hasTools?: boolean;
+    showZeroGeneration?: boolean;
+    /** Prompt checks the publisher requires on every request. */
+    safetyChecks?: readonly SafetyFeature[];
     requestEstimate?: ReactNode;
     requestBadge?: ReactNode;
 }> = ({
@@ -559,6 +588,8 @@ export const ModelPricingLedger: FC<{
     className,
     align = "right",
     hasTools = false,
+    showZeroGeneration = false,
+    safetyChecks = [],
     requestEstimate,
     requestBadge,
 }) => {
@@ -567,7 +598,8 @@ export const ModelPricingLedger: FC<{
         !pricing.prices.length &&
         !pricing.adjustments.length &&
         !hasTools &&
-        !requestEstimate
+        !requestEstimate &&
+        !safetyChecks.length
     ) {
         return null;
     }
@@ -667,7 +699,8 @@ export const ModelPricingLedger: FC<{
             price === cacheWritePrice && combinedCacheWriteValue
                 ? combinedCacheWriteValue
                 : price.price,
-            price.unit === "token",
+            price.unit,
+            price.kind === "audioIn" || price.kind === "audioOut",
         );
         const rows = [
             {
@@ -676,8 +709,8 @@ export const ModelPricingLedger: FC<{
                 value: displayedPrice.value,
                 unit:
                     price.unit === "token"
-                        ? `/${displayedPrice.tokenScale} tokens`
-                        : PRICE_UNIT_SUFFIX[price.unit],
+                        ? `${displayedPrice.suffix} tokens`
+                        : displayedPrice.suffix,
                 Icon: PRICE_ICON[price.kind],
                 kind: price.kind,
                 section:
@@ -748,7 +781,7 @@ export const ModelPricingLedger: FC<{
             {requestBadge && (
                 <div className="grid col-span-full grid-cols-subgrid items-center py-0.5">
                     {align === "right" && <span aria-hidden="true" />}
-                    <LedgerLabel Icon={WalletIcon} label="Pollen" />
+                    <LedgerLabel Icon={WalletIcon} label="Balance" />
                     <div className="flex justify-end pr-2">{requestBadge}</div>
                     <span aria-hidden="true" />
                 </div>
@@ -768,6 +801,14 @@ export const ModelPricingLedger: FC<{
                             align === "right" ? "col-start-2" : "col-start-1",
                         )}
                     />
+                </div>
+            )}
+            {showZeroGeneration && (
+                <div className="grid col-span-full grid-cols-subgrid items-center py-0.5">
+                    {align === "right" && <span aria-hidden="true" />}
+                    <LedgerLabel Icon={SparklesIcon} label="Generation" />
+                    <LedgerPriceValue value="$0" />
+                    <span aria-hidden="true" />
                 </div>
             )}
             {(pricing.dropdowns.length > 0 ||
@@ -827,6 +868,43 @@ export const ModelPricingLedger: FC<{
                     {renderRateRows(outputRateRows)}
                 </div>
             )}
+            {safetyChecks.length > 0 && (
+                <SafetyPriceRow checks={safetyChecks} align={align} />
+            )}
+        </div>
+    );
+};
+
+/** The publisher's required checks, priced like any other usage line. */
+const SafetyPriceRow: FC<{
+    checks: readonly SafetyFeature[];
+    align: "left" | "right";
+}> = ({ checks, align }) => {
+    const start = align === "right" ? "col-start-2" : "col-start-1";
+    return (
+        <div className="grid col-span-full grid-cols-subgrid">
+            <span
+                aria-hidden="true"
+                className={cn(
+                    "col-end-[-1] my-1 border-t border-dotted border-divider opacity-70",
+                    start,
+                )}
+            />
+            <div className="grid col-span-full grid-cols-subgrid items-center py-0.5">
+                {align === "right" && <span aria-hidden="true" />}
+                <span className="flex min-w-0 items-center">
+                    <LedgerLabel Icon={ShieldCheckIcon} label="Safety" />
+                    <InfoTip
+                        text={`Required checks: ${safetyNames(checks).join(", ")}.`}
+                        label="Required safety checks"
+                        tapEnabled
+                    />
+                </span>
+                <LedgerPriceValue value={formatSafetyPrice(checks)} />
+                <span className="whitespace-nowrap text-xs font-normal text-theme-text-muted">
+                    /M chars
+                </span>
+            </div>
         </div>
     );
 };

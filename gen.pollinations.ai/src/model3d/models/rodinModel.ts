@@ -17,8 +17,9 @@ export async function callRodinFalAPI(
     if (!hasImages) requirePrompt(prompt, "hyper3d/rodin-2.5");
 
     try {
+        // fal 422s on a seed above 65535, so fold the API's wider range in.
         const seedInput =
-            params.seed !== undefined ? { seed: params.seed } : {};
+            params.seed !== undefined ? { seed: params.seed & 0xffff } : {};
         const result = await runFalJob(
             hasImages
                 ? {

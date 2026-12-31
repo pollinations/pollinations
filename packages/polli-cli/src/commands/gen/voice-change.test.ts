@@ -16,7 +16,7 @@ afterEach(() => {
     process.chdir(originalCwd);
 });
 
-describe("gen voice-change", () => {
+describe("gen audio-voice-change", () => {
     it("uploads the source file and saves the transformed voice", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-voice-change-test-"));
         try {

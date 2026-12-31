@@ -3,6 +3,8 @@ import {
     type CommunityEndpointImagePricing,
     type CommunityEndpointModality,
     type CommunityEndpointPrices,
+    type CommunityModelParts,
+    canAccessCommunityModel,
     communityModelId,
     effectiveCommunityEndpointVisibility,
     isCommunityFallbackBalanceAllowed,
@@ -20,7 +22,7 @@ import {
     type ModelName,
     resolveModelName,
 } from "@shared/registry/registry.ts";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { drizzle } from "drizzle-orm/d1";
 import { HTTPException } from "hono/http-exception";
 
@@ -43,19 +45,20 @@ function missingTargetMessage(modelId: string): string {
     return `Fallback target ${modelId} does not exist`;
 }
 
-// Private rows owned by someone else must look identical to a
-// missing row. Distinct validation errors would expose whether a model exists.
+// Nonpublic rows owned by someone else must look identical to a missing row:
+// unlisted listings are never third-party fallbacks, and distinct validation
+// errors would expose whether a private model exists.
 function shouldConcealTarget(
-    primary: FallbackPrimary,
+    ownerUserId: string,
     target: CommunityEndpointRow,
 ): boolean {
     return (
-        target.ownerUserId !== primary.ownerUserId &&
+        target.ownerUserId !== ownerUserId &&
         effectiveCommunityEndpointVisibility(
             target.visibility,
             target.pendingVisibility,
             target.pendingAt,
-        ) === "private"
+        ) !== "public"
     );
 }
 
@@ -66,7 +69,7 @@ export function fallbackTargetRejection(
     target: CommunityEndpointRow,
 ): string | null {
     if (modelId === primary.modelId) return SELF_FALLBACK_MESSAGE;
-    if (shouldConcealTarget(primary, target))
+    if (shouldConcealTarget(primary.ownerUserId, target))
         return missingTargetMessage(modelId);
     if (target.type !== "proxy") {
         return `Fallback target ${modelId} cannot delegate generation`;
@@ -107,7 +110,7 @@ export function fallbackTargetRejection(
         return `Fallback target ${modelId} does not support image edits`;
     }
     if (!isCommunityFallbackBalanceAllowed(primary, payload)) {
-        return `Fallback target ${modelId} accepts only Paid Pollen, which this model does not require`;
+        return `Fallback target ${modelId} accepts only the paid balance, which this model does not require`;
     }
     if (!isCommunityFallbackPricingAllowed(primary.prices, payload.prices)) {
         const excesses = COMMUNITY_ENDPOINT_PRICE_FIELDS.filter(
@@ -122,12 +125,50 @@ export function fallbackTargetRejection(
 }
 
 /** The canonical id of a bundled Pollinations model or alias, if it is one. */
-function registryModelId(requested: string): ModelName | null {
+export function registryModelId(requested: string): ModelName | null {
     try {
         return resolveModelName(requested);
     } catch {
         return null;
     }
+}
+
+/** The community model ownerUserId may reference; hidden ones look missing. */
+export async function findReferenceableCommunityModel(
+    db: Db,
+    ownerUserId: string,
+    parsed: CommunityModelParts,
+): Promise<CommunityEndpointRow | undefined> {
+    // The unique index is on lower(github_username); keep the exact match.
+    const owner = await db.query.user.findFirst({
+        columns: { id: true },
+        where: and(
+            sql`lower(${schema.user.githubUsername}) = lower(${parsed.ownerGithubUsername})`,
+            eq(schema.user.githubUsername, parsed.ownerGithubUsername),
+        ),
+    });
+    const target = owner
+        ? await db.query.communityEndpoint.findFirst({
+              where: and(
+                  eq(schema.communityEndpoint.ownerUserId, owner.id),
+                  eq(schema.communityEndpoint.name, parsed.modelName),
+              ),
+          })
+        : undefined;
+    return target &&
+        canAccessCommunityModel(
+            {
+                ownerUserId: target.ownerUserId,
+                visibility: effectiveCommunityEndpointVisibility(
+                    target.visibility,
+                    target.pendingVisibility,
+                    target.pendingAt,
+                ),
+            },
+            ownerUserId,
+        )
+        ? target
+        : undefined;
 }
 
 async function resolveFallback(
@@ -163,19 +204,12 @@ async function resolveFallback(
         throw new HTTPException(400, { message: SELF_FALLBACK_MESSAGE });
     }
 
-    const owner = await db.query.user.findFirst({
-        columns: { id: true },
-        where: eq(schema.user.githubUsername, parsed.ownerGithubUsername),
-    });
-    const target = owner
-        ? await db.query.communityEndpoint.findFirst({
-              where: and(
-                  eq(schema.communityEndpoint.ownerUserId, owner.id),
-                  eq(schema.communityEndpoint.name, parsed.modelName),
-              ),
-          })
-        : undefined;
-    if (!target || shouldConcealTarget(primary, target)) {
+    const target = await findReferenceableCommunityModel(
+        db,
+        primary.ownerUserId,
+        parsed,
+    );
+    if (!target) {
         throw new HTTPException(400, {
             message: missingTargetMessage(modelId),
         });

@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   sync:
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    environment: tinybird-traffic
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -26,12 +28,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       # Keyless: GitHub's OIDC token is exchanged for a one-hour Google token of
       # a service account that is a restricted user of the Search Console property.
       - name: Authenticate to Google
         id: google
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
         with:
           workload_identity_provider: ${{ vars.GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GOOGLE_DATA_SYNC_SERVICE_ACCOUNT }}
@@ -46,6 +50,6 @@ jobs:
       - name: Sync Search Console
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
-          TINYBIRD_SYNC_TOKEN: ${{ secrets.TINYBIRD_SYNC_TOKEN }}
+          TINYBIRD_SYNC_TOKEN: ${{ secrets.TINYBIRD_TRAFFIC_APPEND_TOKEN }}
           DAYS: ${{ inputs.days || '3' }}
-        run: node operations/search-console/sync-to-tinybird.mjs --days "$DAYS"
+        run: node operations/data-sync/google-search-console-to-tinybird.mjs --days "$DAYS"

@@ -6,6 +6,7 @@ import {
     type Category,
     derivePrice,
     getCostSheetsForModel,
+    hasAdditionalBilling,
     isFallbackPricingAllowed,
     isFlatRateModel,
     isVisibleModelDefinition,
@@ -15,6 +16,7 @@ import {
     type ModelInputModality,
     type ModelOutputModality,
     type PriceDefinition,
+    withImageInputRate,
 } from "./registry/registry.ts";
 import {
     OPENAI_CHAT_USAGE_PATHS,
@@ -116,6 +118,7 @@ export const CommunityEndpointAdvertisedSchema = z
     .object({
         capabilities: z
             .array(z.enum(COMMUNITY_ENDPOINT_CAPABILITIES))
+            .max(COMMUNITY_ENDPOINT_CAPABILITIES.length)
             .optional(),
         contextLength: z
             .number()
@@ -534,11 +537,16 @@ export function staticFallbackRejection(
         primary.modality,
     );
     if (!isVisibleModelDefinition(target)) return "is not a public model";
+    // Safety models that chat also answer text requests; the endpoint check
+    // below rejects those that only serve /v1/moderations.
+    const servesCategory =
+        target.category === spec.category ||
+        (primary.modality === "text" && target.category === "safety");
     // Gen links a target only if it serves every endpoint of the primary.
     // Static video models default to image routes without /video/{prompt}.
     if (
         primary.modality === "video" ||
-        target.category !== spec.category ||
+        !servesCategory ||
         (target.supportedEndpoints &&
             !communityEndpointSupportedEndpoints(
                 primary.modality,
@@ -554,7 +562,7 @@ export function staticFallbackRejection(
         return `cannot serve this model's ${primary.modality} requests`;
     }
     if (
-        target.billing ||
+        hasAdditionalBilling(target) ||
         target.priceUnits ||
         isFlatRateModel(target) !==
             (primary.modality === "image" && primary.imagePricing === "request")
@@ -562,17 +570,35 @@ export function staticFallbackRejection(
         return "counts usage in units this model's prices do not cover";
     }
     if (!isCommunityFallbackBalanceAllowed(primary, target)) {
-        return "accepts only Paid Pollen, which this model does not require";
+        return "accepts only the paid balance, which this model does not require";
     }
     const quoted = communityPriceDefinition(
         primary.prices,
         primary.modality,
         primary.imagePricing,
     );
+    // The target bills unrated image tokens at its text rate. It only sees
+    // them when the primary accepts images (and so, per the check above, the
+    // target too); gen rejects image input to a text-only model.
+    const targetRates = (rates: PriceDefinition) =>
+        inputs.includes("image") ? withImageInputRate(rates) : rates;
+    const fixedPrices = target.billing?.priceFromUsage;
+    if (
+        typeof fixedPrices === "object" &&
+        !isFallbackPricingAllowed(quoted, targetRates(fixedPrices))
+    )
+        return "costs more than this model";
     // Neither below what Pollinations pays nor below the model's own price.
-    const multiplier = Math.max(target.priceMultiplier, 1);
+    const multiplier = Math.max(
+        target.priceMultiplier,
+        ...Object.values(target.priceMultiplierVariants ?? {}),
+        1,
+    );
     return getCostSheetsForModel(target).every((cost) =>
-        isFallbackPricingAllowed(quoted, derivePrice(cost, multiplier)),
+        isFallbackPricingAllowed(
+            quoted,
+            targetRates(derivePrice(cost, multiplier)),
+        ),
     )
         ? null
         : "costs more than this model";
@@ -613,12 +639,30 @@ export function normalizeCommunityEndpointInputModalities(
 
 // Access/visibility of a registered endpoint. Private is the default; choosing
 // public on create or update is allowlist-gated.
-//   private → owner-only callable, shown only to the owner, no owner-set price
-//   public  → anyone callable, listed in the model catalog, priced
-export const COMMUNITY_ENDPOINT_VISIBILITIES = ["private", "public"] as const;
+//   private  → owner-only callable, listed only for the owner, no owner-set price
+//   unlisted → callable by anyone with the id, listed only for the owner, no
+//              owner-set price; ids are guessable, so this is not secrecy
+//   public   → anyone callable, listed in the model catalog, priced
+export const COMMUNITY_ENDPOINT_VISIBILITIES = [
+    "private",
+    "unlisted",
+    "public",
+] as const;
 
 export type CommunityEndpointVisibility =
     (typeof COMMUNITY_ENDPOINT_VISIBILITIES)[number];
+
+// Who may call or name a listing by id: generation, GET /models/:id and key
+// model scopes. Catalog listing is narrower and stays public-or-owner.
+export function canAccessCommunityModel(
+    {
+        visibility,
+        ownerUserId,
+    }: { visibility: CommunityEndpointVisibility; ownerUserId: string },
+    userId?: string,
+): boolean {
+    return visibility !== "private" || ownerUserId === userId;
+}
 
 /* -------------------------------------------------------------------------
  * Listing storage
@@ -669,7 +713,7 @@ export const ProxyListingPayloadSchema = z
         bearerTokenCiphertext: z.string().min(1),
         // Media listings have no text API and do not need a data migration.
         api: CommunityEndpointApiSchema.nullable().default(null),
-        // Owner-set: callers may only spend Paid Pollen on this model.
+        // Owner-set: callers may only spend paid balance on this model.
         paidOnly: z.boolean(),
         modality: z.enum(COMMUNITY_ENDPOINT_MODALITIES),
         imagePricing: z.enum(COMMUNITY_ENDPOINT_IMAGE_PRICING_MODES),
@@ -783,15 +827,18 @@ export const EndpointAgentListingPayloadSchema = z
         inputModalities: z
             .array(z.enum(MODEL_INPUT_MODALITIES))
             .min(1)
+            .max(MODEL_INPUT_MODALITIES.length)
             .optional()
             .describe("Input types accepted by the agent. Defaults to text."),
         outputModalities: z
             .array(z.enum(MODEL_OUTPUT_MODALITIES))
             .min(1)
+            .max(MODEL_OUTPUT_MODALITIES.length)
             .optional()
             .describe("Output types produced by the agent. Defaults to text."),
         capabilities: z
             .array(z.enum(ENDPOINT_AGENT_CAPABILITIES))
+            .max(ENDPOINT_AGENT_CAPABILITIES.length)
             .optional()
             .describe(
                 "Traits the agent supports through its public endpoint, such as tools it runs itself. Defaults to none.",
@@ -936,8 +983,7 @@ type CommunityEndpointRuntimeBase = {
     visibility: CommunityEndpointVisibility;
     requiredSafetyFeatures?: SafetyFeature[];
     paidOnly: boolean;
-    // Exact gateway-side cap per Pollinations user. Null delegates capacity
-    // limits to the upstream, whose 429 then remains a model failure.
+    // Publisher's per-user cap. The shared free-model limit applies separately.
     perUserRpm: number | null;
     // Model ids tried in order when this endpoint's upstream fails.
     // A target's own list is never followed: the owner declares the full order.

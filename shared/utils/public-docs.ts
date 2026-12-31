@@ -1,4 +1,6 @@
 export function isPublicEnterPath(path: string): boolean {
+    // The dashboard library authenticates with an Enter session cookie.
+    if (/^\/(?:api\/)?account\/media(?:\/|$)/.test(path)) return false;
     return (
         isPublicAccountPath(path) ||
         isPublicQuestCatalogPath(path) ||

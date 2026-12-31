@@ -334,12 +334,13 @@ export const configureCodex = async (
         }
 
         key = await resolveHarnessKey(
+            ctx,
             {
                 id: ID,
                 label: LABEL,
                 existingKey: previousKey,
             },
-            { browser: options.browser },
+            options,
         );
         if (key !== previousKey || !credentialConfigured(ctx)) {
             setCredential(ctx, key);
@@ -415,9 +416,10 @@ export const codex: HarnessAdapter = {
                 "Codex was not found. Install it first: https://github.com/openai/codex",
             );
         }
-        const model = options.model ?? DEFAULT_MODEL;
-        await fetchHarnessModels(model);
-        return configureCodex(ctx, model, { browser: options.browser });
+        const { model } = await fetchHarnessModels(
+            options.model ?? DEFAULT_MODEL,
+        );
+        return configureCodex(ctx, model, options);
     },
 
     off(ctx) {

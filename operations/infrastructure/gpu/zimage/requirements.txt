@@ -11,4 +11,3 @@ pydantic
 aiohttp
 pillow
 requests
-spandrel

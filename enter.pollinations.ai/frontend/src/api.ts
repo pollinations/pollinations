@@ -1,8 +1,10 @@
 import { hc } from "hono/client";
 import type { ApiRoutes } from "./backend-types.ts";
 import { config } from "./config.ts";
+import { trackedFetch } from "./lib/outage.ts";
 
 export const apiClient = hc<ApiRoutes>(config.apiBaseUrl, {
+    fetch: trackedFetch,
     init: { credentials: "include" },
 });
 
@@ -18,6 +20,22 @@ function sessionToken(): Promise<string> {
     const current: { token: Promise<string>; expiresAt: number } = {
         token: apiClient["session-token"].$post().then(async (response) => {
             if (!response.ok) {
+                // An existing browser session can lose staging access. Keep
+                // the API's 403 intact and reuse the sign-in refusal screen.
+                if (
+                    response.status === 403 &&
+                    globalThis.location &&
+                    globalThis.location.pathname !== "/error"
+                ) {
+                    const body = (await response.json().catch(() => null)) as {
+                        error?: { message?: string };
+                    } | null;
+                    if (body?.error?.message === "staging is invite-only") {
+                        globalThis.location.replace(
+                            "/error?error=staging_is_invite-only",
+                        );
+                    }
+                }
                 throw new Error(`Failed to start session (${response.status})`);
             }
             const { token, expiresIn } = await response.json();
@@ -50,7 +68,7 @@ export async function genFetch(
     path: string,
     { method = "GET", body }: { method?: string; body?: unknown } = {},
 ): Promise<Response> {
-    return fetch(`${config.genBaseUrl}${path}`, {
+    return trackedFetch(`${config.genBaseUrl}${path}`, {
         method,
         headers: {
             ...(await authorization()),
@@ -66,5 +84,6 @@ export async function genFetch(
  * routes with their API keys.
  */
 export const accountClient = hc<ApiRoutes>(config.genBaseUrl, {
+    fetch: trackedFetch,
     headers: authorization,
 }).account;

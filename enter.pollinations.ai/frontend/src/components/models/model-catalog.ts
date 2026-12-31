@@ -1,5 +1,12 @@
 import { isCommunityProviderIconUrl } from "@shared/community-provider-icon.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
+import {
+    hasFreeGeneration,
+    hasFreePricing,
+} from "@shared/registry/public-pricing.ts";
+import { GUARDRAILS_MODEL } from "@shared/registry/safety-pricing.ts";
+import { trackedFetch } from "../../lib/outage.ts";
+import { SAFETY_GROUPS, safetyPrice } from "../../lib/safety-options.ts";
 import { formatPriceFlat, formatPricePer1M } from "./formatters.ts";
 import type { ModelCategory, ModelPrice, ModelPriceLine } from "./types.ts";
 import type { ModelStats } from "./use-model-stats.ts";
@@ -70,7 +77,7 @@ async function fetchCatalog(url: string): Promise<ApiModelInfo[]> {
     const catalogUrl = new URL(url);
     // Keep the full accessible catalog so the search bar can offer status:all.
     catalogUrl.searchParams.set("reliability", "all");
-    const response = await fetch(catalogUrl, {
+    const response = await trackedFetch(catalogUrl, {
         cache: "no-store",
         signal: AbortSignal.timeout(15_000),
     });
@@ -166,6 +173,17 @@ export function getCatalogCategory(model: ApiModelInfo): ModelCategory {
     return "text";
 }
 
+/** The API lists its direct call; the card lists each check `safe` can add. */
+const GUARDRAILS_PRICES = SAFETY_GROUPS.map(({ title, features }) => ({
+    name: title,
+    kind: "content_filter",
+    price: String(safetyPrice(features) / 1000),
+    currency: "pollen" as const,
+    label: title,
+    quantity: 1,
+    unit: "1,000 characters",
+}));
+
 function baseModelPrice(model: ApiModelInfo): ModelPrice | null {
     const name = getCatalogModelId(model);
     if (!name) return null;
@@ -179,6 +197,7 @@ function baseModelPrice(model: ApiModelInfo): ModelPrice | null {
         community: model.community,
         health: model.health,
         agent: model.agent,
+        verified: model.verified,
         baseModel: model.base_model,
         perUserRpm: model.per_user_rpm,
         displayName: getCatalogDisplayName(model, name),
@@ -193,26 +212,18 @@ function baseModelPrice(model: ApiModelInfo): ModelPrice | null {
         supportedEndpoints: model.supported_endpoints,
         capabilities: model.capabilities ?? [],
         paidOnly: model.paid_only,
-        // Agents may spend Pollen downstream even when their wrapper is free.
-        free:
-            !model.agent &&
-            model.pricing !== undefined &&
-            inputSortPrice === undefined &&
-            outputSortPrice === undefined &&
-            !model.pricing_adjustments?.some(
-                ({ price }) => Number(price) > 0,
-            ) &&
-            !model.pricing_variants?.some(({ pricing }) =>
-                [...INPUT_PRICE_FIELDS, ...OUTPUT_PRICE_FIELDS].some(
-                    (field) => priceNumber(pricing, field) !== undefined,
-                ),
-            ),
+        free: hasFreePricing(model),
+        freeGeneration: hasFreeGeneration(model),
         alpha: model.alpha,
         addedDate: model.added_date,
         inputSortPrice,
         outputSortPrice,
         prices: [],
-        priceAdjustments: model.pricing_adjustments,
+        priceAdjustments:
+            name === GUARDRAILS_MODEL
+                ? GUARDRAILS_PRICES
+                : model.pricing_adjustments,
+        requiredSafety: model.required_safety,
         contextLength: model.context_length,
         minDuration: model.min_duration,
         maxDuration: model.max_duration,
@@ -275,7 +286,12 @@ function modelPriceFromPricing(model: ApiModelInfo): ModelPrice | null {
         return [
             {
                 direction,
-                kind: price.type === "3d" && kind === "image" ? "3d" : kind,
+                kind:
+                    price.type === "3d" &&
+                    kind === "image" &&
+                    direction === "output"
+                        ? "3d"
+                        : kind,
                 price: value,
                 unit,
             },
@@ -331,7 +347,9 @@ export function getModelPricesFromCatalog(
         if (!stats) return price;
         return {
             ...price,
-            ...(stats.avgCost > 0 ? { realAvgCost: stats.avgCost } : {}),
+            ...(!price.free && stats.avgCost > 0
+                ? { realAvgCost: stats.avgCost }
+                : {}),
             users7d: stats.userCount,
         };
     });

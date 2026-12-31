@@ -7,6 +7,7 @@ import {
     callIdeogramQualityAPI,
     callIdeogramTurboAPI,
 } from "../../src/image/models/ideogramReplicateModel.ts";
+import { callIdeogramVectorAPI } from "../../src/image/models/ideogramVectorModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
 interface ReplicateRequest {
@@ -146,4 +147,46 @@ describe("ideogramReplicateModel - resolution mapping", () => {
             expect(inputOf(requests[0]).resolution).toBe(expected);
         });
     }
+});
+
+describe("ideogramVectorModel - malformed fal responses", () => {
+    beforeEach(() => {
+        syncImageEnvironment({
+            ...env,
+            FAL_KEY: "fal_test_key",
+        } as CloudflareBindings);
+    });
+
+    it("rejects a null fal.run body as a typed 502", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            Response.json(null, { status: 200 }),
+        );
+
+        await expect(
+            callIdeogramVectorAPI("a sign reading OPEN", {
+                ...baseParams,
+                quality: "medium",
+            }),
+        ).rejects.toMatchObject({ status: 502, upstreamStatus: 502 });
+    });
+
+    it("rejects a null reference-upload initiate body as a typed 502", async () => {
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(Response.json(null, { status: 200 }));
+
+        await expect(
+            callIdeogramVectorAPI("a sign reading OPEN", {
+                ...baseParams,
+                quality: "medium",
+                image: ["data:image/png;base64,iVBORw0KGgo="],
+            }),
+        ).rejects.toMatchObject({ status: 502, upstreamStatus: 502 });
+        // The generation call is never made with an unusable upload URL.
+        expect(
+            fetchMock.mock.calls.some(([url]) =>
+                String(url).includes("fal.run/ideogram/vector"),
+            ),
+        ).toBe(false);
+    });
 });

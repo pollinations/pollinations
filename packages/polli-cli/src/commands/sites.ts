@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative, resolve, sep } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import chalk from "chalk";
 import { Command } from "commander";
 import { gen, requireKey } from "../lib/api.js";
@@ -13,6 +14,7 @@ import {
     printResult,
     printSuccess,
     printTable,
+    printWarn,
 } from "../lib/output.js";
 
 type Site = {
@@ -36,6 +38,12 @@ export type SiteFile = {
     size: number;
 };
 
+const siteAssetHash = (file: string, base64: string) =>
+    createHash("sha256")
+        .update(base64 + extname(file).slice(1))
+        .digest("hex")
+        .slice(0, 32);
+
 /** Every file under `dir` as Cloudflare's upload manifest describes it: the
  * URL path, a hash and the size. As in Cloudflare's example, the hash covers
  * the base64 content plus the extension, so the same bytes as .js and .txt
@@ -50,18 +58,15 @@ export function collectSiteFiles(dir: string): SiteFile[] {
                 entry.name === "node_modules";
             if (skipped) continue;
             const file = join(current, entry.name);
-            if (entry.isDirectory()) walk(file);
+            if (entry.isSymbolicLink())
+                printWarn(`Skipped symlink ${relative(dir, file)}`);
+            else if (entry.isDirectory()) walk(file);
             else if (entry.isFile()) {
                 const content = readFileSync(file);
                 files.push({
                     path: `/${relative(dir, file).split(sep).join("/")}`,
                     file,
-                    hash: createHash("sha256")
-                        .update(
-                            content.toString("base64") + extname(file).slice(1),
-                        )
-                        .digest("hex")
-                        .slice(0, 32),
+                    hash: siteAssetHash(file, content.toString("base64")),
                     size: content.length,
                 });
             }
@@ -71,11 +76,57 @@ export function collectSiteFiles(dir: string): SiteFile[] {
     return files;
 }
 
+/** The folder to publish, with a clear error instead of walk()'s raw ENOENT. */
+export function siteRoot(dir: string): string {
+    const root = resolve(dir);
+    if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) {
+        throw new Error(`Not a directory: ${root}`);
+    }
+    return root;
+}
+
 /** As wrangler uploads assets, an unknown type is sent as "application/null",
  * which serves no Content-Type instead of forcing a download. */
 export function assetType(file: string) {
     const type = mimeTypeFor(file);
     return type === "application/octet-stream" ? "application/null" : type;
+}
+
+/** Read public assets without the deployment credential, following index.html redirects. */
+export async function verifySiteFiles(
+    files: SiteFile[],
+    siteUrl: string,
+    retryDelayMs = 5_000,
+) {
+    for (const file of files) {
+        const path = file.path.split("/").map(encodeURIComponent).join("/");
+        for (let attempt = 0; ; attempt++) {
+            try {
+                const response = await fetch(new URL(path, siteUrl), {
+                    signal: AbortSignal.timeout(30_000),
+                    cache: "no-store",
+                });
+                if (!response.ok) {
+                    await response.body?.cancel().catch(() => undefined);
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                const actual = Buffer.from(await response.arrayBuffer());
+                if (!actual.equals(readFileSync(file.file))) {
+                    throw new Error(
+                        "deployed bytes differ from the local file",
+                    );
+                }
+                break;
+            } catch (error) {
+                if (attempt === 5) {
+                    throw new Error(
+                        `Verification failed for ${file.path}: ${errorMessage(error)}`,
+                    );
+                }
+                await setTimeout(retryDelayMs);
+            }
+        }
+    }
 }
 
 /** Uploads each bucket straight to Cloudflare and returns the completion JWT. */
@@ -88,11 +139,19 @@ async function uploadBuckets(session: UploadSession, files: SiteFile[]) {
             const file = byHash.get(hash);
             if (!file)
                 throw new Error(`Cloudflare asked for unknown file ${hash}`);
+            const bytes = readFileSync(file.file);
+            const base64 = bytes.toString("base64");
+            if (
+                bytes.length !== file.size ||
+                siteAssetHash(file.file, base64) !== hash
+            ) {
+                throw new Error(
+                    `Site file changed during deployment: ${file.path}. Wait for the build to finish and retry.`,
+                );
+            }
             form.append(
                 hash,
-                new Blob([readFileSync(file.file).toString("base64")], {
-                    type: assetType(file.file),
-                }),
+                new Blob([base64], { type: assetType(file.file) }),
                 hash,
             );
         }
@@ -131,16 +190,18 @@ const deploy = new Command("deploy")
         "--name <name>",
         "Site name: 3-32 lowercase letters, digits and hyphens",
     )
-    .action(async (dir: string, opts: { name: string }) => {
+    .option("--verify", "Check every published file against the local build")
+    .action(async (dir: string, opts: { name: string; verify?: boolean }) => {
         const key = requireKey();
-        const files = collectSiteFiles(resolve(dir));
-        const manifest = Object.fromEntries(
-            files.map((file) => [
-                file.path,
-                { hash: file.hash, size: file.size },
-            ]),
-        );
+        let site: Site | undefined;
         try {
+            const files = collectSiteFiles(siteRoot(dir));
+            const manifest = Object.fromEntries(
+                files.map((file) => [
+                    file.path,
+                    { hash: file.hash, size: file.size },
+                ]),
+            );
             const path = `/account/sites/${encodeURIComponent(opts.name)}`;
             const session = await gen<UploadSession>(`${path}/upload`, {
                 method: "POST",
@@ -148,22 +209,27 @@ const deploy = new Command("deploy")
                 apiKey: key,
             });
             const jwt = await uploadBuckets(session, files);
-            const site = await gen<Site>(path, {
+            site = await gen<Site>(path, {
                 method: "PUT",
                 body: { jwt },
                 apiKey: key,
             });
             if (getOutputMode() === "json") {
                 printResult(site);
-                return;
+            } else {
+                const uploaded = session.buckets.flat().length;
+                printSuccess(`Published ${site.url}`);
+                printInfo(
+                    `${files.length} files, ${uploaded} uploaded, ${files.length - uploaded} unchanged`,
+                );
             }
-            const uploaded = session.buckets.flat().length;
-            printSuccess(`Published ${site.url}`);
-            printInfo(
-                `${files.length} files, ${uploaded} uploaded, ${files.length - uploaded} unchanged`,
-            );
+            if (opts.verify) await verifySiteFiles(files, site.url);
         } catch (error) {
-            printError(`Failed to deploy site: ${errorMessage(error)}`);
+            printError(
+                site
+                    ? `Site published at ${site.url}, but verification failed: ${errorMessage(error)}`
+                    : `Failed to deploy site: ${errorMessage(error)}`,
+            );
             throw new ExitSignal(1);
         }
     });
@@ -209,6 +275,7 @@ const remove = new Command("delete")
                 apiKey: key,
             });
             printSuccess(`Site deleted: ${name}`);
+            if (getOutputMode() === "json") printResult({ name });
         } catch (error) {
             printError(`Failed to delete site: ${errorMessage(error)}`);
             throw new ExitSignal(1);

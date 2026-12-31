@@ -1,0 +1,21 @@
+TOKEN infra_watch_read READ
+
+DESCRIPTION >
+    infra-watch monitor: accounts refused at the paid request limit (429
+    CONCURRENCY_LIMIT) in the last 30 minutes, the 10 most refused. The
+    monitor then looks up each account's wallet holds to tell a busy account
+    from one locked out by holds a killed Worker left behind.
+
+NODE infra_watch_request_limit_node
+SQL >
+    SELECT user_id, count() AS refusals
+    FROM generation_event_v2
+    WHERE environment = 'production'
+        AND start_time >= now() - INTERVAL 30 MINUTE
+        AND response_status = 429
+        AND error_response_code = 'CONCURRENCY_LIMIT'
+    GROUP BY user_id
+    ORDER BY refusals DESC
+    LIMIT 10
+
+TYPE endpoint

@@ -126,6 +126,7 @@ describe("Veo request defaults", () => {
         expect(requests[0].parameters).toMatchObject({
             aspectRatio: "16:9",
             generateAudio: false,
+            seed: gatewayDefaults.seed,
         });
         expect(result.trackingData.usage).toEqual({
             completionVideoSeconds: 4,
@@ -144,6 +145,7 @@ describe("Veo request defaults", () => {
         expect(inputs[0]).toMatchObject({
             aspect_ratio: "16:9",
             generate_audio: false,
+            seed: gatewayDefaults.seed,
         });
         expect(result.trackingData.usage).toEqual({
             completionVideoSeconds: 4,
@@ -315,8 +317,10 @@ describe("Veo Replicate fallback", () => {
             videoCapabilities:
                 IMAGE_SERVICES["google/veo-3.1-fast"].videoCapabilities,
             allowedDurations: [4, 6, 8],
-            maxReferenceImages: 2,
         });
+        expect(
+            IMAGE_SERVICES["google/veo-3.1-fast:replicate"],
+        ).not.toHaveProperty("maxReferenceImages");
         expect(getVisibleImageModels()).not.toContain(
             "google/veo-3.1-fast:replicate",
         );
@@ -416,6 +420,7 @@ describe("Veo Replicate fallback", () => {
                     resolution: resolution ?? "720p",
                     aspect_ratio: "16:9",
                     generate_audio: audio === true,
+                    seed: 42,
                     ...(frames >= 1
                         ? {
                               image: expect.stringMatching(

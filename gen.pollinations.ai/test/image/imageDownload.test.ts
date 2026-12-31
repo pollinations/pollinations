@@ -1,6 +1,7 @@
 import { UpstreamError } from "@shared/error.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+    downloadImageAsBase64,
     downloadUserImage,
     readImageDimensions,
     toDataUri,
@@ -135,6 +136,8 @@ describe("downloadUserImage", () => {
     // refused there cannot be reached through an image request instead.
     it.each([
         "http://localhost/image.png",
+        "http://localhost./image.png",
+        "http://foo.localhost./image.png",
         "http://127.0.0.1/image.png",
         "http://169.254.169.254/latest/meta-data/",
         "http://[::1]/image.png",
@@ -148,6 +151,69 @@ describe("downloadUserImage", () => {
             errorCode: "invalid_image_url",
         });
         expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it("follows a redirect to a public host and refuses one to a private host", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(
+                Response.redirect("https://cdn.example/a.png"),
+            )
+            .mockResolvedValueOnce(
+                new Response(new Uint8Array([1]), {
+                    headers: { "content-type": "image/png" },
+                }),
+            )
+            .mockResolvedValue(Response.redirect("http://127.0.0.1/admin"));
+
+        await downloadUserImage("https://short.example/a");
+
+        await expect(
+            downloadUserImage("https://short.example/b"),
+        ).rejects.toMatchObject({
+            status: 400,
+            errorCode: "invalid_image_url",
+        });
+        expect(fetchSpy.mock.calls.map(([input]) => String(input))).toEqual([
+            "https://short.example/a",
+            "https://cdn.example/a.png",
+            "https://short.example/b",
+        ]);
+        for (const [, init] of fetchSpy.mock.calls) {
+            expect(init?.redirect).toBe("manual");
+        }
+    });
+
+    it("keeps a stored upload's storage failures retryable", async () => {
+        const imageUrl = `https://media.pollinations.ai/i_${"a".repeat(64)}`;
+        const fetchMock = vi.spyOn(globalThis, "fetch");
+        fetchMock.mockResolvedValueOnce(new Response("", { status: 404 }));
+        const missing = await downloadUserImage(imageUrl).catch((e) => e);
+        expect(missing).toMatchObject({ status: 400 });
+        // A storage failure is not the caller's error: it stays retryable.
+        fetchMock.mockResolvedValueOnce(new Response("", { status: 500 }));
+        const failed = await downloadUserImage(imageUrl).catch((e) => e);
+        expect(failed).toMatchObject({ status: 502 });
+        // The connection drops after the headers, or before them.
+        fetchMock.mockResolvedValueOnce(
+            new Response(
+                new ReadableStream({
+                    start(controller) {
+                        controller.enqueue(new Uint8Array([137, 80, 78, 71]));
+                        controller.error(
+                            new TypeError("Network connection lost"),
+                        );
+                    },
+                }),
+            ),
+        );
+        const cut = await downloadUserImage(imageUrl).catch((e) => e);
+        expect(cut).toMatchObject({ status: 502 });
+        fetchMock.mockRejectedValueOnce(
+            new TypeError("Network connection lost"),
+        );
+        const unreachable = await downloadUserImage(imageUrl).catch((e) => e);
+        expect(unreachable).toMatchObject({ status: 502 });
     });
 
     it("stops reading an image that streams past the size cap", async () => {
@@ -245,6 +311,11 @@ describe("toDataUri", () => {
         const output = await Promise.all(inputs.map(toDataUri));
 
         expect(output).toEqual(inputs);
+        for (const input of inputs) {
+            const { mimeType, base64 } = await downloadImageAsBase64(input);
+            expect(mimeType).toBe("image/png");
+            expect(base64).toBe(input.slice(input.indexOf(",") + 1));
+        }
         expect(decode.mock.calls.every(([input]) => input.length <= 4)).toBe(
             true,
         );
@@ -325,6 +396,82 @@ describe("readImageDimensions", () => {
         expect(readImageDimensions(jpeg, "image/jpeg")).toEqual({
             width: 1280,
             height: 720,
+        });
+    });
+
+    it("does not treat a third-party /i_<hex> URL 5xx as internal storage unavailable", async () => {
+        const storedLikePath = `/i_${"0".repeat(64)}`;
+        const imageUrl = `https://example.com${storedLikePath}`;
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response("Internal Server Error", {
+                status: 500,
+                statusText: "Internal Server Error",
+            }),
+        );
+
+        const error = await downloadUserImage(imageUrl).catch((cause) => cause);
+
+        expect(error).toBeInstanceOf(UpstreamError);
+        expect(error).toMatchObject({
+            name: "UserImageError",
+            status: 400,
+            errorCode: "failed_to_download_image",
+            upstreamStatus: 500,
+        });
+    });
+
+    it("treats a media.pollinations.ai /i_<hex> URL 5xx as retryable 502", async () => {
+        const storedLikePath = `/i_${"a".repeat(64)}`;
+        const imageUrl = `https://media.pollinations.ai${storedLikePath}`;
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response("Bad Gateway", { status: 502 }),
+        );
+
+        const error = await downloadUserImage(imageUrl).catch((cause) => cause);
+
+        expect(error).toBeInstanceOf(UpstreamError);
+        expect(error).toMatchObject({
+            status: 502,
+            message: "An uploaded image is temporarily unavailable",
+            upstreamStatus: 502,
+        });
+    });
+
+    it("treats a staging media.pollinations.dev /i_<hex> URL 5xx as retryable 502", async () => {
+        const storedLikePath = `/i_${"b".repeat(64)}`;
+        const imageUrl = `https://media.pollinations.dev${storedLikePath}`;
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response("Bad Gateway", { status: 502 }),
+        );
+
+        const error = await downloadUserImage(imageUrl).catch((cause) => cause);
+
+        expect(error).toBeInstanceOf(UpstreamError);
+        expect(error).toMatchObject({
+            status: 502,
+            message: "An uploaded image is temporarily unavailable",
+            upstreamStatus: 502,
+        });
+    });
+
+    it("does not treat a non-HTTPS media.pollinations.ai /i_<hex> URL 5xx as internal storage unavailable", async () => {
+        const storedLikePath = `/i_${"c".repeat(64)}`;
+        const imageUrl = `http://media.pollinations.ai${storedLikePath}`;
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response("Internal Server Error", {
+                status: 500,
+                statusText: "Internal Server Error",
+            }),
+        );
+
+        const error = await downloadUserImage(imageUrl).catch((cause) => cause);
+
+        expect(error).toBeInstanceOf(UpstreamError);
+        expect(error).toMatchObject({
+            name: "UserImageError",
+            status: 400,
+            errorCode: "failed_to_download_image",
+            upstreamStatus: 500,
         });
     });
 });

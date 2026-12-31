@@ -8,6 +8,7 @@ import {
 import { createChatStreamUsageValidator } from "../../src/text/chat/usage.js";
 import { throwTextError } from "../../src/text/errors.js";
 import { genericOpenAIClient } from "../../src/text/genericOpenAIClient.js";
+import { callChatViaResponses } from "../../src/text/responses/chatClient.js";
 import { responsesToChatCompletion } from "../../src/text/responses/chatResponse.js";
 import { resolveModelConfig } from "../../src/text/utils/modelResolver.js";
 
@@ -152,7 +153,11 @@ describe("genericOpenAIClient", () => {
                     ),
             },
         ).catch((error) => error);
-        expect(error).toMatchObject({ status: 422, upstreamStatus: 403 });
+        expect(error).toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+            upstreamStatus: 403,
+        });
         expect(isRetryableFallbackError(error)).toBe(false);
     });
 
@@ -464,6 +469,108 @@ describe("genericOpenAIClient", () => {
         },
     );
 
+    const validationErrors = [
+        {
+            detail: [
+                {
+                    type: "string_type",
+                    loc: ["body", "messages", 0],
+                    msg: "Input should be a valid string",
+                    input: "Explain inappropriate and NSFW content",
+                },
+            ],
+        },
+        {
+            error: {
+                message: "Invalid request",
+                input: "Explain the NSFW label",
+            },
+        },
+        {
+            error: {
+                message: "Invalid schema for function 'report_nsfw'",
+            },
+        },
+        {
+            error: {
+                message:
+                    'Input should be valid [type=int, input_value="flagged", input_type=str]',
+            },
+        },
+        ...[
+            "['nsfw example']",
+            "{'content': \"it's flagged as nsfw\"}",
+            "'a]b, nsfw ...'",
+        ].map((value) => ({
+            error: {
+                message: `Input should be a valid string [type=string_type, input_value=${value}, input_type=list]`,
+            },
+        })),
+        {
+            detail: "2 validation errors\nInput should be a valid string [type=string_type, input_value=['nsfw\nexample'], input_type=list]\nInput should be a valid integer [type=int_type, input_value=['flagged'], input_type=list]",
+        },
+    ];
+    it.each(
+        validationErrors.flatMap((body) => [
+            [400, body],
+            [422, body],
+        ]),
+    )(
+        "does not call a %s validation error that echoes the input a refusal: %j",
+        async (status, body) => {
+            const respond = async () => Response.json(body, { status });
+            const messages = [{ role: "user", content: "hello" }];
+            const chat = await genericOpenAIClient(
+                messages,
+                { model: "test-model" },
+                { endpoint: "https://provider.test/chat", fetcher: respond },
+            ).catch((error) => error);
+            const responses = await callChatViaResponses(
+                messages,
+                {
+                    model: "test-model",
+                    modelConfig: {
+                        responsesEndpoint: "https://provider.test/responses",
+                        authKey: "test",
+                    },
+                },
+                respond,
+            ).catch((error) => error);
+            for (const error of [chat, responses]) {
+                expect(error).toMatchObject({ status, upstreamStatus: status });
+                expect(error.errorCode).toBeUndefined();
+            }
+        },
+    );
+
+    it.each([
+        { error: { message: "Error", metadata: { raw: "Content flagged" } } },
+        {
+            error: {
+                message: "Error",
+                metadata: {
+                    raw: '{"error":{"message":"Bad","code":"content_filter"}}',
+                },
+            },
+        },
+        { error: { message: "I can't help with that request." } },
+        { detail: "Content flagged for violence" },
+    ])("labels a refusal named in a provider error field: %j", async (body) => {
+        await expect(
+            genericOpenAIClient(
+                [{ role: "user", content: "hello" }],
+                { model: "test-model" },
+                {
+                    endpoint: "https://provider.test/chat",
+                    fetcher: async () => Response.json(body, { status: 400 }),
+                },
+            ),
+        ).rejects.toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+        });
+    });
+
     it.each([200, 429])(
         "retains the complete raw provider envelope at HTTP %s",
         async (status) => {
@@ -514,6 +621,47 @@ describe("genericOpenAIClient", () => {
             responseBody: rawBody,
         });
     });
+
+    it.each([
+        [
+            "a blocked region",
+            "https://api.fireworks.ai/inference/v1",
+            { "html-message": "<!DOCTYPE html><html>Forbidden</html>" },
+            403,
+        ],
+        [
+            "a Fireworks key error",
+            "https://api.fireworks.ai/inference/v1",
+            { error: { message: "Forbidden" } },
+            502,
+        ],
+        [
+            "another host's HTML 403",
+            "https://community.test/v1",
+            { "html-message": "<!DOCTYPE html><html>Forbidden</html>" },
+            502,
+        ],
+    ])(
+        "answers %s with its own status and keeps the fallback",
+        async (_name, customHost, body, status) => {
+            const failure = await genericOpenAIClient(
+                [{ role: "user", content: "hello" }],
+                {
+                    model: "provider-model",
+                    modelConfig: {
+                        provider: "openai",
+                        "custom-host": customHost,
+                    },
+                },
+                {
+                    endpoint: "https://portkey.test/chat",
+                    fetcher: async () => Response.json(body, { status: 403 }),
+                },
+            ).catch((error) => error);
+            expect(failure).toMatchObject({ status, upstreamStatus: 403 });
+            expect(isRetryableFallbackError(failure)).toBe(true);
+        },
+    );
 
     it("reports Portkey's timeout as a 504 that starts a fallback", async () => {
         const details = {
@@ -1018,6 +1166,28 @@ describe("genericOpenAIClient", () => {
         },
     );
 
+    it("returns a Responses refusal named only in the message as a 422", () => {
+        expect(() =>
+            responsesToChatCompletion(
+                {
+                    status: "failed",
+                    error: {
+                        code: "invalid_prompt",
+                        message:
+                            "This content was flagged for possible cybersecurity risk.",
+                    },
+                },
+                "provider-model",
+                new URL("https://provider.test/responses"),
+            ),
+        ).toThrow(
+            expect.objectContaining({
+                status: 422,
+                errorCode: "content_policy_violation",
+            }),
+        );
+    });
+
     // OpenRouter 403s: the typed error_type decides, not the message wording.
     const openRouter403s = [
         ["refusal", "Provider returned error", 422],
@@ -1306,35 +1476,79 @@ describe("genericOpenAIClient", () => {
         expect(errorCategory(tracked)).toBe("output_limit_too_low");
     });
 
-    it("maps an embedded completion 429 to a retryable upstream error", async () => {
-        const details = {
-            code: 429,
-            message: "Provider rate limited",
-            metadata: { error_type: "rate_limit_exceeded" },
-        };
-        vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-            Response.json({
-                choices: [
-                    {
-                        finish_reason: "error",
-                        error: details,
-                    },
-                ],
-            }),
-        );
+    it.each(["code", "status"])(
+        "keeps the provider throttle in an embedded completion's %s",
+        async (field) => {
+            const details = {
+                [field]: 429,
+                message: "Provider rate limited",
+                metadata: { error_type: "rate_limit_exceeded" },
+            };
+            vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+                Response.json({
+                    choices: [
+                        {
+                            finish_reason: "error",
+                            error: details,
+                        },
+                    ],
+                }),
+            );
 
-        await expect(
-            genericOpenAIClient(
+            await expect(
+                genericOpenAIClient(
+                    [{ role: "user", content: "hello" }],
+                    { model: "provider-model" },
+                    { endpoint: "https://portkey.test/chat" },
+                ),
+            ).rejects.toMatchObject({
+                status: 503,
+                errorCode: "provider_rate_limit",
+                upstreamStatus: 429,
+                details,
+            });
+        },
+    );
+
+    it.each([
+        ["Rate limit exceeded", 503, undefined],
+        ["You exceeded your current quota", 502, undefined],
+        ["Request too large", 502, undefined],
+        [
+            "Provider returned error",
+            502,
+            JSON.stringify({
+                error: { message: "You exceeded your current quota" },
+            }),
+        ],
+        ["Provider returned error", 502, "insufficient_quota"],
+        ["Provider returned error", 503, "Please wait before retrying"],
+    ])(
+        "classifies HTTP 429 with rate limit metadata and %s as %i (raw: %s)",
+        async (message, status, raw) => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+                Response.json(
+                    {
+                        error: {
+                            message,
+                            metadata: {
+                                error_type: "rate_limit_exceeded",
+                                raw,
+                            },
+                        },
+                    },
+                    { status: 429 },
+                ),
+            );
+            const error = await genericOpenAIClient(
                 [{ role: "user", content: "hello" }],
                 { model: "provider-model" },
                 { endpoint: "https://portkey.test/chat" },
-            ),
-        ).rejects.toMatchObject({
-            status: 502,
-            upstreamStatus: 429,
-            details,
-        });
-    });
+            ).catch((error) => error);
+            expect(error).toMatchObject({ status, upstreamStatus: 429 });
+            expect(isRetryableFallbackError(error)).toBe(true);
+        },
+    );
 
     it("leaves non-rate-limit completion errors unchanged", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(

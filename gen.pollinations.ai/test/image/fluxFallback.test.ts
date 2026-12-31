@@ -8,6 +8,7 @@ import {
 import { env } from "cloudflare:workers";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
+import { reserveWalletHold } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
@@ -300,6 +301,60 @@ describe("Flux primary route", () => {
         expect(error).toMatchObject({ status: 500 });
         expect(isRetryableFallbackError(error)).toBe(true);
     });
+});
+
+describe("MOSS image concurrency", () => {
+    it.each(["success", "wallet refusal"])(
+        "releases the slot after %s",
+        async (scenario) => {
+            const { key, userId } = await createTestApiKey({
+                user: { tierBalance: 5 },
+            });
+            const refused = scenario === "wallet refusal";
+            if (refused) {
+                // Balance admission succeeds, but another request already holds the funds.
+                expect(
+                    await reserveWalletHold(drizzle(env.DB), {
+                        id: crypto.randomUUID(),
+                        userId,
+                        bucket: "tier",
+                        amount: 5,
+                    }),
+                ).toBe(true);
+            }
+            setServerRegistryBinding(env.KV, "test");
+            const backend = "https://moss-backend.test";
+            await registerServer(backend, "moss");
+            const calls = mockFetch((url) =>
+                url === `${backend}/generate`
+                    ? poolResponse()
+                    : Response.json({ data: [] }),
+            );
+
+            // Leaking one slot per request would block the fourth distinct image.
+            for (let i = 0; i < 4; i++) {
+                const ctx = createExecutionContext();
+                const response = await worker.fetch(
+                    new Request(
+                        `https://gen.pollinations.ai/image/${crypto.randomUUID()}?model=openmoss/moss-image&safe=false`,
+                        { headers: { authorization: `Bearer ${key}` } },
+                    ),
+                    env,
+                    ctx,
+                );
+                const body = await response.arrayBuffer();
+                await waitOnExecutionContext(ctx);
+                expect(response.status).toBe(refused ? 402 : 200);
+                if (refused)
+                    expect(new TextDecoder().decode(body)).toContain(
+                        "other requests in progress",
+                    );
+            }
+            expect(
+                calls.filter((url) => url === `${backend}/generate`),
+            ).toHaveLength(refused ? 0 : 4);
+        },
+    );
 });
 
 describe("Dreamshaper API response delivery", () => {

@@ -65,11 +65,11 @@ export const Route = createFileRoute("/_dashboard/media")({
 });
 
 const DAY_MS = 86_400_000;
-const dateFormat = new Intl.DateTimeFormat(undefined, {
+const dateFormat = new Intl.DateTimeFormat("en-US", {
     dateStyle: "medium",
     timeStyle: "short",
 });
-const shortDateFormat = new Intl.DateTimeFormat(undefined, {
+const shortDateFormat = new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
 });
@@ -77,7 +77,7 @@ const shortDateFormat = new Intl.DateTimeFormat(undefined, {
 function formatAddedDate(date: Date) {
     return date.getFullYear() === new Date().getFullYear()
         ? shortDateFormat.format(date)
-        : date.toLocaleDateString(undefined, { dateStyle: "medium" });
+        : date.toLocaleDateString("en-US", { dateStyle: "medium" });
 }
 
 const mediaPaths = ["/api/account/media"];
@@ -169,7 +169,7 @@ const formatNames: Record<string, string> = {
 
 const kilobyte = 1_000;
 const megabyte = 1_000_000;
-const sizeFormat = new Intl.NumberFormat(undefined, {
+const sizeFormat = new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 1,
 });
 

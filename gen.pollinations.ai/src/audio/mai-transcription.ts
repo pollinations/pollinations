@@ -14,6 +14,7 @@ import {
     assertTranscriptionResponseFormat,
     buildTranscriptionResponse,
 } from "../routes/transcription-response.ts";
+import { streamForm } from "../utils/stream-form.ts";
 
 const azureTranscript = z.object({
     durationMilliseconds: z.number().positive(),
@@ -97,10 +98,11 @@ export async function transcribeMai(opts: {
             },
         }),
     );
+    const upload = gateway ? undefined : streamForm(form);
     const response = await ensureUpstreamOk(
         await fetch(url, {
             method: "POST",
-            headers: gateway
+            headers: !upload
                 ? {
                       Authorization: `Bearer ${apiKey}`,
                       "Content-Type": "application/json",
@@ -110,13 +112,16 @@ export async function transcribeMai(opts: {
                           ? "microsoft/mai-transcribe-2.5"
                           : "microsoft/mai-transcribe-2",
                   }
-                : { "Ocp-Apim-Subscription-Key": apiKey },
-            body: gateway
+                : {
+                      "Ocp-Apim-Subscription-Key": apiKey,
+                      "Content-Type": upload.contentType,
+                  },
+            body: !upload
                 ? JSON.stringify({
                       audio: arrayBufferToBase64(await file.arrayBuffer()),
                       mediaType: file.type || "audio/wav",
                   })
-                : form,
+                : upload.body,
         }),
         url,
     );

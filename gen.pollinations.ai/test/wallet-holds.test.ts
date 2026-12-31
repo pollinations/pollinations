@@ -2153,7 +2153,11 @@ describe("text requests through the gateway", () => {
                 },
                 ctx,
             );
-            expect(response.status).toBe(200);
+            // Here the reset discards the output before anyone reads it, so the
+            // request fails before its stream starts and tries the fallback.
+            const neverStarted =
+                name === "chat via responses" && outcome === "provisional";
+            expect(response.status).toBe(neverStarted ? 502 : 200);
             if (gate) {
                 if (!response.body) throw new Error("Missing stream");
                 const reader = response.body.getReader();
@@ -2171,7 +2175,8 @@ describe("text requests through the gateway", () => {
             }
             await waitOnExecutionContext(ctx);
 
-            expect(providerPaths).toHaveLength(1);
+            const calls = neverStarted ? 2 : 1;
+            expect(providerPaths).toHaveLength(calls);
             expect(providerPaths[0]).toMatch(
                 route.upstream === "responses"
                     ? /\/responses$/
@@ -2198,7 +2203,7 @@ describe("text requests through the gateway", () => {
                 .mocked(fetch)
                 .mock.calls.filter(([url]) => url === env.TINYBIRD_INGEST_URL)
                 .map(([, init]) => JSON.parse(String(init?.body)));
-            expect(rows).toHaveLength(1);
+            expect(rows).toHaveLength(calls);
             const [row] = rows;
             expect(row.totalPrice).toBeCloseTo(charge, 7);
             if (billed) {
@@ -2216,7 +2221,9 @@ describe("text requests through the gateway", () => {
             } else {
                 expect(row).toMatchObject({
                     responseStatus: 502,
-                    errorResponseCode: "upstream_stream_error",
+                    errorResponseCode: neverStarted
+                        ? "BAD_GATEWAY"
+                        : "upstream_stream_error",
                     isBilledUsage: false,
                     tokenCountPromptText: 0,
                     tokenCountCompletionText: 0,
@@ -2680,6 +2687,7 @@ describe("priced media and tools", () => {
                 "elevenlabs/eleven-v4",
                 "elevenlabs/eleven-v4-turbo",
                 "elevenlabs/eleven-v3-conversational",
+                "elevenlabs/eleven-flash-v2",
             ].flatMap((model) => [
                 [model, "/v1/audio/speech"],
                 [model, "/v1/audio/speech/with-timestamps"],

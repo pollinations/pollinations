@@ -261,6 +261,8 @@ export type ModelDefinition = {
     codeExecution?: boolean;
     contextLength?: number;
     voices?: string[];
+    /** Audio only: needs `instructions`, which Chat and Responses cannot carry, so those routes are not offered. */
+    requiresInstructions?: boolean;
     isSpecialized?: boolean;
     // Paid-only backups require paid credit unless the shared Quest budget covers them.
     paidOnly: boolean;
@@ -321,8 +323,10 @@ export type ModelDefinition = {
     supportsMultipleChoices?: boolean;
     /** False when the fallback's Chat adapter cannot forward verbosity. */
     supportsChatVerbosity?: boolean;
-    /** False when the fallback only supports automatic prompt caching. */
+    /** False when the route only supports automatic prompt caching. */
     supportsExplicitPromptCache?: boolean;
+    /** False when repetition and presence/frequency penalties are mutually exclusive. */
+    supportsCombinedPenalties?: boolean;
     /** False when the upstream has no SSE; Gen buffers `stream: true` calls. */
     supportsStreaming?: boolean;
 };

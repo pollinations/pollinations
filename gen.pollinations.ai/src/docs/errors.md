@@ -15,23 +15,24 @@ Pollinations HTTP errors usually include a status and a machine-readable `error.
 
 | Status | `error.code` | Meaning |
 |--------|--------------|---------|
-| `400` | `BAD_REQUEST` | Invalid parameters, malformed request, or an output-token limit below the model's minimum (`output_token_limit_exceeded`) |
+| `400` | `BAD_REQUEST` | Invalid parameters, malformed request, a prompt or image the provider cannot use, or an output-token limit below the model's minimum (`output_token_limit_exceeded`) |
 | `401` | `UNAUTHORIZED` | Missing or invalid API key |
 | `402` | `PAYMENT_REQUIRED` | Key budget or account balance cannot cover the request |
-| `403` | `FORBIDDEN` | API key lacks required permission, or an x402 prepaid key used something other than generation |
+| `403` | `FORBIDDEN` | API key lacks required permission, an x402 prepaid key used something other than generation, or the model's provider doesn't accept requests from your region |
 | `404` | `NOT_FOUND` | Unknown path or resource, such as a file or sandbox (an unknown model returns `400`) |
 | `413` | `PAYLOAD_TOO_LARGE` | Request body or inline media exceeds the size limit |
-| `422` | `UNPROCESSABLE_ENTITY` | Content policy violation |
+| `422` | `content_policy_violation` | Content policy violation. `UNPROCESSABLE_ENTITY` means the provider could not process the input |
 | `429` | `RATE_LIMITED` | Rate limited; wait for `Retry-After` when present |
 | `500` | `INTERNAL_ERROR` | Internal server error |
 | `502` / `503` | `BAD_GATEWAY` / `SERVICE_UNAVAILABLE` | Upstream provider failed or is unavailable; safe to retry |
 
 Some failures replace the generic code with a more specific one, such as the
 budget codes below, `unsupported_parameter` and `content_blocked` (a safety check blocked the prompt) on `400`,
-`community_model_rate_limit` and `CONCURRENCY_LIMIT` on `429`, and
-`content_policy_violation` on `422`.
+and `community_model_rate_limit` and `CONCURRENCY_LIMIT` on `429`.
 
 A `429 community_model_rate_limit` can indicate a model-specific rate or a shared free-model limit. Zero-price models share 20 requests per minute and 2,000 requests per rolling 24 hours per account. This includes paid-only models and excludes agents. Check the message for the limit reached and wait the number of seconds in `Retry-After` before retrying. If you reach the rolling 24-hour limit, you can switch to a [priced model](https://enter.pollinations.ai/models) your balance covers.
+
+`openmoss/moss-image` allows three concurrent generations per account across all API keys, alongside its 20 requests per minute limit. A fourth simultaneous generation returns `429 community_model_rate_limit`. Wait for a generation to finish and respect `Retry-After` before retrying.
 
 ### Text input size and provider capacity
 

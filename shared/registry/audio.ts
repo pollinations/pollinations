@@ -506,6 +506,33 @@ const AUDIO_BASE_SERVICES = {
             "/v1/audio/speech/with-timestamps",
         ],
     },
+    "elevenlabs/eleven-flash-v2": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        paidOnly: true,
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        cost: {
+            // https://elevenlabs.io/pricing/api — Flash/Turbo $0.04 per 1K
+            // characters (2026-12-28); a 500-character probe metered 0.24
+            // credits/char.
+            completionAudioTokens: 0.04 / 1000,
+        },
+        billsUnicodeCharacters: true,
+        title: "Eleven Flash v2",
+        description:
+            "Read English text aloud with little delay, and set exact pronunciations with phoneme tags.",
+        inputModalities: ["text"],
+        outputModalities: ["audio"],
+        voices: ELEVENLABS_VOICES as string[],
+        supportedEndpoints: [
+            "/audio/{text}",
+            "/v1/audio/speech",
+            "/v1/audio/speech/with-timestamps",
+        ],
+    },
     "elevenlabs/eleven-multilingual-v2": {
         aliases: [
             "multilingual-v2",
@@ -575,6 +602,47 @@ const AUDIO_BASE_SERVICES = {
         outputModalities: ["audio"],
         voices: ELEVENLABS_VOICES as string[],
         supportedEndpoints: ["/v1/audio/voice-changer"],
+    },
+    "elevenlabs/eleven-voice-changer-v2": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        paidOnly: true,
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        cost: {
+            // ElevenLabs Voice Changer: $0.12 per input minute.
+            promptAudioSeconds: 0.12 / 60,
+        },
+        title: "Voice Changer v2",
+        description:
+            "Change the voice in a recording while keeping its delivery. For sung vocals, `mode=singing` in the API keeps the melody.",
+        inputModalities: ["audio"],
+        outputModalities: ["audio"],
+        voices: ELEVENLABS_VOICES as string[],
+        supportedEndpoints: ["/v1/audio/voice-changer"],
+    },
+    "elevenlabs/voice-design-v4": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        paidOnly: true,
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        cost: {
+            // No price is published. Workspace analytics (2026-12-28): 1 credit
+            // per character of spoken text, $0.1661 per 1K credits.
+            completionAudioTokens: 0.1661 / 1000,
+        },
+        title: "Voice Design v4",
+        description: "Describe a voice and hear it read your text.",
+        requiresInstructions: true,
+        billsUnicodeCharacters: true,
+        inputModalities: ["text"],
+        outputModalities: ["audio"],
+        supportedEndpoints: ["/audio/{text}", "/v1/audio/speech"],
     },
     "elevenlabs/voice-isolator": {
         aliases: ["voice-isolator", "audio-cleanup", "eleven-voice-isolator"],
@@ -855,25 +923,6 @@ const AUDIO_BASE_SERVICES = {
         title: "Scribe v3",
         description:
             "Transcribe a conversation with speaker labels and a timestamp for each word.",
-        inputModalities: ["audio"],
-        transcriptionOptions: ["language"],
-        outputModalities: ["text"],
-        supportedEndpoints: ["/v1/audio/transcriptions"],
-    },
-    "elevenlabs/scribe-v2-medical": {
-        aliases: [],
-        provider: "elevenlabs",
-        publisher: "ElevenLabs",
-        category: "audio",
-        addedDate: new Date("2026-12-28").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        // https://elevenlabs.io/pricing/api — base transcription, no paid extras.
-        cost: { promptAudioSeconds: 0.2 / 3600 },
-        title: "Scribe v2 Medical",
-        // ElevenLabs forbids patient data without a signed agreement; keep the warning.
-        description:
-            "Transcribe clinical dictation with drug names, anatomy and speaker labels. Do not submit real patient records.",
         inputModalities: ["audio"],
         transcriptionOptions: ["language"],
         outputModalities: ["text"],

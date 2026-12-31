@@ -1,4 +1,10 @@
 export interface PollinationsConfig {
+    /** Called for each empty completion that uses reasoning tokens and reaches its output limit. By default the SDK warns once per client. */
+    onWarning?: (warning: {
+        code: "reasoning_exhausted";
+        message: string;
+        reasoningTokens: number;
+    }) => void;
     /** API key for authentication (get one at https://enter.pollinations.ai/keys) */
     apiKey?: string;
     /** Base URL for the API (defaults to https://gen.pollinations.ai) */
@@ -414,6 +420,7 @@ export interface ToolCall {
 export interface CompletionUsage {
     prompt_tokens: number;
     completion_tokens: number;
+    reasoning_tokens?: number;
     total_tokens: number;
     prompt_tokens_details?: {
         cached_tokens?: number;
@@ -1154,6 +1161,7 @@ export interface AccountQuestsResponse {
 
 /** Usage record */
 export interface UsageRecord {
+    warning?: "reasoning_exhausted" | null;
     /** API key id for this request, if returned by the server. */
     api_key_id?: string | null;
     timestamp: string;
@@ -1225,6 +1233,9 @@ export interface DailyUsageOptions {
 
 /** Daily usage summary */
 export interface DailyUsageRecord {
+    reasoning_exhaustions?: number;
+    /** After three prior cases on the same key and model with the same combined count of reasoning and text tokens within 24 hours. */
+    repeated_reasoning_exhaustions?: number;
     /** API key id for this usage bucket, if returned by the server. */
     api_key_id?: string;
     /** Display name of the API key, or null for an unnamed key. */

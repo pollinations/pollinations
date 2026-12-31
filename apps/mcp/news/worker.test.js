@@ -25,7 +25,7 @@ async function client(options = {}) {
     return connection;
 }
 
-test("private worker exposes fourteen tools using the MCP transport", async () => {
+test("private worker exposes fifteen tools using the MCP transport", async () => {
     const c = await client();
     assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), [
         "earthquake_event",
@@ -38,6 +38,7 @@ test("private worker exposes fourteen tools using the MCP transport", async () =
         "hn_search",
         "hn_stories",
         "lobsters_stories",
+        "spaceflight_news",
         "wayback_snapshots",
         "weather_alert",
         "weather_alerts",
@@ -63,8 +64,108 @@ test("private worker exposes fourteen tools using the MCP transport", async () =
 test("modern MCP clients work without server-side sessions", async () => {
     const c = await client({ versionNegotiation: { mode: "auto" } });
     assert.equal(c.getProtocolEra(), "modern");
-    assert.equal((await c.listTools()).tools.length, 14);
+    assert.equal((await c.listTools()).tools.length, 15);
     await c.close();
+});
+
+test("spaceflight_news searches recent articles through a fixed endpoint and compact projection", async (t) => {
+    let seen;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        seen = { url, request };
+        assert.equal(url.origin, "https://api.spaceflightnewsapi.net");
+        assert.equal(url.pathname, "/v4/articles/");
+        assert.equal(url.searchParams.get("limit"), "2");
+        assert.equal(url.searchParams.get("ordering"), "-published_at");
+        assert.equal(url.searchParams.get("search"), "artemis iii");
+        assert.equal(url.searchParams.get("news_site"), "NASA");
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(request.headers.get("user-agent"), /Pollinations-News/);
+        return Response.json({
+            count: 12,
+            results: [
+                {
+                    id: 41630,
+                    title: "Artemis III test",
+                    url: "https://example.com/artemis",
+                    image_url: "https://example.com/image.jpg",
+                    news_site: "NASA",
+                    summary: `  ${"Long summary. ".repeat(80)}  `,
+                    published_at: "2026-12-30T19:21:39Z",
+                    updated_at: "2026-12-30T19:40:08Z",
+                    featured: true,
+                    authors: [{ name: "NASA" }, { name: null }, { name: 7 }],
+                },
+                {
+                    id: 41629,
+                    title: "Short note",
+                    url: "https://example.com/short",
+                    image_url: null,
+                    news_site: "SpaceNews",
+                    summary: " Short  summary.\nNext line. ",
+                    published_at: "2026-12-29T10:00:00Z",
+                    updated_at: null,
+                    featured: false,
+                    authors: [],
+                },
+            ],
+        });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "spaceflight_news",
+        arguments: { query: "artemis iii", news_site: "NASA", limit: 2 },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = JSON.parse(result.content[0].text);
+    assert.equal(payload.query, "artemis iii");
+    assert.equal(payload.news_site, "NASA");
+    assert.equal(payload.total, 12);
+    assert.equal(payload.returned, 2);
+    assert.equal(payload.articles[0].news_site, "NASA");
+    assert.deepEqual(payload.articles[0].authors, ["NASA"]);
+    assert.equal(payload.articles[0].featured, true);
+    assert.equal(payload.articles[0].summary_truncated, true);
+    assert.equal(payload.articles[0].summary.length, 600);
+    assert.equal(payload.articles[1].summary, "Short summary. Next line.");
+    assert.equal(payload.articles[1].summary_truncated, false);
+    assert.equal(payload.articles[1].updated_at, null);
+    assert.equal(seen.url.searchParams.get("search"), "artemis iii");
+});
+
+test("spaceflight_news rejects invalid filters before any request", async (t) => {
+    let requests = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({ count: 0, results: [] });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    for (const args of [{ limit: 0 }, { limit: 21 }, { query: "   " }]) {
+        const result = await c.callTool({
+            name: "spaceflight_news",
+            arguments: args,
+        });
+        assert.equal(result.isError, true);
+    }
+    assert.equal(requests, 0);
+});
+
+test("spaceflight_news reports a malformed upstream instead of an empty list", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({ results: null }),
+    );
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "spaceflight_news",
+        arguments: {},
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /article list/);
 });
 
 test("earthquakes use inclusive UTC dates, GeoJSON coordinates, fixed USGS egress and no credentials", async (t) => {

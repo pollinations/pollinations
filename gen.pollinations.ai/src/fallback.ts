@@ -9,6 +9,7 @@ import {
 import {
     extractUpstreamMessage,
     getDefaultErrorMessage,
+    responseErrorCode,
     typedContentRefusal,
 } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
@@ -20,6 +21,7 @@ import {
     providerErrorText,
 } from "./image/utils/contentModeration.ts";
 import type { GenerationModelEntry } from "./model-registry.ts";
+import { INPUT_ERROR_CODES } from "./text/errors.ts";
 import { UserImageError } from "./userImage.ts";
 
 /** Formats the served target marker in Portkey's header shape. */
@@ -155,6 +157,14 @@ function isProviderRegionBlock(failure: UpstreamFailure): boolean {
     );
 }
 
+/** The text client keeps the provider's body in `details`, the image client in `responseBody`. */
+function providerErrorCode(failure: UpstreamFailure | undefined) {
+    return (
+        responseErrorCode(failure?.details) ??
+        responseErrorCode(failure?.responseBody)
+    );
+}
+
 export function upstreamStatus(failure: UpstreamFailure): number | undefined {
     const upstream = failure.upstreamStatus;
     if (typeof upstream === "number" && (upstream < 200 || upstream >= 300)) {
@@ -277,7 +287,10 @@ function withFirstFailure(
     return copy;
 }
 
-/** Exclude local 400s (including billed token limits) and reclassified refusals. */
+/**
+ * Exclude local 400s (including billed token limits), reclassified refusals and
+ * input the caller has to change.
+ */
 function isRouteRejection(error: unknown): boolean {
     if (!(error instanceof Error) || error instanceof UserImageError)
         return false;
@@ -285,6 +298,7 @@ function isRouteRejection(error: unknown): boolean {
     return (
         failure.upstreamStatus === 400 &&
         failure.status === 400 &&
+        !INPUT_ERROR_CODES.includes(providerErrorCode(failure)) &&
         !firstContentPolicyMessage(upstreamFailureText(failure))
     );
 }
@@ -324,9 +338,13 @@ export type FallbackCandidate = {
     communityEndpoint?: CommunityEndpointRuntime;
     /** Serving registry entry. Absent on the model the caller asked for. */
     entry?: GenerationModelEntry;
+    /** The caller named this alternative, rather than a publisher or us. */
+    callerListed?: boolean;
 };
 
 type PrimaryModel = {
+    /** The caller's comma-separated list, or one model. */
+    requested?: string;
     resolved: string;
     definition: ModelDefinition;
     communityEndpoint?: CommunityEndpointRuntime;
@@ -350,12 +368,14 @@ export function fallbackCandidates(
             communityEndpoint: model?.communityEndpoint,
         },
     ];
+    const callerListed = model?.requested?.includes(",") ?? false;
     for (const entry of model?.fallbackEntries ?? []) {
         candidates.push({
             id: entry.id,
             definition: entry.definition,
             communityEndpoint: entry.communityEndpoint,
             entry,
+            callerListed,
         });
     }
     return candidates;
@@ -440,6 +460,11 @@ export function skipsModel<E extends object>(
     return error;
 }
 
+// Admission can reserve a slot for the lifetime of this provider attempt.
+type AttemptAdmission =
+    | Promise<void>
+    | Promise<(() => Promise<void>) | undefined>;
+
 /** One upstream call in the fallback loop, in order. */
 export type FallbackAttempt = {
     candidate: FallbackCandidate;
@@ -473,7 +498,7 @@ export async function withModelFallback<
     candidates: Candidate[],
     attempt: (candidate: Candidate) => Promise<T>,
     attempts?: FallbackAttempt[],
-    beforeAttempt?: (candidate: Candidate) => Promise<void>,
+    beforeAttempt?: (candidate: Candidate) => AttemptAdmission,
     shouldFallback: (
         error: unknown,
         candidate: Candidate,
@@ -485,7 +510,20 @@ export async function withModelFallback<
     for (const [index, candidate] of candidates.entries()) {
         // Internal routes share the primary's wallet hold. Only an upstream
         // failure can trigger one. Caller-listed alternatives have their own holds.
-        if (index > 0 && !failure && candidate.definition?.fallbackOnly)
+        if (
+            index > 0 &&
+            !failure &&
+            candidate.definition?.fallbackOnly &&
+            !candidate.callerListed
+        )
+            continue;
+        // The request must stay in a region. No declared backup guarantees one,
+        // so only a model the caller listed may run next.
+        if (
+            !candidate.callerListed &&
+            providerErrorCode(failure?.error as UpstreamFailure | undefined) ===
+                "data_residency_mismatch"
+        )
             continue;
         const statuses = candidate.definition?.fallbackOnStatuses;
         if (statuses) {
@@ -498,8 +536,9 @@ export async function withModelFallback<
         // Local gates are not upstream failures and must not trigger or be
         // attributed to another fallback candidate. A payment refusal only
         // skips its own model.
+        let release: Awaited<AttemptAdmission>;
         try {
-            await beforeAttempt?.(candidate);
+            release = await beforeAttempt?.(candidate);
         } catch (error) {
             if (
                 !(error instanceof PaymentRequiredError) &&
@@ -538,6 +577,8 @@ export async function withModelFallback<
             first ??= failure;
             attempts?.push(failure);
             if (failure.settled) throw withFirstFailure(error, first);
+        } finally {
+            if (release) await release();
         }
     }
     // The last model that ran ends the request. Only when every model was
@@ -568,7 +609,7 @@ export async function withModelFallbackResponse(
     model: PrimaryModel,
     attempt: (candidate: FallbackCandidate) => Promise<Response>,
     attempts?: FallbackAttempt[],
-    beforeAttempt?: (candidate: FallbackCandidate) => Promise<void>,
+    beforeAttempt?: (candidate: FallbackCandidate) => AttemptAdmission,
     shouldFallback?: (error: unknown, candidate: FallbackCandidate) => boolean,
 ): Promise<Response> {
     const { result, index } = await withModelFallback(

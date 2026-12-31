@@ -19,6 +19,7 @@ import {
     Surface,
     TabButton,
     TrendUpIcon,
+    XIcon,
 } from "@pollinations/ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { type KeyboardEvent, useMemo, useState } from "react";
@@ -123,7 +124,67 @@ const APP_FILTER_LABELS: Record<AppFilterKey, string> = {
     "pollinations-pay": "Pollinations Pay",
 };
 
-function AppSearchInput({
+export function hasActiveAppFilters({
+    category,
+    platform,
+    pollenPay,
+    q,
+}: {
+    category?: string;
+    platform: readonly AppPlatform[];
+    pollenPay?: boolean;
+    q?: string;
+}) {
+    return Boolean(
+        category ||
+            platform.length > 0 ||
+            pollenPay !== undefined ||
+            (q && q.trim() !== ""),
+    );
+}
+
+function RemovableFilterToken({
+    label,
+    value,
+    highlighted,
+    onEdit,
+    onRemove,
+}: {
+    label: string;
+    value: string;
+    highlighted: boolean;
+    onEdit: () => void;
+    onRemove: () => void;
+}) {
+    return (
+        <span
+            className={cn(
+                "inline-flex h-7 max-w-full shrink-0 items-center rounded bg-theme-text-muted/8 transition-colors",
+                highlighted && "bg-theme-fill-wash",
+            )}
+        >
+            <EditableComboboxToken
+                label={label}
+                value={value}
+                highlighted={highlighted}
+                aria-label={`Change ${label} filter: ${value}`}
+                className="rounded-r-none pr-1"
+                onClick={onEdit}
+            />
+            <button
+                type="button"
+                aria-label={`Remove ${label} filter: ${value}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={onRemove}
+                className="polli-control flex h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-r text-theme-text-muted transition-colors hover:bg-theme-text-muted/14 hover:text-theme-text-strong"
+            >
+                <XIcon className="size-3.5" />
+            </button>
+        </span>
+    );
+}
+
+export function AppSearchInput({
     query,
     platforms,
     pollenPay,
@@ -317,26 +378,32 @@ function AppSearchInput({
                 ) : (
                     <>
                         {visiblePlatforms.map((platform) => (
-                            <EditableComboboxToken
+                            <RemovableFilterToken
                                 key={platform}
                                 label="Platform"
                                 value={PLATFORM_LABELS[platform]}
                                 highlighted={
                                     pendingRemoval === `platform:${platform}`
                                 }
-                                aria-label={`Change Platform filter: ${PLATFORM_LABELS[platform]}`}
-                                onClick={() => editPlatform(platform)}
+                                onEdit={() => editPlatform(platform)}
+                                onRemove={() => {
+                                    setPendingRemoval(undefined);
+                                    removeFilter(`platform:${platform}`);
+                                }}
                             />
                         ))}
                         {showPollenToken && (
-                            <EditableComboboxToken
+                            <RemovableFilterToken
                                 label="Pollinations Pay"
                                 value={pollenLabel}
                                 highlighted={
                                     pendingRemoval === "pollinations-pay"
                                 }
-                                aria-label={`Change Pollinations Pay filter: ${pollenLabel}`}
-                                onClick={editPollenPay}
+                                onEdit={editPollenPay}
+                                onRemove={() => {
+                                    setPendingRemoval(undefined);
+                                    removeFilter("pollinations-pay");
+                                }}
                             />
                         )}
                         {draft && (
@@ -392,20 +459,38 @@ function AppsPage() {
             .sort(compareApps(sort));
     }, [apps, category, platform, pollenPay, q, sort]);
 
-    // replace: true — filter changes refine one view, not a history of
-    // keystrokes. resetScroll: false — the filters sit halfway down, and
-    // jumping to the top on every selection made combining them unusable.
-    const updateSearch = (patch: AppSearch) =>
-        navigate({
-            replace: true,
-            resetScroll: false,
-            search: (prev) => ({ ...prev, ...patch }),
-        });
-
     // A short first page keeps the one-column phone view browseable; Show more
     // still makes the whole directory reachable without a separate paginator.
     const PAGE = 18;
     const [shown, setShown] = useState(PAGE);
+
+    // replace: true — filter changes refine one view, not a history of
+    // keystrokes. resetScroll: false — the filters sit halfway down, and
+    // jumping to the top on every selection made combining them unusable.
+    const updateSearch = (patch: AppSearch) => {
+        setShown(PAGE);
+        return navigate({
+            replace: true,
+            resetScroll: false,
+            search: (prev) => ({ ...prev, ...patch }),
+        });
+    };
+
+    const hasActiveFilters = hasActiveAppFilters({
+        category,
+        platform,
+        pollenPay,
+        q,
+    });
+
+    const clearAllFilters = () =>
+        updateSearch({
+            q: undefined,
+            category: undefined,
+            platform: undefined,
+            pollen: undefined,
+        });
+
     const visible = filtered.slice(0, shown);
 
     return (
@@ -505,7 +590,7 @@ function AppsPage() {
 
                     {/* The sort trigger keeps its icon and accessible name on phones. */}
                     <div className="flex w-full items-center justify-between gap-3 max-sm:[&>button]:text-[0px] max-sm:[&>button>svg]:hidden">
-                        <div className="flex min-w-0 max-w-xl flex-1 items-center gap-3">
+                        <div className="flex min-w-0 max-w-2xl flex-1 items-center gap-3">
                             <div className="min-w-0 flex-1">
                                 <AppSearchInput
                                     query={q ?? ""}
@@ -531,27 +616,39 @@ function AppsPage() {
                             </div>
                             {/* Keep the count by the heading on phones so search
                                 and sort share a row. Reserve its width on desktop. */}
-                            <span
-                                aria-live="polite"
-                                className="absolute top-0 right-0 shrink-0 text-sm tabular-nums text-theme-text-muted sm:relative"
-                            >
-                                <StableLabel
-                                    text={
-                                        loading || failed
-                                            ? ""
-                                            : filtered.length === apps.length
-                                              ? `${apps.length} apps`
-                                              : `${filtered.length} / ${apps.length} apps`
-                                    }
-                                    options={["0000 / 0000 apps"]}
-                                />
-                                {loading && (
-                                    <Skeleton
-                                        shape="text"
-                                        className="absolute inset-0 h-5"
+                            <div className="absolute top-0 right-0 flex shrink-0 items-center gap-2 sm:relative">
+                                <span
+                                    aria-live="polite"
+                                    className="relative shrink-0 text-sm tabular-nums text-theme-text-muted"
+                                >
+                                    <StableLabel
+                                        text={
+                                            loading || failed
+                                                ? ""
+                                                : filtered.length ===
+                                                    apps.length
+                                                  ? `${apps.length} apps`
+                                                  : `${filtered.length} / ${apps.length} apps`
+                                        }
+                                        options={["0000 / 0000 apps"]}
                                     />
+                                    {loading && (
+                                        <Skeleton
+                                            shape="text"
+                                            className="absolute inset-0 h-5"
+                                        />
+                                    )}
+                                </span>
+                                {hasActiveFilters && !loading && !failed && (
+                                    <button
+                                        type="button"
+                                        onClick={clearAllFilters}
+                                        className="polli-control inline-flex min-h-6 shrink-0 cursor-pointer items-center rounded px-1.5 text-sm font-medium text-theme-text-base underline decoration-theme-text-muted/50 underline-offset-4 transition-colors hover:text-theme-text-strong hover:decoration-theme-text-strong"
+                                    >
+                                        Clear filters
+                                    </button>
                                 )}
-                            </span>
+                            </div>
                         </div>
 
                         <SortMenu
@@ -587,15 +684,7 @@ function AppsPage() {
                         things="apps"
                         query={q ?? ""}
                         clearLabel="Clear search and filters"
-                        onClear={() => {
-                            setShown(PAGE);
-                            updateSearch({
-                                q: undefined,
-                                category: undefined,
-                                platform: undefined,
-                                pollen: undefined,
-                            });
-                        }}
+                        onClear={clearAllFilters}
                     />
                 ) : (
                     <>

@@ -21,6 +21,7 @@ import {
 } from "@/middleware/generation-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 import type { WalletHold } from "@/utils/wallet-hold.ts";
+import { streamForm } from "../utils/stream-form.ts";
 
 export type GenerationErrorSnapshot = {
     httpStatus: number;
@@ -145,7 +146,8 @@ async function createJob(
         replayMethod === "GET"
             ? undefined
             : (c.var.generationRequestBody ?? (await c.req.arrayBuffer()));
-    const replay = new Response(body);
+    const upload = body instanceof FormData ? streamForm(body) : undefined;
+    const replay = upload ?? new Response(body);
 
     // Detached jobs are persisted by the coordinator. They replay with the
     // authenticated identity snapshot below, so retaining request credentials
@@ -161,9 +163,7 @@ async function createJob(
         headers.delete(name);
     }
     const contentType =
-        body instanceof FormData
-            ? replay.headers.get("content-type")
-            : c.var.generationRequestContentType;
+        upload?.contentType ?? c.var.generationRequestContentType;
     if (contentType) headers.set("content-type", contentType);
 
     const replayUrl = new URL(c.var.generationRequestUrl?.href ?? c.req.url);

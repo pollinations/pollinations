@@ -34,6 +34,15 @@ const maxToHigh = { max: "high" };
 const minimalToLow = { minimal: "low" };
 const maxToXhighAndMinimalToLow = { ...maxToXhigh, ...minimalToLow };
 const noneAndMinimalToLow = { none: "low", ...minimalToLow };
+// Hy4.1 Flash has two modes: `high` and off.
+// https://huggingface.co/tencent/Hy4.1-flash
+const onlyHigh = {
+    minimal: "none", // As on Chat; native Responses skips the transform.
+    low: "high",
+    medium: "high",
+    xhigh: "high",
+    ...maxToHigh,
+};
 const effortMaxToXhigh = remapReasoningEffort(maxToXhigh);
 const gptOssEffort = remapReasoningEffort({
     none: "low",
@@ -46,12 +55,6 @@ const grok46Transform = pipe(
     omitParameters("stop"),
 );
 const kimiK26Effort = remapReasoningEffort({ xhigh: "max" });
-const inceptionEffort = remapReasoningEffort({
-    none: "instant",
-    minimal: "instant",
-    xhigh: "high",
-    max: "high",
-});
 // The OpenRouter-style reasoning object, for providers that read only
 // reasoning_effort.
 const reasoningAsEffort: TransformFn = (messages, options) => {
@@ -70,7 +73,6 @@ const reasoningAsEffort: TransformFn = (messages, options) => {
         },
     };
 };
-const inceptionReasoning = pipe(reasoningAsEffort, inceptionEffort);
 // Reasoning switched on without a level means medium, as on OpenRouter.
 // DeepInfra's Gemma reasons only when given an effort.
 const gemmaReasoning: TransformFn = (messages, options) => {
@@ -172,6 +174,22 @@ const stripFireworksCacheControl: TransformFn = (messages, options) => ({
 const fireworksThinkingWithoutCacheControl = pipe(
     stripFireworksCacheControl,
     fireworksThinking,
+);
+// Hy4.1 Flash thinks by default on Fireworks but not on DeepInfra, so both get
+// `none` unless the caller turns thinking on. With thinking on, either route can
+// return parallel tool calls as plain text (probed 2026-12-29).
+const hy41FlashThinking = pipe(
+    gemmaReasoning,
+    (messages, options) => ({
+        messages,
+        options: {
+            ...options,
+            reasoning_effort:
+                options.reasoning_effort ??
+                (options.adaptiveThinking ? "high" : "none"),
+        },
+    }),
+    fireworksThinkingWithoutCacheControl,
 );
 const mandatoryReasoningWithoutCacheControl = pipe(
     stripFireworksCacheControl,
@@ -682,16 +700,6 @@ const models: ModelDefinition[] = [
         useResponsesApi: true,
     },
     {
-        name: "inception/mercury-2",
-        config: portkeyConfig["inception/mercury-2"],
-        transform: pipe(omitParameters("stop"), inceptionReasoning),
-    },
-    {
-        name: "inception/mercury-3",
-        config: portkeyConfig["inception/mercury-3"],
-        transform: inceptionReasoning,
-    },
-    {
         name: "cohere/command-a-plus",
         config: portkeyConfig["cohere/command-a-plus"],
     },
@@ -749,6 +757,11 @@ const models: ModelDefinition[] = [
     },
     {
         name: "qwen/qwen4-max",
+        config: portkeyConfig["qwen4-max-fireworks"],
+        transform: forcedToolWithoutReasoning,
+    },
+    {
+        name: "qwen/qwen4-max:alibaba",
         config: portkeyConfig["qwen4-max-alibaba"],
         transform: forcedToolWithoutReasoning,
     },
@@ -1652,6 +1665,11 @@ const models: ModelDefinition[] = [
     {
         name: "minimax/minimax-m4",
         config: portkeyConfig["minimax/minimax-m4"],
+        transform: mandatoryReasoningWithoutCacheControl,
+    },
+    {
+        name: "minimax/minimax-m4:vercel",
+        config: portkeyConfig["minimax/minimax-m4:vercel"],
         transform: mandatoryReasoning,
     },
     {
@@ -1668,6 +1686,18 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["reflection/beam-1.0:openrouter"],
         transform: reasoningOffAsEffort,
         reasoningEffortMap: noneToLow,
+    },
+    {
+        name: "tencent/hy4.1-flash",
+        config: portkeyConfig["accounts/fireworks/models/hy4p1-flash"],
+        transform: hy41FlashThinking,
+        reasoningEffortMap: onlyHigh,
+    },
+    {
+        name: "tencent/hy4.1-flash:deepinfra",
+        config: portkeyConfig["tencent/Hy4.1-flash"],
+        transform: hy41FlashThinking,
+        reasoningEffortMap: onlyHigh,
     },
     {
         name: "tencent/hy4-flash",
@@ -1710,6 +1740,11 @@ const models: ModelDefinition[] = [
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
+        name: "nvidia/nemotron-3-ultra:fireworks",
+        config: portkeyConfig["nvidia/nemotron-3-ultra:fireworks"],
+        transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
         name: "nvidia/nemotron-3-ultra:deepinfra",
         config: portkeyConfig["nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B"],
         transform: fireworksThinkingWithoutCacheControl,
@@ -1722,6 +1757,11 @@ const models: ModelDefinition[] = [
     {
         name: "nvidia/nemotron-3.5-lightning:classic",
         config: portkeyConfig["nvidia/nemotron-3.5-lightning:classic"],
+        transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
+        name: "nvidia/nemotron-3.5-lightning:fireworks",
+        config: portkeyConfig["nvidia/nemotron-3.5-lightning:fireworks"],
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
@@ -1959,6 +1999,11 @@ const models: ModelDefinition[] = [
     {
         name: "moonshotai/kimi-k3.1-pro",
         config: portkeyConfig["moonshotai/kimi-k3.1-pro"],
+    },
+    {
+        name: "moonshotai/kimi-k3.1-pro:fireworks",
+        config: portkeyConfig["moonshotai/kimi-k3.1-pro:fireworks"],
+        transform: pipe(reasoningAsEffort, fireworksThinking),
     },
     {
         name: "moonshotai/kimi-k3.1-pro:vercel",

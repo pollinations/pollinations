@@ -1075,6 +1075,7 @@ test("lists and retrieves the same audio input contracts", async () => {
         ["elevenlabs/music-v2.5", musicFields],
         // The Voice Changer API accepted a clip over the documented five minutes.
         ["elevenlabs/eleven-multilingual-sts-v2", audioFields()],
+        ["elevenlabs/eleven-voice-changer-v2", audioFields()],
         // Rejects language and prompt.
         [
             "microsoft/mai-transcribe-2",

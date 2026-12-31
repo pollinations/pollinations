@@ -1,12 +1,12 @@
 # GPU Instances
 
-Last updated: 2026-12-22
+Last updated: 2026-12-30
 
 ## Capacity Summary
 
 | Model | Workers | GPUs | Provider | Cost/hr | Status |
 |-------|---------|------|----------|---------|--------|
-| Flux (FP4) | 1 | RTX PRO 4000 Blackwell | Vast.ai + DeepInfra fallback | $0.230000/hr Vast fixed cost | **ACTIVE — one production GPU with metered spillover** |
+| Flux (FP4) | 1 | RTX PRO 4000 Blackwell | Vast.ai + DeepInfra fallback | $0.214444/hr Vast fixed cost | **ACTIVE — one production GPU with metered spillover** |
 | Z-Image | 1 | RTX 5090 | Vast.ai | $0.696759/hr all-in | **ACTIVE — one production with Fal spillover, no tunnel backup yet** |
 | Klein 4B | 1 | RTX 3090 | Vast.ai | $0.150000/hr all-in | **ACTIVE — Vast production** |
 | DreamShaper 8 LCM (`dreamshaper`, alias `sana`) | 2 | 2 × RTX 3060 | Vast.ai | $0.157537/hr all-in | **ACTIVE — two production GPUs, bounded queues** |
@@ -14,7 +14,7 @@ Last updated: 2026-12-22
 | ZONOS 3 Mini | 0 GPUs | CPU | Cloudflare Containers | Metered | Private `pollinations-zonos`, sleeps after 5 minutes idle, no GPU fallback |
 | LTX-2 + ACE-Step | 0 active routes | GH200 (historical) | Lambda Labs | Verify provider account | **RETIRED from production** |
 
-The six production Vast workers cost **$1.514889/hr ($1,090.72 per 720 hours)**,
+The six production Vast workers cost **$1.499333/hr ($1,079.52 per 720 hours)**,
 excluding bandwidth, Cloudflare Containers and metered fallbacks.
 
 ### 2026-12-22 — Z-Image Nevada replacement
@@ -439,13 +439,23 @@ image.
 
 | Worker | Vast instance | Machine / region | GPU | All-in rate | Status |
 |--------|---------------|------------------|-----|-------------|--------|
-| flux-vast-04 | 47389078 | 59339 / France, FR | RTX PRO 4000 Blackwell 24 GB | $0.230000/hr | ACTIVE (promoted 2026-08-10) — registered hostname `flux-vast-04.pollinations.ai` |
+| flux-vast-04 | 68957006 | 154077 / Alberta, CA | RTX PRO 4000 Blackwell 24 GB | $0.214444/hr | ACTIVE — registered hostname `flux-vast-04.pollinations.ai` |
 
-Instance `47389078` replaced `46491202` on 2026-08-10. The France host is
-machine `59339`, has Vast reliability `0.998`, and costs **$165.60 per 30-day
-month** in Vast credits. It saves **$0.131111/hr**, or **$94.40 per 30-day
-month**, compared with the replaced RTX 5090 slot. After the later cost-first
-downsize, the single-GPU Flux route costs `$0.230000/hr` in fixed Vast spend.
+On 2026-12-30, `68957006` replaced `47389078` (machine `59339`, France).
+The new worker costs $154.40 per 720 hours and saves $11.20 per 720 hours
+compared with the former $0.23/hr worker. The queue limit remains 5.
+The backup `flux-backup-68957006.myceli.ai` uses Cloudflare port override
+37853, Full (strict) TLS and a dedicated per-hostname client certificate.
+The Flux launcher starts Nginx independently of the primary tunnel.
+
+- [Gen route change](https://github.com/pollinations/pollinations/pull/24667)
+  and [production promotion](https://github.com/pollinations/pollinations/pull/24668)
+  were deployed before the drain.
+- During 303 seconds with the old worker drained, Flux completed 35 generations
+  with no worker errors. All four authenticated 512×512 Gen tests matched
+  the new worker's log. Authenticated backup health returned HTTP 204.
+- Vast confirmed destruction of `47389078` at 22:31:29 UTC. The contract
+  disappeared from inventory. Another 512×512 Gen test reached `68957006`.
 
 Instance `49145048` had replaced maintenance-bound instance `47259458` before its
 scheduled 2026-08-30 downtime. The Illinois host is machine `140800`, had Vast

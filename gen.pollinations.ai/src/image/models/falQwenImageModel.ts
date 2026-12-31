@@ -4,7 +4,7 @@ import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { falBillableUnits } from "../utils/falBillableUnits.ts";
-import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import { fetchUpstream, readImageJson } from "../utils/fetchUpstream.ts";
 import { toDataUri } from "../utils/imageDownload.ts";
 
 const logOps = debug("pollinations:fal-qwen-image:ops");
@@ -115,12 +115,13 @@ export async function callFalQwenImageAPI(
         body: JSON.stringify(requestBody),
         errorLabel: `${config.label} ${isEdit ? "edit" : "generation"} failed`,
     });
-    const data = ((await response.json()) ?? {}) as {
+    const data = (await readImageJson(response)) as {
         images?: Array<{ url?: string }>;
     };
     const imageUrl = data.images?.[0]?.url;
     if (!imageUrl) {
-        throw UpstreamError.fromProvider(502, {
+        throw new UpstreamError(502, {
+            upstreamStatus: response.status,
             message: `${config.label} returned no image URL`,
             requestUrl: new URL(upstreamUrl),
         });

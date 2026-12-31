@@ -69,6 +69,7 @@ for (const modern of [false, true])
                 "convert_number_base",
                 "check_digit",
                 "integer_math",
+                "allocate_units",
                 "loan_payment",
                 "diff_text",
                 "create_qr",
@@ -1260,6 +1261,41 @@ test("check_digit rejects values that are not the shape of their scheme", async 
     }
 });
 
+test("allocate_units splits indivisible amounts without losing the remainder", async (t) => {
+    const client = await clientFor(t);
+    const split = async (total, weights) =>
+        (await call(client, "allocate_units", { total, weights })).shares;
+    assert.deepEqual(await split(1000, [1, 1, 1]), [334, 333, 333]);
+    assert.deepEqual(await split(10, [3, 2, 1]), [5, 3, 2]);
+    assert.deepEqual(await split(2, [0, 1, 1, 1]), [0, 1, 1, 0]);
+    assert.deepEqual(await split(0, [1, 2]), [0, 0]);
+
+    // The sum and products exceed Number's safe range. The last share
+    // has the largest remainder even though it has the smallest weight.
+    const max = Number.MAX_SAFE_INTEGER;
+    const half = Math.floor(max / 2);
+    assert.deepEqual(await split(max, [max, max, 1]), [half, half, 1]);
+});
+
+test("allocate_units rejects invalid totals and weights", async (t) => {
+    const client = await clientFor(t);
+    for (const [total, weights] of [
+        [-1, [1, 1]],
+        [1.5, [1, 1]],
+        [Number.MAX_SAFE_INTEGER + 1, [1, 1]],
+        [1, [0, 0]],
+        [1, [-1, 2]],
+        [1, [1, 0.5]],
+        [1, []],
+        [1, Array(101).fill(1)],
+    ]) {
+        const result = await client.callTool({
+            name: "allocate_units",
+            arguments: { total, weights },
+        });
+        assert.equal(result.isError, true);
+    }
+});
 test("integer_math is exact past the range of a JSON number", async (t) => {
     const client = await clientFor(t);
 

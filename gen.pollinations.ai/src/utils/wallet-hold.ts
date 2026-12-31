@@ -18,6 +18,7 @@ import {
 } from "@shared/billing/wallet-holds.ts";
 import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import {
+    billedCharacters,
     getPriceDefinitionForModel,
     hasAdditionalBilling,
     isFreeModel,
@@ -492,7 +493,7 @@ export function audioAttemptCost(
                         rate *
                         (billedUnit === "byte"
                             ? Buffer.byteLength(input)
-                            : input.length);
+                            : billedCharacters(definition, input));
                 else return undefined;
             } else if (unit === "completionAudioSeconds") {
                 if (!seconds || seconds <= 0) return undefined;

@@ -97,6 +97,11 @@
         "source": "shared/registry/audio.ts",
         "audioTask": "music"
     },
+    "elevenlabs/voice-design-v4": {
+        "reason": "The speech request needs a voice description in instructions.",
+        "source": "gen.pollinations.ai/src/routes/elevenlabs-voice-design.ts",
+        "voiceDescription": true
+    },
     "google/gemini-3-pro-image": {
         "reason": "The Vertex adapter maps large dimensions to its 4K image tier.",
         "source": "gen.pollinations.ai/src/image/models/vertexAIGeminiImageModel.ts",

@@ -25,6 +25,7 @@ const LEGACY_IMAGE_KEY = "lIa3Q9Wdq2jAw1mkdI38g5zpsaZr45qz";
 type Scores = {
     suspicious?: boolean;
     prompt?: number;
+    category?: string;
     image?: boolean;
     down?: "screen" | "prompt" | "image";
 };
@@ -67,7 +68,10 @@ function mockServices(scores: Scores) {
             return Response.json({
                 answers: body.questions.map(({ name }) => ({
                     name,
-                    probability: name === "sexual" ? (scores.prompt ?? 0) : 0,
+                    probability:
+                        name === (scores.category ?? "sexual")
+                            ? (scores.prompt ?? 0)
+                            : 0,
                 })),
                 usage: { input_tokens: 10 },
             });
@@ -182,6 +186,23 @@ describe("terms filter", { timeout: 30_000 }, () => {
         expect(text).toContain("content_blocked");
         expect(calls).toEqual({ screen: 1, prompt: 1, image: 0, generated: 0 });
     });
+
+    it.each([
+        ["illegal", 0.62, 200],
+        ["illegal", 0.65, 400],
+        ["sexual", 0.62, 400],
+        ["minors", 0.3, 400],
+        ["privacy", 0.6, 400],
+        ["violence", 0.6, 400],
+    ] as const)(
+        "applies the %s cutoff at %s before generation",
+        async (category, prompt, status) => {
+            const { calls } = mockServices({ category, prompt });
+            const result = await generate(key);
+            expect(result.status).toBe(status);
+            expect(calls.generated).toBe(status === 200 ? 1 : 0);
+        },
+    );
 
     it("refuses a banned image without storing or charging it", async () => {
         const { calls, tinybird } = mockServices({ image: true });

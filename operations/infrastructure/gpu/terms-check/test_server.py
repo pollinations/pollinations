@@ -85,6 +85,7 @@ def screen(monkeypatch):
     "top,suspicious",
     [
         ({" Safe": -0.01, " Unsafe": -5}, False),
+        ({" Safe": -0.3, " Controversial": -1.4}, True),
         ({" Safe": -1, " Unsafe": -0.5}, True),
         ({" Unsafe": -0.01}, True),
     ],

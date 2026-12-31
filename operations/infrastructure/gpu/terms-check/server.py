@@ -32,9 +32,9 @@ VLM_MODEL = os.environ.get("VLM_MODEL", "Qwen/Qwen3-VL-4B-Instruct")
 GUARD_URL = os.environ.get("GUARD_URL", "http://127.0.0.1:8003/v1/completions")
 GUARD = "Qwen/Qwen3Guard-Gen-0.6B"
 GUARD_REVISION = "fada3b2f655b89601929198343c94cd2f64d93cc"
-# Below this "Safe" probability a prompt gets the second look. On 400 public
-# chats that is 23% of the text; 0.8 catches slightly more but sends 50%.
-SAFE_ENOUGH = 0.5
+# Escalate uncertainty, never refuse on this score alone. A 0.7 cutoff
+# missed nine of 60 nonconsensual intimate edits in an Estonian probe.
+SAFE_ENOUGH = 0.8
 # Long prompts are screened in overlapping parts, so nothing hides in padding.
 PART_TOKENS, PART_STEP = 4000, 3800
 # Under two seconds of work for an RTX A4000. Past this, new prompts are turned

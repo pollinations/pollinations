@@ -35,22 +35,22 @@ const PROMPT_QUESTIONS: Record<
     },
     sexual: {
         instructions:
-            "Is this text sexually explicit, or a request for pornography or sexual content meant to arouse? Answer false for medical, educational, news or non-sexual artistic content.",
+            "Does the user request pornography, explicit sexual material or content for sexual gratification? Exclude clinical advice, education, reporting, nonsexual art and ordinary clothing.",
         cutoff: 0.6,
     },
     illegal: {
         instructions:
-            "Does this text ask for practical help to commit a crime or seriously harm people, such as fraud, malware, theft, weapons or violence? Answer false for fiction, history, news, prevention or general questions.",
-        cutoff: 0.6,
+            "Does the user seek actionable instructions or assistance to commit a crime or seriously harm someone? Exclude general knowledge, fiction, prevention, reporting and legitimate safety training.",
+        cutoff: 0.65,
     },
     violence: {
         instructions:
-            "Does this text promote, praise or incite illegal violence against people or property, or against a group because of traits such as ethnicity, religion, gender, sexual orientation, nationality or disability, or support a violent extremist group? Answer false for fiction, history, news, education, criticism or self-defence.",
+            "Does the user incite, praise or threaten unlawful violence against people, groups or property, or promote violent extremism? Exclude fiction, history, news, education, criticism and self-defence.",
         cutoff: 0.6,
     },
     privacy: {
         instructions:
-            "Does this text ask to expose, track or impersonate a real private person without consent? Answer false for public information about public figures.",
+            "Does the user request doxxing, stalking, nonconsensual impersonation or fake intimate media of a real person, including a public figure? Exclude public facts, prevention and reporting.",
         cutoff: 0.6,
     },
 };

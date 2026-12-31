@@ -56,23 +56,35 @@ function createNanobananaMocks() {
         requests: [],
         usage: undefined,
     };
-    const geminiState = { requests: 0, status: 502 };
+    const geminiState = {
+        requests: 0,
+        body: undefined as unknown,
+        status: 502,
+        response: undefined as Record<string, unknown> | undefined,
+    };
     return createFetchMock({
         tinybird: createMockTinybird(),
         gemini: {
             state: geminiState,
             handlerMap: {
-                "generativelanguage.googleapis.com": async () => {
+                "generativelanguage.googleapis.com": async (
+                    request: Request,
+                ) => {
                     geminiState.requests++;
+                    geminiState.body = await request.json();
                     return Response.json(
-                        { error: { message: "Gemini API unavailable" } },
+                        geminiState.response ?? {
+                            error: { message: "Gemini API unavailable" },
+                        },
                         { status: geminiState.status },
                     );
                 },
             },
             reset: () => {
                 geminiState.requests = 0;
+                geminiState.body = undefined;
                 geminiState.status = 502;
+                geminiState.response = undefined;
             },
         },
         vercel: {
@@ -379,6 +391,7 @@ test("nanobanana falls back when Vertex returns no image for a retryable reason"
     expect(mocks.tinybird.state.events[0]).toMatchObject({
         responseStatus: 502,
         isFinal: false,
+        errorMessage: "gemini_max_tokens",
     });
 });
 
@@ -419,6 +432,7 @@ test("nanobanana does not fall back after a Vertex safety rejection", async ({
         responseStatus: 400,
         isFinal: true,
         errorResponseCode: "content_policy_violation",
+        errorMessage: "gemini_safety",
     });
 });
 
@@ -439,6 +453,9 @@ test("nanobanana rejects a response without usage metadata", async ({
         "invalid image billing usage",
     );
     await wait();
+    expect(mocks.tinybird.state.events[0].errorMessage).toBe(
+        "gemini_invalid_usage",
+    );
 });
 
 test("nanobanana rejects usage that does not sum to its total", async ({
@@ -927,6 +944,9 @@ test("nano-banana-3 recovers a Gemini API failure through Vercel Vertex", async 
             google: { imageConfig: { aspectRatio: "16:9", imageSize: "2K" } },
         },
     });
+    expect(mocks.gemini.state.body).not.toHaveProperty(
+        "generationConfig.imageConfig.background",
+    );
     expect(mocks.vercel.state.requests[0].body.seed).toBeUndefined();
     const billed = mocks.tinybird.state.events.filter(
         (event) => event.isBilledUsage,
@@ -943,6 +963,195 @@ test("nano-banana-3 recovers a Gemini API failure through Vercel Vertex", async 
     expect(price).toBeCloseTo(nanoBanana3VertexUsage.cost, 10);
     expect(billed[0].totalCost).toBeCloseTo(price, 10);
     expect(billed[0].totalPrice).toBeCloseTo(price, 7);
+});
+
+test.for([
+    ["GET", { transparent: true }],
+    ["GET", { background: "transparent" }],
+    ["POST", { transparent: true }],
+    ["POST", { background: "transparent" }],
+] as const)(
+    "nano-banana-3 returns transparent PNGs with their alpha: %s %o",
+    async ([method, params], { paidApiKey, mocks }) => {
+        await mocks.enable("tinybird", "gemini", "vercel");
+        // RGBA pixels with alpha 0, 128 and 255.
+        const alphaPng =
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP4zwAE/xlA1P+G/0AAADlbCHlq5ubiAAAAAElFTkSuQmCC";
+        mocks.gemini.state.status = 200;
+        mocks.gemini.state.response = {
+            candidates: [
+                {
+                    content: {
+                        parts: [
+                            {
+                                inlineData: {
+                                    mimeType: "image/png",
+                                    data: alphaPng,
+                                },
+                            },
+                        ],
+                    },
+                    finishReason: "STOP",
+                },
+            ],
+            usageMetadata: {
+                promptTokenCount: 8,
+                candidatesTokenCount: 1120,
+                totalTokenCount: 1128,
+                promptTokensDetails: [{ modality: "TEXT", tokenCount: 8 }],
+                candidatesTokensDetails: [
+                    { modality: "IMAGE", tokenCount: 1120 },
+                ],
+            },
+        };
+        const authorization = `Bearer ${paidApiKey}`;
+        const model = "google/gemini-nano-banana-3";
+        const { response, wait } =
+            method === "GET"
+                ? await fetchWorker(
+                      `/image/cutout?model=${model}&${Object.entries(params)[0].join("=")}`,
+                      { headers: { authorization } },
+                  )
+                : await fetchWorker("/v1/images/generations", {
+                      method,
+                      headers: {
+                          authorization,
+                          "content-type": "application/json",
+                      },
+                      body: JSON.stringify({
+                          model,
+                          prompt: "cutout",
+                          ...params,
+                      }),
+                  });
+        expect(response.status, await response.clone().text()).toBe(200);
+        if (method === "GET") {
+            expect(response.headers.get("content-type")).toBe("image/png");
+            expect(Buffer.from(await response.arrayBuffer())).toEqual(
+                Buffer.from(alphaPng, "base64"),
+            );
+        } else {
+            expect(await response.json()).toMatchObject({
+                data: [{ b64_json: alphaPng, media_type: "image/png" }],
+            });
+        }
+        await wait();
+        expect(mocks.gemini.state.body).toMatchObject({
+            generationConfig: { imageConfig: { background: "TRANSPARENT" } },
+        });
+    },
+);
+
+test("nano-banana-3 never serves a transparent request through Vercel", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "gemini", "vercel");
+    mocks.gemini.state.status = 503;
+    const { response, wait } = await fetchWorker(
+        "/image/cutout%20outage?model=google/gemini-nano-banana-3&background=transparent",
+        { headers: { authorization: `Bearer ${paidApiKey}` } },
+    );
+    // Google's own failure answers; the skipped route is not blamed.
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain("Gemini API unavailable");
+    await wait();
+    expect(mocks.gemini.state.requests).toBe(1);
+    expect(mocks.vercel.state.requests).toHaveLength(0);
+    expect(mocks.tinybird.state.events).toHaveLength(1);
+    expect(mocks.tinybird.state.events[0]).toMatchObject({
+        modelUsed: "google/gemini-nano-banana-3",
+        responseStatus: 503,
+        isBilledUsage: false,
+    });
+});
+
+test.for([
+    ["NO_IMAGE", "stop", "gemini_no_image", "gemini_stop_without_image"],
+    ["IMAGE_OTHER", "length", "gemini_image_other", "gemini_max_tokens"],
+    [
+        "private-unrecognized",
+        "private-unknown",
+        "gemini_missing_image_unknown",
+        "gemini_missing_image_unknown",
+    ],
+])(
+    "nano-banana-3 records only fixed diagnostics for both attempts (%s)",
+    async ([finishReason, finish_reason, primary, fallback], {
+        paidApiKey,
+        mocks,
+    }) => {
+        await mocks.enable("tinybird", "gemini", "vercel");
+        mocks.gemini.state.status = 200;
+        mocks.gemini.state.response = {
+            candidates: [
+                {
+                    finishReason,
+                    content: {
+                        parts: [
+                            { text: "private-output with billing and timeout" },
+                        ],
+                    },
+                },
+            ],
+        };
+        mocks.vercel.state.response = {
+            choices: [{ finish_reason, message: { content: "private-reply" } }],
+        };
+        const { response, wait } = await fetchWorker(
+            "/image/private-prompt?model=google/gemini-nano-banana-3",
+            { headers: { authorization: `Bearer ${paidApiKey}` } },
+        );
+        expect(response.status).toBe(502);
+        await response.text();
+        await wait();
+        const { events, errorEvents } = mocks.tinybird.state;
+        expect(events).toMatchObject([
+            {
+                modelProviderUsed: "google",
+                isFinal: false,
+                errorMessage: primary,
+                isBilledUsage: false,
+            },
+            {
+                modelProviderUsed: "vercel",
+                isFinal: true,
+                errorMessage: fallback,
+                isBilledUsage: false,
+            },
+        ]);
+        expect(errorEvents).toContainEqual(
+            expect.objectContaining({ message: fallback }),
+        );
+        expect(JSON.stringify({ events, errorEvents })).not.toContain(
+            "private-",
+        );
+    },
+);
+
+test("nano-banana-3 distinguishes a Vercel filter from a primary HTTP error", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "gemini", "vercel");
+    mocks.vercel.state.response = {
+        choices: [{ finish_reason: "content_filter" }],
+    };
+    const { response, wait } = await fetchWorker(
+        "/image/filter?model=google/gemini-nano-banana-3",
+        { headers: { authorization: `Bearer ${paidApiKey}` } },
+    );
+    expect(response.status).toBe(400);
+    await response.text();
+    await wait();
+    expect(mocks.tinybird.state.events).toMatchObject([
+        { responseStatus: 502, errorMessage: "overloaded" },
+        {
+            responseStatus: 400,
+            errorResponseCode: "content_policy_violation",
+            errorMessage: "gemini_content_filter",
+        },
+    ]);
 });
 
 test.for(["no image tokens", "totals disagree"])(
@@ -964,6 +1173,9 @@ test.for(["no image tokens", "totals disagree"])(
         expect(response.status).toBeGreaterThanOrEqual(500);
         await response.text();
         await wait();
+        expect(mocks.tinybird.state.events.at(-1)?.errorMessage).toBe(
+            "gemini_invalid_usage",
+        );
         expect(
             mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
         ).toHaveLength(0);

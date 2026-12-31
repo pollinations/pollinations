@@ -73,3 +73,18 @@ test("a targeted staging publish stops before building or applying migrations", 
     assert.equal(result.status, 1);
     assert.match(result.stderr, /Publish all staging services together/);
 });
+
+test("dev and staging SOPS files omit Enter admin and deployment tokens", () => {
+    for (const service of ["enter", "gen"]) {
+        for (const env of ["dev", "staging"]) {
+            const path = `../../../${service}.pollinations.ai/secrets/${env}.vars.json`;
+            const secrets = require(path);
+            for (const key of [
+                "PLN_ENTER_TOKEN",
+                "CODE_AGENT_DEPLOY_API_TOKEN",
+            ]) {
+                assert.ok(!(key in secrets), `${path} contains ${key}`);
+            }
+        }
+    }
+});

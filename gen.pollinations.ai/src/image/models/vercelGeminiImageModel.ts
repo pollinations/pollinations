@@ -9,6 +9,7 @@ import {
     GEMINI_IMAGE_CONFIGS,
     type GeminiImageModel,
     geminiImageConfig,
+    geminiMissingImageDiagnostic,
     geminiThinkingLevel,
     mapVertexGeminiImageUsage,
     type VertexGeminiImageUsage,
@@ -81,7 +82,10 @@ type VercelImageResponse = {
 };
 
 function invalidUsage(): never {
-    throw new Error("Vercel returned invalid image billing usage metadata");
+    throw UpstreamError.fromProvider(502, {
+        diagnostic: "gemini_invalid_usage",
+        message: "Vercel returned invalid image billing usage metadata",
+    });
 }
 
 const isCount = (value: unknown): value is number =>
@@ -241,6 +245,9 @@ export async function callVercelGeminiImageAPI(
                 choice?.finish_reason === "content_filter" ? 400 : 502,
                 {
                     message: "Vercel Google returned no image",
+                    diagnostic: geminiMissingImageDiagnostic(
+                        choice?.finish_reason,
+                    ),
                     ...(choice?.finish_reason === "content_filter" && {
                         errorCode: "content_policy_violation",
                     }),
@@ -264,20 +271,17 @@ export async function callVercelGeminiImageAPI(
             },
         };
     } catch (error) {
+        const upstream = error instanceof UpstreamError ? error : undefined;
         throw UpstreamError.fromProvider(
-            error instanceof UpstreamError
-                ? (error.upstreamStatus ?? error.status)
-                : 502,
+            upstream?.upstreamStatus ?? upstream?.status ?? 502,
             {
                 message:
                     error instanceof Error
                         ? error.message.replace("Vertex AI", "Vercel Google")
                         : "Invalid Vercel image response",
                 requestUrl: new URL(ENDPOINT),
-                errorCode:
-                    error instanceof UpstreamError
-                        ? error.errorCode
-                        : undefined,
+                diagnostic: upstream?.diagnostic,
+                errorCode: upstream?.errorCode,
                 cause: error,
             },
         );

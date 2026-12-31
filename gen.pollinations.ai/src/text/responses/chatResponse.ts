@@ -19,6 +19,14 @@ import {
 } from "../agents/mcp.ts";
 import { textProviderRejection } from "../errors.js";
 import type { ChatCompletion, ChatMessage, ServiceError } from "../types.js";
+import { createResponsesStreamUsageValidator } from "./stream.js";
+import {
+    failureUsage,
+    isRefusalEvent,
+    RESPONSE_TERMINAL_EVENT_TYPES,
+    reportedFailure,
+    responsesRefusal,
+} from "./tracking.js";
 
 type JsonObject = Record<string, unknown>;
 type TextDeltaKind = "content" | "refusal" | "reasoning_content";
@@ -41,7 +49,7 @@ type ResponsesData = JsonObject & {
     incomplete_details?: { reason?: string };
     output?: ResponseItem[];
     usage?: unknown;
-    error?: { message?: string; status?: number };
+    error?: { code?: string; message?: string; status?: number };
 };
 
 function serviceError(
@@ -73,6 +81,9 @@ function chatUsage(usage: ResponseUsage): JsonObject {
                 .invocation,
     );
     return {
+        ...(isObject(usage.cost) && typeof usage.cost.total_cost === "number"
+            ? { cost: usage.cost.total_cost }
+            : {}),
         prompt_tokens: usage.input_tokens,
         completion_tokens: usage.output_tokens,
         total_tokens: usage.total_tokens,
@@ -253,36 +264,55 @@ export function responsesToChatCompletion(
     }
     const data = value as ResponsesData;
     if (data.status === "failed" || data.error) {
+        // Error bodies can be returned to callers. Keep accounting private.
+        const reported = reportedFailure({ response: data });
         throw Object.assign(
             serviceError(
-                data.error?.message ?? "Responses provider failed the request",
+                reported.error.message ??
+                    "Responses provider failed the request",
                 requestUrl,
-                data.error
-                    ? { error: data.error, error_type: data.error_type }
-                    : data,
+                reported,
             ),
-            textProviderRejection(data),
+            { unbilledUsage: failureUsage({ response: data }) },
+            responsesRefusal(data) ?? textProviderRejection(reported),
         );
     }
     if (
         !Array.isArray(data.output) ||
         !["completed", "incomplete"].includes(data.status ?? "")
     ) {
-        throw serviceError(
-            "Responses provider returned an invalid terminal response",
-            requestUrl,
-            data,
+        throw Object.assign(
+            serviceError(
+                "Responses provider returned an invalid terminal response",
+                requestUrl,
+            ),
+            { unbilledUsage: data.usage },
+            responsesRefusal(data),
         );
     }
     const usage = ResponseUsageSchema.nullish().safeParse(data.usage);
     if (!usage.success || (options.requireUsage !== false && !usage.data)) {
-        throw serviceError(
-            "Responses provider returned an invalid response or omitted usage",
-            requestUrl,
+        throw Object.assign(
+            serviceError(
+                "Responses provider returned an invalid response or omitted usage",
+                requestUrl,
+            ),
+            responsesRefusal(data),
         );
     }
 
-    const message = responseMessage(data.output, requestUrl);
+    let message: ChatMessage;
+    try {
+        message = responseMessage(data.output, requestUrl);
+    } catch (error) {
+        if (error instanceof Error)
+            Object.assign(
+                error,
+                { unbilledUsage: usage.data },
+                responsesRefusal(data),
+            );
+        throw error;
+    }
     return withUpstreamRequestUrl(
         {
             id: data.id ?? `chatcmpl-${crypto.randomUUID()}`,
@@ -325,6 +355,13 @@ function withUpstreamRequestUrl(
     return completion;
 }
 
+/**
+ * How long a stream may stay silent so a failure before any output can still
+ * reach the fallback loop. Cloudflare ends a subrequest that has no response
+ * headers after ~125 s, so a long reasoning phase must open its stream first.
+ */
+const OPENING_HOLD_MS = 60_000;
+
 export function responsesToChatStream(
     source: ReadableStream<Uint8Array<ArrayBuffer>>,
     requestedModel: string,
@@ -334,7 +371,13 @@ export function responsesToChatStream(
     let created = Math.floor(Date.now() / 1000);
     let model = requestedModel;
     let roleSent = false;
+    let opening: ReturnType<typeof setTimeout> | undefined;
     let terminal = false;
+    let processingItem = false;
+    let rejectedItem: string | undefined;
+    let refused = false;
+    // A terminal answer may still fail validation while converting its tools.
+    let terminalUsage: ResponseUsage | null | undefined;
     const functionCalls = new Map<string, ResponseFunctionCall>();
     const functionResultsSent = new Set<string>();
     const mcpCallsSent = new Set<string>();
@@ -358,6 +401,7 @@ export function responsesToChatStream(
         controller: TransformStreamDefaultController<Uint8Array<ArrayBuffer>>,
     ) => {
         if (roleSent) return;
+        clearTimeout(opening);
         controller.enqueue(chunk({ role: "assistant", content: "" }));
         roleSent = true;
     };
@@ -366,11 +410,34 @@ export function responsesToChatStream(
         message: string,
         code = "upstream_error",
         status?: number,
+        reportedUsage: unknown = terminalUsage,
+        errorType?: string,
+        retryAfter?: string,
     ) => {
         if (terminal) return;
+        // An output item can fail before the provider reports its usage.
+        if (processingItem) {
+            rejectedItem = message;
+            return;
+        }
+        clearTimeout(opening);
+        // Nothing was sent yet, so this error decides whether to fall back.
+        if (refused && !roleSent) {
+            message = "The model declined this request";
+            code = "content_filter";
+        }
+        const usage = ResponseUsageSchema.safeParse(reportedUsage);
         controller.enqueue(
             dataEvent({
-                error: { message, type: "upstream_error", code, status },
+                error: {
+                    message,
+                    type: "upstream_error",
+                    code,
+                    status,
+                    error_type: errorType,
+                    retry_after: retryAfter,
+                },
+                ...(usage.success && { unbilledUsage: chatUsage(usage.data) }),
             }),
         );
         terminal = true;
@@ -403,7 +470,7 @@ export function responsesToChatStream(
         item: ResponseItem,
     ) => {
         const call = ResponseFunctionCallSchema.safeParse(item);
-        if (!call.success) {
+        if (!call.success || functionCalls.has(call.data.call_id)) {
             fail(
                 controller,
                 "Responses provider returned a malformed function call",
@@ -477,6 +544,19 @@ export function responsesToChatStream(
         .pipeThrough(new EventSourceParserStream())
         .pipeThrough(
             new TransformStream<EventSourceMessage, Uint8Array<ArrayBuffer>>({
+                start(controller) {
+                    opening = setTimeout(() => {
+                        try {
+                            ensureRole(controller);
+                        } catch {
+                            // The stream was cancelled or reset meanwhile.
+                        }
+                    }, OPENING_HOLD_MS);
+                },
+                // Runs on a cancelled reader and on an upstream reset.
+                cancel() {
+                    clearTimeout(opening);
+                },
                 transform(event, controller) {
                     if (terminal || event.data === "[DONE]") return;
                     let payload: JsonObject;
@@ -496,13 +576,28 @@ export function responsesToChatStream(
                             ? payload.type
                             : event.event;
 
+                    refused ||= isRefusalEvent(payload, type);
+                    // The provider's own failure outranks a malformed item.
+                    const failed =
+                        type === "response.failed" || type === "error";
+                    if (rejectedItem && !failed) {
+                        if (type && RESPONSE_TERMINAL_EVENT_TYPES.has(type)) {
+                            fail(
+                                controller,
+                                rejectedItem,
+                                "upstream_error",
+                                undefined,
+                                failureUsage(payload),
+                            );
+                        }
+                        return;
+                    }
                     if (type === "response.created") {
                         const response = (payload.response ??
                             {}) as ResponsesData;
                         id = response.id ?? id;
                         created = response.created_at ?? created;
                         model = response.model ?? model;
-                        ensureRole(controller);
                         return;
                     }
                     if (type === "response.output_text.delta") {
@@ -574,6 +669,7 @@ export function responsesToChatStream(
                         return;
                     }
                     if (type === "response.output_item.done") {
+                        processingItem = true;
                         const item = (payload.item ?? {}) as ResponseItem;
                         if (item.type === "mcp_call") {
                             emitMcpCall(controller, item);
@@ -602,23 +698,23 @@ export function responsesToChatStream(
                                 }
                             }
                         }
+                        processingItem = false;
                         return;
                     }
-                    if (type === "response.failed" || type === "error") {
-                        const response = (payload.response ??
-                            payload) as ResponsesData;
+                    if (failed) {
+                        const { error, error_type } = reportedFailure(payload);
                         fail(
                             controller,
-                            (type === "error" &&
-                            typeof payload.message === "string"
-                                ? payload.message
-                                : response.error?.message) ??
-                                "The model request failed",
-                            typeof payload.code === "string"
-                                ? payload.code
-                                : "upstream_error",
+                            error.message ?? "The model request failed",
+                            error.code ?? "upstream_error",
                             typeof payload.status === "number"
                                 ? payload.status
+                                : undefined,
+                            failureUsage(payload),
+                            error_type,
+                            typeof payload.retry_after === "string" &&
+                                /^\d+$/.test(payload.retry_after)
+                                ? payload.retry_after
                                 : undefined,
                         );
                         return;
@@ -646,6 +742,7 @@ export function responsesToChatStream(
                         );
                         return;
                     }
+                    terminalUsage = usage.data;
                     id = response.id ?? id;
                     created = response.created_at ?? created;
                     model = response.model ?? model;
@@ -780,12 +877,75 @@ export function responsesToChatStream(
                     if (!terminal) {
                         fail(
                             controller,
-                            "Responses provider ended unexpectedly before completion",
+                            rejectedItem ??
+                                "Responses provider ended unexpectedly before completion",
                         );
                     }
                 },
             }),
         );
+}
+
+/**
+ * Close instead of erroring when the provider resets after its terminal
+ * event: an error would discard converted events not yet read, [DONE] among
+ * them. A reset after a refusal also closes, so the converter reports the
+ * refusal and not a lost connection, which would try the backup. Bytes pass
+ * through unchanged; the converter still judges every event and reports its
+ * own errors.
+ */
+function endAfterTerminal(
+    source: ReadableStream<Uint8Array<ArrayBuffer>>,
+): ReadableStream<Uint8Array<ArrayBuffer>> {
+    const validator = createResponsesStreamUsageValidator();
+    const reader = source.getReader();
+    const observe = (chunk: Uint8Array) => {
+        try {
+            validator.feed(chunk);
+        } catch {}
+    };
+    let endsWithCR = false;
+    return new ReadableStream({
+        async pull(controller) {
+            try {
+                const { done, value } = await reader.read();
+                if (!done) {
+                    observe(value);
+                    endsWithCR = value.at(-1) === 13;
+                    controller.enqueue(value);
+                    return;
+                }
+                reader.releaseLock();
+                controller.close();
+            } catch (error) {
+                reader.releaseLock();
+                // The input has ended, so a final CR is a whole line end.
+                if (endsWithCR) observe(new Uint8Array([10]));
+                if (!validator.ended && !validator.suppressOutput) {
+                    // Inspect the tail for a failure even without a separator.
+                    // A reset cannot turn an unfinished success into billable usage.
+                    observe(new TextEncoder().encode("\n\n"));
+                    if (!validator.failed) {
+                        if (!validator.refused) throw error;
+                        if (validator.ended) {
+                            throw Object.assign(
+                                new Error("The model declined this request"),
+                                textProviderRejection({
+                                    code: "content_filter",
+                                }),
+                            );
+                        }
+                    }
+                }
+                controller.close();
+            }
+        },
+        async cancel(reason) {
+            // Nothing is left to stop when the provider has already reset.
+            await reader.cancel(reason).catch(() => {});
+            reader.releaseLock();
+        },
+    });
 }
 
 export function streamingChatCompletion(
@@ -800,7 +960,10 @@ export function streamingChatCompletion(
             created: Math.floor(Date.now() / 1000),
             model,
             stream: true,
-            responseStream: responsesToChatStream(source, model),
+            responseStream: responsesToChatStream(
+                endAfterTerminal(source),
+                model,
+            ),
             choices: [{ index: 0, delta: {}, finish_reason: null }],
         },
         requestUrl,

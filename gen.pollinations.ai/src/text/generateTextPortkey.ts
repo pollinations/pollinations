@@ -41,7 +41,8 @@ function buildEndpoint(gatewayUrl: unknown): string {
     const base =
         typeof gatewayUrl === "string" && gatewayUrl
             ? gatewayUrl
-            : process.env.PORTKEY_GATEWAY_URL || "https://portkey.myceli.ai";
+            : process.env.PORTKEY_GATEWAY_URL ||
+              "https://portkey.pollinations.ai";
     return `${base.replace(/\/+$/, "")}/v1/chat/completions`;
 }
 
@@ -63,6 +64,31 @@ function withoutThoughtSignatures(messages: ChatMessage[]): ChatMessage[] {
     });
 }
 
+// Only Claude reads its own signed thinking. Other providers reject the parts
+// when a conversation that started on Claude continues on another model.
+function withoutClaudeThinking(messages: ChatMessage[]): ChatMessage[] {
+    return messages.map((message) => {
+        if (message.role !== "assistant" || !Array.isArray(message.content))
+            return message;
+        const parts = message.content as {
+            type?: string;
+            thinking?: unknown;
+        }[];
+        const content = parts.filter(
+            (part) =>
+                part?.type !== "redacted_thinking" &&
+                // Mistral's own thinking chunks hold an array.
+                !(
+                    part?.type === "thinking" &&
+                    typeof part.thinking === "string"
+                ),
+        );
+        if (content.length === parts.length) return message;
+        const empty = message.tool_calls ? null : "";
+        return { ...message, content: content.length ? content : empty };
+    });
+}
+
 // Clients send back the reasoning of earlier turns. Mistral's and
 // InferencePort's strict message schemas reject those fields.
 function withoutReasoningHistory(messages: ChatMessage[]): ChatMessage[] {
@@ -80,6 +106,7 @@ export async function generateTextPortkey(
     messages: ChatMessage[],
     options: TransformOptions = {},
     portkeyFetcher?: OpenAIClientConfig["fetcher"],
+    inlineFileBytes?: number,
 ): Promise<ChatCompletion> {
     let state: TransformResult = {
         messages,
@@ -101,6 +128,8 @@ export async function generateTextPortkey(
     // `voice` is a GET /text shortcut: the audio models' transform has already
     // folded it into `audio.voice`, and no provider reads it at the top level.
     delete state.options.voice;
+    // Likewise read only by the transforms of models that don't think unasked.
+    delete state.options.adaptiveThinking;
 
     if (state.options.model) {
         state = await resolveModelConfig(state.messages, state.options);
@@ -108,6 +137,8 @@ export async function generateTextPortkey(
         let history = state.messages;
         if (config?.provider !== "vertex-ai")
             history = withoutThoughtSignatures(history);
+        if (modelDef && !modelDef.name.startsWith("anthropic/"))
+            history = withoutClaudeThinking(history);
         if (config?.useMistralChatFormat === true)
             history = withMistralThinking(history);
         if (config?.supportsReasoningHistory === false)
@@ -118,7 +149,11 @@ export async function generateTextPortkey(
             return callSystemOne(state.messages, state.options);
         }
         state = await generateHeaders(state.messages, state.options);
-        state = await imageUrlToBase64Transform(state.messages, state.options);
+        state = await imageUrlToBase64Transform(
+            state.messages,
+            state.options,
+            inlineFileBytes,
+        );
         state = pdfFileParts(state.messages, state.options);
         state = await processParameters(state.messages, state.options);
     }

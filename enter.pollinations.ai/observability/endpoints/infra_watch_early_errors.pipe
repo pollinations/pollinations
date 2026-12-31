@@ -27,6 +27,7 @@ SQL >
             SELECT countIf(is_final AND response_status < 400)
             FROM generation_event_v2
             WHERE environment = 'production'
+                AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
                 AND start_time >= toStartOfMinute(now()) - INTERVAL 30 MINUTE
         ) AS window_ok
     FROM (
@@ -50,7 +51,14 @@ SQL >
                     'put: R2 error (10001)', 'put: R2 error (10043)',
                     'Failed to create checkout session', 'Generation coordination is unavailable',
                     'Generation cache is temporarily unavailable', 'rate_limited', 'quota_or_billing',
-                    'content_filtered', 'authentication', 'timeout', 'overloaded', 'network', 'config', 'upstream_error',
+                    'content_filtered', 'provider_account_blocked', 'authentication', 'timeout', 'overloaded', 'network', 'config', 'upstream_error',
+                    'server_error', 'invalid_prompt', 'data_residency_mismatch', 'vector_store_timeout',
+                    'rate_limit_exceeded', 'bio_policy', 'cyber_policy', 'misalignment_policy_violation',
+                    'invalid_image', 'invalid_image_format', 'invalid_base64_image', 'invalid_image_url',
+                    'image_too_large', 'image_too_small', 'image_parse_error', 'image_content_policy_violation',
+                    'invalid_image_mode', 'image_file_too_large', 'unsupported_image_media_type',
+                    'empty_image_file', 'failed_to_download_image', 'image_file_not_found',
+                    'worker_hung', 'queue_full', 'Refusing to store empty generated media',
                     'output_limit_too_low', 'unsupported_parameter'
                 ), message,
                 d1, 'D1_ERROR',
@@ -69,6 +77,7 @@ SQL >
             countIf(is_final AND response_status < 400) AS ok
         FROM generation_event_v2
         WHERE environment = 'production'
+            AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
             AND start_time >= toStartOfMinute(now()) - INTERVAL 30 MINUTE
         GROUP BY served_minute
     ) AS served ON served.served_minute = toStartOfMinute(errors.timestamp)

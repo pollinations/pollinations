@@ -197,7 +197,7 @@ export async function callFalFlux31Image(
     prompt: string,
     params: ImageParams,
 ): Promise<ImageGenerationResult> {
-    // OpenRouter accepts this ratio, which fal's Fast endpoints do not expose.
+    // Vercel accepts this ratio, which fal's Fast endpoints do not expose.
     if (params.aspectRatio === "9:21") {
         throw UpstreamError.fromProvider(501, {
             message: "fal FLUX 3.1 Fast does not support the 9:21 aspect ratio",
@@ -460,26 +460,6 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
         }),
         providerPriced: true,
         noSeed: true,
-    },
-    // Renders 5 seconds only; image-to-video follows the source ratio.
-    "kandinskylab/kandinsky-6.0-lite": {
-        textEndpoint: "fal-ai/kandinsky6-lite/text-to-video",
-        imageEndpoint: "fal-ai/kandinsky6-lite/image-to-video",
-        input: (params, _duration, hasImage) => ({
-            generate_audio: params.audio ?? true,
-            ...(!hasImage
-                ? {
-                      aspect_ratio:
-                          !params.dimensionsExplicit &&
-                          WAN_RATIOS.some(
-                              (ratio) => ratio === params.aspectRatio,
-                          )
-                              ? params.aspectRatio
-                              : aspectRatio(params, WAN_RATIOS),
-                  }
-                : {}),
-        }),
-        providerPriced: true,
     },
 };
 

@@ -69,7 +69,7 @@ The key stays in `sessionStorage`, so it lasts until the tab closes.
 
 ## Developer Earnings
 
-Developer earnings are opt-in per App Key. When enabled, users pay 25% over base rates. The markup credits to your balance.
+Developer earnings are opt-in per App Key. When enabled, users pay 25% over base rates. The markup credits to your balance. Safety fees are billed separately to the caller and earn no app markup.
 
 ```text
 Base request cost: $1.00
@@ -128,8 +128,8 @@ https://enter.pollinations.ai/authorize?response_type=code&redirect_uri=https://
 | `state` | Opaque value echoed back on the callback for CSRF protection | `any-random-string` |
 | `code_challenge` | Base64url SHA-256 of your PKCE verifier | `abc...` |
 | `code_challenge_method` | Must be `S256` | `S256` |
-| `scope` | Account access (space or comma separated). `keys` is only offered in the device flow (below) and on redirects to `http://localhost` or `http://127.0.0.1`. `machines` starts unticked on the consent screen; the user ticks it on purpose | `profile usage` |
-| `models` | Models the key can use. A category (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime`, `decision`) allows every model in it, including models added later; a model ID from `/models` allows only that model. The user can remove entries on the consent screen. | `image,text` or `black-forest-labs/flux.1-schnell,tongyi-mai/z-image-turbo` |
+| `scope` | Account access (space or comma separated). `keys` and `machines` start unticked on the consent screen; the user ticks them on purpose | `profile usage` |
+| `models` | Models the key can use. A category (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime`, `decision`, `safety`) allows every model in it, including models added later; a model ID from `/models` allows only that model. The user can remove entries on the consent screen. | `image,text` or `black-forest-labs/flux.1-schnell,tongyi-mai/z-image-turbo` |
 | `budget` | Remaining budget in dollars. Each request’s estimate must fit, and its final charge can exceed the budget. Defaults to `5`; a link can pre-fill at most `10`. Users can change it on the consent screen, or clear it for unlimited. | `10` |
 | `expiry` | User-authorized key lifetime in days (default: 7) | `7` |
 
@@ -160,7 +160,7 @@ curl -X POST https://enter.pollinations.ai/api/oauth/token \
 
 Send the same `client_id` as in step 1, or leave it out if step 1 had none. The authorization code is single-use and expires after 10 minutes. Token responses use RFC 6749 error objects such as `invalid_grant`, `invalid_request`, and `unsupported_grant_type`.
 
-Scopes: `profile` (name + email), `usage` (account balance + usage). `keys` (account admin: create/list/revoke keys) is only offered in the device flow and on redirects to `http://localhost` or `http://127.0.0.1`. The response's `scope` echoes what the user actually granted, which may be narrower than requested. Generation needs no scope. The approved budget and expiry limit spending. There are no refresh tokens; re-run the flow when the key expires. Issued keys appear in the user's dashboard like any other API key and can be edited or revoked there at any time. Revocation is immediate.
+Scopes: `profile` (name + email), `usage` (account balance + usage). `keys` (account admin: list keys, create, edit or revoke keys within the key's own limits, give new keys budget from its own, and manage the user's agents and models) starts unticked. The response's `scope` echoes what the user actually granted, which may be narrower than requested. Generation needs no scope. The approved budget and expiry limit spending. There are no refresh tokens; re-run the flow when the key expires. Issued keys appear in the user's dashboard like any other API key and can be edited or revoked there at any time. Revocation is immediate.
 
 **Browser-only apps.** The same request works from `fetch`:
 

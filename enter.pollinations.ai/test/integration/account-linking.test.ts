@@ -420,6 +420,36 @@ test("connects one GitHub account to a Google account", async ({ mocks }) => {
     ]);
 });
 
+test("a GitHub sign-up takes its handle from an account that still holds it", async ({
+    mocks,
+}) => {
+    await mocks.enable("github", "tinybird");
+    const db = drizzle(env.DB);
+    const { login } = mocks.github.state.user;
+    await db.insert(userTable).values({
+        id: "stale-handle-holder",
+        name: "Renamed",
+        email: "renamed@example.com",
+        githubId: mocks.github.state.user.id + 1,
+        githubUsername: login.toUpperCase(),
+    });
+
+    await signIn("github");
+
+    const holders = await db
+        .select({ id: userTable.id, githubId: userTable.githubId })
+        .from(userTable)
+        .where(eq(userTable.githubUsername, login));
+    expect(holders).toEqual([
+        { id: expect.any(String), githubId: mocks.github.state.user.id },
+    ]);
+    const [stale] = await db
+        .select({ githubUsername: userTable.githubUsername })
+        .from(userTable)
+        .where(eq(userTable.id, "stale-handle-holder"));
+    expect(stale?.githubUsername).toBeNull();
+});
+
 test("GitHub opens the Google account with the same verified email", async ({
     mocks,
 }) => {
@@ -536,6 +566,52 @@ test("refuses a GitHub account that belongs to another user", async ({
             ),
         ).toMatchObject([{ provider: "github" }]),
     );
+});
+
+test("records why Discord refused a connection", async ({
+    mocks,
+    sessionToken,
+}) => {
+    await mocks.enable("discord", "tinybird");
+    const cookie = `better-auth.session_token=${sessionToken}`;
+    const connect = async () =>
+        finishOAuth(
+            await postWithSession(cookie, "/link-social", {
+                provider: "discord",
+                callbackURL: "/account",
+                errorCallbackURL: "/error?provider=discord",
+            }),
+            "discord",
+            cookie,
+        );
+
+    for (const tokenError of [
+        {
+            status: 400,
+            body: {
+                error: "invalid_grant",
+                error_description: "private detail",
+            },
+        },
+        { status: 429, body: { error: "private detail" } },
+    ] as const) {
+        mocks.discord.state.tokenError = tokenError;
+        // The error page needs the provider to stay open while signed in.
+        expect((await connect()).headers.get("Location")).toBe(
+            "/error?provider=discord&error=invalid_code",
+        );
+    }
+
+    const failures = () =>
+        mocks.tinybird.state.productEvents.filter(
+            (row) => row.event === "sign_in_failed",
+        );
+    await vi.waitFor(() => expect(failures()).toHaveLength(2));
+    expect(failures()).toMatchObject([
+        { provider: "discord", reason: "invalid_code:invalid_grant" },
+        { provider: "discord", reason: "invalid_code:http_429" },
+    ]);
+    expect(JSON.stringify(failures())).not.toMatch(/private detail|test-code/);
 });
 
 test("requires complete Discord configuration", () => {

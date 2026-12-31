@@ -119,6 +119,36 @@ test("generateVideo forwards separate reference media lists", async (t) => {
     }
 });
 
+test("generateVideo forwards task_type", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    let requestUrl;
+    globalThis.fetch = async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/video/models")
+            return Response.json([{ name: "veo" }]);
+        requestUrl = url;
+        return Response.json({ id: "job_1" }, { status: 202 });
+    };
+    const [, , , run] = imageTools.find(([name]) => name === "generateVideo");
+    await run(
+        videoSchema.parse({
+            prompt: "keep going",
+            async: true,
+            reference_videos: ["https://example.com/clip.mp4"],
+            task_type: "extend",
+        }),
+        { http: { authInfo: { token: "sk_test" } } },
+    );
+    assert.equal(requestUrl.searchParams.get("task_type"), "extend");
+    assert.equal(
+        videoSchema.safeParse({ prompt: "x", task_type: "remix" }).success,
+        false,
+    );
+});
+
 test("generateVideo accepts Gen width and height and forwards them", async (t) => {
     const originalFetch = globalThis.fetch;
     t.after(() => {

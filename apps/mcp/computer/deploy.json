@@ -1,6 +1,6 @@
 {
   "target": "worker",
-  "credentials": "myceli",
+  "credentials": "workers",
   "sops": "default",
   "install": "npm ci && npm ci --prefix ../../.. --include-workspace-root --workspace=shared --workspace=media.pollinations.ai",
   "build": "npm test",

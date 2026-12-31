@@ -11,7 +11,11 @@ Connect a Streamable HTTP client to:
 https://gen.pollinations.ai/mcp/pollinations
 ```
 
-Send a Pollinations API key with every request:
+Clients that support MCP sign-in, such as
+[Claude](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Pollinations&connectorUrl=https%3A%2F%2Fgen.pollinations.ai%2Fmcp%2Fpollinations)
+and Claude Code, need only this address: sign in to Pollinations when asked.
+
+Other clients send a Pollinations API key with every request:
 
 ```http
 Authorization: Bearer YOUR_KEY
@@ -95,7 +99,7 @@ without `base_model` lists only `currency` in `pricing`.
 
 ## Development
 
-Requires Node.js 20 or newer. Run the tests with:
+Requires Node.js 22.18 or newer, as `engines` in `package.json` states. Run the tests with:
 
 ```bash
 npm test

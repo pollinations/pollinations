@@ -69,7 +69,8 @@ in it (for example /workspace/thesis) and pass that folder as cwd.
 - In: \`curl -o path <url>\` for any public URL; \`git clone <https-url>\`
   for any public repository.
 - Out: \`assets publish <path>\` copies one file to public media storage
-  and prints an unlisted URL that stays valid 30 days; tar a folder first.
+  and prints an unlisted URL, then its \`expiresAt\` (30 days) on a second
+  line; tar a folder first.
 
 ## Collective memory
 
@@ -99,14 +100,16 @@ export class Egress extends WorkerEntrypoint {
 
 type GitIdentity = { name: string; email: string };
 
+const DEFAULT_GIT_IDENTITY: GitIdentity = {
+    name: "Pollinations Agent",
+    email: "agent@pollinations.ai",
+};
+
 export class Computer extends withWorkspace(
     class extends DurableObject<Env> {
         // Git reads this object on every commit, so fetch can fill in the
         // caller's GitHub account after the workspace is built.
-        gitIdentity: GitIdentity = {
-            name: "Pollinations Agent",
-            email: "agent@pollinations.ai",
-        };
+        gitIdentity: GitIdentity = { ...DEFAULT_GIT_IDENTITY };
     },
     (self) => {
         const { ctx, env, gitIdentity } = self as unknown as {
@@ -182,6 +185,10 @@ export class Computer extends withWorkspace(
 
         // Commits are authored as the caller's GitHub account, which GitHub
         // links to the profile; `git config user.name/email` overrides it.
+        // Reset first so a warm object never reuses a previous caller's identity.
+        // Mutate in place: the workspace holds this object as its default.
+        this.gitIdentity.name = DEFAULT_GIT_IDENTITY.name;
+        this.gitIdentity.email = DEFAULT_GIT_IDENTITY.email;
         const github = request.headers.get(MCP_USER_GITHUB_HEADER);
         if (github) {
             this.gitIdentity.name = github.slice(github.indexOf("+") + 1);

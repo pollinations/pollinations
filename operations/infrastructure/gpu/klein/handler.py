@@ -8,10 +8,12 @@ Run:
     python handler.py
 """
 
+import asyncio
 import base64
 import logging
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 
 # Reduce allocator fragmentation on long-running GPU workers. This must be set
@@ -63,6 +65,9 @@ if COMPILE_TRANSFORMER:
     logger.info("Compile warmup took %.2fs", time.time() - warmup_start)
 
 app = FastAPI()
+# Keep the event loop free for probes. One worker serializes GPU use even if
+# a caller cancels while its render is still running.
+render_executor = ThreadPoolExecutor(max_workers=1)
 
 
 def verify_backend_token(
@@ -112,6 +117,10 @@ if os.getenv("GPU_DIRECT_URL"):
 
 @app.post("/generate")
 async def generate(request: ImageRequest, _=Depends(verify_backend_token)):
+    return await asyncio.get_running_loop().run_in_executor(render_executor, render, request)
+
+
+def render(request: ImageRequest):
     prompt = request.prompts[0] if request.prompts else ""
 
     # Decode reference images if provided

@@ -7,6 +7,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { fetchText } from "./fetch.js";
 import { imageTags } from "./tools/docker.js";
+import { fdroidVersions } from "./tools/fdroid.js";
 import { lookup } from "./tools/packages.js";
 import worker from "./worker.js";
 
@@ -93,6 +94,31 @@ test("nuget_package reports both the newest and the newest stable version", asyn
     assert.equal(data.recentVersions[1].version, "1.0.23");
     assert.equal(data.requestedVersion, null);
     assert.equal(urls.length, 1);
+});
+
+test("nuget_package keeps text and array tags", async (t) => {
+    let tags;
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            totalHits: 1,
+            data: [{ id: "Example.Package", version: "1.0.0", tags }],
+        }),
+    );
+    const client = await clientFor(t);
+    for (const [input, expected] of [
+        ["  json   serialization .NET  ", ["json", "serialization", ".NET"]],
+        [
+            ["json", "serialization"],
+            ["json", "serialization"],
+        ],
+        [undefined, []],
+    ]) {
+        tags = input;
+        const result = await call(client, "nuget_package", {
+            id: "Example.Package",
+        });
+        assert.deepEqual(result.tags, expected);
+    }
 });
 
 test("nuget_package confirms a requested version and rejects one that is not listed", async (t) => {
@@ -196,6 +222,7 @@ for (const modern of [false, true])
             (await client.listTools()).tools.map((x) => x.name).sort(),
             [
                 "container_image_tags",
+                "fdroid_versions",
                 "hf_model_info",
                 "hf_search_models",
                 "hf_space_info",
@@ -461,6 +488,97 @@ test("RubyGems latest and exact versions keep licenses, downloads and dependenci
         /Invalid rubygems package name/,
     );
 });
+test("package_lookup reads Maven Central's own metadata, not the stale search index", async (t) => {
+    // guava's search index lagged four minor releases behind this file when the
+    // ecosystem was added, so the version list has to come from the repository.
+    const metadata = `<?xml version="1.0" encoding="UTF-8"?>
+<metadata modelVersion="1.1.0">
+  <groupId>com.google.guava</groupId>
+  <artifactId>guava</artifactId>
+  <versioning>
+    <latest>34.0-jre</latest>
+    <release>34.0-jre</release>
+    <versions>
+      <version>32.1.3-jre</version>
+      <version>33.0.0-jre</version>
+      <version>33.4.8-jre</version>
+      <version>34.0-jre</version>
+    </versions>
+    <lastUpdated>20251201000000</lastUpdated>
+  </versioning>
+</metadata>`;
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(String(url));
+        return new Response(metadata, { status: 200 });
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "package_lookup", {
+        ecosystem: "maven",
+        name: "com.google.guava:guava",
+    });
+    assert.equal(data.version, "34.0-jre");
+    assert.equal(data.groupId, "com.google.guava");
+    assert.equal(data.artifactId, "guava");
+    assert.equal(data.releaseVersion, "34.0-jre");
+    assert.equal(data.isSnapshot, false);
+    assert.equal(data.versionCount, 4);
+    assert.deepEqual(data.recentVersions, [
+        "34.0-jre",
+        "33.4.8-jre",
+        "33.0.0-jre",
+        "32.1.3-jre",
+    ]);
+    assert.equal(
+        data.registryUrl,
+        "https://central.sonatype.com/artifact/com.google.guava/guava/34.0-jre",
+    );
+    const pinned = await call(client, "package_lookup", {
+        ecosystem: "maven",
+        name: "com.google.guava:guava",
+        version: "33.0.0-jre",
+    });
+    assert.equal(pinned.version, "33.0.0-jre");
+    assert.deepEqual(urls, [
+        "https://repo1.maven.org/maven2/com/google/guava/guava/maven-metadata.xml",
+        "https://repo1.maven.org/maven2/com/google/guava/guava/maven-metadata.xml",
+    ]);
+});
+test("Maven rejects unknown versions, bad coordinates and missing artifacts", async (t) => {
+    const metadata = `<metadata><versioning><latest>34.0-jre</latest><release>34.0-jre</release><versions><version>33.0.0-jre</version><version>34.0-jre</version></versions></versioning></metadata>`;
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async (url) => {
+        calls += 1;
+        if (String(url).includes("/no/such/missing/"))
+            return new Response("Not Found", { status: 404 });
+        return new Response(metadata, { status: 200 });
+    });
+    await assert.rejects(
+        lookup({
+            ecosystem: "maven",
+            name: "com.google.guava:guava",
+            version: "99.0-jre",
+        }),
+        /lists 2 versions of com\.google\.guava:guava and none is 99\.0-jre/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "maven", name: "guava" }),
+        /Invalid maven package name/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "maven", name: "com..google:guava" }),
+        /Invalid maven package name/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "maven", name: "com.google.guava:" }),
+        /Invalid maven package name/,
+    );
+    assert.equal(calls, 1);
+    await assert.rejects(
+        lookup({ ecosystem: "maven", name: "no.such:missing" }),
+        /Maven Central has no artifact no\.such:missing/,
+    );
+});
 test("OSV preserves advisories, affected ranges and pagination without claiming safety", async (t) => {
     const advisory = {
         id: "GHSA-example",
@@ -579,6 +697,8 @@ test("invalid input cannot escape provider paths and makes no upstream request",
         ["hf_space_info", { id: "../bad" }],
         ["hf_search_models", { query: "bert", limit: 26 }],
         ["osv_vulnerability", { id: "../query" }],
+        ["fdroid_versions", { package: "not a package" }],
+        ["fdroid_versions", { package: "../../bad" }],
     ])
         assert.equal(
             (await client.callTool({ name, arguments: args })).isError,
@@ -1621,4 +1741,128 @@ test("Hex.pm invalid package names fail with zero upstream calls", async (t) => 
             /Invalid hex package name/,
         );
     }
+});
+
+test("nuget_package matches NuGet-normalized versions", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            data: [
+                {
+                    id: "Newtonsoft.Json",
+                    version: "13.0.3",
+                    versions: [
+                        { version: "5.0.1.1" },
+                        { version: "13.0.3-beta.1" },
+                        { version: "13.0.3", downloads: 42 },
+                    ],
+                },
+            ],
+        }),
+    );
+    const client = await clientFor(t);
+    for (const version of ["13.0.3.0", "13.00.3", "13.0.3+build.9"]) {
+        const data = await call(client, "nuget_package", {
+            id: "Newtonsoft.Json",
+            version,
+        });
+        assert.deepEqual(data.requestedVersion, {
+            version: "13.0.3",
+            downloads: 42,
+            isPrerelease: false,
+        });
+    }
+    const preview = await call(client, "nuget_package", {
+        id: "Newtonsoft.Json",
+        version: "13.0.3-BETA.1",
+    });
+    assert.equal(preview.requestedVersion.version, "13.0.3-beta.1");
+    const revised = await call(client, "nuget_package", {
+        id: "Newtonsoft.Json",
+        version: "5.0.1.1",
+    });
+    assert.equal(revised.requestedVersion.version, "5.0.1.1");
+    for (const version of ["13.0.4", "5.0.1", "13.0.3+"]) {
+        const failure = await client.callTool({
+            name: "nuget_package",
+            arguments: { id: "Newtonsoft.Json", version },
+        });
+        assert.equal(failure.isError, true);
+    }
+});
+
+test("F-Droid versions list the suggested version and every published version", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        urls.push(url);
+        assert.equal(
+            url,
+            "https://f-droid.org/api/v1/packages/org.fdroid.fdroid",
+        );
+        assert.equal(init.headers.Authorization, undefined);
+        assert.equal(init.headers.Cookie, undefined);
+        assert.match(init.headers["User-Agent"], /hello@pollinations.ai/);
+        assert.equal(init.redirect, "follow");
+        assert.ok(init.signal instanceof AbortSignal);
+        return Response.json({
+            packageName: "org.fdroid.fdroid",
+            suggestedVersionCode: 2000053,
+            packages: [
+                { versionName: "2.0.3", versionCode: 2000053 },
+                { versionName: "2.0.2", versionCode: 2000052 },
+                { versionName: "2.0.1", versionCode: 2000051 },
+            ],
+        });
+    });
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "fdroid_versions", {
+            package: "org.fdroid.fdroid",
+        }),
+        {
+            package: "org.fdroid.fdroid",
+            suggestedVersionCode: 2000053,
+            suggestedVersion: "2.0.3",
+            versions: [
+                { versionName: "2.0.3", versionCode: 2000053 },
+                { versionName: "2.0.2", versionCode: 2000052 },
+                { versionName: "2.0.1", versionCode: 2000051 },
+            ],
+            registryUrl: "https://f-droid.org/packages/org.fdroid.fdroid/",
+        },
+    );
+    assert.deepEqual(urls, [
+        "https://f-droid.org/api/v1/packages/org.fdroid.fdroid",
+    ]);
+    for (const packageId of [
+        "not a package",
+        "org.fdroid..fdroid",
+        "1org.fdroid",
+        "org/fdroid/fdroid",
+    ])
+        await assert.rejects(
+            fdroidVersions({ package: packageId }),
+            /Android package id/,
+        );
+});
+
+test("F-Droid unknown packages 404 and malformed responses are clean errors", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response('{"error":"NOT_FOUND"}', { status: 404 }),
+    );
+    const client = await clientFor(t);
+    const missing = await client.callTool({
+        name: "fdroid_versions",
+        arguments: { package: "com.example.nonexistent.package.xyz" },
+    });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /f-droid\.org returned HTTP 404/);
+    stub.mock.mockImplementation(async () =>
+        Response.json({ packageName: "org.fdroid.fdroid" }),
+    );
+    await assert.rejects(
+        fdroidVersions({ package: "org.fdroid.fdroid" }),
+        /unexpected response/,
+    );
 });

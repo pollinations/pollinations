@@ -9,6 +9,7 @@ import {
 import { extractApiKey } from "./auth/api-key.ts";
 import {
     bytesToHex,
+    clientBucket,
     getRealClientIp,
     hashIp,
     stripIPv4MappedPrefix,
@@ -49,16 +50,8 @@ export function actionRateLimit(action: string) {
     return edgeLimit(false, "ACTION_RATE_LIMITER", 60, action);
 }
 
-// Every Worker's fetch to another zone arrives from this one address
-// (developers.cloudflare.com/fundamentals/reference/http-headers). Cloudflare
-// sets CF-Worker to the calling Worker's domain and Workers cannot change it,
-// so each Worker owner gets its own IP bucket instead of sharing one.
-const WORKERS_EGRESS_IP = "2a06:98c0:3600::103";
-
 function ipBucket(c: Context) {
-    const ip = getRealClientIp(c);
-    const worker = c.req.header("cf-worker");
-    return ip === WORKERS_EGRESS_IP && worker ? `worker:${worker}` : ip;
+    return clientBucket(c.req.raw.headers) || getRealClientIp(c);
 }
 
 function edgeLimit(

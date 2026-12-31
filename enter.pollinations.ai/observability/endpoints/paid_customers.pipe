@@ -1,4 +1,4 @@
-TOKEN tinybird_read READ
+TOKEN tinybird_weaver_read READ
 
 DESCRIPTION >
     GitHub user IDs (numeric, stable across renames) of users who have ever

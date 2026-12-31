@@ -1,4 +1,7 @@
-import { createBalanceCheckResult } from "@shared/billing/balance.ts";
+import {
+    createBalanceCheckResult,
+    getAvailableBalance,
+} from "@shared/billing/balance.ts";
 import { UNSIZED_HOLD } from "@shared/billing/hold-limits.ts";
 import {
     balanceFromAuthenticatedUser,
@@ -120,7 +123,19 @@ export async function checkBalance(
     const userBalance = await requireFunds(
         { var: vars, env },
         estimatedCost,
-        async () => loadedBalance ?? balance.getBalance(user.id),
+        async () => {
+            // Auth can remember a zero for 10s after a top-up. Confirm it
+            // only when a new cooldown could start, never on a blocked retry.
+            if (
+                loadedBalance &&
+                (!balance.cooldown ||
+                    getAvailableBalance(loadedBalance, isPaidOnly) > 0 ||
+                    loadedBalance.questPollenRestricted)
+            ) {
+                return loadedBalance;
+            }
+            return balance.getBalance(user.id);
+        },
         {
             cooldown: balance.cooldown,
             paidOnly: isPaidOnly,

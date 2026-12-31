@@ -965,6 +965,7 @@ describe("text requests through the gateway", () => {
         const { error } = JSON.parse(result.text);
         expect(error.code).toBe("INSUFFICIENT_BALANCE");
         expect(error.message).toContain("other requests in progress");
+        expect(result.headers.has("retry-after")).toBe(false);
         expect(error.message).not.toContain("backup");
         expect(dispatched).toHaveLength(0);
         expect(prepare).not.toHaveBeenCalledWith(
@@ -1190,6 +1191,24 @@ describe("text requests through the gateway", () => {
         expect(dispatched).toHaveLength(1);
     });
 
+    it("does not cool down the account when one key runs out of budget", async () => {
+        const owner = await account({ tier: 1 });
+        const limited = await createTestApiKey({
+            userId: owner.userId,
+            pollenBudget: 0,
+        });
+        const dispatched = mockProvider(async () => completion(5));
+        const body = request({ response_format: { type: "json_object" } });
+        const refused = await chat(limited.key, body);
+        expect(refused.status, refused.text).toBe(402);
+        expect(JSON.parse(refused.text).error.code).toBe(
+            "KEY_BUDGET_EXHAUSTED",
+        );
+        expect(refused.headers.has("retry-after")).toBe(false);
+        expect((await chat(owner.key, body)).status).toBe(200);
+        expect(dispatched).toHaveLength(1);
+    });
+
     it("shares the 30-second cooldown across keys without extending it on retry", async () => {
         const owner = await account({});
         const other = await createTestApiKey({
@@ -1204,25 +1223,66 @@ describe("text requests through the gateway", () => {
             const first = await chat(owner.key, body);
             expect(first.status).toBe(402);
             expect(first.headers.get("retry-after")).toBe("30");
+
+            vi.setSystemTime(start + 26_000);
+            const retry = await chat(other.key, body);
+            expect(retry.status).toBe(402);
+            expect(JSON.parse(retry.text).error.code).toBe("QUEST_POLLEN_ONLY");
+            expect(retry.text).toContain("Allow paid balance");
+            expect(retry.headers.get("retry-after")).toBe("4");
+            expect(dispatched).toHaveLength(0);
+
+            // The second key's auth cache still holds the old zero at expiry.
             await db
                 .update(userTable)
                 .set({ tierBalance: 1 })
                 .where(eq(userTable.id, owner.userId));
-
-            vi.setSystemTime(start + 12_000);
-            const retry = await chat(other.key, body);
-            expect(retry.status).toBe(402);
-            expect(JSON.parse(retry.text).error.code).toBe(
-                "INSUFFICIENT_BALANCE",
-            );
-            expect(retry.headers.get("retry-after")).toBe("18");
-            expect(dispatched).toHaveLength(0);
-
             vi.setSystemTime(start + 30_000);
             const served = await chat(other.key, body);
             expect(served.status, served.text).toBe(200);
             expect(served.headers.has("retry-after")).toBe(false);
             expect(dispatched).toHaveLength(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("starts a shared wait from an empty Quest-only key without extending a paid wait", async () => {
+        const owner = await account({ tier: 1 });
+        const quest = await createTestApiKey({
+            userId: owner.userId,
+            questPollenOnly: true,
+        });
+        const paid = request({
+            model: "amazon/nova-micro-v1",
+            response_format: { type: "json_object" },
+        });
+        const body = request({ response_format: { type: "json_object" } });
+        const dispatched = mockProvider(async () => completion(5));
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+            const start = Date.now();
+            expect(
+                (await chat(owner.key, paid)).headers.get("retry-after"),
+            ).toBe("30");
+            await db
+                .update(userTable)
+                .set({ tierBalance: 0 })
+                .where(eq(userTable.id, owner.userId));
+            vi.setSystemTime(start + 12_000);
+            const refused = await chat(quest.key, body);
+            expect(JSON.parse(refused.text).error.code).toBe(
+                "QUEST_POLLEN_ONLY",
+            );
+            expect(refused.headers.get("retry-after")).toBe("30");
+            vi.setSystemTime(start + 20_000);
+            expect(
+                (await chat(owner.key, paid)).headers.get("retry-after"),
+            ).toBe("10");
+            expect(
+                (await chat(owner.key, body)).headers.get("retry-after"),
+            ).toBe("22");
+            expect(dispatched).toHaveLength(0);
         } finally {
             vi.useRealTimers();
         }

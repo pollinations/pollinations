@@ -8,10 +8,7 @@ import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import { UNPAID_REQUESTS_AT_ONCE } from "@shared/billing/wallet-holds.ts";
 import { fixLink, type RefusalContext } from "@shared/http/fix-link.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
-import {
-    type BalanceVariables,
-    EMPTY_BALANCE_SECONDS,
-} from "@/middleware/balance.ts";
+import type { BalanceVariables } from "@/middleware/balance.ts";
 
 /** The app to return to after a fix: the key's app, else the page that sent the request. */
 export function appOrigin(
@@ -55,6 +52,7 @@ function usd(amount: number, ...compared: number[]): string {
         : `$${rounded}`;
 }
 
+export const EMPTY_BALANCE_SECONDS = 30;
 const X402_DOCS_URL = "https://gen.pollinations.ai/docs/tag/x402-prepaid-keys";
 
 function keyBudgetLink(c: RefusalContext): string {
@@ -165,20 +163,10 @@ export async function requireFunds(
     )
         throw keyBudgetRefusal(c, cost, budget, options);
 
-    const paidOnly = options.paidOnly ?? false;
-    const remaining = await options.cooldown?.remaining(paidOnly);
-    if (remaining) {
-        const topUp = fixLink(c, "/top-up", { ref: "agent_low_balance_topup" });
-        throw new PaymentRequiredError(
-            "INSUFFICIENT_BALANCE",
-            (link) =>
-                `An earlier request found no eligible balance. Retry in ${remaining}s. If needed, ${link("top up", topUp)}.`,
-            topUp,
-            paidOnly,
-            402,
-            remaining,
-        );
-    }
+    const remaining = await options.cooldown?.remaining(
+        options.paidOnly ?? false,
+    );
+    if (remaining) throw balanceRefusal(c, cost, { remaining }, options);
 
     const balance = await loadBalance();
     const spendable = c.var.auth?.apiKey?.questPollenOnly
@@ -186,9 +174,7 @@ export async function requireFunds(
         : balance;
     if (canCoverEstimatedCharge(spendable, cost, options)) return balance;
     const refusal = balanceRefusal(c, cost, balance, options);
-    // Only empty wallets get Retry-After. A cache write failure must preserve the 402.
-    if (refusal.retryAfter)
-        await options.cooldown?.start(balance).catch(() => {});
+    if (refusal.retryAfter) options.cooldown?.start(balance);
     throw refusal;
 }
 
@@ -199,8 +185,7 @@ export async function requireFunds(
 function balanceRefusal(
     c: RefusalContext,
     cost: number,
-    balance: Pick<UserBalance, "tierBalance" | "packBalance"> &
-        Partial<Pick<UserBalance, "questPollenRestricted">>,
+    balance: UserBalance | { remaining: number },
     options: FundsOptions,
     running = false,
 ): PaymentRequiredError {
@@ -213,6 +198,26 @@ function balanceRefusal(
         ref: "agent_quest_pollen_only",
     });
     const paidOnlyModel = "This model uses the paid balance only.";
+    const topUp = fixLink(c, "/top-up", { ref: "agent_low_balance_topup" });
+    if ("remaining" in balance) {
+        const url = questOnly ? allowPaidUrl : topUp;
+        const reason = paidOnly
+            ? paidOnlyModel
+            : "An earlier request found no eligible balance.";
+        return new PaymentRequiredError(
+            questOnly ? "QUEST_POLLEN_ONLY" : "INSUFFICIENT_BALANCE",
+            (link) => {
+                const fix = questOnly
+                    ? `This key only spends Quest balance. ${link("Allow paid balance", url)} for this key.`
+                    : `If needed, ${link("top up", url)}.`;
+                return `${reason} Retry in ${balance.remaining}s. ${fix}`;
+            },
+            url,
+            paidOnly,
+            402,
+            balance.remaining,
+        );
+    }
     if (balance.questPollenRestricted && !running) {
         const url = fixLink(c, "/top-up", { ref: "quest_pollen_restricted" });
         return new PaymentRequiredError(
@@ -234,13 +239,16 @@ function balanceRefusal(
         );
     }
 
-    const topUp = fixLink(c, "/top-up", { ref: "agent_low_balance_topup" });
     const quests = fixLink(c, "/quests", {
         ref: questOnly
             ? "agent_quest_pollen_only_quests"
             : "agent_low_balance_quests",
     });
     const { tierBalance, packBalance } = balance;
+    const retryAfter =
+        !running && packBalance <= 0 && (paidOnly || tierBalance <= 0)
+            ? EMPTY_BALANCE_SECONDS
+            : undefined;
     const busy =
         "Your other requests in progress are using the rest of your balance. Wait for them to finish, or send fewer at once.";
     if (questOnly) {
@@ -265,6 +273,8 @@ function balanceRefusal(
             },
             allowPaidUrl,
             paidOnly,
+            402,
+            retryAfter,
         );
     }
 
@@ -303,12 +313,7 @@ function balanceRefusal(
         topUp,
         paidOnly,
         402,
-        // Nothing to spend: only a top-up or a Quest changes the answer, so a
-        // client retrying in a loop is told to wait. Wallet holds are kept
-        // apart from these balances, so a positive one is never called empty.
-        (paidOnly ? packBalance : Math.max(tierBalance, packBalance)) <= 0
-            ? EMPTY_BALANCE_SECONDS
-            : undefined,
+        retryAfter,
     );
 }
 

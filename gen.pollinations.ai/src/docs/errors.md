@@ -45,7 +45,7 @@ Requests refused before generation incur no generation charge. If safety checks 
 | `error.code` | What to do |
 |---|---|
 | `KEY_BUDGET_EXHAUSTED` | Increase the key budget, or buy a new x402 prepaid key. If another request holds a reservation, retry when it finishes. |
-| `INSUFFICIENT_BALANCE` | At zero price, one eligible balance must be positive. For priced models, it must cover the estimate. Paid-only models always require a paid balance. Wait the remaining seconds in `Retry-After` before retrying. |
+| `INSUFFICIENT_BALANCE` | At zero price, one eligible balance must be positive. For priced models, it must cover the estimate. Paid-only models always require a paid balance. When `Retry-After` is present, wait that many seconds before retrying. |
 | `QUEST_POLLEN_ONLY` | Allow this key to use paid balance, or earn Quest balance if the model accepts it. |
 | `QUEST_POLLEN_RESTRICTED` | Unlock the Quest balance with a first purchase, or contact `hello@pollinations.ai`. |
 

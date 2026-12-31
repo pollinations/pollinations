@@ -9,20 +9,23 @@ import { HTTPException } from "hono/http-exception";
 import type { FallbackCandidate } from "@/fallback.ts";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
+import { EMPTY_BALANCE_SECONDS } from "@/utils/refusals.ts";
 import type { AttemptCost, WalletHold } from "@/utils/wallet-hold.ts";
 
 export type { UserBalance };
 
-export const EMPTY_BALANCE_SECONDS = 30;
-
 // Share the deadline across an account's keys at this edge location. A caller's
 // model list can check several candidates, so read the cache once per request.
-function walletCooldown(url: string, userId: string) {
+function walletCooldown(
+    url: string,
+    userId: string,
+    ctx: Pick<ExecutionContext, "waitUntil">,
+) {
     const key = new URL(
         `/__wallet-cooldown/${encodeURIComponent(userId)}`,
         url,
     );
-    type Cooldown = { until: number; paidOnly: boolean };
+    type Cooldown = { paidUntil: number; questUntil: number };
     let active: Cooldown | null | undefined;
     return {
         async remaining(paidOnly: boolean) {
@@ -36,19 +39,28 @@ function walletCooldown(url: string, userId: string) {
                     active = null;
                 }
             }
-            if (!active || (active.paidOnly && !paidOnly)) return 0;
-            return Math.max(0, Math.ceil((active.until - Date.now()) / 1000));
+            if (!active) return 0;
+            const until = paidOnly ? active.paidUntil : active.questUntil;
+            return Math.max(0, Math.ceil((until - Date.now()) / 1000));
         },
-        async start(balance: UserBalance) {
-            active = {
-                until: Date.now() + EMPTY_BALANCE_SECONDS * 1000,
-                paidOnly: balance.tierBalance > 0,
-            };
-            const cache = await caches.open("wallet-cooldowns");
+        start(balance: UserBalance) {
+            // Running out of Quest credit must not restart an earlier paid wait.
+            const now = Date.now();
+            const until = now + EMPTY_BALANCE_SECONDS * 1000;
+            active ??= { paidUntil: 0, questUntil: 0 };
+            if (active.paidUntil <= now) active.paidUntil = until;
+            if (balance.tierBalance <= 0 && active.questUntil <= now)
+                active.questUntil = until;
             const headers = {
                 "Cache-Control": `max-age=${EMPTY_BALANCE_SECONDS}`,
             };
-            await cache.put(key, Response.json(active, { headers }));
+            const entry = Response.json(active, { headers });
+            ctx.waitUntil(
+                caches
+                    .open("wallet-cooldowns")
+                    .then((cache) => cache.put(key, entry))
+                    .catch(() => {}),
+            );
         },
     };
 }
@@ -104,7 +116,8 @@ export const balance = createMiddleware<BalanceEnv>(async (c, next) => {
     const balanceState: BalanceVariables["balance"] = {
         getBalance: fetchBalanceWithErrorHandling,
         cooldown:
-            c.var.auth.user && walletCooldown(c.req.url, c.var.auth.user.id),
+            c.var.auth?.user &&
+            walletCooldown(c.req.url, c.var.auth.user.id, c.executionCtx),
         setBalance: (userId, left) => {
             const cached = balanceCache.get(userId);
             if (cached) balanceCache.set(userId, { ...cached, ...left });

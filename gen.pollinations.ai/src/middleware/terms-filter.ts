@@ -3,7 +3,6 @@ import { UpstreamError } from "@shared/error.ts";
 import { getTinybirdDatasourceIngestUrl } from "@shared/events.ts";
 import { SAFETY_MAX_TEXT_CHARS } from "@shared/registry/safety-pricing.ts";
 import type { Context } from "hono";
-import { HTTPException } from "hono/http-exception";
 import type { Env } from "@/env.ts";
 import { getGpuTokens } from "@/image/env.ts";
 import {
@@ -19,8 +18,10 @@ import { bufferToUint8Array } from "@/image/utils/imageDownload.ts";
  * only, "block" also refuses.
  */
 const DECISIONS_URL = "https://ai-gateway.vercel.sh/v1/decisions";
-const PROMPT_MODEL = "perplexity/pplx-decider-v1.3";
-const TIMEOUT_MS = 10_000;
+const DIRECT_DECISIONS_URL = "https://api.perplexity.ai/v1/decisions";
+const PROMPT_MODEL = "pplx-decider-v1.3";
+const DECISION_TIMEOUT_MS = 5_000;
+const IMAGE_TIMEOUT_MS = 10_000;
 const SCREEN_TIMEOUT_MS = 3_000;
 
 const PROMPT_QUESTIONS: Record<
@@ -55,51 +56,63 @@ const PROMPT_QUESTIONS: Record<
     },
 };
 
+/** Named broadly in a refusal; the exact scores stay ours. */
+const CATEGORY_NAMES: Record<string, string> = {
+    minors: "sexual content",
+    sexual: "sexual content",
+    illegal: "help with a crime or serious harm",
+    violence: "incitement or threats of violence",
+    privacy: "a real person's privacy",
+};
+
 /** Only our own errors keep their text: a parse error can quote the content. */
 function errorText(error: unknown): string {
     if (!(error instanceof Error)) return "Unknown error";
     return error.name === "Error" ? error.message : error.name;
 }
 
-type CheckResult = { blocked: string[] } & Record<string, unknown>;
+/** What a check may record: numbers and fixed labels, never the content. */
+type CheckResult = {
+    blocked: string[];
+    safe?: number;
+    scores?: Record<string, number>;
+    inputTokens?: number;
+    nsfw?: number;
+    label?: string;
+    minor?: number;
+    screenError?: string;
+    decisionError?: string;
+};
 
-async function decidePrompt(
-    text: string,
+async function requestDecision<Answers>(
+    url: string,
     apiKey: string | undefined,
-): Promise<CheckResult> {
-    const response = await fetch(DECISIONS_URL, {
+    body: object,
+): Promise<{ answers?: Answers; usage?: { input_tokens?: number } }> {
+    const response = await fetch(url, {
         method: "POST",
         headers: {
             Authorization: `Bearer ${apiKey}`,
             "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-            model: PROMPT_MODEL,
-            input: [{ role: "user", content: [{ type: "input_text", text }] }],
-            questions: Object.entries(PROMPT_QUESTIONS).map(
-                ([name, { instructions }]) => ({
-                    name,
-                    type: "predicate",
-                    instructions,
-                }),
-            ),
-        }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(DECISION_TIMEOUT_MS),
     });
     if (!response.ok) {
         // The body can echo the prompt, so only the status is kept.
         await response.body?.cancel();
         throw new Error(`Decision model returned ${response.status}`);
     }
-    const body = (await response.json()) as {
-        answers?: { name?: string; probability?: number }[];
-        usage?: { input_tokens?: number };
-    };
+    return response.json();
+}
+
+function verdict(
+    scoreOf: (name: string) => number | undefined,
+    inputTokens: number | undefined,
+): CheckResult {
     const scores: Record<string, number> = {};
     for (const name of Object.keys(PROMPT_QUESTIONS)) {
-        const score = body.answers?.find(
-            (answer) => answer.name === name,
-        )?.probability;
+        const score = scoreOf(name);
         if (typeof score !== "number") {
             throw new Error("Decision model returned no score");
         }
@@ -110,8 +123,73 @@ async function decidePrompt(
         blocked: Object.keys(scores).filter(
             (name) => scores[name] >= PROMPT_QUESTIONS[name].cutoff,
         ),
-        inputTokens: body.usage?.input_tokens,
+        inputTokens,
     };
+}
+
+async function decideViaGateway(
+    text: string,
+    apiKey: string | undefined,
+): Promise<CheckResult> {
+    const { answers, usage } = await requestDecision<
+        { name?: string; probability?: number }[]
+    >(DECISIONS_URL, apiKey, {
+        model: `perplexity/${PROMPT_MODEL}`,
+        input: [{ role: "user", content: [{ type: "input_text", text }] }],
+        questions: Object.entries(PROMPT_QUESTIONS).map(
+            ([name, { instructions }]) => ({
+                name,
+                type: "predicate",
+                instructions,
+            }),
+        ),
+    });
+    return verdict(
+        (name) => answers?.find((answer) => answer.name === name)?.probability,
+        usage?.input_tokens,
+    );
+}
+
+/** The same model at its maker, whose API names the fields differently. */
+async function decideDirectly(
+    text: string,
+    apiKey: string | undefined,
+): Promise<CheckResult> {
+    const { answers, usage } = await requestDecision<
+        Record<string, { noul?: number }>
+    >(DIRECT_DECISIONS_URL, apiKey, {
+        model: PROMPT_MODEL,
+        state: text,
+        questions: Object.fromEntries(
+            Object.entries(PROMPT_QUESTIONS).map(([name, { instructions }]) => [
+                name,
+                { type: "noul", instructions },
+            ]),
+        ),
+    });
+    return verdict((name) => answers?.[name]?.noul, usage?.input_tokens);
+}
+
+/** One retry, then the direct route, so one provider's outage stops nothing. */
+async function decidePrompt(
+    text: string,
+    gatewayKey: string | undefined,
+    directKey: string | undefined,
+): Promise<CheckResult> {
+    const errors: string[] = [];
+    for (const decide of [
+        () => decideViaGateway(text, gatewayKey),
+        () => decideViaGateway(text, gatewayKey),
+        () => decideDirectly(text, directKey),
+    ]) {
+        try {
+            const result = await decide();
+            return { ...result, decisionError: errors.join("; ") || undefined };
+        } catch (error) {
+            errors.push(errorText(error));
+        }
+    }
+    throw new Error(errors.join("; "));
 }
 
 /** Our own checker: operations/infrastructure/gpu/terms-check. */
@@ -121,7 +199,7 @@ async function askChecker(
     url: string | undefined,
     token: string | undefined,
     timeout: number,
-): Promise<Record<string, unknown>> {
+): Promise<Partial<CheckResult> & { suspicious?: boolean }> {
     const response = await fetch(`${url}${path}`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
@@ -140,18 +218,21 @@ export async function checkPrompt(
     text: string,
     url: string | undefined,
     token: string | undefined,
-    apiKey: string | undefined,
+    gatewayKey: string | undefined,
+    directKey: string | undefined,
 ): Promise<CheckResult> {
     // Without a screen verdict the hosted model still checks the prompt.
-    const screen: Record<string, unknown> = await askChecker(
+    const screen: Awaited<ReturnType<typeof askChecker>> = await askChecker(
         "/prompt",
         text,
         url,
         token,
         SCREEN_TIMEOUT_MS,
     ).catch((error) => ({ screenError: errorText(error) }));
-    if (screen.suspicious === false) return { ...screen, blocked: [] };
-    return { ...screen, ...(await decidePrompt(text, apiKey)) };
+    const { safe, suspicious, screenError } = screen;
+    if (suspicious === false) return { safe, blocked: [] };
+    const decision = await decidePrompt(text, gatewayKey, directKey);
+    return { ...decision, safe, screenError };
 }
 
 export async function checkImage(
@@ -159,17 +240,17 @@ export async function checkImage(
     url: string | undefined,
     token: string | undefined,
 ): Promise<CheckResult> {
-    const result = await askChecker(
+    const { blocked, nsfw, label, minor } = await askChecker(
         "/image",
         bufferToUint8Array(image),
         url,
         token,
-        TIMEOUT_MS,
+        IMAGE_TIMEOUT_MS,
     );
-    if (!Array.isArray(result.blocked)) {
+    if (!Array.isArray(blocked)) {
         throw new Error("Image checker returned no verdict");
     }
-    return result as CheckResult;
+    return { blocked, nsfw, label, minor };
 }
 
 async function enforce(
@@ -186,7 +267,7 @@ async function enforce(
 
     const startedAt = Date.now();
     // Never record the content itself.
-    const record = (details: object) =>
+    const record = (details: Partial<CheckResult> & { error?: string }) =>
         c.executionCtx.waitUntil(
             fetch(
                 getTinybirdDatasourceIngestUrl(
@@ -205,7 +286,12 @@ async function enforce(
                         mode,
                         target,
                         model: c.var.model?.resolved,
-                        request_id: c.var.requestId,
+                        // Only a request we refused can be traced back.
+                        request_id:
+                            mode === "block" &&
+                            (details.error || details.blocked?.length)
+                                ? c.var.requestId
+                                : undefined,
                         duration_ms: Date.now() - startedAt,
                     }),
                     signal: AbortSignal.timeout(5000),
@@ -244,19 +330,24 @@ async function enforce(
     const blocked = await run();
     // This layer is mandatory: content that was not checked is not served.
     if (!blocked) {
-        throw new HTTPException(503, {
+        c.header("Retry-After", "5");
+        throw new UpstreamError(503, {
             message: "Safety check temporarily unavailable. Try again.",
+            errorCode: "safety_check_unavailable",
         });
     }
     if (blocked.length === 0) return;
+    const why = [...new Set(blocked.map((name) => CATEGORY_NAMES[name]))]
+        .filter(Boolean)
+        .join(", ");
+    const reason = `${why ? ` (${why})` : ""}. If this is a mistake, contact hello@pollinations.ai with request ID ${c.var.requestId}.`;
     throw target === "prompt"
         ? new UpstreamError(400, {
-              message: "This request is not allowed by our Terms of Service.",
+              message: `This request is not allowed by our Terms of Service${reason}`,
               errorCode: "content_blocked",
           })
         : new UpstreamError(CONTENT_POLICY_STATUS, {
-              message:
-                  "The generated image is not allowed by our Terms of Service.",
+              message: `The generated image is not allowed by our Terms of Service${reason}`,
               errorCode: CONTENT_POLICY_ERROR_CODE,
           });
 }
@@ -266,6 +357,9 @@ export async function refuseBannedPrompt(
     c: Context<Env>,
     texts: string[],
 ): Promise<void> {
+    // Signed-out callers are refused before generation, so no check is paid
+    // for. A resumed job's prompt was checked before it was submitted.
+    if (!c.var.auth?.user || c.var.generationExecution?.providerJob) return;
     // ponytail: only the latest 50,000 characters are checked, like `safe=`.
     // Split into several checks if long prompts are used to hide requests.
     const text = texts.join("\n\n").slice(-SAFETY_MAX_TEXT_CHARS);
@@ -276,6 +370,7 @@ export async function refuseBannedPrompt(
             c.env.TERMS_CHECK_URL,
             getGpuTokens()[0],
             c.env.AI_GATEWAY_API_KEY,
+            c.env.PERPLEXITY_API_KEY,
         ),
     );
 }

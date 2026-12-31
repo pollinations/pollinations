@@ -6,7 +6,9 @@ DESCRIPTION >
     One row per Terms of Service check of a prompt or generated image in Gen,
     kept 90 days to choose the cutoffs. Scores only: never the prompt, the
     image or a user ID. Scores run from 0 to 1 and are empty when that check
-    did not run. `error` and `screen_error` say why a check gave no answer.
+    did not run. `error` and `screen_error` say why a check gave no answer,
+    `decision_error` why a try at the hosted model failed before one answered.
+    The request ID is kept only for requests the filter refused.
 
 SCHEMA >
     `timestamp` DateTime64(3) `json:$.timestamp`,
@@ -19,6 +21,7 @@ SCHEMA >
     `blocked` Array(String) `json:$.blocked[:]` DEFAULT [],
     `error` String `json:$.error` DEFAULT '',
     `screen_error` String `json:$.screenError` DEFAULT '',
+    `decision_error` String `json:$.decisionError` DEFAULT '',
     `safe` Nullable(Float32) `json:$.safe`,
     `minors` Nullable(Float32) `json:$.scores.minors`,
     `sexual` Nullable(Float32) `json:$.scores.sexual`,

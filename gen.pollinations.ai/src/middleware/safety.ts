@@ -81,8 +81,9 @@ export async function applySafetyToInput(
     safe?: SafeValue,
 ): Promise<SafetyInput> {
     const prepared = prepareSafetyInput(input, safe);
-    await refuseBannedPrompt(c, prepared.texts);
     const safeTexts = await checkSafetyTexts(c, prepared.texts, prepared.safe);
+    // After redaction, so what `safe=` removed never reaches the hosted model.
+    await refuseBannedPrompt(c, safeTexts);
     return prepared.rebuild(safeTexts);
 }
 

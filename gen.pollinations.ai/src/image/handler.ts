@@ -410,6 +410,7 @@ async function generateMediaWithFallback(
                     ? generateVideoResult(prompt, params)
                     : generateImageResult(c, prompt, params),
             );
+            await endProviderJob(c);
             if ("buffer" in generated)
                 assertNonEmptyMedia(
                     generated.buffer,
@@ -419,10 +420,7 @@ async function generateMediaWithFallback(
         },
         c.var.track?.attempts,
         async (attempt) => {
-            if (resume && attempt === candidates[start]) {
-                c.set("walletHold", resume.hold);
-                return;
-            }
+            if (resume && attempt === candidates[start]) return;
             // An opaque fallback skips transparent requests without an
             // upstream call, so the first failure answers. Community
             // endpoints get the flag and decide for themselves.

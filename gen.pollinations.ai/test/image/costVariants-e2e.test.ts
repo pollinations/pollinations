@@ -1,6 +1,7 @@
 import {
     createExecutionContext,
     env,
+    SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
@@ -15,7 +16,8 @@ import {
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
-import { afterEach, expect, vi } from "vitest";
+import { afterEach, expect, onTestFinished, vi } from "vitest";
+import { GenerationCoordinatorV2 } from "../../src/durable-objects/GenerationCoordinator.ts";
 import { syncImageEnv } from "../../src/image/env.ts";
 import worker from "../../src/index.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
@@ -339,6 +341,47 @@ async function generate(path: string, apiKey: string, init?: RequestInit) {
     await waitOnExecutionContext(ctx);
     return response;
 }
+
+test.for([
+    ["image", "black-forest-labs/flux-3-1-image"],
+    ["video", "black-forest-labs/flux-3-max&duration=5"],
+] as const)(
+    "ends a queued %s job before ordinary billing",
+    { timeout: 15_000 },
+    async ([route, model], { mocks, paidApiKey }) => {
+        await mocks.enable("fal", "vercel", "tinybird", "media");
+        mocks.vercel.state.fail = true; // Use the queued image fallback.
+        const previous = env.FAL_KEY;
+        env.FAL_KEY = "fal-test-key";
+        const update = vi.spyOn(
+            GenerationCoordinatorV2.prototype,
+            "updateProviderJob",
+        );
+        onTestFinished(() => {
+            update.mockRestore();
+            env.FAL_KEY = previous;
+        });
+        const response = await SELF.fetch(
+            `https://gen.pollinations.ai/${route}/${crypto.randomUUID()}?model=${model}&seed=616`,
+            { headers: { authorization: `Bearer ${paidApiKey}` } },
+        );
+        expect(response.status, response.ok ? "" : await response.text()).toBe(
+            200,
+        );
+        await response.arrayBuffer();
+        const saved = update.mock.calls[0]?.[2];
+        expect(saved?.id).toBeTruthy();
+        expect(update).toHaveBeenCalledTimes(2);
+        // Only a dub keeps its job until it can save a billing event with it.
+        const [, id, job, billed] = update.mock.calls[1];
+        expect([id, job, billed]).toEqual([saved?.id, undefined, undefined]);
+        await vi.waitFor(() =>
+            expect(
+                mocks.tinybird.state.events.filter((e) => e.isBilledUsage),
+            ).toHaveLength(1),
+        );
+    },
+);
 
 test("qwen-image selects text-to-image and edit billing from the real handler input", async ({
     paidApiKey,

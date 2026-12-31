@@ -25,12 +25,6 @@ export type TinybirdErrorEvent = {
     api_key_id?: string;
 };
 
-export async function sendToTinybird(
-    ...args: Parameters<typeof postTinybirdEvent>
-): Promise<boolean> {
-    return (await postTinybirdEvent(...args))?.ok ?? false;
-}
-
 /** The event as the one line Tinybird ingests. */
 export function tinybirdEventRow(event: TinybirdEvent): string {
     // Tinybird's historical image columns are UInt32. Fractional usage belongs
@@ -53,7 +47,7 @@ export function tinybirdEventRow(event: TinybirdEvent): string {
 }
 
 /** Durable senders distinguish a rejected write from a lost reply. */
-export async function postTinybirdEvent(
+export async function sendToTinybird(
     event: TinybirdEvent,
     tinybirdIngestUrl: string,
     tinybirdIngestToken: string,

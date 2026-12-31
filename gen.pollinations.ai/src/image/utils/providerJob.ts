@@ -51,6 +51,7 @@ export async function endProviderJob(
     if (!ended) throw stopTracking(c);
 }
 
+/** On success the caller decides when to end the job. Dubs wait for billing. */
 export async function runProviderAttempt<T>(
     c: Context<Env>,
     model: string,
@@ -82,15 +83,10 @@ export async function runProviderAttempt<T>(
             if (saved) await update(saved.id, { ...saved, overrun });
         },
     };
-    let result: T;
     try {
-        result = await providerJob.run(job, run);
+        return await providerJob.run(job, run);
     } catch (error) {
         await endProviderJob(c);
         throw error;
     }
-    // A job that can deliver its output again is kept until it is billed.
-    if (!(result && typeof result === "object" && "reopen" in result))
-        await endProviderJob(c);
-    return result;
 }

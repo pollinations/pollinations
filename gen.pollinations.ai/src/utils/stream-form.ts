@@ -8,6 +8,8 @@ export type StreamedFile = {
     chunks: () => AsyncIterable<Uint8Array>;
 };
 
+type Part = Uint8Array | File | StreamedFile;
+
 /**
  * The request body and content type `fetch` would send for a form, written
  * out as the provider reads it. Given the form itself, workerd first builds
@@ -21,7 +23,7 @@ export function streamForm(
 } {
     const boundary = `----pollinations${crypto.randomUUID()}`;
     const encoder = new TextEncoder();
-    const parts: (Uint8Array | StreamedFile)[] = [];
+    const parts: Part[] = [];
     for (const [name, value] of form as unknown as Iterable<
         [string, string | File | StreamedFile]
     >) {
@@ -33,14 +35,7 @@ export function streamForm(
         head += `; filename="${escapeQuoted(value.name)}"\r\nContent-Type: ${value.type || "application/octet-stream"}`;
         parts.push(
             encoder.encode(`${head}\r\n\r\n`),
-            value instanceof File
-                ? {
-                      name: value.name,
-                      type: value.type,
-                      size: value.size,
-                      chunks: () => fileChunks(value),
-                  }
-                : value,
+            value,
             encoder.encode("\r\n"),
         );
     }
@@ -53,9 +48,7 @@ export function streamForm(
 }
 
 /** Writes files and bytes, in order, as one body. */
-export function streamParts(
-    parts: (Uint8Array | StreamedFile)[],
-): ReadableStream<Uint8Array> {
+export function streamParts(parts: Part[]): ReadableStream<Uint8Array> {
     // A known length keeps Content-Length on the request.
     const { readable, writable } = new FixedLengthStream(
         parts.reduce(
@@ -80,16 +73,18 @@ async function* fileChunks(file: File): AsyncGenerator<Uint8Array> {
 }
 
 async function writeParts(
-    parts: (Uint8Array | StreamedFile)[],
+    parts: Part[],
     writable: WritableStream<Uint8Array>,
 ): Promise<void> {
     const writer = writable.getWriter();
     try {
         for (const part of parts) {
             if (part instanceof Uint8Array) await writer.write(part);
-            else
-                for await (const chunk of part.chunks())
-                    await writer.write(chunk);
+            else {
+                const chunks =
+                    part instanceof File ? fileChunks(part) : part.chunks();
+                for await (const chunk of chunks) await writer.write(chunk);
+            }
         }
         await writer.close();
     } catch (error) {

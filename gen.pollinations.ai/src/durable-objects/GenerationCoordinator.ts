@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { getLogger } from "@logtape/logtape";
 import { rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
-import { postTinybirdEvent, tinybirdEventRow } from "@shared/events.ts";
+import { sendToTinybird, tinybirdEventRow } from "@shared/events.ts";
 import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import { fetchStatsPipe } from "@shared/utils/model-stats.ts";
 import type {
@@ -446,7 +446,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         const url = new URL(this.env.TINYBIRD_INGEST_URL);
         url.searchParams.set("wait", "true");
         await this.ctx.storage.put(key, { ...followUp, sentAt: Date.now() });
-        const response = await postTinybirdEvent(
+        const response = await sendToTinybird(
             event,
             url.href,
             this.env.TINYBIRD_INGEST_TOKEN,

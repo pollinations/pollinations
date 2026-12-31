@@ -88,14 +88,14 @@ npm run dev:gen
 The `npm run dev` command uses `concurrently` to run all services with colored output and automatic restart on failure.
 
 ##### Debugging
-There is no root `npm start` script; use `npm run dev` (or `npm run dev:enter` / `npm run dev:gen`). Local services already log everything (`LOG_LEVEL=trace`). To change that, set these in the service's `.dev.vars.override` file (for example `enter.pollinations.ai/.dev.vars.override`). Without a SOPS key, set them in `.dev.vars` instead:
+There is no root `npm start` script; use `npm run dev` (or `npm run dev:enter` / `npm run dev:gen`). Local services already log everything (`LOG_LEVEL=trace`). To change that, edit these under `[vars]` in the service's `wrangler.toml` and don't commit the change:
 
-```bash
-LOG_LEVEL=info    # trace, debug, info, warning, error or fatal
-LOG_FORMAT=text   # text or json
+```toml
+LOG_LEVEL = "info"    # trace, debug, info, warning, error or fatal
+LOG_FORMAT = "text"   # text or json
 ```
 
-Restart the service after a change. Use `LOG_FORMAT=json` for machine-readable log lines.
+Restart the service after a change. Use `LOG_FORMAT = "json"` for machine-readable log lines.
 
 ---
 

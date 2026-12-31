@@ -55,7 +55,7 @@ interface DailyUsageResponse {
 
 interface BalanceResponse {
     balance: number;
-    accountBalance?: { total: number };
+    accountBalance?: { total: number; tier?: number; paid?: number };
 }
 
 /** Minimal shape of a key as returned by /account/keys. */
@@ -269,10 +269,17 @@ export const usageCommand = new Command("usage")
                 const wallet = data.accountBalance?.total;
                 const keyBudget =
                     data.balance !== wallet ? data.balance : undefined;
+                // Paid-only models (all video, most 3D) need the paid balance;
+                // the Quest balance cannot pay for them. Show both so a funded
+                // total does not read as "every model works".
+                const questBalance = data.accountBalance?.tier;
+                const paidBalance = data.accountBalance?.paid;
                 if (getOutputMode() !== "human") {
                     printResult({
                         pollen: wallet ?? "unknown",
                         key_budget: keyBudget,
+                        quest_balance: questBalance,
+                        paid_balance: paidBalance,
                     });
                     return;
                 }
@@ -285,6 +292,8 @@ export const usageCommand = new Command("usage")
                 };
                 printResult({
                     balance: colorize(wallet) ?? "unknown",
+                    quest_balance: colorize(questBalance),
+                    paid_balance: colorize(paidBalance),
                     key_budget: colorize(keyBudget),
                 });
                 return;

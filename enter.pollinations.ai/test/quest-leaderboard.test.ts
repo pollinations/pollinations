@@ -229,7 +229,7 @@ test("concurrent visitors get empty quest boards before the first snapshot", asy
     });
 });
 
-test("rendered standings point the viewer at the quest that passes the next row", () => {
+test("rendered standings distinguish matching the next row from passing it", () => {
     const standings: QuestStandingsResponse = {
         month: "2026-10",
         endsAt: "2026-11-01T00:00:00.000Z",
@@ -277,7 +277,7 @@ test("rendered standings point the viewer at the quest that passes the next row"
     // A gap of 1 needs a reward above 1, so the quest worth 5 is next. Amounts
     // are the sprout and the number, so compare the text between tags.
     expect(html.split(/<[^>]+>/).join("")).toContain(
-        "$1 more to pass @bob. “Contribute a pull request” earns $5.",
+        "$1 more to match @bob. “Contribute a pull request” earns $5.",
     );
 });
 

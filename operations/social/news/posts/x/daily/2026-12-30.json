@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-30",
+  "period_start": "2026-12-30",
+  "period_end": "2026-12-30",
+  "generated_at": "2026-12-31T06:05:55.735378+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/f6825b9e9155f9c17f0c124285ded7d09eefa8eca6e566cf231c1da40f485128"
+    }
+  ],
+  "text": "Added a `reasoning_exhausted` warning to usage endpoints when billed Chat requests use up the output limit on reasoning before an answer or tool call. The SDK can warn without changing responses, retries, or billing. Also added Fireworks routes for five text models."
+}

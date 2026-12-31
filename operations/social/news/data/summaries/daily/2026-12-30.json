@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-30",
+  "period_start": "2026-12-30",
+  "period_end": "2026-12-30",
+  "title": "Reasoning cutoffs become visible",
+  "summary": "Reasoning cutoffs are easier to spot, while five text models and a Flux backup got routing updates.\n\nActivity now counts billed Chat requests where reasoning uses the output limit before an answer or tool call. Usage endpoints report a `reasoning_exhausted` warning, and the SDK can warn callers without changing responses, retries or billing. The API docs now explain the diagnostic and its limits.\n\nFireworks became the first fallback after Azure for Nemotron 3 Ultra, Nemotron 3.5 Lightning and Kimi K3.1 Pro. It became the primary route for Qwen4 Max and MiniMax M4. Existing providers remain as fallbacks, and requests needing supported prompt-cache controls keep compatible routes. Public model pricing is unchanged.\n\nThe Per-user RPM tooltip now distinguishes a model-specific setting from the shared free-model limit of 20 requests per minute and 2,000 per 24 hours. Owners can set a lower model-specific limit. Enforcement has not changed.",
+  "pr_count": 9,
+  "prs": [
+    {
+      "number": 24612,
+      "date": "2026-12-30"
+    },
+    {
+      "number": 24613,
+      "date": "2026-12-30"
+    },
+    {
+      "number": 24615,
+      "date": "2026-12-30"
+    },
+    {
+      "number": 24616,
+      "date": "2026-12-30"
+    },
+    {
+      "number": 24617,
+      "date": "2026-12-30"
+    },
+    {
+      "number": 24647,
+      "date": "2026-12-30"
+    },
+    {
+      "number": 24648,
+      "date": "2026-12-30"
+    },
+    {
+      "number": 24653,
+      "date": "2026-12-30"
+    },
+    {
+      "number": 24667,
+      "date": "2026-12-30"
+    }
+  ],
+  "generated_at": "2026-12-31T06:05:55.735378+00:00",
+  "daily": [
+    {
+      "emoji": "💡",
+      "title": "Spot reasoning cutoffs",
+      "text": "Activity counts billed Chat requests where reasoning uses the output limit before an answer or tool call. `@pollinations/sdk` 5.1.0-alpha.67 can also warn when response data indicates a cutoff, including for completed streams, without changing the response or retrying.",
+      "prs": [
+        24647
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Reasoning warnings in usage",
+      "text": "`/account/usage` and `/account/key/usage` can report `warning: \"reasoning_exhausted\"` for affected billed Chat requests. Daily usage adds `reasoning_exhaustions` and `repeated_reasoning_exhaustions`. The diagnostic covers Messages and Responses routed through Chat, but not native Responses calls.",
+      "prs": [
+        24647,
+        24653
+      ],
+      "kind": "api"
+    }
+  ],
+  "changelog": []
+}

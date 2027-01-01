@@ -17,7 +17,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24408",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/c0836a98-1216-4d76-99a9-610000271278"
   },
   {
@@ -38,7 +38,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24415",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 23,
     "screenshotUrl": "https://media.pollinations.ai/266ee481-17da-440e-b2e2-83ac98830d8b"
   },
   {
@@ -101,7 +101,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24416",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 23,
     "screenshotUrl": "https://media.pollinations.ai/123c639b-cb7e-44b5-b6ab-bfd7392242c2"
   },
   {
@@ -122,7 +122,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24402",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 5,
     "screenshotUrl": "https://media.pollinations.ai/6cab98cc-0ce0-4d25-bc9e-08f6919d72e4"
   },
   {
@@ -143,7 +143,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24396",
     "approvedDate": "2026-12-29",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/78a8c5f4-0aa8-4515-9522-7289cc18c783"
   },
   {
@@ -164,7 +164,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24400",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 5,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/04a97ee7-c1e5-456a-86e0-09617d22504f"
   },
   {
@@ -184,8 +184,8 @@
     "submittedDate": "2026-12-27",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24397",
     "approvedDate": "2026-12-29",
-    "byop": false,
-    "requests24h": 0,
+    "byop": true,
+    "requests24h": 6,
     "screenshotUrl": "https://media.pollinations.ai/4910c7ff-6bfe-4d7e-919a-9a0659c43286"
   },
   {
@@ -206,7 +206,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24395",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 4,
+    "requests24h": 6,
     "screenshotUrl": "https://media.pollinations.ai/a26d65b6-c147-4309-a5b7-75d13c2fc544"
   },
   {
@@ -227,7 +227,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24393",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/09978bcb-c614-44f9-a08d-d7ee8399c4d4"
   },
   {
@@ -248,7 +248,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24392",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/780cbe41-c27b-4afc-a719-34f277f9c8e5"
   },
   {
@@ -269,7 +269,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24365",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/cf1154da-d4b2-4657-aab5-862a400fe599"
   },
   {
@@ -290,7 +290,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24360",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/48ce9bf7-5cc4-4ab2-b535-60a5cff144cf"
   },
   {
@@ -311,7 +311,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24358",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 1,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/0c3e42a0-21a6-4609-ab76-fe84bb8e0785"
   },
   {
@@ -325,14 +325,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/shelf-fit",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-12-27",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24357",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/6c4e5403-95ae-41c6-a72d-ed04ff66d220"
   },
   {
@@ -346,14 +346,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/why-ladder",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-12-27",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24352",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/54cabcb6-3e94-47a2-afab-0b9d9dbba38f"
   },
   {
@@ -374,7 +374,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24341",
     "approvedDate": "2026-12-29",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 20,
     "screenshotUrl": "https://media.pollinations.ai/e9f72179-b58e-49ba-88f1-6a942a191020"
   },
   {
@@ -395,7 +395,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24340",
     "approvedDate": "2026-12-29",
     "byop": true,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/9493083e-9887-4001-bdd7-6606cd34a971"
   },
   {
@@ -521,7 +521,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24242",
     "approvedDate": "2026-12-27",
     "byop": true,
-    "requests24h": 39,
+    "requests24h": 8,
     "screenshotUrl": "https://media.pollinations.ai/3e02ae45-b57b-4f6d-b2e3-6dae6fafee34"
   },
   {
@@ -542,7 +542,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24198",
     "approvedDate": "2026-12-27",
     "byop": true,
-    "requests24h": 39,
+    "requests24h": 8,
     "screenshotUrl": "https://media.pollinations.ai/089ef868-86d4-4b19-b3b9-90c8b1ca7d0e"
   },
   {
@@ -640,14 +640,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/toaster-teardown",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-12-23",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24077",
     "approvedDate": "2026-12-27",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/f2142678-f10e-4d32-9349-66506edc9d50"
   },
   {
@@ -661,14 +661,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/teach-milo-a-word",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-12-23",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24078",
     "approvedDate": "2026-12-27",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/0961ca4d-6be9-4ddf-830c-702f24ec2774"
   },
   {
@@ -703,14 +703,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/fact-rewind",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-12-23",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24082",
     "approvedDate": "2026-12-27",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/4a9952da-5c25-4721-bc03-2a86ec6c743f"
   },
   {
@@ -731,7 +731,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24200",
     "approvedDate": "2026-12-27",
     "byop": false,
-    "requests24h": 6,
+    "requests24h": 383,
     "screenshotUrl": "https://media.pollinations.ai/56da21d0-ebae-4bbc-915a-45ed5689c81c"
   },
   {
@@ -752,7 +752,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24201",
     "approvedDate": "2026-12-27",
     "byop": false,
-    "requests24h": 6,
+    "requests24h": 76,
     "screenshotUrl": "https://media.pollinations.ai/787cae6b-93d3-4fee-8a5c-ee50abbe69f4"
   },
   {
@@ -920,7 +920,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24199",
     "approvedDate": "2026-12-27",
     "byop": false,
-    "requests24h": 6,
+    "requests24h": 565,
     "screenshotUrl": "https://media.pollinations.ai/3263a53d-1f6b-4bb0-898e-b5bcdf9812e8"
   },
   {
@@ -941,7 +941,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24147",
     "approvedDate": "2026-12-27",
     "byop": false,
-    "requests24h": 101,
+    "requests24h": 140,
     "screenshotUrl": "https://media.pollinations.ai/4f736f7d-76cd-497c-a5ff-ef607ae90d7f"
   },
   {
@@ -1165,14 +1165,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/gull-rock",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-12-23",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24080",
     "approvedDate": "2026-12-26",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/5a4902e5-5dd6-4214-a0a0-fdbdc4108a85"
   },
   {
@@ -1256,7 +1256,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/24065",
     "approvedDate": "2026-12-26",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 20,
     "screenshotUrl": "https://media.pollinations.ai/56b32ac9-9d01-46e4-a8c0-7c7cba79f220"
   },
   {
@@ -1655,7 +1655,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/23663",
     "approvedDate": "2026-12-20",
     "byop": false,
-    "requests24h": 36,
+    "requests24h": 6,
     "screenshotUrl": "https://media.pollinations.ai/3d161911-2f6d-4efa-8ed3-3317dd8aad78"
   },
   {
@@ -1739,7 +1739,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/23647",
     "approvedDate": "2026-12-20",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 22,
     "screenshotUrl": "https://media.pollinations.ai/79079110-41db-4b3d-ad8a-811ae3bf39d7"
   },
   {
@@ -1760,7 +1760,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/21276",
     "approvedDate": "2026-12-20",
     "byop": false,
-    "requests24h": 6,
+    "requests24h": 76,
     "screenshotUrl": "https://media.pollinations.ai/4a8ade39-7818-46ec-88f8-f2b58a6b4d47"
   },
   {
@@ -1886,7 +1886,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/21900",
     "approvedDate": "2026-12-20",
     "byop": false,
-    "requests24h": 6,
+    "requests24h": 383,
     "screenshotUrl": "https://media.pollinations.ai/9f994828-5486-4b93-b3a5-2200415ebb72"
   },
   {
@@ -1949,7 +1949,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/23652",
     "approvedDate": "2026-12-20",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/62b87198-d76a-421e-ab95-cc2559d3724a"
   },
   {
@@ -1991,7 +1991,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/23557",
     "approvedDate": "2026-12-19",
     "byop": false,
-    "requests24h": 320,
+    "requests24h": 300,
     "screenshotUrl": "https://media.pollinations.ai/5e8f213d-3c8c-488c-b00f-c15827833c9d"
   },
   {
@@ -2026,14 +2026,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/pollen-texture-lab",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-12-18",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/23536",
     "approvedDate": "2026-12-19",
     "byop": false,
-    "requests24h": 93,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/4a08b645-ec5b-4847-be7e-7f770c364a40"
   },
   {
@@ -2054,7 +2054,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/23561",
     "approvedDate": "2026-12-19",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 22,
     "screenshotUrl": "https://media.pollinations.ai/8b07a2ed-e1a6-41bb-8698-a3fed6e3e934"
   },
   {
@@ -2075,7 +2075,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/23490",
     "approvedDate": "2026-12-19",
     "byop": false,
-    "requests24h": 320,
+    "requests24h": 300,
     "screenshotUrl": "https://media.pollinations.ai/48f1e1f3-b283-4d04-8454-8257a074efdb"
   },
   {
@@ -2117,7 +2117,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/22716",
     "approvedDate": "2026-12-19",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 22,
     "screenshotUrl": "https://media.pollinations.ai/f7bb9003-2856-4ffe-b46c-2e0914f03e3e"
   },
   {
@@ -2159,7 +2159,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/22372",
     "approvedDate": "2026-12-18",
     "byop": false,
-    "requests24h": 336,
+    "requests24h": 1630,
     "screenshotUrl": "https://media.pollinations.ai/6527828a-4f19-4696-b872-837198b9a1fc"
   },
   {
@@ -2180,7 +2180,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20891",
     "approvedDate": "2026-12-18",
     "byop": false,
-    "requests24h": 60,
+    "requests24h": 433,
     "screenshotUrl": "https://media.pollinations.ai/f6f46ebb-d119-456f-9b41-f4979e978c56"
   },
   {
@@ -2215,14 +2215,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/fieldglass",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-11-20",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20400",
     "approvedDate": "2026-12-16",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/287d6b92-cbec-4e15-862f-3c5181d5aa37"
   },
   {
@@ -2264,7 +2264,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/22343",
     "approvedDate": "2026-12-14",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 82,
     "screenshotUrl": "https://media.pollinations.ai/1e45bbff-4c32-4604-896b-144144830b2e"
   },
   {
@@ -2341,14 +2341,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/pollen-mixtape",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-11-24",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20563",
     "approvedDate": "2026-12-12",
     "byop": false,
-    "requests24h": 93,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/ac5a786b-46da-4cff-a9ff-c308692c712c"
   },
   {
@@ -2411,7 +2411,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20450",
     "approvedDate": "2026-12-12",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 20,
     "screenshotUrl": "https://media.pollinations.ai/182e28ce-945a-4ce8-be80-750aa89c1f74"
   },
   {
@@ -2495,7 +2495,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/21909",
     "approvedDate": "2026-12-11",
     "byop": false,
-    "requests24h": 4,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/b49aad3a-ca25-423d-b5d8-c79cd81f57af"
   },
   {
@@ -2593,14 +2593,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/singcheck",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-11-20",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20401",
     "approvedDate": "2026-12-11",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/675529db-ab09-45bc-b3e4-30b7a05cbc9f"
   },
   {
@@ -2656,14 +2656,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/voice-character-studio",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-10-16",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/17702",
     "approvedDate": "2026-12-11",
     "byop": false,
-    "requests24h": 93,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/92dc2f9d-6f23-4973-8859-db327cbf70f0"
   },
   {
@@ -2726,7 +2726,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/21419",
     "approvedDate": "2026-12-11",
     "byop": false,
-    "requests24h": 60,
+    "requests24h": 433,
     "screenshotUrl": "https://media.pollinations.ai/31ed6dab-4656-4590-9060-b714746c91de"
   },
   {
@@ -2782,14 +2782,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/pollinations-postcard",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-11-18",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20060",
     "approvedDate": "2026-12-11",
     "byop": false,
-    "requests24h": 93,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/fba6b959-0a8a-4f41-9b75-9f637868d890"
   },
   {
@@ -2831,7 +2831,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/21233",
     "approvedDate": "2026-12-10",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 8,
     "screenshotUrl": "https://media.pollinations.ai/3705b8ca-1595-4ff2-a56d-7fa6be122937"
   },
   {
@@ -2894,7 +2894,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/21141",
     "approvedDate": "2026-12-10",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/7f0a8ad6-b4ad-4cc5-9c80-3f7117d37577"
   },
   {
@@ -2999,7 +2999,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/21154",
     "approvedDate": "2026-12-03",
     "byop": false,
-    "requests24h": 60,
+    "requests24h": 433,
     "screenshotUrl": "https://media.pollinations.ai/9a6d4ed7-f77f-4305-8117-34849c10a0d2"
   },
   {
@@ -3083,7 +3083,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/21114",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 6,
+    "requests24h": 76,
     "screenshotUrl": "https://media.pollinations.ai/7ed1709b-b726-4dea-b460-7fb42d356519"
   },
   {
@@ -3125,7 +3125,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20655",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 604,
+    "requests24h": 33,
     "screenshotUrl": "https://media.pollinations.ai/aa69a855-3e36-424e-bdf0-1bf78541dfa5"
   },
   {
@@ -3209,7 +3209,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20841",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/e3497790-e261-4607-83ea-61ee0056a547"
   },
   {
@@ -3251,7 +3251,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20893",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 60,
+    "requests24h": 433,
     "screenshotUrl": "https://media.pollinations.ai/d358f717-7b19-4c03-8713-c86abab2616f"
   },
   {
@@ -3265,14 +3265,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/echo-coach",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-11-24",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20572",
     "approvedDate": "2026-12-02",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/e0b34744-1a07-4207-9bac-fc8d80b44da8"
   },
   {
@@ -3314,7 +3314,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20657",
     "approvedDate": "2026-12-02",
     "byop": true,
-    "requests24h": 227,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/fa826e8e-ea54-4a1a-b109-116b00408de3"
   },
   {
@@ -3482,7 +3482,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20241",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 320,
+    "requests24h": 300,
     "screenshotUrl": "https://media.pollinations.ai/1fb75f07-f414-44e9-85ce-475b36ca7349"
   },
   {
@@ -3671,7 +3671,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20070",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 22,
     "screenshotUrl": "https://media.pollinations.ai/d7e8bb9f-62f7-4a84-aa23-902ce76bcfb4"
   },
   {
@@ -3734,7 +3734,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/18389",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 1765,
+    "requests24h": 1800,
     "screenshotUrl": "https://media.pollinations.ai/4fb7c3ca-30f2-4bad-9412-a4ed62473bd0"
   },
   {
@@ -3755,7 +3755,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19881",
     "approvedDate": "2026-12-02",
     "byop": false,
-    "requests24h": 6,
+    "requests24h": 76,
     "screenshotUrl": "https://media.pollinations.ai/3089d87c-9211-49dc-b801-18d963b4712a"
   },
   {
@@ -3902,7 +3902,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/20502",
     "approvedDate": "2026-11-24",
     "byop": false,
-    "requests24h": 20,
+    "requests24h": 5,
     "screenshotUrl": "https://media.pollinations.ai/62abc873-002f-41ca-a7b0-d2f354604d6c"
   },
   {
@@ -4133,7 +4133,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19933",
     "approvedDate": "2026-11-17",
     "byop": true,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/735557a8-1106-4fd0-bfde-c7682fa993df"
   },
   {
@@ -4294,14 +4294,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/machine-tui",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": "### Quest",
     "other": null,
     "submittedDate": "2026-11-12",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19597",
     "approvedDate": "2026-11-16",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/9f63964f-f9e1-48f6-b4b1-13710bf17a1f"
   },
   {
@@ -4448,7 +4448,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19435",
     "approvedDate": "2026-11-14",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 12,
     "screenshotUrl": "https://media.pollinations.ai/1fc3f62f-9d0e-466d-8deb-5f5d980610e8"
   },
   {
@@ -4490,7 +4490,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19204",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 60,
+    "requests24h": 433,
     "screenshotUrl": "https://media.pollinations.ai/395f2b31-b2a6-4b5a-9439-a3e7eb005e31"
   },
   {
@@ -4525,14 +4525,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/vaultwright",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-11-10",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19442",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 93,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/fb24869d-90e9-4ee3-9d7a-debf9a59d99f"
   },
   {
@@ -4546,14 +4546,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/empty-room",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-11-10",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19445",
     "approvedDate": "2026-11-12",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/88a07638-1703-45b8-91be-1018c802c5b3"
   },
   {
@@ -4567,14 +4567,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/cover-story",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-10-26",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/18475",
     "approvedDate": "2026-11-12",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/79732066-0567-42b2-a5d9-11c636123605"
   },
   {
@@ -4595,7 +4595,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19202",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 60,
+    "requests24h": 433,
     "screenshotUrl": "https://media.pollinations.ai/cfa4f437-d369-467a-a7ed-1eb4c4af56fd"
   },
   {
@@ -4784,7 +4784,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/19185",
     "approvedDate": "2026-11-12",
     "byop": false,
-    "requests24h": 6,
+    "requests24h": 383,
     "screenshotUrl": "https://media.pollinations.ai/20fe8b99-926e-4c49-9880-55c6e09eb7a7"
   },
   {
@@ -5008,14 +5008,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/stretchtext",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-10-26",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/18473",
     "approvedDate": "2026-11-11",
     "byop": true,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/4ccdc850-8339-45bb-97f7-03f72f36892e"
   },
   {
@@ -5456,7 +5456,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15110",
     "approvedDate": "2026-10-31",
     "byop": true,
-    "requests24h": 39,
+    "requests24h": 8,
     "screenshotUrl": "https://media.pollinations.ai/2eb4dfbf-89ed-4955-8aac-1b6ce47b8ebf"
   },
   {
@@ -5876,7 +5876,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/17605",
     "approvedDate": "2026-10-17",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/ca733cba-f70a-4a07-82c2-ff7387a9fb4e"
   },
   {
@@ -5897,7 +5897,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/17338",
     "approvedDate": "2026-10-17",
     "byop": false,
-    "requests24h": 320,
+    "requests24h": 300,
     "screenshotUrl": "https://media.pollinations.ai/52ca108a-af3c-4d21-bb5b-d4d6259e89ed"
   },
   {
@@ -5960,7 +5960,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/17762",
     "approvedDate": "2026-10-17",
     "byop": true,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/aa625c77-1908-4151-b33d-135b3e445597"
   },
   {
@@ -6016,14 +6016,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/pollinations-craft",
-    "repositoryStars": 1,
+    "repositoryStars": 8,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-10-15",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/17538",
     "approvedDate": "2026-10-16",
     "byop": false,
-    "requests24h": 93,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/83c068b1-1694-4483-a7b3-d17d10fcbb5e"
   },
   {
@@ -6065,7 +6065,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/17393",
     "approvedDate": "2026-10-16",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/9f5f32b6-fba9-41c6-996c-e3f50c13170f"
   },
   {
@@ -6254,7 +6254,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15669",
     "approvedDate": "2026-10-12",
     "byop": false,
-    "requests24h": 320,
+    "requests24h": 300,
     "screenshotUrl": "https://media.pollinations.ai/13b2a571-e3a7-4043-a295-5dbe475bbc74"
   },
   {
@@ -6275,7 +6275,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15708",
     "approvedDate": "2026-10-12",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/1ea19d64-8844-414a-b3b8-ff6dff9df880"
   },
   {
@@ -6380,7 +6380,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/17015",
     "approvedDate": "2026-10-11",
     "byop": false,
-    "requests24h": 60,
+    "requests24h": 433,
     "screenshotUrl": "https://media.pollinations.ai/d6d4c0da-3be3-437e-9970-76e2830d6f29"
   },
   {
@@ -6422,7 +6422,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/16817",
     "approvedDate": "2026-10-09",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 92,
     "screenshotUrl": "https://media.pollinations.ai/c4d6d7c2-019a-4a21-847c-762d0668edfa"
   },
   {
@@ -6653,7 +6653,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15871",
     "approvedDate": "2026-10-04",
     "byop": false,
-    "requests24h": 31,
+    "requests24h": 9,
     "screenshotUrl": "https://media.pollinations.ai/dd4600eb-975b-4c9b-ab36-a6774cb1f6ea"
   },
   {
@@ -6715,8 +6715,8 @@
     "submittedDate": "2026-09-30",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15882",
     "approvedDate": "2026-10-04",
-    "byop": true,
-    "requests24h": 0,
+    "byop": false,
+    "requests24h": 1879,
     "screenshotUrl": "https://media.pollinations.ai/631cc1af-9c53-4eb8-a54a-8fcb0d14f958"
   },
   {
@@ -6779,7 +6779,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/16155",
     "approvedDate": "2026-10-03",
     "byop": true,
-    "requests24h": 39,
+    "requests24h": 8,
     "screenshotUrl": "https://media.pollinations.ai/9609f959-c5b1-4054-adfe-9ecf272686c9"
   },
   {
@@ -6821,7 +6821,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15622",
     "approvedDate": "2026-10-02",
     "byop": false,
-    "requests24h": 38,
+    "requests24h": 47,
     "screenshotUrl": "https://media.pollinations.ai/ce9c67c3-3225-49af-9b30-4b6c2acf67a7"
   },
   {
@@ -6842,7 +6842,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15611",
     "approvedDate": "2026-10-01",
     "byop": false,
-    "requests24h": 568,
+    "requests24h": 1879,
     "screenshotUrl": "https://media.pollinations.ai/30b171a3-6763-43a7-95d1-099a90559e42"
   },
   {
@@ -6863,7 +6863,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15585",
     "approvedDate": "2026-09-30",
     "byop": false,
-    "requests24h": 5,
+    "requests24h": 10,
     "screenshotUrl": "https://media.pollinations.ai/4fcdaaac-ef62-47c5-8340-48413e1dd6ef"
   },
   {
@@ -6947,7 +6947,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15666",
     "approvedDate": "2026-09-29",
     "byop": false,
-    "requests24h": 320,
+    "requests24h": 300,
     "screenshotUrl": "https://media.pollinations.ai/28a4cba9-aa7e-453e-9181-f49277830f84"
   },
   {
@@ -6989,7 +6989,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15636",
     "approvedDate": "2026-09-29",
     "byop": false,
-    "requests24h": 4562,
+    "requests24h": 7617,
     "screenshotUrl": "https://media.pollinations.ai/9695211e-859b-4fbc-aa81-31e9820e4be5"
   },
   {
@@ -7010,7 +7010,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15323",
     "approvedDate": "2026-09-29",
     "byop": false,
-    "requests24h": 4,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/24de9377-3d4b-4b3f-8bcd-0c2af0356303"
   },
   {
@@ -7094,7 +7094,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/15315",
     "approvedDate": "2026-09-23",
     "byop": false,
-    "requests24h": 238,
+    "requests24h": 37,
     "screenshotUrl": "https://media.pollinations.ai/080002df-2c91-4fa8-af7d-25f5f9406a37"
   },
   {
@@ -7430,7 +7430,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/14720",
     "approvedDate": "2026-09-11",
     "byop": false,
-    "requests24h": 4562,
+    "requests24h": 7617,
     "screenshotUrl": "https://media.pollinations.ai/a2d3e132-60b7-4d26-837c-5866a4f11398"
   },
   {
@@ -7472,7 +7472,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/14688",
     "approvedDate": "2026-09-10",
     "byop": false,
-    "requests24h": 20,
+    "requests24h": 5,
     "screenshotUrl": "https://media.pollinations.ai/74d3bbe6-1826-4420-a910-827c342c8aa9"
   },
   {
@@ -7577,7 +7577,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10973",
     "approvedDate": "2026-09-16",
     "byop": false,
-    "requests24h": 320,
+    "requests24h": 300,
     "screenshotUrl": "https://media.pollinations.ai/066bfce8-c4a1-45f2-ac67-b5321c43a5ce"
   },
   {
@@ -7619,7 +7619,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/14416",
     "approvedDate": "2026-09-03",
     "byop": true,
-    "requests24h": 2722,
+    "requests24h": 2867,
     "screenshotUrl": "https://media.pollinations.ai/5925b12d-0349-4375-b901-a22c14a78404"
   },
   {
@@ -7640,7 +7640,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/14310",
     "approvedDate": "2026-09-03",
     "byop": false,
-    "requests24h": 534,
+    "requests24h": 547,
     "screenshotUrl": "https://media.pollinations.ai/e4e4aae8-aa25-41e2-90cd-c5fbcf82b8c4"
   },
   {
@@ -7661,7 +7661,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/14311",
     "approvedDate": "2026-09-02",
     "byop": false,
-    "requests24h": 359,
+    "requests24h": 415,
     "screenshotUrl": "https://media.pollinations.ai/308e6244-9cba-444f-bd12-2f81f8837c44"
   },
   {
@@ -7682,7 +7682,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/14035",
     "approvedDate": "2026-09-02",
     "byop": false,
-    "requests24h": 15,
+    "requests24h": 37,
     "screenshotUrl": "https://media.pollinations.ai/1a769c42-1850-4363-8610-2eaae1874cb9"
   },
   {
@@ -7766,7 +7766,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/14070",
     "approvedDate": "2026-08-28",
     "byop": false,
-    "requests24h": 95,
+    "requests24h": 14,
     "screenshotUrl": "https://media.pollinations.ai/85cfe3e7-2175-4f72-a6fb-79ef85ce9c76"
   },
   {
@@ -7808,7 +7808,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/13997",
     "approvedDate": "2026-08-27",
     "byop": false,
-    "requests24h": 11,
+    "requests24h": 15,
     "screenshotUrl": "https://media.pollinations.ai/2426c94c-2a21-43dc-be1c-a5bf3ffe63f2"
   },
   {
@@ -7850,7 +7850,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/13892",
     "approvedDate": "2026-08-26",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 7,
     "screenshotUrl": "https://media.pollinations.ai/9718f1e8-4c87-4245-807e-eb2621506adb"
   },
   {
@@ -7913,7 +7913,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/13699",
     "approvedDate": "2026-08-23",
     "byop": false,
-    "requests24h": 158,
+    "requests24h": 8,
     "screenshotUrl": "https://media.pollinations.ai/39af2aad-365d-4fac-9d3f-723090be9d67"
   },
   {
@@ -8207,7 +8207,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11741",
     "approvedDate": "2026-08-14",
     "byop": false,
-    "requests24h": 57,
+    "requests24h": 246,
     "screenshotUrl": "https://media.pollinations.ai/c8cd8b9d-b1f6-4de9-a2cc-c8be8a556fbc"
   },
   {
@@ -8375,7 +8375,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11153",
     "approvedDate": "2026-08-08",
     "byop": false,
-    "requests24h": 3,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/7c2533e0-8adf-46f4-8851-b4bf85c074b2"
   },
   {
@@ -8396,7 +8396,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11155",
     "approvedDate": "2026-08-08",
     "byop": false,
-    "requests24h": 4,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/c9e1783d-d22a-4921-b655-0b1a24cf4633"
   },
   {
@@ -8543,7 +8543,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11262",
     "approvedDate": "2026-08-08",
     "byop": false,
-    "requests24h": 3,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/0e125e5e-c227-4b45-b4d5-ccc2d6338ebb"
   },
   {
@@ -8711,7 +8711,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/12706",
     "approvedDate": "2026-08-06",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/aee70c45-c1b6-4deb-a14b-5d1f4f8a4d8f"
   },
   {
@@ -8795,7 +8795,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11263",
     "approvedDate": "2026-08-05",
     "byop": false,
-    "requests24h": 3,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/42c1fe61-8403-4662-862d-c2970d52b695"
   },
   {
@@ -8858,7 +8858,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11278",
     "approvedDate": "2026-08-05",
     "byop": true,
-    "requests24h": 6,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/c2885522-40f2-4bd3-9bbd-a3a980fdcb01"
   },
   {
@@ -8921,7 +8921,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/12243",
     "approvedDate": "2026-08-05",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/e1e766bd-1283-428f-9eb1-43cd9a39cea5"
   },
   {
@@ -9005,7 +9005,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/12734",
     "approvedDate": "2026-07-28",
     "byop": false,
-    "requests24h": 149,
+    "requests24h": 112,
     "screenshotUrl": "https://media.pollinations.ai/a7e9850a-7f32-4c8a-8973-fe09fed59876"
   },
   {
@@ -9047,7 +9047,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/12742",
     "approvedDate": "2026-07-28",
     "byop": false,
-    "requests24h": 1765,
+    "requests24h": 1800,
     "screenshotUrl": "https://media.pollinations.ai/5b6cafa5-7461-40db-adc9-2072d16387ba"
   },
   {
@@ -9068,7 +9068,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/12765",
     "approvedDate": "2026-07-28",
     "byop": true,
-    "requests24h": 43,
+    "requests24h": 16,
     "screenshotUrl": "https://media.pollinations.ai/82614c3c-aef8-4784-97b4-3457aedd1a38"
   },
   {
@@ -9573,7 +9573,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/12240",
     "approvedDate": "2026-07-05",
     "byop": false,
-    "requests24h": 1574
+    "requests24h": 1541
   },
   {
     "emoji": "🖼️",
@@ -9880,14 +9880,14 @@
     "githubUsername": "rekty",
     "githubUserId": "30191185",
     "repositoryUrl": "https://github.com/rekty/Rekty-AI",
-    "repositoryStars": 3,
+    "repositoryStars": 8,
     "discordUsername": "REKTY",
     "other": null,
     "submittedDate": "2026-06-25",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11987",
     "approvedDate": "2026-06-26",
     "byop": false,
-    "requests24h": 93,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/b5971d0f-5978-4780-8e02-50b877da891c"
   },
   {
@@ -9908,7 +9908,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10492",
     "approvedDate": "2026-06-01",
     "byop": false,
-    "requests24h": 17,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/4286a626-555d-462a-866e-0992b3b7caf8"
   },
   {
@@ -9929,7 +9929,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11751",
     "approvedDate": "2026-06-18",
     "byop": false,
-    "requests24h": 5,
+    "requests24h": 10,
     "screenshotUrl": "https://media.pollinations.ai/01188e6e-8cf7-445a-88ff-f851ab610c26"
   },
   {
@@ -9950,7 +9950,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11229",
     "approvedDate": "2026-06-18",
     "byop": false,
-    "requests24h": 5,
+    "requests24h": 10,
     "screenshotUrl": "https://media.pollinations.ai/e2dc7bed-8c0c-4a4c-a9f2-ad48268eb795"
   },
   {
@@ -10034,7 +10034,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10234",
     "approvedDate": "2026-06-02",
     "byop": false,
-    "requests24h": 19,
+    "requests24h": 17,
     "screenshotUrl": "https://media.pollinations.ai/d1d4bce8-e6d0-4b38-bd0f-c6877b321b05"
   },
   {
@@ -10202,7 +10202,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10487",
     "approvedDate": "2026-06-01",
     "byop": false,
-    "requests24h": 18,
+    "requests24h": 8,
     "screenshotUrl": "https://media.pollinations.ai/bcdf9453-1a26-43a9-a02a-200cff2b6096"
   },
   {
@@ -10223,7 +10223,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10507",
     "approvedDate": "2026-06-01",
     "byop": false,
-    "requests24h": 14,
+    "requests24h": 7,
     "screenshotUrl": "https://media.pollinations.ai/4bc7a1b1-f075-4ae0-903a-e12527f1cbf9"
   },
   {
@@ -10244,7 +10244,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10570",
     "approvedDate": "2026-06-01",
     "byop": false,
-    "requests24h": 11,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/ae6e3255-cf4f-4ac3-956f-480856f190ee"
   },
   {
@@ -10265,7 +10265,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10572",
     "approvedDate": "2026-06-01",
     "byop": false,
-    "requests24h": 8,
+    "requests24h": 403,
     "screenshotUrl": "https://media.pollinations.ai/966a4413-8c08-4caa-aa79-3a5aa7a923b0"
   },
   {
@@ -10328,7 +10328,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10703",
     "approvedDate": "2026-06-01",
     "byop": false,
-    "requests24h": 18,
+    "requests24h": 8,
     "screenshotUrl": "https://media.pollinations.ai/bcdf9453-1a26-43a9-a02a-200cff2b6096"
   },
   {
@@ -10349,7 +10349,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/11421",
     "approvedDate": "2026-05-30",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 45,
     "screenshotUrl": "https://media.pollinations.ai/3c3d59f8-1465-4b24-bc78-11f6bd55960e"
   },
   {
@@ -10412,7 +10412,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10101",
     "approvedDate": "2026-05-30",
     "byop": false,
-    "requests24h": 20,
+    "requests24h": 6,
     "screenshotUrl": "https://media.pollinations.ai/5faa4e70-a9f8-4208-b5e3-a2f6fd0fef5f"
   },
   {
@@ -10664,7 +10664,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10015",
     "approvedDate": "2026-05-17",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/c60287d0-1547-4bf2-ba12-64d9c21629a4"
   },
   {
@@ -10790,7 +10790,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9987",
     "approvedDate": "2026-05-17",
     "byop": false,
-    "requests24h": 60,
+    "requests24h": 433,
     "screenshotUrl": "https://media.pollinations.ai/7f20cb3c-3c53-48d1-96c1-ef86908a77e1"
   },
   {
@@ -10832,7 +10832,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9956",
     "approvedDate": "2026-05-17",
     "byop": false,
-    "requests24h": 1536,
+    "requests24h": 1154,
     "screenshotUrl": "https://media.pollinations.ai/9552a085-255a-4647-b4ab-4f82c1f9b83e"
   },
   {
@@ -10874,7 +10874,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9949",
     "approvedDate": "2026-05-17",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/84af02b1-1819-4c4f-a5f5-be68ea07f9db"
   },
   {
@@ -10958,7 +10958,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9196",
     "approvedDate": "2026-05-17",
     "byop": false,
-    "requests24h": 4562,
+    "requests24h": 7617,
     "screenshotUrl": "https://media.pollinations.ai/d5475b43-a3b7-4fc8-b454-72908c4b02e8"
   },
   {
@@ -11210,7 +11210,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10958",
     "approvedDate": "2026-05-16",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/26f9d4b5-9a8a-45da-89a3-d6ea1e30e70b"
   },
   {
@@ -11273,7 +11273,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10563",
     "approvedDate": "2026-05-15",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/facd03b0-fc39-4eaa-9729-0dd78296286d"
   },
   {
@@ -11294,7 +11294,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10876",
     "approvedDate": "2026-05-12",
     "byop": false,
-    "requests24h": 105,
+    "requests24h": 64,
     "screenshotUrl": "https://media.pollinations.ai/599a99f4-1656-4c43-ae5a-453bee2bc0c4"
   },
   {
@@ -11399,7 +11399,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10029",
     "approvedDate": "2026-05-10",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/a39b7762-b97c-4764-9dd9-30d0f5f119cd"
   },
   {
@@ -11420,7 +11420,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10349",
     "approvedDate": "2026-05-10",
     "byop": false,
-    "requests24h": 18,
+    "requests24h": 8,
     "screenshotUrl": "https://media.pollinations.ai/bcdf9453-1a26-43a9-a02a-200cff2b6096"
   },
   {
@@ -11567,7 +11567,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9169",
     "approvedDate": "2026-05-10",
     "byop": false,
-    "requests24h": 21,
+    "requests24h": 11,
     "screenshotUrl": "https://media.pollinations.ai/d0fa6dce-1a5e-4ae7-8fd3-3bc0af9ec46c"
   },
   {
@@ -11819,7 +11819,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10670",
     "approvedDate": "2026-05-05",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/f66ce806-23df-4a1b-aa2b-1d0347820f8d"
   },
   {
@@ -11903,7 +11903,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10390",
     "approvedDate": "2026-04-29",
     "byop": false,
-    "requests24h": 56,
+    "requests24h": 22,
     "screenshotUrl": "https://media.pollinations.ai/c0ebdadc-2f46-418f-8835-042fc8c60ef8"
   },
   {
@@ -11924,7 +11924,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10537",
     "approvedDate": "2026-04-29",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/dcd53ef9-8c83-458b-9c3f-94de718ba140"
   },
   {
@@ -12008,7 +12008,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10352",
     "approvedDate": "2026-04-21",
     "byop": false,
-    "requests24h": 626,
+    "requests24h": 703,
     "screenshotUrl": "https://media.pollinations.ai/ff3f745a-4ec8-4e0d-92b4-94d71fb40187"
   },
   {
@@ -12092,7 +12092,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/10340",
     "approvedDate": "2026-04-19",
     "byop": false,
-    "requests24h": 1177,
+    "requests24h": 430,
     "screenshotUrl": "https://media.pollinations.ai/8a1ae5e5-2740-411c-9b12-55ec869e4f78"
   },
   {
@@ -12344,7 +12344,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8490",
     "approvedDate": "2026-02-22",
     "byop": true,
-    "requests24h": 7,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/2816e11e-1142-4b77-8cf0-aba45562933f"
   },
   {
@@ -12680,7 +12680,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9301",
     "approvedDate": "2026-04-09",
     "byop": false,
-    "requests24h": 85,
+    "requests24h": 47,
     "screenshotUrl": "https://media.pollinations.ai/e70acb92-1c62-4330-b832-0951c12c27d3"
   },
   {
@@ -12869,7 +12869,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9972",
     "approvedDate": "2026-04-05",
     "byop": true,
-    "requests24h": 1469,
+    "requests24h": 1369,
     "screenshotUrl": "https://media.pollinations.ai/2caa7efb-bc90-4a57-85e8-b87fa67eecd1"
   },
   {
@@ -13058,7 +13058,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9791",
     "approvedDate": "2026-04-01",
     "byop": false,
-    "requests24h": 12,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/ca53c551-28ae-4a00-b6e1-18789286e582"
   },
   {
@@ -13101,7 +13101,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9782",
     "approvedDate": "2026-03-31",
     "byop": false,
-    "requests24h": 0
+    "requests24h": 10
   },
   {
     "emoji": "📝",
@@ -13184,7 +13184,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9766",
     "approvedDate": "2026-03-31",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/a5a1c06c-cb6d-48f3-b801-280b71885705"
   },
   {
@@ -13310,7 +13310,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9305",
     "approvedDate": "2026-03-30",
     "byop": false,
-    "requests24h": 12,
+    "requests24h": 20,
     "screenshotUrl": "https://media.pollinations.ai/a93eee25-a5ab-483e-ba35-d391e4fc1326"
   },
   {
@@ -13499,7 +13499,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9719",
     "approvedDate": "2026-03-29",
     "byop": true,
-    "requests24h": 7,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/e5695d6e-5ee4-404e-976a-3943da4c1b95"
   },
   {
@@ -13793,7 +13793,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9656",
     "approvedDate": "2026-03-28",
     "byop": false,
-    "requests24h": 4,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/30b85416-0921-4de1-bf3e-7479226af7ca"
   },
   {
@@ -13835,7 +13835,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9582",
     "approvedDate": "2026-03-28",
     "byop": false,
-    "requests24h": 127,
+    "requests24h": 7,
     "screenshotUrl": "https://media.pollinations.ai/87f98c77-9576-431a-ba90-12d178a22184"
   },
   {
@@ -13856,7 +13856,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9648",
     "approvedDate": "2026-03-28",
     "byop": false,
-    "requests24h": 3,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/eb29cd45-715c-437d-bc92-ce79aeacaca4"
   },
   {
@@ -13898,7 +13898,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9639",
     "approvedDate": "2026-03-28",
     "byop": false,
-    "requests24h": 6,
+    "requests24h": 12,
     "screenshotUrl": "https://media.pollinations.ai/a8d0bd73-3cd1-4b87-b0f5-1c488e93f8ac"
   },
   {
@@ -13919,7 +13919,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9631",
     "approvedDate": "2026-03-28",
     "byop": false,
-    "requests24h": 22,
+    "requests24h": 18,
     "screenshotUrl": "https://media.pollinations.ai/33fb0bf2-db5c-4643-82f2-f2eb1783a338"
   },
   {
@@ -14046,7 +14046,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9451",
     "approvedDate": "2026-03-25",
     "byop": false,
-    "requests24h": 1765
+    "requests24h": 1800
   },
   {
     "emoji": "⚡",
@@ -14276,7 +14276,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9435",
     "approvedDate": "2026-03-23",
     "byop": false,
-    "requests24h": 302,
+    "requests24h": 288,
     "screenshotUrl": "https://media.pollinations.ai/8f8396f3-c3e0-4320-97fc-8404175e4df4"
   },
   {
@@ -14423,7 +14423,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9385",
     "approvedDate": "2026-03-21",
     "byop": false,
-    "requests24h": 27,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/2bc9e758-7acf-4b2c-9e37-52e8e5e9712e"
   },
   {
@@ -14507,7 +14507,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8162",
     "approvedDate": "2026-03-20",
     "byop": false,
-    "requests24h": 24,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/9f94e86f-e63c-4c4a-b391-6728903b9ccb"
   },
   {
@@ -14528,7 +14528,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8136",
     "approvedDate": "2026-03-20",
     "byop": false,
-    "requests24h": 12,
+    "requests24h": 11,
     "screenshotUrl": "https://media.pollinations.ai/5cc086aa-939f-44c1-b423-a8a2ecfafbbc"
   },
   {
@@ -14696,7 +14696,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9059",
     "approvedDate": "2026-03-18",
     "byop": false,
-    "requests24h": 14,
+    "requests24h": 15,
     "screenshotUrl": "https://media.pollinations.ai/a2575060-1cc6-4046-8707-75a95905e79f"
   },
   {
@@ -14717,7 +14717,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8924",
     "approvedDate": "2026-03-18",
     "byop": false,
-    "requests24h": 501,
+    "requests24h": 616,
     "screenshotUrl": "https://media.pollinations.ai/0941e551-3e66-4d66-a33a-d5eb426da8fe"
   },
   {
@@ -14864,7 +14864,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9058",
     "approvedDate": "2026-03-15",
     "byop": false,
-    "requests24h": 14,
+    "requests24h": 15,
     "screenshotUrl": "https://media.pollinations.ai/4dbb7ac0-dbb7-48d0-b4a5-d1223c186b08"
   },
   {
@@ -14906,7 +14906,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/9085",
     "approvedDate": "2026-03-13",
     "byop": false,
-    "requests24h": 30,
+    "requests24h": 62,
     "screenshotUrl": "https://media.pollinations.ai/c9e70534-b01b-4182-b7b0-c28bbfe13310"
   },
   {
@@ -15116,7 +15116,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8784",
     "approvedDate": "2026-03-03",
     "byop": false,
-    "requests24h": 82,
+    "requests24h": 123,
     "screenshotUrl": "https://media.pollinations.ai/82ece8f5-0dee-4368-a5dc-891d0c4f0d41"
   },
   {
@@ -15200,7 +15200,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8780",
     "approvedDate": "2026-03-03",
     "byop": false,
-    "requests24h": 41,
+    "requests24h": 6,
     "screenshotUrl": "https://media.pollinations.ai/2d8b676c-c013-4e98-b1df-36269d841065"
   },
   {
@@ -15305,7 +15305,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7576",
     "approvedDate": "2026-03-02",
     "byop": false,
-    "requests24h": 4,
+    "requests24h": 6,
     "screenshotUrl": "https://media.pollinations.ai/31cba991-8632-47b1-b6e3-8732771ca348"
   },
   {
@@ -15326,7 +15326,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7642",
     "approvedDate": "2026-03-02",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/3791038a-8eb7-4791-bfb8-46ddf4e73e7d"
   },
   {
@@ -15368,7 +15368,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8637",
     "approvedDate": "2026-03-02",
     "byop": false,
-    "requests24h": 49,
+    "requests24h": 41,
     "screenshotUrl": "https://media.pollinations.ai/38300a3b-4b92-45a8-a9e3-cf56629dc3d1"
   },
   {
@@ -15536,7 +15536,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8665",
     "approvedDate": "2026-03-01",
     "byop": false,
-    "requests24h": 253,
+    "requests24h": 104,
     "screenshotUrl": "https://media.pollinations.ai/8b5379bc-46cc-414d-9cbe-72a405e01c52"
   },
   {
@@ -15557,7 +15557,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8521",
     "approvedDate": "2026-03-01",
     "byop": false,
-    "requests24h": 31,
+    "requests24h": 9,
     "screenshotUrl": "https://media.pollinations.ai/bfc0ccff-70d4-4820-b2ee-75f3c92e36c2"
   },
   {
@@ -15599,7 +15599,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8318",
     "approvedDate": "2026-03-01",
     "byop": false,
-    "requests24h": 21,
+    "requests24h": 6,
     "screenshotUrl": "https://media.pollinations.ai/da615233-c6f1-46ed-ad66-7c7e77fec2df"
   },
   {
@@ -15704,7 +15704,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8218",
     "approvedDate": "2026-03-01",
     "byop": false,
-    "requests24h": 8,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/985226be-46de-4b50-acc5-f10ff8e105c5"
   },
   {
@@ -15809,7 +15809,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8285",
     "approvedDate": "2026-03-01",
     "byop": false,
-    "requests24h": 12,
+    "requests24h": 11,
     "screenshotUrl": "https://media.pollinations.ai/8936b940-b7d6-4332-929a-afbabff8bfa5"
   },
   {
@@ -15851,7 +15851,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8099",
     "approvedDate": "2026-03-01",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/1649ff97-e0c0-4146-9807-e01dea51c360"
   },
   {
@@ -15955,7 +15955,7 @@
     "submittedDate": "2026-01-21",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7531",
     "approvedDate": "2026-02-24",
-    "byop": true,
+    "byop": false,
     "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/01c6da3d-6f33-4411-9cb8-020c2086e302"
   },
@@ -16187,7 +16187,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7273",
     "approvedDate": "2026-02-24",
     "byop": false,
-    "requests24h": 4,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/0542a7fa-ab81-4aff-82e6-4af16ebac205"
   },
   {
@@ -16376,7 +16376,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8415",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 16,
     "screenshotUrl": "https://media.pollinations.ai/ebef35e2-dc9b-4040-9de2-c8a24d1e3200"
   },
   {
@@ -16523,7 +16523,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7698",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 175,
+    "requests24h": 154,
     "screenshotUrl": "https://media.pollinations.ai/ad09128d-d596-4d78-9c5d-25b90c1a0abe"
   },
   {
@@ -16607,7 +16607,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7908",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 96,
+    "requests24h": 49,
     "screenshotUrl": "https://media.pollinations.ai/e278cc23-9a7f-4c76-aff7-f7554f503f21"
   },
   {
@@ -16691,7 +16691,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8049",
     "approvedDate": "2026-02-22",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 4,
     "screenshotUrl": "https://media.pollinations.ai/864714cf-3373-47e6-87e3-08fc324d0a9a"
   },
   {
@@ -16775,7 +16775,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8468",
     "approvedDate": "2026-02-22",
     "byop": false,
-    "requests24h": 501,
+    "requests24h": 616,
     "screenshotUrl": "https://media.pollinations.ai/5a685e5d-41dd-4422-b225-fdd1a36c1816"
   },
   {
@@ -17027,7 +17027,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8065",
     "approvedDate": "2026-02-16",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/e742e69d-3ce8-47e8-bac4-73787cb43ea0"
   },
   {
@@ -17132,7 +17132,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8093",
     "approvedDate": "2026-02-16",
     "byop": false,
-    "requests24h": 258,
+    "requests24h": 210,
     "screenshotUrl": "https://media.pollinations.ai/6c5c5425-9ed1-4aca-b72c-70ca0f7caf5c"
   },
   {
@@ -17153,7 +17153,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8191",
     "approvedDate": "2026-02-16",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/a0c89634-b454-4b9b-96bf-41f222f7bcce"
   },
   {
@@ -17195,7 +17195,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7726",
     "approvedDate": "2026-02-16",
     "byop": true,
-    "requests24h": 321,
+    "requests24h": 133,
     "screenshotUrl": "https://media.pollinations.ai/49af64ca-fac1-4169-a2df-839d01883248"
   },
   {
@@ -17209,7 +17209,7 @@
     "githubUsername": "sligter",
     "githubUserId": "23713984",
     "repositoryUrl": "https://github.com/sligter/LandPPT",
-    "repositoryStars": 3678,
+    "repositoryStars": 3677,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2026-01-17",
@@ -17300,7 +17300,7 @@
     "issueUrl": null,
     "approvedDate": "2026-02-16",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/c73b6b0c-e595-4228-a92c-d0c5b8c4b02c"
   },
   {
@@ -17363,7 +17363,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8079",
     "approvedDate": "2026-02-16",
     "byop": false,
-    "requests24h": 80,
+    "requests24h": 31,
     "screenshotUrl": "https://media.pollinations.ai/8381114f-b026-405b-a86a-00b516ad21d6"
   },
   {
@@ -17447,7 +17447,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7732",
     "approvedDate": "2026-02-16",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 37,
     "screenshotUrl": "https://media.pollinations.ai/5014f61d-958e-4687-b5ab-8a4e9ca5d5cb"
   },
   {
@@ -17490,7 +17490,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/8287",
     "approvedDate": "2026-02-15",
     "byop": false,
-    "requests24h": 97078
+    "requests24h": 85715
   },
   {
     "emoji": "🛡️",
@@ -17531,7 +17531,7 @@
     "issueUrl": null,
     "approvedDate": "2026-02-14",
     "byop": false,
-    "requests24h": 666464,
+    "requests24h": 546960,
     "screenshotUrl": "https://media.pollinations.ai/bb506b72-ec6e-462e-8cd7-137417410758"
   },
   {
@@ -17614,7 +17614,7 @@
     "submittedDate": "2026-01-22",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7551",
     "approvedDate": "2026-01-22",
-    "byop": true,
+    "byop": false,
     "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/3bfeb109-d251-422c-be68-b755c06afc30"
   },
@@ -17951,7 +17951,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7080",
     "approvedDate": "2026-01-12",
     "byop": false,
-    "requests24h": 8,
+    "requests24h": 13,
     "screenshotUrl": "https://media.pollinations.ai/b01a84d6-0b51-4e13-87db-c3453df99b4b"
   },
   {
@@ -18035,7 +18035,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7041",
     "approvedDate": "2026-01-12",
     "byop": false,
-    "requests24h": 28,
+    "requests24h": 179,
     "screenshotUrl": "https://media.pollinations.ai/808e0534-d4b7-48de-a1b0-2747fdad274c"
   },
   {
@@ -18203,7 +18203,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6917",
     "approvedDate": "2026-01-12",
     "byop": false,
-    "requests24h": 39,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/1786d822-cb1a-425f-bba5-e3ec9e030dc1"
   },
   {
@@ -18245,7 +18245,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6882",
     "approvedDate": "2026-01-12",
     "byop": false,
-    "requests24h": 471,
+    "requests24h": 835,
     "screenshotUrl": "https://media.pollinations.ai/8fd0ca3d-3126-43f3-826f-a181e0f00d29"
   },
   {
@@ -18329,7 +18329,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7192",
     "approvedDate": "2026-01-13",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/207b2b12-aacc-430e-b96d-190b1c998aa1"
   },
   {
@@ -18350,7 +18350,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7200",
     "approvedDate": "2026-01-13",
     "byop": false,
-    "requests24h": 5,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/32daf485-d49f-402f-816d-3a03bbc47684"
   },
   {
@@ -18392,7 +18392,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7208",
     "approvedDate": "2026-01-13",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/9fbb9edc-a0a0-499b-8a62-c2f7d3d3855d"
   },
   {
@@ -18434,7 +18434,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/7076",
     "approvedDate": "2026-01-10",
     "byop": false,
-    "requests24h": 18,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/c57c9033-1183-4d49-b516-fb92a686ada2"
   },
   {
@@ -18476,7 +18476,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6980",
     "approvedDate": "2026-01-09",
     "byop": false,
-    "requests24h": 1,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/3eb10cc1-1020-4d80-adcc-815b5a3004a0"
   },
   {
@@ -18581,7 +18581,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6505",
     "approvedDate": "2026-01-04",
     "byop": false,
-    "requests24h": 4,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/d3957f87-67f0-4894-8dc0-17921cdf0428"
   },
   {
@@ -18665,7 +18665,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6762",
     "approvedDate": "2026-01-03",
     "byop": false,
-    "requests24h": 5,
+    "requests24h": 15,
     "screenshotUrl": "https://media.pollinations.ai/b830dd53-9dce-4300-a623-60cb334e22a7"
   },
   {
@@ -18728,7 +18728,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6718",
     "approvedDate": "2025-12-20",
     "byop": false,
-    "requests24h": 5,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/48fd22a8-9ae3-471f-9b0f-6b3a3210afe2"
   },
   {
@@ -18791,7 +18791,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6714",
     "approvedDate": "2026-01-02",
     "byop": false,
-    "requests24h": 2,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/fc877222-edd8-48a7-a54d-9febd0dbea80"
   },
   {
@@ -18812,7 +18812,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6711",
     "approvedDate": "2026-01-02",
     "byop": false,
-    "requests24h": 1544,
+    "requests24h": 1758,
     "screenshotUrl": "https://media.pollinations.ai/4288fcde-57e7-4390-b28e-33ac78229d7b"
   },
   {
@@ -19022,7 +19022,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6395",
     "approvedDate": "2025-12-23",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/f443e200-9bd3-4248-a1c6-39c11bcfcdd3"
   },
   {
@@ -19085,7 +19085,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6727",
     "approvedDate": "2026-01-02",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/a5f7227d-7d70-4bfc-91ee-45f32776ee01"
   },
   {
@@ -19148,7 +19148,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6635",
     "approvedDate": "2025-12-30",
     "byop": false,
-    "requests24h": 3184,
+    "requests24h": 3543,
     "screenshotUrl": "https://media.pollinations.ai/48e5d4ab-1426-41e1-ab76-0acdae4821ce"
   },
   {
@@ -19169,7 +19169,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6551",
     "approvedDate": "2025-12-29",
     "byop": false,
-    "requests24h": 128,
+    "requests24h": 249,
     "screenshotUrl": "https://media.pollinations.ai/cb8dde72-a779-40a6-92d7-4a8afe35aa03"
   },
   {
@@ -19253,7 +19253,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6504",
     "approvedDate": "2025-12-27",
     "byop": false,
-    "requests24h": 33,
+    "requests24h": 32,
     "screenshotUrl": "https://media.pollinations.ai/3713bbb7-2707-4ca5-8afb-fe12ac39470b"
   },
   {
@@ -19420,7 +19420,7 @@
     "submittedDate": "2025-12-24",
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6419",
     "approvedDate": "2025-12-24",
-    "byop": true,
+    "byop": false,
     "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/11455632-ebd8-443b-9384-7ea0fe97e724"
   },
@@ -19463,7 +19463,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6424",
     "approvedDate": "2025-12-24",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 37,
     "screenshotUrl": "https://media.pollinations.ai/86198728-ff3c-4157-9acb-6074c2d86178"
   },
   {
@@ -19484,7 +19484,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6352",
     "approvedDate": "2025-12-22",
     "byop": false,
-    "requests24h": 56,
+    "requests24h": 116,
     "screenshotUrl": "https://media.pollinations.ai/fc30ed4b-dc15-4934-bf9b-e890eede8d8a"
   },
   {
@@ -19526,7 +19526,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6367",
     "approvedDate": "2025-12-22",
     "byop": false,
-    "requests24h": 6,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/16e477c7-3e23-4a2b-bd8f-fbdb12b033de"
   },
   {
@@ -19547,7 +19547,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6331",
     "approvedDate": "2025-12-22",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 37,
     "screenshotUrl": "https://media.pollinations.ai/f043f7fc-a465-473d-b106-5f250a1ec597"
   },
   {
@@ -19589,7 +19589,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/6227",
     "approvedDate": "2025-12-20",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/655913bd-f0e4-4798-95b9-dd4a58b83f70"
   },
   {
@@ -19799,7 +19799,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/4914",
     "approvedDate": "2025-12-13",
     "byop": false,
-    "requests24h": 42,
+    "requests24h": 26,
     "screenshotUrl": "https://media.pollinations.ai/7f997220-5f6a-4eb2-96cf-c8c55bda287e"
   },
   {
@@ -19820,7 +19820,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/5373",
     "approvedDate": "2025-12-13",
     "byop": false,
-    "requests24h": 29,
+    "requests24h": 2,
     "screenshotUrl": "https://media.pollinations.ai/ea338ed0-0a86-4929-9008-989d9325a915"
   },
   {
@@ -19988,7 +19988,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/5856",
     "approvedDate": "2025-12-12",
     "byop": false,
-    "requests24h": 3,
+    "requests24h": 49,
     "screenshotUrl": "https://media.pollinations.ai/d90ab4b4-3ac1-4c36-98e4-66704ecd4720"
   },
   {
@@ -20093,7 +20093,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/5640",
     "approvedDate": "2025-12-04",
     "byop": false,
-    "requests24h": 31,
+    "requests24h": 21,
     "screenshotUrl": "https://media.pollinations.ai/640310ef-1c69-4903-9f40-a6fbfbdaab47"
   },
   {
@@ -20261,7 +20261,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/5628",
     "approvedDate": "2025-12-03",
     "byop": false,
-    "requests24h": 325,
+    "requests24h": 271,
     "screenshotUrl": "https://media.pollinations.ai/5fefba7e-5c52-40a7-a805-7cd4470c7792"
   },
   {
@@ -20954,7 +20954,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/4287",
     "approvedDate": "2025-10-02",
     "byop": false,
-    "requests24h": 325,
+    "requests24h": 271,
     "screenshotUrl": "https://media.pollinations.ai/b7b24296-6c2a-4a48-ba58-615c6a723c59"
   },
   {
@@ -21290,7 +21290,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/3589",
     "approvedDate": "2025-08-11",
     "byop": false,
-    "requests24h": 39,
+    "requests24h": 31,
     "screenshotUrl": "https://media.pollinations.ai/ded5e7ff-fed4-47b6-b296-d0441f5b32bf"
   },
   {
@@ -21311,7 +21311,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2041",
     "approvedDate": "2025-08-08",
     "byop": false,
-    "requests24h": 6,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/dc297e1f-2316-402f-a466-6dd8e4500692"
   },
   {
@@ -21710,7 +21710,7 @@
     "issueUrl": null,
     "approvedDate": "2025-07-06",
     "byop": false,
-    "requests24h": 46,
+    "requests24h": 37,
     "screenshotUrl": "https://media.pollinations.ai/c2a44856-278c-4b17-840c-56cfcfb8d7d8"
   },
   {
@@ -21836,7 +21836,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2362",
     "approvedDate": "2025-06-13",
     "byop": false,
-    "requests24h": 3,
+    "requests24h": 20,
     "screenshotUrl": "https://media.pollinations.ai/c94aeea7-bb91-41f4-96c6-1042eb5292ab"
   },
   {
@@ -21983,7 +21983,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2146",
     "approvedDate": "2025-05-30",
     "byop": false,
-    "requests24h": 175,
+    "requests24h": 154,
     "screenshotUrl": "https://media.pollinations.ai/d41c06e3-ee9b-4a72-ac24-48e60a227367"
   },
   {
@@ -22088,7 +22088,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2020",
     "approvedDate": "2025-05-20",
     "byop": false,
-    "requests24h": 0,
+    "requests24h": 3,
     "screenshotUrl": "https://media.pollinations.ai/295df102-d06b-422c-bfdc-1f3350742184"
   },
   {
@@ -22130,7 +22130,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/1998",
     "approvedDate": "2025-05-19",
     "byop": false,
-    "requests24h": 27,
+    "requests24h": 43,
     "screenshotUrl": "https://media.pollinations.ai/804998cd-180a-46dc-a30c-516ba8118615"
   },
   {
@@ -22249,7 +22249,7 @@
     "githubUsername": "harry0703",
     "githubUserId": "4928832",
     "repositoryUrl": "https://github.com/harry0703/MoneyPrinterTurbo",
-    "repositoryStars": 151538,
+    "repositoryStars": 151652,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-05-29",
@@ -22466,7 +22466,7 @@
     "issueUrl": null,
     "approvedDate": "2025-04-30",
     "byop": false,
-    "requests24h": 5,
+    "requests24h": 15,
     "screenshotUrl": "https://media.pollinations.ai/21242ef2-e36b-4f85-8ade-40f2c0c191a5"
   },
   {
@@ -22487,7 +22487,7 @@
     "issueUrl": null,
     "approvedDate": "2025-04-30",
     "byop": false,
-    "requests24h": 5,
+    "requests24h": 15,
     "screenshotUrl": "https://media.pollinations.ai/3892c9ac-7e2f-4f60-aed7-d26ec9de2365"
   },
   {
@@ -22543,7 +22543,7 @@
     "githubUsername": "aidevs",
     "githubUserId": "19439409",
     "repositoryUrl": "https://github.com/vercel/ai/tree/main/examples/ai-image-generator",
-    "repositoryStars": 28823,
+    "repositoryStars": 28828,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-06-04",
@@ -22634,7 +22634,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/1680",
     "approvedDate": "2025-04-15",
     "byop": false,
-    "requests24h": 1574,
+    "requests24h": 1541,
     "screenshotUrl": "https://media.pollinations.ai/cdf20f1c-84f7-432c-9499-44bde583dc9d"
   },
   {
@@ -22970,7 +22970,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/1349",
     "approvedDate": "2025-03-14",
     "byop": false,
-    "requests24h": 28,
+    "requests24h": 179,
     "screenshotUrl": "https://media.pollinations.ai/de0f6cf6-aaea-475b-944d-1a8149cf841d"
   },
   {
@@ -23075,7 +23075,7 @@
     "issueUrl": null,
     "approvedDate": "2025-03-01",
     "byop": true,
-    "requests24h": 0,
+    "requests24h": 37,
     "screenshotUrl": "https://media.pollinations.ai/fc0bf140-28ba-4d8d-901a-cbc9f50cb72f"
   },
   {
@@ -23089,7 +23089,7 @@
     "githubUsername": "lobehub",
     "githubUserId": "131470832",
     "repositoryUrl": "https://github.com/lobehub/lobehub",
-    "repositoryStars": 87025,
+    "repositoryStars": 87037,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-06-04",
@@ -23264,7 +23264,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/2268",
     "approvedDate": "2024-12-18",
     "byop": false,
-    "requests24h": 100,
+    "requests24h": 0,
     "screenshotUrl": "https://media.pollinations.ai/d4e0f497-3b41-4ea3-8f2d-2d95eef818a7"
   },
   {
@@ -23306,7 +23306,7 @@
     "issueUrl": "https://github.com/pollinations/pollinations/issues/5710",
     "approvedDate": null,
     "byop": true,
-    "requests24h": 23,
+    "requests24h": 1,
     "screenshotUrl": "https://media.pollinations.ai/04728eed-f181-465d-a988-179ef55c164a"
   },
   {
@@ -23383,7 +23383,7 @@
     "githubUsername": "QwenLM",
     "githubUserId": "141221163",
     "repositoryUrl": "https://github.com/QwenLM/Qwen-Agent",
-    "repositoryStars": 17362,
+    "repositoryStars": 17361,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-03-25",
@@ -23404,7 +23404,7 @@
     "githubUsername": "SillyTavern",
     "githubUserId": "134869877",
     "repositoryUrl": "https://github.com/SillyTavern/SillyTavern",
-    "repositoryStars": 37277,
+    "repositoryStars": 37299,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-05-29",
@@ -23453,7 +23453,7 @@
     "issueUrl": null,
     "approvedDate": null,
     "byop": false,
-    "requests24h": 19,
+    "requests24h": 17,
     "screenshotUrl": "https://media.pollinations.ai/0691f900-175a-4775-af42-ebe16822fe7b"
   },
   {
@@ -23488,7 +23488,7 @@
     "githubUsername": "pollinations-test",
     "githubUserId": "151645294",
     "repositoryUrl": "https://github.com/pollinations/pollinations/tree/main/packages/sdk",
-    "repositoryStars": 5422,
+    "repositoryStars": 5423,
     "discordUsername": null,
     "other": null,
     "submittedDate": "2025-06-04",

@@ -22,6 +22,7 @@ import { jwtTools } from "./tools/jwt.js";
 import { levenshteinTools } from "./tools/levenshtein.js";
 import { loanTools } from "./tools/loan.js";
 import { modularTools } from "./tools/modular.js";
+import { printTools } from "./tools/print.js";
 import { qrTools } from "./tools/qr.js";
 import { roboticsTools } from "./tools/robotics.js";
 import { rruleTools } from "./tools/rrule.js";
@@ -61,6 +62,7 @@ const handler = createMcpHandler(
             ...geohashTools,
             ...statsTools,
             ...unitTools,
+            ...printTools,
             ...expressionTools,
             ...factorTools,
             ...modularTools,

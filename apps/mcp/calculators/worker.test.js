@@ -81,6 +81,7 @@ for (const modern of [false, true])
                 "time_convert",
                 "summarize_numbers",
                 "convert_units",
+                "print_dimensions",
                 "evaluate_expression",
                 "factor_integer",
                 "modular_power",
@@ -111,6 +112,71 @@ for (const modern of [false, true])
         assert.equal(converted.utc, "2026-01-01T00:00:00Z");
         assert.match(converted.zones["Asia/Kathmandu"], /\+05:45/);
     });
+test("print_dimensions adds bleed on both sides and rounds up only fractional pixels", async (t) => {
+    const client = await clientFor(t);
+    const a4 = { width: "210", height: "297", unit: "mm", bleed: "3" };
+    assert.deepEqual(await call(client, "print_dimensions", a4), {
+        minimum_pixels: { width: 2552, height: 3579 },
+        ppi: 300,
+    });
+    for (const [unit, width, height, bleed] of [
+        ["in", "4", "6", "0.125"],
+        ["cm", "10.16", "15.24", "0.3175"],
+        ["mm", "101.6", "152.4", "3.175"],
+    ]) {
+        assert.deepEqual(
+            await call(client, "print_dimensions", {
+                unit,
+                width,
+                height,
+                bleed,
+            }),
+            {
+                minimum_pixels: { width: 1275, height: 1875 },
+                ppi: 300,
+            },
+        );
+    }
+});
+
+test("print_dimensions checks the limiting axis before rounding the displayed PPI", async (t) => {
+    const client = await clientFor(t);
+    const size = { width: "10", height: "8", unit: "in", ppi: 240 };
+    const fit = await call(client, "print_dimensions", {
+        ...size,
+        image: { width: 2800, height: 1920 },
+    });
+    assert.equal(fit.effective_ppi, 240);
+    assert.equal(fit.meets_target, true);
+    const short = await call(client, "print_dimensions", {
+        ...size,
+        width: "10.00001",
+        image: { width: 2400, height: 3000 },
+    });
+    assert.equal(short.effective_ppi, 240);
+    assert.equal(short.meets_target, false);
+    assert.equal(short.minimum_pixels.width, 2401);
+});
+
+test("print_dimensions rejects invalid and oversized prints", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        { width: "0" },
+        { height: "-1" },
+        { bleed: "1e3" },
+        { ppi: 0 },
+        { unit: "px" },
+        { image: { width: 100 } },
+        { width: "99999999" },
+    ]) {
+        const result = await client.callTool({
+            name: "print_dimensions",
+            arguments: { width: "4", height: "6", unit: "in", ...args },
+        });
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
+});
+
 test("time conversion handles DST, fractional offsets and invalid dates", async (t) => {
     const client = await clientFor(t);
     const winter = await call(client, "time_convert", {

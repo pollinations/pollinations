@@ -1,4 +1,5 @@
 import { ACCOUNT_RESTRICTED_MESSAGE, isUserBanned } from "@shared/auth/ban.ts";
+import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import { handleError } from "@shared/error.ts";
 import {
     calculateServiceFeeCents,
@@ -390,10 +391,11 @@ async function createPackCheckoutSession(
         // Request 3DS on first purchases and small packs. Successful
         // authentication can shift fraud liability; requesting it alone does
         // not guarantee authentication or eliminate dispute fees. Refunds
-        // are negative rows, so a fully refunded history counts as no prior
-        // purchase.
+        // are negative rows holding the unspent credit they took, so purchases
+        // refunded before any of it was spent count as no prior purchase.
+        // Automatic top-ups aren't in this table, so their refunds don't count.
         const priorCredit = await c.env.DB.prepare(
-            "SELECT 1 FROM stripe_checkout_credits WHERE user_id = ? GROUP BY user_id HAVING SUM(pollen_credited) > 0",
+            `SELECT 1 FROM stripe_checkout_credits WHERE user_id = ? AND session_id NOT LIKE 'reversal:auto:%' GROUP BY user_id HAVING ROUND(SUM(pollen_credited), ${POLLEN_BILLING_PRECISION}) > 0`,
         )
             .bind(userId)
             .first();

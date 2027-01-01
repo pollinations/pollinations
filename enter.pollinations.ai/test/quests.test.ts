@@ -1026,9 +1026,9 @@ test("top-up quests ignore a fully refunded checkout", async ({
         // The refund webhook writes the reversal as a negative row.
         {
             ...row,
-            sessionId: "refund:cs_test_refunded",
+            sessionId: "reversal:cs_test_refunded:re_test",
             eventId: "evt_refund",
-            eventType: "charge.refunded",
+            eventType: "refund.created",
             pollenCredited: -100,
         },
     ]);

@@ -127,7 +127,12 @@ async function audioSeconds(file: Blob): Promise<number> {
         source: new BlobSource(file),
     });
     try {
-        const seconds = await input.computeDuration();
+        const track = await input.getPrimaryAudioTrack();
+        // The end time alone is too long for a clip whose timestamps start late.
+        const seconds = track
+            ? (await track.computeDuration()) -
+              (await track.getFirstTimestamp())
+            : 0;
         if (seconds > 0) return seconds;
     } catch {
         // Refused below, like a file without a length.
@@ -136,7 +141,7 @@ async function audioSeconds(file: Blob): Promise<number> {
     }
     throw new UpstreamError(400 as ContentfulStatusCode, {
         message:
-            "Upload a valid audio file with a readable duration, for example MP3, WAV, M4A, OGG, WebM or FLAC.",
+            "Upload a valid audio file with a readable duration, for example MP3, PCM WAV, M4A, OGG, WebM or FLAC.",
     });
 }
 

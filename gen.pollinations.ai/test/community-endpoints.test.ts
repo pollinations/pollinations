@@ -2385,10 +2385,19 @@ describe("community endpoint helpers", () => {
             "1-second WAV": pcmToWav(new Uint8Array(32_000), 16_000),
             "quiet 200-second WAV": pcmToWav(new Uint8Array(20_000), 50),
             "100,000-second WAV": pcmToWav(new Uint8Array(200_000), 1),
+            // One second of Opus whose timestamps start at one hour.
+            "1-second clip of a stream": Uint8Array.from(
+                atob(
+                    "T2dnUwACAAAAAAAAAACnwdhfAAAAANq4X8ABE09wdXNIZWFkAQE4AUAfAAAAAABPZ2dTAAAAAAAAAAAAAKfB2F8BAAAA+/X/eQEuT3B1c1RhZ3MGAAAAZmZtcGVnAQAAABQAAABlbmNvZGVyPUxhdmMgbGlib3B1c09nZ1MABLh0TQoAAAAAp8HYXwIAAADXjAE+EQ8ODg4ODg4ODg4ODg4ODg4OGAL5jsjhz5S+lx76gm6wGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENI=",
+                ),
+                (char) => char.charCodeAt(0),
+            ),
         };
         it.each([
             ["1-second WAV", 31, "bills"],
             ["1-second WAV", 31.5, "rejects"],
+            ["1-second clip of a stream", 30, "bills"],
+            ["1-second clip of a stream", 40, "rejects"],
             ["quiet 200-second WAV", 230, "bills"],
             ["quiet 200-second WAV", 230.5, "rejects"],
             ["100,000-second WAV", 86_430, "bills"],

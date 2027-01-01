@@ -17,6 +17,17 @@
 
 // Main client class
 export { Pollinations } from "./client.js";
+export {
+    CODE_AGENT_LIMITS,
+    type CodeAgentContext,
+    type CodeAgentHandler,
+    type CodeAgentMcp,
+    type CodeAgentMcpToolDefinition,
+    type CodeAgentMcpToolEntry,
+    type CodeAgentModelProvider,
+    type CodeAgentRespondConfig,
+    type CodeAgentToolSet,
+} from "./code-agent.js";
 export { isOutageError } from "./error-response.js";
 // Extra utilities
 export {

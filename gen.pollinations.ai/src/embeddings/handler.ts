@@ -104,6 +104,8 @@ export async function generateEmbeddings(
     const isGemini = serviceDef.provider === "google";
     const isCohere =
         serviceDef.provider === "aws" ||
+        serviceDef.provider === "vercel" ||
+        serviceDef.provider === "openrouter" ||
         (serviceDef.provider === "azure" &&
             responseModel !== "openai/text-embedding-3-small" &&
             responseModel !== "openai/text-embedding-3-large");

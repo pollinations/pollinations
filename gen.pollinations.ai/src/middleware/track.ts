@@ -9,7 +9,7 @@ import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { MARKUP_PCT } from "@shared/billing/markup.ts";
 import {
     isPaidBackup,
-    recordQuestBackupSpend,
+    settleQuestBackupSpend,
 } from "@shared/billing/quest-backup-budget.ts";
 import {
     type CommunityModelRewardResolution,
@@ -662,10 +662,10 @@ export const track = (eventType: EventType) =>
                               ? reserved.amount
                               : 0))
                         : 0;
-                    await recordQuestBackupSpend(
+                    await settleQuestBackupSpend(
                         db,
-                        failedBackupCost + finalCost - reserved.amount,
-                        reserved.day,
+                        reserved.id,
+                        failedBackupCost + finalCost,
                     ).catch((error) =>
                         log.error("Quest backup spend not recorded: {error}", {
                             error: String(error),

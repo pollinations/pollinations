@@ -12,3 +12,17 @@ export const UNSIZED_HOLD = 0.25;
  * hold can overshoot.
  */
 export const QUEST_BACKUP_DAILY_CAP = 25;
+
+/**
+ * A running backup's reservation is its own quest_backup_spend row, keyed
+ * `hold:<expiry>:<id>`. One whose request vanished stops counting at its
+ * expiry. Twice the longest provider wait (60 minutes), so a slow request
+ * keeps its reservation.
+ */
+export const QUEST_BACKUP_HOLD_TTL_SECONDS = 2 * 60 * 60;
+
+/** SQL for today's settled backup cost plus every running reservation. */
+export const QUEST_BACKUP_USED_SQL = `(
+    SELECT ROUND(COALESCE(SUM(amount), 0), 8) FROM quest_backup_spend
+    WHERE day = date('now')
+        OR (day > 'hold:' || unixepoch() AND day < 'hold;'))`;

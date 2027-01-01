@@ -140,20 +140,22 @@ export async function callVercelSearch(
     const encoder = new TextEncoder();
     let lastUsage: Record<string, unknown> | undefined;
     let sentMetadata = false;
-    let failed = false;
+    // Set once the client has the final event: an error or [DONE].
+    let ended = false;
     let emit: (event: string) => void;
     const failureUsage = () =>
         lastUsage ? sumUsage(searchUsage, lastUsage) : searchUsage;
     const parser = createParser({
         onEvent(event) {
             if (event.data.trim() === "[DONE]") {
-                if (!failed) requireUsage({ usage: lastUsage });
+                if (!ended) requireUsage({ usage: lastUsage });
                 emit("[DONE]");
+                ended = true;
                 return;
             }
             const chunk = JSON.parse(event.data) as ChatCompletion;
             if (chunk.error) {
-                failed = true;
+                ended = true;
                 chunk.unbilledUsage = failureUsage();
             }
             if (!sentMetadata && chunk.choices?.[0]?.delta) {
@@ -192,7 +194,7 @@ export async function callVercelSearch(
                             : decoder.decode(value, { stream: true }),
                     );
                     if (done) {
-                        if (!failed) requireUsage({ usage: lastUsage });
+                        if (!ended) requireUsage({ usage: lastUsage });
                         controller.close();
                         return;
                     }
@@ -200,7 +202,7 @@ export async function callVercelSearch(
             } catch (error) {
                 // A cut connection would lose the search charge, so end with
                 // an error event that carries it for tracking.
-                if (!failed)
+                if (!ended)
                     emit(
                         JSON.stringify({
                             error: {

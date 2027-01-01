@@ -393,6 +393,29 @@ describe("Vercel search then JSON formatting", () => {
             }),
         ).toBeCloseTo(firstUsage.cost, 12);
     });
+    it("adds no error when the connection drops after the answer ended", async () => {
+        const answer = { ...partialAnswer, usage: lastUsage };
+        const { config } = upstream([
+            Response.json(completion(firstUsage)),
+            new Response(
+                new ReadableStream({
+                    async start(c) {
+                        c.enqueue(
+                            new TextEncoder().encode(
+                                `data: ${JSON.stringify(answer)}\n\ndata: [DONE]\n\n`,
+                            ),
+                        );
+                        await new Promise((resolve) => setTimeout(resolve, 20));
+                        c.error(new Error("connection reset"));
+                    },
+                }),
+                { headers: { "content-type": "text/event-stream" } },
+            ),
+        ]);
+        const last = await lastStreamEvent(config);
+        expect(last.error).toBeUndefined();
+        expect(last.usage).toEqual(combined);
+    });
     it("adds the search charge to an error the provider sends", async () => {
         const { config } = upstream([
             Response.json(completion(firstUsage)),

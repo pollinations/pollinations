@@ -15,7 +15,11 @@ export const ResponseFunctionCallSchema = z.object({
 // Non-text parts (input_image, input_file) are accepted but carry no text.
 const FunctionOutputPartSchema = z.union([
     z.object({ type: z.literal("input_text"), text: z.string() }),
-    z.object({ type: z.string() }).loose(),
+    // The loose fallback carries non-text parts, so it must not accept a
+    // malformed input_text part that slipped past the first branch.
+    z.object({
+        type: z.string().refine((type) => type !== "input_text"),
+    }).loose(),
 ]);
 
 export const ResponseFunctionCallOutputSchema = z.object({
@@ -31,7 +35,11 @@ export function functionOutputText(
 ): string {
     if (typeof output === "string") return output;
     return output
-        .map((part) => (part.type === "input_text" ? String(part.text) : ""))
+        .map((part) =>
+            part.type === "input_text" && typeof part.text === "string"
+                ? part.text
+                : "",
+        )
         .join("");
 }
 

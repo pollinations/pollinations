@@ -341,3 +341,12 @@
     --polli-color-fill-wash:       color-mix(in oklab, var(--polli-color-fill) 25%, transparent);
     --polli-color-on-fill:         var(--polli-color-brand-dark);
 }
+
+/* Issue #24631 - light mode: the closing callout forced dark-mode tokens on
+   its subtree, so the brand-dark panel read as a hard black block with dark
+   ink on the cream desk. Scoped to that callout in light mode only, the panel
+   joins the themed surface set and the subtree keeps its light tokens. Dark
+   mode keeps the brand-dark panel and dark tokens unchanged. */
+html:not(.dark) .polli-callout-dark {
+    background-color: var(--polli-color-surface-block);
+}

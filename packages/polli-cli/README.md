@@ -166,6 +166,22 @@ Creating an agent also creates its callable model listing. See [Publish an Agent
 
 `polli auth login` creates a key with the account permissions Polli needs: `profile`, `usage`, and `machines`. It does not request `account:keys`; use a key with `account:keys` (for example via `polli auth login --with-token`) or the dashboard to manage keys, agents, and my-models. Use `account:usage` for narrow read-only account state like usage and quests. Quest claiming remains in the dashboard.
 
+## Media library
+
+Your uploads and generated files live in a private library on `media.pollinations.ai`. The `media` commands work on it like the dashboard's Media page:
+
+```bash
+polli media list                        # your files with their expiry date
+polli media list --all                  # every page, not just the first
+polli media list --source uploaded      # only uploads (or generated)
+polli media list --type image           # only image, video, audio or other files
+polli media list --q cat                # search by file name, tag or model
+polli media keep <id>                   # extend the expiry of a file
+polli media delete <id>                 # delete an upload, or unlist a generated file
+```
+
+Files expire after 30 days; a GET refreshes the retention once a file is at least 15 days old, and `polli media keep <id>` renews a file that has 15 days or less left. `--json` prints the raw API response for scripts. `keep` looks the file up in the library to get its `storedAt`; pass `--stored-at <timestamp>` to renew it without the lookup. `delete` removes an uploaded file for real; generated files are shared with everyone who made the same request, so they can only be taken out of your library (`--from-library` forces that).
+
 ## Coding harnesses
 
 Point an agentic coding tool at Pollinations. `on` logs in if needed, mints a

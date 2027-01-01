@@ -9,7 +9,10 @@ import {
     type Message,
     Partials,
 } from "discord.js";
-import { serveInteractions } from "../family/azure/interactions.ts";
+import {
+    PICTURE_TYPE,
+    serveInteractions,
+} from "../family/azure/interactions.ts";
 import { hourlyLimit } from "../polli/context.js";
 
 const CHANNEL_ID = process.env.CATGPT_CHANNEL_ID || "1488297205671661640";
@@ -85,19 +88,19 @@ async function generateCatReply(
 function createPrompt(
     question: string,
     catReply: string,
-    hasAvatar: boolean,
+    hasPicture: boolean,
 ): string {
     const base = `CatGPT webcomic, white background, thick black marker strokes. White cat with black patches. Handwritten text. User asks: "${question}" CatGPT responds: "${catReply}" Black and white comic style.`;
-    return hasAvatar
+    return hasPicture
         ? `${base} Replace the human on the left with a quick rough sketch caricature of the uploaded image, drawn in the SAME loose hand-drawn black marker style as the cat — simple outlines only, NO shading, NO color, NO photorealism, NO detailed rendering, just a wobbly sketch with the same line weight and amateur charm as the rest of the comic. If it's a logo, mascot, or other non-person image, sketch it in the same crude marker style.`
         : `${base} Human with bob hair.`;
 }
 
-function buildImageUrl(prompt: string, avatarUrl: string | null): string {
+function buildImageUrl(prompt: string, pictureUrl: string | null): string {
     let url = `${IMAGE_API}/${encodeURIComponent(prompt)}?height=1024&width=1024&model=${IMAGE_MODEL}&nologo=true`;
 
-    if (avatarUrl) {
-        url += `&enhance=false&image=${encodeURIComponent(`${avatarUrl},${SELFIE_CATGPT}`)}`;
+    if (pictureUrl) {
+        url += `&enhance=false&image=${encodeURIComponent(`${pictureUrl},${SELFIE_CATGPT}`)}`;
     } else {
         url += `&enhance=true&image=${encodeURIComponent(ORIGINAL_CATGPT)}`;
     }
@@ -113,31 +116,6 @@ async function fetchImage(url: string): Promise<Buffer> {
     });
     log(`Image API response: ${res.status}, ${res.data.length} bytes`);
     return Buffer.from(res.data);
-}
-
-async function drawComic(
-    question: string,
-    avatarUrl: string | null,
-): Promise<Buffer> {
-    const catReply = await generateCatReply(question, avatarUrl);
-    const prompt = createPrompt(question, catReply, Boolean(avatarUrl));
-    return fetchImage(buildImageUrl(prompt, avatarUrl));
-}
-
-// The image safety filter rejects some avatars (known characters, suggestive
-// art) whatever the question. Start over without the avatar: a reply that saw
-// it can name the character and be blocked again.
-async function makeComic(
-    question: string,
-    avatarUrl: string | null,
-): Promise<Buffer> {
-    try {
-        return await drawComic(question, avatarUrl);
-    } catch (err: any) {
-        if (!avatarUrl || err.response?.status !== 422) throw err;
-        log("Image blocked by the safety filter, retrying without the avatar");
-        return drawComic(question, null);
-    }
 }
 
 async function publishImage(image: Buffer): Promise<void> {
@@ -166,8 +144,8 @@ async function publishImage(image: Buffer): Promise<void> {
 
 const processing = new Set<string>();
 
-// Each answer costs a few text calls and image generations on the shared org
-// key; cap how many one person gets (polli's own control).
+// Each answer costs a vision text call plus up to three image generations on
+// the shared org key; cap how many one person gets (polli's own control).
 const ANSWERS_PER_HOUR = 10;
 const allowed = hourlyLimit(ANSWERS_PER_HOUR);
 
@@ -199,17 +177,18 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
             await (msg.channel as any).sendTyping();
     } catch {}
 
-    // MAI rejects indexed PNGs such as Discord’s default avatars.
-    const avatarUrl = msg.author.avatarURL({
-        size: 1024,
-        extension: "jpg",
-        forceStatic: true, // animated avatars ignore `extension` and return .gif, which the API rejects (400)
-    });
+    const picture = msg.attachments.find((file) =>
+        PICTURE_TYPE.test(file.contentType ?? ""),
+    );
+    const pictureUrl = picture?.url ?? null;
+    const catReply = await generateCatReply(question, pictureUrl);
+    const prompt = createPrompt(question, catReply, Boolean(pictureUrl));
+    const imageUrl = buildImageUrl(prompt, pictureUrl);
 
     const maxRetries = 2;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
-            const imageBuffer = await makeComic(question, avatarUrl);
+            const imageBuffer = await fetchImage(imageUrl);
             const attachment = new AttachmentBuilder(imageBuffer, {
                 name: IMAGE_FILENAME,
             });
@@ -221,7 +200,7 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
             logError(
                 `Attempt ${attempt + 1}/${maxRetries + 1}: ${err.message}`,
             );
-            if (attempt < maxRetries && err.response?.status !== 422) {
+            if (attempt < maxRetries) {
                 const wait = 2000 * (attempt + 1);
                 log(`Retrying in ${wait}ms...`);
                 await new Promise((r) => setTimeout(r, wait));
@@ -230,7 +209,6 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
             try {
                 await msg.reply("😾 CatGPT couldn't be bothered. Try again.");
             } catch {}
-            return;
         }
     }
 }
@@ -269,20 +247,22 @@ async function catchUpUnanswered(client: Client): Promise<void> {
     }
 }
 
-// CLI one-shot: tsx bot.ts ask "question" [avatarUrl] — posts a comic to the channel and exits
+// CLI one-shot: tsx bot.ts ask "question" [pictureUrl] — posts a comic to the channel and exits
 async function cliAsk(
     client: Client,
     question: string,
-    avatarUrl: string | null,
+    pictureUrl: string | null,
 ): Promise<void> {
-    const imageBuffer = await makeComic(question, avatarUrl);
+    const catReply = await generateCatReply(question, pictureUrl);
+    const prompt = createPrompt(question, catReply, Boolean(pictureUrl));
+    const imageBuffer = await fetchImage(buildImageUrl(prompt, pictureUrl));
     const channel = await client.channels.fetch(CHANNEL_ID);
     if (!channel || !("send" in channel))
         throw new Error("channel not sendable");
     await channel.send({
         files: [new AttachmentBuilder(imageBuffer, { name: IMAGE_FILENAME })],
     });
-    log(`CLI comic posted for "${question}"`);
+    log(`CLI comic posted for "${question}" → "${catReply}"`);
 }
 
 if (!INTERACTION_PORT && (!TOKEN || !CHANNEL_ID)) {
@@ -320,7 +300,7 @@ client.once(Events.ClientReady, (c) => {
     if (process.argv[2] === "ask") {
         const question = process.argv[3];
         if (!question) {
-            console.error('Usage: bot.ts ask "question" [avatarUrl]');
+            console.error('Usage: bot.ts ask "question" [pictureUrl]');
             process.exit(1);
         }
         cliAsk(client, question, process.argv[4] || null)
@@ -350,7 +330,15 @@ if (INTERACTION_PORT) {
         INTERACTION_PORT,
         "catgpt",
         IMAGE_FILENAME,
-        makeComic,
+        async (prompt, pictureUrl) => {
+            const reply = await generateCatReply(prompt, pictureUrl);
+            return fetchImage(
+                buildImageUrl(
+                    createPrompt(prompt, reply, Boolean(pictureUrl)),
+                    pictureUrl,
+                ),
+            );
+        },
         publishImage,
         allowed,
     );

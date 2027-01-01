@@ -147,8 +147,11 @@ polli agents get <id>
 polli agents create --config agent.json --name my-agent --title "My Agent"
 polli agents create --config code-agent.json
 polli agents update <id> --config agent.json
+polli agents run ./agent.ts "prompt"   # run a code agent locally
 polli agents delete <id>
 ```
+
+`polli agents run` executes a code agent file (`agent.ts` or `agent.js`) locally against the real API with your stored key (Node.js 22.15 or newer). It uses the bundled production runtime and limits — 16 `mcp.tools` calls, 8 steps by default, and 64 outgoing requests — with the key sent only to Pollinations; pass `--stream` for Responses SSE or `--json` for the full Responses JSON. Code-agent callback types are published from `@pollinations/sdk/agent`.
 
 `agent.json` contains the complete configuration:
 

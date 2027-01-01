@@ -1,15 +1,18 @@
 {
   "name": "@pollinations/cli",
-  "version": "0.1.140",
+  "version": "0.1.141",
   "description": "The Pollinations CLI — for humans, AI agents, and everything in between",
   "type": "module",
   "bin": {
     "polli": "bin/polli.js"
   },
   "scripts": {
-    "build": "tsup",
+    "build:agent-runtime": "node scripts/build-agent-runtime.mjs",
+    "prebuild": "npm run build:agent-runtime",
+    "build": "tsup && node scripts/copy-agent-runtime.mjs",
     "dev": "tsup --watch",
     "lint": "biome check --write src/",
+    "pretest": "npm run build:agent-runtime",
     "test": "vitest run",
     "prepublishOnly": "npm run build"
   },
@@ -68,15 +71,20 @@
     "json5": "^2.2.3",
     "open": "^11.0.0",
     "smol-toml": "^1.9.1",
+    "sucrase": "^3.35.1",
     "update-notifier": "^7.3.1",
     "yaml": "^2.9.0"
   },
   "devDependencies": {
+    "@ai-sdk/openai-compatible": "3.0.30",
     "@types/cross-spawn": "^6.0.6",
     "@types/node": "^22.20.1",
     "@types/update-notifier": "^6.0.8",
+    "ai": "7.0.66",
+    "esbuild": "0.25.12",
     "tsup": "^9.0.0",
     "typescript": "^5.7.0",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "zod": "4.6.7"
   }
 }

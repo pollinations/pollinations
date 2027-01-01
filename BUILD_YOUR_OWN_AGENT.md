@@ -65,22 +65,36 @@ The runtime bundles the actual Vercel AI SDK: `ai` version `7.0.66` and `@ai-sdk
 
 ```ts
 import { stepCountIs } from "ai";
+import type { CodeAgent } from "@pollinations/sdk/agent";
 
-export default async function ({ model, respond, mcp }) {
-    return respond({
+const agent: CodeAgent = async ({ model, respond, mcp }) =>
+    respond({
         model: model("openai-fast"),
         instructions: "Answer the user, using tools when needed.",
         tools: await mcp.tools("pollinations"),
         stopWhen: stepCountIs(4),
     });
-}
+
+export default agent;
 ```
+
+The callback, helpers and returned `Response` are published as types from `@pollinations/sdk/agent`. Install `@pollinations/sdk` and `ai` in your editor or project for type checking and autocomplete; repository `package.json` files and dependencies are still not installed when the agent is deployed.
 
 `model(id)` creates an SDK language model already connected to Pollinations; select IDs from [the model catalog](https://gen.pollinations.ai/v1/models). `respond(config)` runs the SDK tool loop and returns Responses JSON or SSE, including tool results and usage. It accepts SDK agent settings such as `instructions`, `tools`, and `stopWhen`, defaults to eight steps, and does not retry model requests. `mcp.tools(server)` provides executable SDK tools, limited to sixteen calls per request. Each request also gets 5 seconds of CPU time, which excludes waiting for model and tool responses, and at most 64 outgoing requests, including model, MCP and `pollinations()` calls.
 
 The callback also receives `request`, `pollinations(path, init)`, `mcp.listTools(server)`, and `mcp(server, tool, arguments)` for direct request and tool handling. It must return a `Response`; ordinary Worker APIs, including timers and streams, remain available. Platform model and MCP helpers use the caller's permissions without exposing a reusable API key. Charges for these calls come from the caller's balance. `request` carries only the `Content-Type` header, so never ask callers to paste tokens into messages. `respond` does not emit the Vercel UI protocol or introduce a separate endpoint.
 
 `pollinations("/v1/images/generations", init)` returns base64 by default; send `response_format: "url"` to get a media URL that later steps, such as ffmpeg on `computer`, can download. The `pollinations` MCP image tool already returns a URL. Identical image and video requests return the cached result, and `seed: -1` is a fixed seed, not a random one: pass a new seed for a new result.
+
+Run and test an agent locally before deploying:
+
+```bash
+npx @pollinations/cli agents run ./agent.ts "Hello"
+npx @pollinations/cli --json agents run ./agent.ts "Hello"
+npx @pollinations/cli agents run ./agent.ts "Hello" --stream
+```
+
+The runner executes the same bundled runtime against the real API with your key (`polli auth login`, `POLLINATIONS_API_KEY`, or `--key`) and enforces the same limits: 16 `mcp.tools` calls, 8 steps by default, and 64 outgoing requests. The key is only attached to requests to the Pollinations API. The local runner requires Node.js 22.15 or newer; `--stream` prints Responses SSE events, and `--json` prints the full Responses JSON.
 
 Example `code-agent.json`:
 

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import chalk from "chalk";
 import { Command } from "commander";
 import { gen, requireKey } from "../lib/api.js";
+import { BASE_URL } from "../lib/config.js";
 import {
     ExitSignal,
     getOutputMode,
@@ -265,6 +266,108 @@ const remove = new Command("delete")
         }
     });
 
+function responseText(body: unknown): string | undefined {
+    if (!body || typeof body !== "object" || !("output" in body)) {
+        return undefined;
+    }
+    const output = (body as { output?: unknown }).output;
+    if (!Array.isArray(output)) return undefined;
+    const text = output
+        .flatMap((item) => {
+            if (
+                !item ||
+                typeof item !== "object" ||
+                (item as { type?: unknown }).type !== "message"
+            ) {
+                return [];
+            }
+            const content = (item as { content?: unknown }).content;
+            if (!Array.isArray(content)) return [];
+            return content
+                .filter(
+                    (part) =>
+                        part &&
+                        typeof part === "object" &&
+                        (part as { type?: unknown }).type === "output_text" &&
+                        typeof (part as { text?: unknown }).text === "string",
+                )
+                .map((part) => (part as { text: string }).text);
+        })
+        .join("");
+    return text || undefined;
+}
+
+async function writeAgentResponse(response: Response, stream: boolean) {
+    if (!response.ok) {
+        const body = await response.text().catch(() => "");
+        printError(
+            `Agent failed (${response.status}${response.statusText ? ` ${response.statusText}` : ""})${body ? `: ${body}` : ""}`,
+        );
+        throw new ExitSignal(1);
+    }
+    if (!response.body) return;
+
+    const contentType = response.headers.get("content-type") ?? "";
+    if (
+        stream ||
+        contentType.includes("text/event-stream") ||
+        !contentType.includes("application/json")
+    ) {
+        for await (const chunk of response.body) {
+            process.stdout.write(chunk);
+        }
+        return;
+    }
+
+    const text = await response.text();
+    if (getOutputMode() === "json") {
+        try {
+            process.stdout.write(
+                `${JSON.stringify(JSON.parse(text), null, 2)}\n`,
+            );
+        } catch {
+            process.stdout.write(
+                `${JSON.stringify({ body: text }, null, 2)}\n`,
+            );
+        }
+        return;
+    }
+    try {
+        const reply = responseText(JSON.parse(text));
+        process.stdout.write(`${reply ?? text}\n`);
+    } catch {
+        process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
+    }
+}
+
+const run = new Command("run")
+    .description("Run a code agent locally against Pollinations")
+    .argument("<file>", "Path to agent.ts or agent.js")
+    .argument("<prompt>", "Message to send to the agent")
+    .option("--model <model>", "Model id in the local request", "local")
+    .option("--stream", "Request a streaming Responses response")
+    .action(async (file: string, prompt: string, opts) => {
+        const key = requireKey();
+        try {
+            const { runAgentFile } = await import("../lib/agent-runner.js");
+            const response = await runAgentFile({
+                filePath: file,
+                prompt,
+                baseUrl: BASE_URL,
+                apiKey: key,
+                model: opts.model,
+                stream: Boolean(opts.stream),
+            });
+            await writeAgentResponse(response, Boolean(opts.stream));
+        } catch (error) {
+            if (error instanceof ExitSignal) throw error;
+            printError(
+                `Failed to run agent: ${error instanceof Error ? error.message : "unknown"}`,
+            );
+            throw new ExitSignal(1);
+        }
+    });
+
 const sync = new Command("sync")
     .description("Deploy the latest revision of a code agent")
     .argument("<id>", "Agent id")
@@ -300,5 +403,6 @@ export const agentsCommand = new Command("agents")
     .addCommand(get)
     .addCommand(create)
     .addCommand(update)
+    .addCommand(run)
     .addCommand(sync)
     .addCommand(remove);

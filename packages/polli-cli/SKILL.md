@@ -20,7 +20,7 @@ When reporting balances or charges, use **credits**, **paid credit** and **quest
 - User asks about their **balance, usage, or API keys**
 - User wants to **browse or filter available models**
 - User wants to inspect **quests** or manage or check the health of their own community models (**my-models**)
-- User wants to create or update a hosted prompt **agent**
+- User wants to create, update, or locally run a hosted **agent**
 - User wants to **publish a website or web app** they built
 
 More Pollinations skills (REST API, SDK, Bring Your Own Pollen, quest contributions): `npx skills add https://gen.pollinations.ai`, or read the [skills index](https://gen.pollinations.ai/.well-known/agent-skills/index.json).
@@ -59,6 +59,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Developer earnings | `polli earnings` (`--days <n>`) |
 | List your quests + claim state | `polli quests` (filters: `--open --claimable --claimed --closed --coming-soon`) |
 | Manage prompt agents | `polli agents list` |
+| Run a code agent locally | `polli agents run ./agent.ts "prompt"` (Node.js 22.15+; `--stream` or `--json`) |
 | Manage your community models | `polli my-models list` |
 | Check a model's success rate, listing status, and failures | `polli my-models health <id>` |
 | Update the CLI | `polli update` (global installs only; npx/local get instructions) |
@@ -266,10 +267,13 @@ polli agents get <id>
 polli agents create --config agent.json --name my-agent --title "My Agent"
 polli agents create --config code-agent.json
 polli agents update <id> --config agent.json
+polli agents run ./agent.ts "prompt"
 polli agents sync <id>
 polli agents delete <id>
 ```
 Prompt-agent config contains `systemPrompt`, `baseModel`, and optional `mcpServers` (add `composio` to act in the caller's own accounts, such as a GitHub commit; each caller connects their apps for that agent when it asks); create also requires `--name` and `--title`. Code-agent config contains `type: "code_agent"` and a public GitHub `repository` with `agent.ts` at its root; its model ID, title, and description come from GitHub. Use server IDs from the MCP catalog. Updates are partial: send only the fields to change; the rest keep their values. `sync` deploys the latest GitHub revision of a code agent.
+
+`agents run` executes a local `agent.ts` or `agent.js` against the real API with your key and the bundled production runtime (Node.js 22.15+). It enforces the production limits — 16 `mcp.tools` calls, 8 steps by default, 64 outgoing requests — and only sends the key to Pollinations. `--stream` prints Responses SSE; `--json` prints the full Responses JSON. Code-agent callback types are published from `@pollinations/sdk/agent`.
 
 Creating an agent also creates its callable model listing. Managed agents are text-only, with no owner-set generation price, fallbacks, or per-user RPM. Set `requiredSafetyFeatures` in the agent config JSON to select paid safety checks, or pass `[]` for that field to clear the selection. Deleting the agent also deletes its model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md).
 

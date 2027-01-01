@@ -1,6 +1,6 @@
 {
   "name": "@pollinations/sdk",
-  "version": "5.1.0-alpha.67",
+  "version": "5.1.0-alpha.68",
   "description": "Official SDK for pollinations.ai - Generate images, videos, audio, and text with ease",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -18,6 +18,11 @@
       "types": "./dist/react/index.d.ts",
       "import": "./dist/react/index.js",
       "require": "./dist/react/index.cjs"
+    },
+    "./agent": {
+      "types": "./dist/agent.d.ts",
+      "import": "./dist/agent.js",
+      "require": "./dist/agent.cjs"
     },
     "./package.json": "./package.json"
   },
@@ -106,6 +111,7 @@
     "@types/node": "^20.10.0",
     "@types/react": "^19.2.15",
     "@types/react-test-renderer": "^19.1.0",
+    "ai": "7.0.66",
     "react": "^19.2.5",
     "react-test-renderer": "^19.2.5",
     "tsup": "^9.0.0",

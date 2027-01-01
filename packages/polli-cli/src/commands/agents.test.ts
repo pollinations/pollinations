@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setKeyOverride } from "../lib/config.js";
+import { setOutputMode } from "../lib/output.js";
 import { agentBody, agentsCommand } from "./agents.js";
 
 describe("agentBody", () => {
@@ -88,4 +90,104 @@ it("loads UTF-8 agent config files saved with a byte-order mark", () => {
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }
+});
+
+afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    setKeyOverride(undefined);
+    setOutputMode("human");
+});
+
+describe("agents run", () => {
+    it("prints the Responses JSON in --json mode", async () => {
+        const directory = mkdtempSync(join(tmpdir(), "polli-run-agent-"));
+        try {
+            const file = join(directory, "agent.ts");
+            writeFileSync(
+                file,
+                `
+export default () =>
+    Response.json({
+        output: [
+            {
+                type: "message",
+                content: [{ type: "output_text", text: "Hello locally" }],
+            },
+        ],
+    });
+`,
+            );
+            setKeyOverride("sk_test");
+            setOutputMode("json");
+            const output: string[] = [];
+            vi.spyOn(process.stdout, "write").mockImplementation((value) => {
+                output.push(String(value));
+                return true;
+            });
+
+            await agentsCommand.parseAsync(["run", file, "Hi"], {
+                from: "user",
+            });
+
+            expect(JSON.parse(output.join(""))).toEqual({
+                output: [
+                    {
+                        type: "message",
+                        content: [
+                            { type: "output_text", text: "Hello locally" },
+                        ],
+                    },
+                ],
+            });
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    it("streams Responses events when --stream is requested", async () => {
+        const directory = mkdtempSync(join(tmpdir(), "polli-run-agent-"));
+        try {
+            const file = join(directory, "agent.ts");
+            writeFileSync(
+                file,
+                `
+export default () =>
+    new Response(
+        new ReadableStream({
+            start(controller) {
+                controller.enqueue(
+                    new TextEncoder().encode(
+                        'event: response.output_text.delta\\ndata: {"delta":"Hi"}\\n\\n',
+                    ),
+                );
+                controller.close();
+            },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+    );
+`,
+            );
+            setKeyOverride("sk_test");
+            const output: string[] = [];
+            vi.spyOn(process.stdout, "write").mockImplementation((value) => {
+                output.push(
+                    typeof value === "string"
+                        ? value
+                        : Buffer.from(value).toString("utf8"),
+                );
+                return true;
+            });
+
+            await agentsCommand.parseAsync(["run", file, "Hi", "--stream"], {
+                from: "user",
+            });
+
+            expect(output.join("")).toBe(
+                'event: response.output_text.delta\ndata: {"delta":"Hi"}\n\n',
+            );
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
 });

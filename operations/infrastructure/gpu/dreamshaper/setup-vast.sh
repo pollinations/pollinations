@@ -1,4 +1,6 @@
 #!/bin/bash
+# With GPU_DIRECT_URL, recheck Vast's public IP and VAST_TCP_PORT_8443
+# after each restart against DNS and the Origin Rule. See ../dreamshaper/README.md.
 set -euo pipefail
 
 : "${PLN_GPU_TOKEN:?PLN_GPU_TOKEN is required}"
@@ -16,6 +18,13 @@ QUEUE_LIMIT="${QUEUE_LIMIT:-2}"
 if [ "$HEARTBEAT_ENABLED" = true ] && [ -z "$PUBLIC_HOSTNAME" ]; then
     echo "PUBLIC_HOSTNAME is required when HEARTBEAT_ENABLED=true" >&2
     exit 1
+fi
+if [ -n "${GPU_DIRECT_URL:-}" ]; then
+    : "${REGISTER_URL:?Set the explicit HTTPS registry for backup routing}"
+    if [[ "$REGISTER_URL" != https://* || "$GPU_DIRECT_URL" != https://* ]]; then
+        echo "Backup routing requires HTTPS" >&2
+        exit 1
+    fi
 fi
 if [ "$TUNNEL_ENABLED" = true ]; then
     : "${CLOUDFLARED_TUNNEL_TOKEN:?CLOUDFLARED_TUNNEL_TOKEN is required when TUNNEL_ENABLED=true}"
@@ -60,6 +69,8 @@ PY
 cat > "$APP_DIR/.env.dreamshaper" <<EOF
 export PLN_GPU_TOKEN=$(printf %q "$PLN_GPU_TOKEN")
 export PUBLIC_HOSTNAME=$(printf %q "$PUBLIC_HOSTNAME")
+export REGISTER_URL=$(printf %q "${REGISTER_URL:-https://gen.pollinations.ai/register}")
+export GPU_DIRECT_URL=$(printf %q "${GPU_DIRECT_URL:-}")
 export PORT=$(printf %q "$PORT")
 export SERVICE_TYPE=sana
 export HEARTBEAT_ENABLED=$(printf %q "$HEARTBEAT_ENABLED")

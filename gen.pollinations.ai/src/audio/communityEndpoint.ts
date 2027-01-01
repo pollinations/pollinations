@@ -29,6 +29,7 @@ import {
     type NormalizedWord,
     UNDIARIZED_TRANSCRIPTION_RESPONSE_FORMATS,
 } from "../routes/transcription-response.ts";
+import { streamForm } from "../utils/stream-form.ts";
 
 export type CommunitySpeechOptions = {
     input: string;
@@ -190,6 +191,7 @@ export async function callCommunityTranscriptionEndpoint(
         upstreamFormData.append("temperature", String(options.temperature));
     }
 
+    const upload = streamForm(upstreamFormData);
     let response: Response;
     try {
         response = await fetch(upstreamUrl, {
@@ -198,8 +200,9 @@ export async function callCommunityTranscriptionEndpoint(
                 Authorization: `Bearer ${normalizeCommunityEndpointBearerToken(
                     bearerToken,
                 )}`,
+                "Content-Type": upload.contentType,
             },
-            body: upstreamFormData,
+            body: upload.body,
             redirect: "manual",
             signal: AbortSignal.timeout(COMMUNITY_ENDPOINT_TIMEOUT_MS),
         });

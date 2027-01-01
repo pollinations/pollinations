@@ -40,6 +40,11 @@ const REAL_MODERATION_MESSAGES = [
     // Azure Content Safety (kontext, gpt-image)
     "Prompt contains unsafe content: sexual, violence",
     "Input image contains unsafe content: hate",
+    // Azure and OpenAI GPT Image
+    "Your request was rejected by the safety system.",
+    "Your request was rejected as a result of our safety system. Your prompt may contain text that is not allowed.",
+    "Request rejected; moderation_blocked",
+    "Request rejected; contentFilter",
     // Azure MAI image route (microsoft/mai-image-2.6-flash) 400 body
     '{"error":{"code":"content_safety_violation","message":"Response content blocked by label \'MultiSeverity_ViolenceScore\'."}}',
 ];
@@ -61,6 +66,10 @@ const NON_MODERATION_MESSAGES = [
     // NOT a rejection of the user's content. Guards against the bare-"moderation"
     // matcher swallowing outages (and against re-adding a space-separated form).
     "moderation service unavailable",
+    "The safety system is temporarily unavailable",
+    "Request failed as a result of our safety system being unavailable",
+    "Requests are being rejected by the safety system due to an outage",
+    "Your request was rejected by the safety system: upstream timeout",
     "Content moderation service temporarily unavailable",
     // Azure blocks the whole RESOURCE (our deployment), not this user's prompt.
     // The wording mentions "content policy", but the request never reached

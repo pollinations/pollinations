@@ -74,6 +74,21 @@ describe("hermes harness", () => {
         expect(existsSync(envFile())).toBe(false);
     });
 
+    it("does not echo a broken config in its parse error", () => {
+        mkdirSync(hermesHome(ctx), { recursive: true });
+        const original = 'api_key: "sk_secret_value\nmodel: [\n';
+        writeFileSync(configFile(), original);
+        let message = "";
+        try {
+            configureHermes(ctx, { apiKey: "sk_test_key", model: MODEL });
+        } catch (error) {
+            message = (error as Error).message;
+        }
+        expect(message).toContain("Cannot parse");
+        expect(message).not.toContain("sk_secret_value");
+        expect(read(configFile())).toBe(original);
+    });
+
     it("leaves a repurposed provider alone and reports it unconfigured", () => {
         configureHermes(ctx, { apiKey: "sk_test_key", model: MODEL });
         const config = parse(read(configFile()));

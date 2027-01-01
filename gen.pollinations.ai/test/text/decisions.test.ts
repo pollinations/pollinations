@@ -4,6 +4,8 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { QUEST_BACKUP_DAILY_CAP } from "@shared/billing/hold-limits.ts";
+import { recordQuestBackupSpend } from "@shared/billing/quest-backup-budget.ts";
 import {
     test as baseTest,
     createTestApiKey,
@@ -91,19 +93,6 @@ function createDecisionsMock() {
             },
             "myceli-prod-eastus-b.openai.azure.com": luna,
             "api.openai.com": luna,
-            "decision.vllm-sr.ai": async (request: Request) => {
-                state.requests.push({
-                    pathname: new URL(request.url).pathname,
-                    authorization: request.headers.get("authorization"),
-                    body: await request.json(),
-                });
-                if (state.response) return state.response.clone();
-                return Response.json({
-                    model: "vllm-sr/d3",
-                    answers,
-                    usage: { input_tokens: 452, output_tokens: 0 },
-                });
-            },
             "ai-gateway.vercel.sh": async (request: Request) => {
                 const body = (await request.json()) as { model: string };
                 state.requests.push({
@@ -167,7 +156,6 @@ const test = baseTest.extend<{
         env.AZURE_MYCELI_PROD_API_KEY = "azure-test-key";
         env.AI_GATEWAY_API_KEY = "vercel-test-key";
         env.GEMINI_API_KEY = "gemini-test-key";
-        env.D3_KEY = "d3-test-key";
         const tinybird = createMockTinybird();
         const decisions = createDecisionsMock();
         const fetchMock = createFetchMock({ tinybird, decisions });
@@ -567,67 +555,17 @@ test("routes Span-01 Lite under its own id and bills nothing", async ({
     });
 });
 
-for (const path of ["/alpha/decisions", "/v1/systemone"]) {
-    test(`D3 accepts quest credit without charging on ${path}`, async ({
-        mocks,
-    }) => {
-        const { key, userId } = await createTestApiKey({
-            user: { tierBalance: 1, packBalance: 0 },
-        });
-        const state = { invoice: { daysOverdue: 3 } };
-        const { response, wait } = await post(path, key, {
-            model: "vllm-sr/d3",
-            state,
-            questions,
-        });
-        expect(response.status).toBe(200);
-        await expect(response.json()).resolves.toMatchObject({
-            model: "vllm-sr/d3",
-            provider: "vLLM Semantic Router",
-            answers,
-            usage: { input_tokens: 452, output_tokens: 0 },
-        });
-        expect(mocks.decisions.state.requests).toEqual([
-            {
-                pathname: "/v1/systemone",
-                authorization: "Bearer d3-test-key",
-                body: {
-                    model: "vllm-sr/d3",
-                    state: JSON.stringify(state),
-                    questions,
-                },
-            },
-        ]);
-        await wait();
-        expect(mocks.tinybird.state.events).toHaveLength(1);
-        expect(mocks.tinybird.state.events[0]).toMatchObject({
-            eventType: "generate.text",
-            responseStatus: 200,
-            modelRequested: "vllm-sr/d3",
-            modelProviderUsed: "vllm-sr",
-            tokenCountPromptText: 452,
-            tokenCountCompletionText: 0,
-            totalCost: 0,
-            totalPrice: 0,
-        });
-        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
-            tierBalance: 1,
-            packBalance: 0,
-        });
-    });
-}
-
 for (const path of ["/v1/responses", "/v1/messages"]) {
-    test(`D3 uses the shared Chat adapter on ${path}`, async ({
+    test(`Span-01 Lite uses the shared Chat adapter on ${path}`, async ({
         apiKey,
         mocks,
     }) => {
         const content = JSON.stringify({ state: "Disk at 93%.", questions });
         const request =
             path === "/v1/responses"
-                ? { model: "vllm-sr/d3", input: content }
+                ? { model: "respan/span-01-lite", input: content }
                 : {
-                      model: "vllm-sr/d3",
+                      model: "respan/span-01-lite",
                       max_tokens: 64,
                       messages: [{ role: "user", content }],
                   };
@@ -643,33 +581,20 @@ for (const path of ["/v1/responses", "/v1/messages"]) {
         expect(JSON.parse(text)).toEqual(answers);
         expect(body.usage).toMatchObject({
             input_tokens: 452,
-            output_tokens: 0,
+            output_tokens: 73,
         });
         await wait();
         expect(mocks.decisions.state.requests).toHaveLength(1);
         expect(mocks.decisions.state.requests[0]).toMatchObject({
-            pathname: "/v1/systemone",
-            body: { model: "vllm-sr/d3", state: "Disk at 93%.", questions },
+            pathname: "/api/alpha/decisions",
+            body: {
+                model: "respan/span-01-lite",
+                state: "Disk at 93%.",
+                questions,
+            },
         });
     });
 }
-
-test("D3 rejects malformed questions before calling upstream", async ({
-    mocks,
-}) => {
-    const { key } = await createTestApiKey({
-        user: { tierBalance: 1, packBalance: 0 },
-    });
-    const { response, wait } = await post("/alpha/decisions", key, {
-        model: "vllm-sr/d3",
-        state: "Invoice overdue",
-        questions: { action: { type: "unknown" } },
-    });
-    expect(response.status).toBe(400);
-    expect(await response.text()).toContain("questions");
-    await wait();
-    expect(mocks.decisions.state.requests).toHaveLength(0);
-});
 
 test("resolves the Liquid d1 alias to d1.2 and bills input tokens", async ({
     mocks,
@@ -1038,7 +963,7 @@ test("a text key keeps authorized decision alternatives on chat", async ({
     });
     mocks.decisions.state.failModel = "respan/span-01-lite";
     const { response, wait } = await post("/v1/chat/completions", key, {
-        model: "respan/span-01-lite,vllm-sr/d3",
+        model: "respan/span-01-lite,liquid/d1.2",
         messages: [
             {
                 role: "user",
@@ -1047,7 +972,7 @@ test("a text key keeps authorized decision alternatives on chat", async ({
         ],
     });
     expect(response.status).toBe(200);
-    expect(response.headers.get("x-model-used")).toBe("vllm-sr/d3");
+    expect(response.headers.get("x-model-used")).toBe("liquid/d1.2");
     expect(response.headers.get("x-fallback-target")).toBe("config.targets[1]");
     await response.json();
     await wait();
@@ -1409,3 +1334,69 @@ for (const failAzure of [false, true]) {
         });
     });
 }
+
+test("Luna Decisions tells a quest-only caller why its OpenAI fallback did not run", async ({
+    mocks,
+}) => {
+    mocks.decisions.state.failAzure = true;
+    // Today's Quest backup budget is spent.
+    await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
+    const { key } = await createTestApiKey({
+        user: { tierBalance: 1, packBalance: 0 },
+    });
+    const { response, wait } = await post("/alpha/decisions", key, {
+        model: "openai/gpt-6-luna-decisions",
+        state: "Invoice overdue",
+        questions: { overdue: questions.overdue },
+    });
+    // Azure's own status stays.
+    expect(response.status).toBe(503);
+    const { error } = (await response.json()) as {
+        error: { message: string; fixUrl: string };
+    };
+    expect(error.message).toContain("backup route needs paid credit");
+    expect(error.fixUrl).toContain("/top-up");
+    await wait();
+    expect(mocks.decisions.state.requests.map(({ host }) => host)).toEqual([
+        "myceli-prod-eastus-b.openai.azure.com",
+    ]);
+});
+
+test("Luna Decisions runs its OpenAI fallback on Quest credit under the daily backup cap", async ({
+    mocks,
+}) => {
+    mocks.decisions.state.failAzure = true;
+    mocks.decisions.state.response = Response.json({
+        model: "gpt-6-luna",
+        answers: [{ name: "overdue", type: "predicate", probability: 0.96 }],
+        usage: { input_tokens: 100, output_tokens: 0 },
+    });
+    const { key, userId } = await createTestApiKey({
+        questPollenOnly: true,
+        user: { tierBalance: 1, packBalance: 0 },
+    });
+    const { response, wait } = await post("/alpha/decisions", key, {
+        model: "openai/gpt-6-luna-decisions",
+        state: "Invoice overdue",
+        questions: { overdue: questions.overdue },
+    });
+    expect(response.status).toBe(200);
+    await wait();
+    expect(mocks.decisions.state.requests.map(({ host }) => host)).toEqual([
+        "myceli-prod-eastus-b.openai.azure.com",
+        "api.openai.com",
+    ]);
+    const [billed] = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed.totalPrice).toBeGreaterThan(0);
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.tierBalance).toBeCloseTo(1 - billed.totalPrice, 8);
+    expect(balance.packBalance).toBe(0);
+    // Today's cap counts what the backup cost us, not the caller's price.
+    expect(billed.totalCost).not.toBe(billed.totalPrice);
+    const spent = await env.DB.prepare(
+        "SELECT amount FROM quest_backup_spend WHERE day = date('now')",
+    ).first<{ amount: number }>();
+    expect(spent?.amount).toBeCloseTo(billed.totalCost, 8);
+});

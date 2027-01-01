@@ -39,7 +39,7 @@ function request(
     overrides: Partial<CreateResponseRequest> = {},
 ): CreateResponseRequest {
     return {
-        model: "qwen-large",
+        model: "qwen/qwen3.8-flash",
         input: "Hello",
         stream: false,
         store: false,
@@ -51,12 +51,15 @@ function request(
 function authorizedTarget(
     directRequest: CreateResponseRequest,
 ): DirectResponsesTarget {
-    const target = resolveDirectResponsesTarget("qwen-large", directRequest);
+    const target = resolveDirectResponsesTarget(
+        "qwen/qwen3.8-flash",
+        directRequest,
+    );
     if (!target) throw new Error("expected direct target");
     return {
         ...target,
         authConfigured: true,
-        headers: { Authorization: "Bearer openrouter-test-key" },
+        headers: { Authorization: "Bearer dashscope-test-key" },
     };
 }
 
@@ -135,6 +138,8 @@ describe("direct Responses transport", () => {
         ["openai/gpt-6-astra:aws", "minimal", "low"],
         ["openai/gpt-5.3-codex:openai", "minimal", "low"],
         ["openai/gpt-oss-20b", "minimal", "minimal"],
+        ["z-ai/glm-5.4:openrouter:primeintellect", "none", "low"],
+        ["reflection/beam-1.0:openrouter", "none", "low"],
         ...[
             "openai/gpt-6.2-astra",
             "openai/gpt-6.2-astra:aws",
@@ -162,6 +167,30 @@ describe("direct Responses transport", () => {
                 reasoning: { effort: expected, summary: "auto" },
             });
             expect(input.reasoning?.effort).toBe(supplied);
+        },
+    );
+
+    it.each([
+        [undefined, { effort: "none" }],
+        [{ summary: "auto" }, { effort: "none", summary: "auto" }],
+        [
+            { effort: null, summary: "auto" },
+            { effort: "none", summary: "auto" },
+        ],
+        [{ effort: "minimal" }, { effort: "none" }],
+        [
+            { effort: "high", summary: "auto" },
+            { effort: "high", summary: "auto" },
+        ],
+    ] as [CreateResponseRequest["reasoning"], unknown][])(
+        "sends Hy4.1 Flash Responses reasoning %j as %j",
+        (reasoning, expected) => {
+            const input = request({ model: "tencent/hy4.1-flash", reasoning });
+            const target = resolveDirectResponsesTarget(input.model, input);
+            if (!target) throw new Error("expected direct target");
+            expect(
+                buildDirectResponsesRequestBody(input, target).reasoning,
+            ).toEqual(expected);
         },
     );
 
@@ -316,6 +345,16 @@ describe("direct Responses transport", () => {
             false,
         ],
         [
+            {
+                message:
+                    "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
+            },
+            // A stream failure carries no provider status: keep its fallback.
+            502,
+            undefined,
+            true,
+        ],
+        [
             { message: "Too many tokens, please wait before trying again." },
             503,
             "provider_rate_limit",
@@ -331,7 +370,96 @@ describe("direct Responses transport", () => {
                 { ...authorizedTarget(input), streamUpstream: true },
                 async () => new Response(`data: ${event}\n\n`),
             ).catch((thrown) => thrown);
-            expect(error).toMatchObject({ status, errorCode: code });
+            expect(error.status).toBe(status);
+            expect(error.errorCode).toBe(code);
+            expect(isRetryableFallbackError(error)).toBe(retryable);
+        },
+    );
+
+    it.each(["openai/gpt-6.2-astra:openai", "openai/gpt-6.2-sol:openai"])(
+        "sends the inherited token floor on %s",
+        async (model) => {
+            const input = request({ model, max_output_tokens: 1 });
+            const target = resolveDirectResponsesTarget(model, input);
+            if (!target) throw new Error("expected OpenAI fallback");
+            await callDirectResponses(
+                input,
+                { ...target, authConfigured: true },
+                async (_, init) => {
+                    expect(
+                        JSON.parse(String(init?.body)).max_output_tokens,
+                    ).toBe(16);
+                    return Response.json({ id: "resp_test" });
+                },
+            );
+            expect(input.max_output_tokens).toBe(1);
+        },
+    );
+
+    it("still enforces a stricter provider minimum after applying the floor", async () => {
+        const input = request({ max_output_tokens: 1 });
+        const fetcher = vi.fn<typeof fetch>();
+        await expect(
+            callDirectResponses(
+                input,
+                {
+                    ...authorizedTarget(input),
+                    outputTokenFloor: 16,
+                    minOutputTokens: 32,
+                },
+                fetcher,
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            errorCode: "output_token_limit_exceeded",
+        });
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it("rejects a limit below the route minimum before calling the provider", async () => {
+        const input = request({ max_output_tokens: 1 });
+        const fetcher = vi.fn<typeof fetch>();
+        await expect(
+            callDirectResponses(
+                input,
+                { ...authorizedTarget(input), minOutputTokens: 16 },
+                fetcher,
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            errorCode: "output_token_limit_exceeded",
+            message: "This route requires an output token limit of at least 16",
+        });
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [400, 400, "output_token_limit_exceeded", false],
+        [429, 502, undefined, true],
+        [500, 500, undefined, true],
+    ] as const)(
+        "types a provider %s output-limit rejection only as a 400",
+        async (providerStatus, status, code, retryable) => {
+            const input = request({ max_output_tokens: 1 });
+            const error = await callDirectResponses(
+                input,
+                authorizedTarget(input),
+                async () =>
+                    Response.json(
+                        {
+                            error: {
+                                message:
+                                    "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
+                            },
+                        },
+                        { status: providerStatus },
+                    ),
+            ).catch((thrown) => thrown);
+            expect(error).toMatchObject({
+                status,
+                upstreamStatus: providerStatus,
+            });
+            expect(error.errorCode).toBe(code);
             expect(isRetryableFallbackError(error)).toBe(retryable);
         },
     );
@@ -454,7 +582,7 @@ describe("direct Responses transport", () => {
     ])("rejects unsupported state or fan-out: %s", (_name, field) => {
         expect(() =>
             CreateResponseRequestSchema.parse({
-                model: "qwen-large",
+                model: "qwen/qwen3.8-flash",
                 input: "Hello",
                 ...field,
             }),
@@ -481,7 +609,7 @@ describe("direct Responses transport", () => {
     it("rejects hosted tools without adapting or dropping them", () => {
         expect(() =>
             CreateResponseRequestSchema.parse({
-                model: "qwen-large",
+                model: "qwen/qwen3.8-flash",
                 input: "Hello",
                 tools: [{ type: "web_search_preview" }],
             }),
@@ -506,7 +634,7 @@ describe("direct Responses transport", () => {
     it("accepts harmless stateless include and truncation options", () => {
         expect(
             CreateResponseRequestSchema.parse({
-                model: "qwen-large",
+                model: "qwen/qwen3.8-flash",
                 input: "Hello",
                 include: ["message.output_text.logprobs"],
                 truncation: "auto",
@@ -534,9 +662,45 @@ describe("direct Responses transport", () => {
         });
     });
 
+    it.each([undefined, "30m", "12h", null, 30])(
+        "checks breakpoint TTL %s on input and tools",
+        (ttl) => {
+            const prompt_cache_breakpoint = { mode: "explicit", ttl };
+            for (const fields of [
+                {
+                    input: [
+                        {
+                            role: "user",
+                            prompt_cache_breakpoint,
+                            content: "prefix",
+                        },
+                    ],
+                },
+                {
+                    tools: [
+                        {
+                            type: "function",
+                            name: "test",
+                            prompt_cache_breakpoint,
+                        },
+                    ],
+                },
+            ]) {
+                const parsed = CreateResponseRequestSchema.parse({
+                    ...request(),
+                    ...fields,
+                });
+                const validate = () => validateDirectResponsesRequest(parsed);
+                if (ttl === undefined || ttl === "30m")
+                    expect(validate).not.toThrow();
+                else expect(validate).toThrow(/30m/);
+            }
+        },
+    );
+
     it("accepts replayed encrypted reasoning but not stored item references", () => {
         const parsed = CreateResponseRequestSchema.parse({
-            model: "qwen-large",
+            model: "qwen/qwen3.8-flash",
             input: [
                 {
                     type: "reasoning",
@@ -548,7 +712,10 @@ describe("direct Responses transport", () => {
             client_metadata: { session_id: "codex-session" },
         });
         expect(() => validateDirectResponsesRequest(parsed)).not.toThrow();
-        const target = resolveDirectResponsesTarget("qwen-large", parsed);
+        const target = resolveDirectResponsesTarget(
+            "qwen/qwen3.8-flash",
+            parsed,
+        );
         if (!target) throw new Error("expected direct target");
         const body = buildDirectResponsesRequestBody(parsed, target);
         expect(body).toMatchObject({
@@ -582,18 +749,16 @@ describe("direct Responses transport", () => {
     });
 
     it("resolves only explicit direct Responses targets", () => {
-        expect(resolveDirectResponsesTarget("qwen-large", request())).toEqual(
+        expect(
+            resolveDirectResponsesTarget("qwen/qwen3.8-flash", request()),
+        ).toEqual(
             expect.objectContaining({
                 authConfigured: false,
-                endpoint: "https://openrouter.ai/api/v1/responses",
-                model: "qwen/qwen3.7-plus",
+                endpoint:
+                    "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
+                model: "qwen3.8-flash",
                 defaults: expect.objectContaining({
                     max_output_tokens: 64000,
-                    provider: {
-                        only: ["Alibaba"],
-                        ignore: ["alibaba/us-east-1"],
-                        allow_fallbacks: false,
-                    },
                 }),
             }),
         );
@@ -603,6 +768,10 @@ describe("direct Responses transport", () => {
                 request({ model: "step-flash" }),
             ),
         ).toBeNull();
+        // Alibaba's Responses API ignores these models' reasoning limits.
+        for (const model of ["qwen/qwen3.7-plus", "qwen/qwen3.7-flash"]) {
+            expect(resolveDirectResponsesTarget(model, request())).toBeNull();
+        }
     });
 
     it.each([
@@ -636,7 +805,7 @@ describe("direct Responses transport", () => {
         const body = {
             id: "resp_test",
             object: "response",
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             status: "completed",
             output: [],
             usage: {
@@ -651,16 +820,11 @@ describe("direct Responses transport", () => {
             async (_input: RequestInfo | URL, init?: RequestInit) => {
                 const upstreamBody = JSON.parse(String(init?.body));
                 expect(upstreamBody).toMatchObject({
-                    model: "qwen/qwen3.7-plus",
+                    model: "qwen3.8-flash",
                     input: "Hello",
                     store: false,
                     max_output_tokens: 64000,
                     max_tool_calls: 4,
-                    provider: {
-                        only: ["Alibaba"],
-                        ignore: ["alibaba/us-east-1"],
-                        allow_fallbacks: false,
-                    },
                     tools: [
                         {
                             type: "function",
@@ -671,7 +835,7 @@ describe("direct Responses transport", () => {
                 });
                 expect(upstreamBody).not.toHaveProperty("messages");
                 expect(new Headers(init?.headers).get("Authorization")).toBe(
-                    "Bearer openrouter-test-key",
+                    "Bearer dashscope-test-key",
                 );
                 expect(init?.signal).toBeUndefined();
                 expect(init?.redirect).toBe("manual");
@@ -702,7 +866,7 @@ describe("direct Responses transport", () => {
             CreateResponseResponseSchema.parse({
                 id: "resp_without_usage",
                 object: "response",
-                model: "qwen/qwen3.7-plus",
+                model: "qwen/qwen3.8-flash",
                 status: "completed",
                 output: [],
             }),
@@ -714,7 +878,7 @@ describe("direct Responses transport", () => {
             CreateResponseResponseSchema.parse({
                 id: "resp_failed",
                 object: "response",
-                model: "qwen/qwen3.7-plus",
+                model: "qwen/qwen3.8-flash",
                 status: "failed",
                 output: [],
                 usage: null,
@@ -736,7 +900,7 @@ describe("direct Responses transport", () => {
     it("preserves semantic Responses SSE without a Chat done marker", async () => {
         const upstream =
             'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"ok"}\n\n' +
-            'event: response.completed\ndata: {"type":"response.completed","response":{"object":"response","model":"qwen/qwen3.7-plus","status":"completed","usage":{"input_tokens":2,"output_tokens":1,"total_tokens":3}}}\n';
+            'event: response.completed\ndata: {"type":"response.completed","response":{"object":"response","model":"qwen/qwen3.8-flash","status":"completed","usage":{"input_tokens":2,"output_tokens":1,"total_tokens":3}}}\n';
         const directRequest = request({ stream: true });
         const result = await callDirectResponses(
             directRequest,
@@ -754,7 +918,7 @@ describe("direct Responses transport", () => {
     it("fails a Responses stream whose terminal event omits usage", () => {
         const upstream =
             'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"ok"}\n\n' +
-            'event: response.completed\ndata: {"type":"response.completed","response":{"object":"response","model":"qwen/qwen3.7-plus","status":"completed"}}\n\n';
+            'event: response.completed\ndata: {"type":"response.completed","response":{"object":"response","model":"qwen/qwen3.8-flash","status":"completed"}}\n\n';
         const validator = createResponsesStreamUsageValidator();
 
         expect(() => validator.feed(encoder.encode(upstream))).toThrow(
@@ -798,6 +962,51 @@ describe("direct Responses transport", () => {
         expect(output).not.toContain("[DONE]");
     });
 
+    it("ends a stream at an output item gen would reject as history", async () => {
+        const done = (item: unknown) =>
+            `event: response.output_item.done\ndata: ${JSON.stringify({
+                type: "response.output_item.done",
+                item,
+            })}\n\n`;
+        const call = {
+            type: "function_call",
+            call_id: "call_1",
+            name: "web_search",
+            arguments: "{}",
+        };
+        const result = {
+            type: "function_call_output",
+            call_id: "call_1",
+            output: "found",
+        };
+        for (const bad of [
+            // An MCP tool result passed through as an object, not text.
+            {
+                ...result,
+                output: { isError: true, content: [{ type: "text" }] },
+            },
+            // A second result for a call that already has one.
+            result,
+        ]) {
+            const source = new Response(done(call) + done(result) + done(bad))
+                .body as ReadableStream<Uint8Array<ArrayBuffer>>;
+            const output = await new Response(
+                requireResponsesStreamUsage(source),
+            ).text();
+            expect(output.split("response.output_item.done")).toHaveLength(
+                // Two valid items, each named in its event and data lines.
+                5,
+            );
+            expect(output).toContain('"code":"invalid_output_item"');
+        }
+        const empty = new Response(
+            "event: response.output_item.done\ndata: null\n\n",
+        ).body as ReadableStream<Uint8Array<ArrayBuffer>>;
+        expect(
+            await new Response(requireResponsesStreamUsage(empty)).text(),
+        ).toContain('"code":"invalid_output_item"');
+    });
+
     it("accepts response.failed with null usage as an unbillable outcome", () => {
         const validator = createResponsesStreamUsageValidator();
         const failed = {
@@ -819,7 +1028,7 @@ describe("direct Responses transport", () => {
         const event = normalizeResponsesTerminalEvent(
             {
                 response: {
-                    model: "qwen/qwen3.7-plus",
+                    model: "qwen/qwen3.8-flash",
                     usage: {
                         input_tokens: 2,
                         output_tokens: 1,
@@ -831,7 +1040,7 @@ describe("direct Responses transport", () => {
         );
 
         expect(getResponsesEventUsage(event)).toEqual({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             hasExplicitCacheHit: false,
             usage: expect.objectContaining({
                 promptTextTokens: 2,

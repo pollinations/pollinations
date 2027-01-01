@@ -28,6 +28,7 @@ import { rruleTools } from "./tools/rrule.js";
 import { statsTools } from "./tools/stats.js";
 import { textTools } from "./tools/text.js";
 import { timeTools } from "./tools/time.js";
+import { timecodeTools } from "./tools/timecode.js";
 import { unicodeTools } from "./tools/unicode.js";
 import { unitTools } from "./tools/units.js";
 import { urlTools } from "./tools/url.js";
@@ -41,6 +42,7 @@ const handler = createMcpHandler(
         );
         for (const [name, description, shape, run] of [
             ...timeTools,
+            ...timecodeTools,
             ...contrastTools,
             ...unicodeTools,
             ...qrTools,

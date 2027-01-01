@@ -102,6 +102,7 @@ for (const modern of [false, true])
                 "transform_encoding",
                 "text_stats",
                 "time_math",
+                "video_timecode",
             ].sort(),
         );
         const converted = await call(client, "time_convert", {
@@ -111,6 +112,53 @@ for (const modern of [false, true])
         assert.equal(converted.utc, "2026-01-01T00:00:00Z");
         assert.match(converted.zones["Asia/Kathmandu"], /\+05:45/);
     });
+test("video_timecode converts both ways across drop-frame boundaries", async (t) => {
+    const client = await clientFor(t);
+    for (const [rate, frame, timecode, seconds] of [
+        ["25", 49, "00:00:01:24", 1.96],
+        ["24000/1001", 24, "00:00:01:00", 1.001],
+        ["30000/1001", 1800, "00:01:00:00", 60.06],
+        ["30000/1001", 1800, "00:01:00;02", 60.06],
+        ["30000/1001", 17982, "00:10:00;00", 599.9994],
+        ["60000/1001", 3600, "00:01:00;04", 60.06],
+        ["60000/1001", 215784, "01:00:00;00", 3599.9964],
+    ]) {
+        const result = { frame, timecode, seconds };
+        assert.deepEqual(
+            await call(client, "video_timecode", {
+                rate,
+                position: frame,
+                drop_frame: timecode.includes(";"),
+            }),
+            result,
+        );
+        assert.deepEqual(
+            await call(client, "video_timecode", {
+                rate,
+                position: timecode,
+            }),
+            result,
+        );
+    }
+});
+test("video_timecode rejects nonexistent labels and day rollover", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        { rate: "30000/1001", position: "00:01:00;01" },
+        { rate: "60000/1001", position: "00:09:00;03" },
+        { rate: "30", position: "00:00:00;00" },
+        { rate: "30000/1001", position: "00:01:00:02", drop_frame: true },
+        { rate: "24", position: "00:00:00:24" },
+        { rate: "25", position: "24:00:00:00" },
+        { rate: "30000/1001", position: 2589408, drop_frame: true },
+    ]) {
+        const result = await client.callTool({
+            name: "video_timecode",
+            arguments: args,
+        });
+        assert.equal(result.isError, true);
+    }
+});
 test("time conversion handles DST, fractional offsets and invalid dates", async (t) => {
     const client = await clientFor(t);
     const winter = await call(client, "time_convert", {

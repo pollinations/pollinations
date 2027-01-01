@@ -77,6 +77,7 @@ for (const modern of [false, true])
                 "inspect_unicode",
                 "unicode_normalize",
                 "next_cron_runs",
+                "cron_explain",
                 "rank_palette",
                 "time_convert",
                 "summarize_numbers",
@@ -3768,5 +3769,70 @@ test("jwt_inspect rejects raw tokens and malformed decoded input", async (t) => 
             arguments: args,
         });
         assert.equal(result.isError, true, JSON.stringify(args));
+    }
+});
+
+test("cron_explain describes schedules, names and OR semantics", async (t) => {
+    const client = await clientFor(t);
+    const everyFive = await call(client, "cron_explain", {
+        expression: "*/5 * * * *",
+        start: "2026-01-01T00:00:00Z",
+        count: 2,
+    });
+    assert.equal(everyFive.description, "every 5 minutes in UTC");
+    assert.deepEqual(
+        everyFive.fields.minute,
+        [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55],
+    );
+    assert.deepEqual(everyFive.next_runs, [
+        "2026-01-01T00:05:00+00:00[UTC]",
+        "2026-01-01T00:10:00+00:00[UTC]",
+    ]);
+    assert.equal(everyFive.dom_dow_semantics, "OR");
+
+    const weekdays = await call(client, "cron_explain", {
+        expression: "0 9 * * MON-FRI",
+        timezone: "Europe/Berlin",
+        start: "2026-01-01T00:00:00Z",
+        count: 1,
+    });
+    assert.deepEqual(weekdays.fields.day_of_week, [1, 2, 3, 4, 5]);
+    assert.match(weekdays.description, /MON, TUE, WED, THU, FRI/);
+    assert.match(weekdays.description, /in Europe\/Berlin$/);
+    assert.equal(
+        weekdays.next_runs[0],
+        "2026-01-01T09:00:00+01:00[Europe/Berlin]",
+    );
+
+    const both = await call(client, "cron_explain", {
+        expression: "30 14 15 * 1",
+        start: "2026-01-01T00:00:00Z",
+        count: 1,
+    });
+    assert.match(both.description, /day-of-month 15 OR on MON/);
+
+    const monthly = await call(client, "cron_explain", {
+        expression: "0 0 1 JAN,JUL *",
+        start: "2026-01-01T00:00:00Z",
+        count: 1,
+    });
+    assert.deepEqual(monthly.fields.month, [1, 7]);
+    assert.match(monthly.description, /in JAN, JUL/);
+
+    for (const expression of [
+        "* * * *",
+        "* * * * * *",
+        "60 * * * *",
+        "0 0 32 * *",
+        "*/0 * * * *",
+        "0 9 * * FOO",
+        "0 9 * * 5-1",
+        "0 9 * * * ,",
+    ]) {
+        const result = await client.callTool({
+            name: "cron_explain",
+            arguments: { expression },
+        });
+        assert.equal(result.isError, true, expression);
     }
 });

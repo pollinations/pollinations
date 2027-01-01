@@ -22,6 +22,7 @@ interface AudioOptions {
     instrumental?: boolean;
     negativePrompt?: string;
     steps?: string;
+    instructions?: string;
     seed?: string;
     safe?: boolean;
     referenceVideo?: string;
@@ -41,6 +42,7 @@ async function generateSimple(
         params.set("negative_prompt", opts.negativePrompt);
     if (opts.steps !== undefined)
         params.set("steps", String(Number(opts.steps)));
+    if (opts.instructions) params.set("instructions", opts.instructions);
     if (opts.seed) params.set("seed", opts.seed);
     if (opts.safe) params.set("safe", "true");
     if (opts.referenceVideo) params.set("reference_video", opts.referenceVideo);
@@ -113,6 +115,10 @@ export function createAudioCommand() {
             "--steps <n>",
             "Sampling steps (stability-ai/stable-audio-3-medium 1-100, stability-ai/stable-audio-3 4-8)",
         )
+        .option(
+            "--instructions <text>",
+            "Speaking style, or the voice description (elevenlabs/voice-design-v4)",
+        )
         .option("--seed <n>", "Seed for deterministic output")
         .option("--safe", "Enable safety filters")
         .option(
@@ -132,10 +138,11 @@ export function createAudioCommand() {
                     opts.instrumental ||
                     opts.negativePrompt !== undefined ||
                     opts.steps !== undefined ||
+                    opts.instructions !== undefined ||
                     opts.referenceVideo)
             ) {
                 printError(
-                    "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt, --steps or --reference-video (timestamps are only available for speech models)",
+                    "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt, --steps, --instructions or --reference-video (timestamps are only available for speech models)",
                 );
                 throw new ExitSignal(1);
             }

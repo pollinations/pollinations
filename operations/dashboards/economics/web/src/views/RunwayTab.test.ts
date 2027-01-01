@@ -501,6 +501,8 @@ describe("RunwayTab labels", () => {
     });
 
     it("shows revenue and expense totals while details start collapsed", () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date("2026-07-15T12:00:00.000Z"));
         const data: Data = {
             privateConfig: PRIVATE_CONFIG_FIXTURE,
             opTransactions: [

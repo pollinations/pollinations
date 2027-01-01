@@ -138,11 +138,10 @@ export function createAudioCommand() {
                     opts.instrumental ||
                     opts.negativePrompt !== undefined ||
                     opts.steps !== undefined ||
-                    opts.instructions !== undefined ||
-                    opts.referenceVideo)
+                    opts.instructions !== undefined)
             ) {
                 printError(
-                    "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt, --steps, --instructions or --reference-video (timestamps are only available for speech models)",
+                    "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt, --steps or --instructions (timestamps are only available for speech models)",
                 );
                 throw new ExitSignal(1);
             }
@@ -154,6 +153,12 @@ export function createAudioCommand() {
                         ? [4, 8]
                         : [1, 100];
                 numberOption("--steps", opts.steps, min, max, true);
+            }
+            if (opts.timestamps && opts.referenceVideo) {
+                printError(
+                    "--timestamps cannot be combined with --reference-video (timestamps are only available for speech models)",
+                );
+                throw new ExitSignal(1);
             }
 
             const isHuman = getOutputMode() === "human";

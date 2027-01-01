@@ -324,14 +324,6 @@ describe("gen audio output", () => {
         [["hi", "--timestamps", "--steps", "8"]],
         [["hi", "--timestamps", "--steps", ""]],
         [["hi", "--timestamps", "--instructions", "softly"]],
-        [
-            [
-                "hi",
-                "--timestamps",
-                "--reference-video",
-                "https://example.com/clip.mp4",
-            ],
-        ],
     ])(
         "rejects --timestamps combined with music options (%j)",
         async (args) => {
@@ -349,7 +341,7 @@ describe("gen audio output", () => {
 
             expect(fetchMock).not.toHaveBeenCalled();
             expect(stderr.join("")).toContain(
-                "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt, --steps, --instructions or --reference-video",
+                "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt, --steps or --instructions",
             );
         },
     );
@@ -489,6 +481,33 @@ describe("gen audio output", () => {
             process.chdir(originalCwd);
             rmSync(folder, { recursive: true });
         }
+    });
+
+    it("rejects --timestamps combined with --reference-video", async () => {
+        const fetchMock = vi.fn();
+        vi.stubGlobal("fetch", fetchMock);
+        const stderr: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((str) => {
+            stderr.push(String(str));
+            return true;
+        });
+
+        await expect(
+            createAudioCommand().parseAsync(
+                [
+                    "hi",
+                    "--timestamps",
+                    "--reference-video",
+                    "https://example.com/clip.mp4",
+                ],
+                { from: "user" },
+            ),
+        ).rejects.toThrow(ExitSignal);
+
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(stderr.join("")).toContain(
+            "--timestamps cannot be combined with --reference-video",
+        );
     });
 
     it("sends --safe and --reference-video", async () => {

@@ -58,6 +58,7 @@ for (const modern of [false, true])
         const { tools } = await client.listTools();
         assert.deepEqual(tools.map((x) => x.name).sort(), [
             "asn_whois",
+            "check_robots_rules",
             "dns_lookup",
             "domain_whois",
             "email_domain_check",
@@ -77,6 +78,7 @@ for (const modern of [false, true])
                 .sort(),
             [
                 "asn_whois",
+                "check_robots_rules",
                 "dns_lookup",
                 "domain_whois",
                 "email_domain_check",
@@ -1324,4 +1326,146 @@ test("Tor relays reject bad inputs before I/O and expose upstream errors without
     });
     assert.equal(malformed.isError, true);
     assert.match(malformed.content[0].text, /unexpected response/);
+});
+
+const robotsText = [
+    "User-agent: bot",
+    "Disallow: /bot-only",
+    "",
+    "User-agent: *",
+    "Disallow: /private",
+    "Allow: /private/public",
+    "Disallow: /*.pdf$",
+    "",
+    "User-agent: Googlebot",
+    "Disallow: /google",
+    "",
+    "user-agent: googlebot",
+    "Allow: /google/ok",
+].join("\n");
+
+async function robotsCall(t, args, respond) {
+    const calls = [];
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        calls.push({ url: String(input), init });
+        return respond(String(input), calls.length);
+    });
+    const client = await clientFor(t);
+    const response = await client.callTool({
+        name: "check_robots_rules",
+        arguments: args,
+    });
+    return { response, calls };
+}
+
+test("check_robots_rules matches RFC 9309 groups exactly and merges repeated groups", async (t) => {
+    const { response, calls } = await robotsCall(
+        t,
+        { url: "https://example.com/bot-only", user_agent: "Googlebot" },
+        () => new Response(robotsText),
+    );
+    const result = JSON.parse(response.content[0].text);
+    // "User-agent: bot" must not apply to Googlebot.
+    assert.equal(result.matched_group, "googlebot");
+    assert.equal(result.allowed, true);
+    assert.equal(calls[0].url, "https://example.com/robots.txt");
+    assert.match(
+        new Headers(calls[0].init.headers).get("user-agent"),
+        /^Pollinations-Network\//,
+    );
+    assert.equal(new Headers(calls[0].init.headers).get("authorization"), null);
+
+    const blocked = await robotsCall(
+        t,
+        { url: "https://example.com/google/page", user_agent: "GOOGLEBOT" },
+        () => new Response(robotsText),
+    );
+    assert.equal(JSON.parse(blocked.response.content[0].text).allowed, false);
+    const merged = await robotsCall(
+        t,
+        { url: "https://example.com/google/ok", user_agent: "Googlebot" },
+        () => new Response(robotsText),
+    );
+    assert.equal(JSON.parse(merged.response.content[0].text).allowed, true);
+});
+
+test("check_robots_rules falls back to * and uses the longest match with * and $", async (t) => {
+    for (const [path, allowed, pattern] of [
+        ["/private/x", false, "/private"],
+        ["/private/public/x", true, "/private/public"],
+        ["/docs/a.pdf", false, "/*.pdf$"],
+        ["/docs/a.pdfx", true, null],
+        ["/robots.txt", true, null],
+    ]) {
+        const { response } = await robotsCall(
+            t,
+            { url: `https://example.com${path}`, user_agent: "Bingbot" },
+            () => new Response(robotsText),
+        );
+        const result = JSON.parse(response.content[0].text);
+        assert.equal(result.matched_group, "*", path);
+        assert.equal(result.allowed, allowed, path);
+        assert.equal(result.matched_rule?.pattern ?? null, pattern, path);
+    }
+});
+
+test("check_robots_rules handles missing, failing and redirected robots.txt", async (t) => {
+    const missing = await robotsCall(
+        t,
+        { url: "https://example.com/a" },
+        () => new Response("nope", { status: 404 }),
+    );
+    assert.equal(JSON.parse(missing.response.content[0].text).allowed, true);
+    const failing = await robotsCall(
+        t,
+        { url: "https://example.com/a" },
+        () => new Response("down", { status: 503 }),
+    );
+    assert.equal(JSON.parse(failing.response.content[0].text).allowed, false);
+
+    const redirected = await robotsCall(
+        t,
+        { url: "https://example.com/private", user_agent: "Bingbot" },
+        (_url, n) =>
+            n === 1
+                ? new Response(null, {
+                      status: 301,
+                      headers: {
+                          location: "https://www.example.com/robots.txt",
+                      },
+                  })
+                : new Response(robotsText),
+    );
+    const moved = JSON.parse(redirected.response.content[0].text);
+    assert.equal(moved.allowed, false);
+    assert.deepEqual(moved.redirects, ["https://www.example.com/robots.txt"]);
+
+    const unsafe = await robotsCall(
+        t,
+        { url: "https://example.com/private" },
+        () =>
+            new Response(null, {
+                status: 302,
+                headers: { location: "http://127.0.0.1/robots.txt" },
+            }),
+    );
+    const blocked = JSON.parse(unsafe.response.content[0].text);
+    assert.equal(blocked.allowed, false);
+    assert.equal(unsafe.calls.length, 1);
+
+    const client = await clientFor(t);
+    for (const args of [
+        { url: "http://localhost/a" },
+        { url: "https://example.com/a", user_agent: "Googlebot/2.1" },
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "check_robots_rules",
+                    arguments: args,
+                })
+            ).isError,
+            true,
+        );
+    }
 });

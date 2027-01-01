@@ -7,6 +7,7 @@ import { httpTools } from "./tools/http.js";
 import { macTools } from "./tools/mac.js";
 import { rdapTools } from "./tools/rdap.js";
 import { reverseDnsTools } from "./tools/reverse-dns.js";
+import { robotsTools } from "./tools/robots.js";
 import { subnetTools } from "./tools/subnet.js";
 import { torTools } from "./tools/tor.js";
 
@@ -26,6 +27,7 @@ const handler = createMcpHandler(
             ...reverseDnsTools,
             ...subnetTools,
             ...torTools,
+            ...robotsTools,
         ]) {
             server.registerTool(
                 name,

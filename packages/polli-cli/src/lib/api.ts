@@ -1,5 +1,5 @@
 import { POLLI_CLIENT } from "./client.js";
-import { BASE_URL, ENTER_URL, resolveApiKey } from "./config.js";
+import { BASE_URL, ENTER_URL, MEDIA_URL, resolveApiKey } from "./config.js";
 import { fail, printError } from "./output.js";
 
 export class ApiError extends Error {
@@ -7,6 +7,8 @@ export class ApiError extends Error {
         public readonly status: number,
         message: string,
         public readonly body = "",
+        /** Raw Retry-After header when the server sent one (429 responses). */
+        public readonly retryAfter: string | null = null,
     ) {
         super(message);
         this.name = "ApiError";
@@ -92,6 +94,7 @@ const send = async (
                 permissionHint(res.status, text) ??
                 `${res.status} ${res.statusText}: ${text}`,
             text,
+            res.headers?.get?.("retry-after") ?? null,
         );
     }
 
@@ -109,6 +112,9 @@ const request = async <T>(
 
 export const gen = <T>(path: string, options?: RequestOptions) =>
     request<T>(BASE_URL, path, options);
+
+export const media = <T>(path: string, options?: RequestOptions) =>
+    request<T>(MEDIA_URL, path, options);
 
 /** Same as `gen`, but returns the raw response body for non-JSON formats
  * (e.g. `format=csv` exports). */

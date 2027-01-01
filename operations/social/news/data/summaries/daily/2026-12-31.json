@@ -1,0 +1,193 @@
+{
+  "date": "2026-12-31",
+  "period_start": "2026-12-31",
+  "period_end": "2026-12-31",
+  "title": "Sound in Play and a searchable Quest leaderboard",
+  "summary": "Community contributors added nine MCP tools, while Play gained Kling 3.0 Pro sound controls and the Quest leaderboard became searchable.\n\nPlay added a sound toggle for Kling 3.0 Pro, off by default. The community page gained GitHub username search for all-time Quest leaderboards with more than eight contributors. Community fixes also made leaderboard ranks easier to read, kept credit banners visible on smaller screens, standardized Media date and size formatting, and enlarged a model-health tooltip touch target.\n\nCommunity contributors added Research MCP tools for Wikisource pages, US drug labels, NASA images, bioRxiv and medRxiv preprints, and Federal Register documents. A News MCP tool can also find recent spaceflight articles. Each returns source links or metadata that agents can use in their work.\n\nCommunity-built Packages MCP tools now look up official Arch Linux packages, WordPress.org plugins, and indexed Perl modules on MetaCPAN. They return package metadata for agents to inspect; the Arch tool does not search the AUR or install packages.",
+  "pr_count": 20,
+  "prs": [
+    {
+      "number": 20524,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24335,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24463,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24498,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24565,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24566,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24567,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24570,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24628,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24642,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24643,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24678,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24685,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24686,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24694,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24695,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24696,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24698,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24699,
+      "date": "2026-12-31"
+    },
+    {
+      "number": 24705,
+      "date": "2026-12-31"
+    }
+  ],
+  "generated_at": "2027-01-01T06:08:27.852328+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "Sound for Kling Pro",
+      "text": "Play now has an optional sound toggle for Kling 3.0 Pro videos. Sound is off by default. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        24335
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎯",
+      "title": "Find your Quest rank",
+      "text": "Search the all-time Quest leaderboard by GitHub username when it has more than eight contributors. Matches keep their original ranks.",
+      "prs": [
+        24705
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Wikisource for research agents",
+      "text": "Research MCP can search a selected Wikisource language edition and read pages as plain text. Page reads include source URLs and are capped at 20,000 characters. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24642
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Look up FDA drug labels",
+      "text": "Research MCP can find public US FDA drug labels by brand or generic name and return indications, dosage, and warnings. Label data is not medical advice. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24685
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Search NASA images",
+      "text": "Research MCP can search NASA's public image library by phrase and optional year range. Results include thumbnails, metadata, and image-page links; check image pages for third-party rights. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24696
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "💡",
+      "title": "Find preprints by DOI",
+      "text": "Research MCP can look up a bioRxiv or medRxiv preprint by `10.1101/...` DOI or DOI URL. It returns the latest version's metadata and version history. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24698
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Search Federal Register documents",
+      "text": "Research MCP can search US Federal Register documents by text, agency, document type, or publication date. Results include citations and document links. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24699
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "💡",
+      "title": "Look up Arch packages",
+      "text": "Packages MCP can find official Arch Linux packages by exact name or search query, with versions, dependencies, and package links. It does not search the AUR or install packages. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24643
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "💡",
+      "title": "Inspect WordPress plugins",
+      "text": "Packages MCP can look up a WordPress.org plugin by slug and return its version, ratings, compatibility details, and links. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24686
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "💡",
+      "title": "Look up Perl modules",
+      "text": "Packages MCP can fetch metadata for Perl modules indexed by MetaCPAN, including versions, release details, and documentation links. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24694
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🚀",
+      "title": "Follow spaceflight news",
+      "text": "News MCP can list or search Spaceflight News API articles, with optional phrase and news-site filters. Results include sources, timestamps, links, and short summaries. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24695
+      ],
+      "kind": "product"
+    }
+  ],
+  "changelog": []
+}

@@ -33,6 +33,11 @@ const MAX_OUTPUT_TOKENS = 32768;
 /** The 1.x plugin earlier versions of `on` enabled; cleaned up when found. */
 const LEGACY_PLUGIN = "opencode-pollinations-plugin";
 
+const configHome = (ctx: HarnessContext) => {
+    const xdg = ctx.env.XDG_CONFIG_HOME?.trim();
+    return xdg ? resolveHomePath(ctx.home, xdg) : join(ctx.home, ".config");
+};
+
 /**
  * OpenCode 1.x and 2.0 both read the 1.x `provider` block: 2.0 normalizes V1
  * config in memory and no longer loads 1.x plugins, which is why `on` writes a
@@ -47,11 +52,7 @@ const legacyConfigDir = (ctx: HarnessContext) => {
     if (process.platform === "darwin") {
         return join(ctx.home, "Library", "Application Support", "pollinations");
     }
-    const xdg = ctx.env.XDG_CONFIG_HOME?.trim();
-    return join(
-        xdg ? resolveHomePath(ctx.home, xdg) : join(ctx.home, ".config"),
-        "pollinations",
-    );
+    return join(configHome(ctx), "pollinations");
 };
 
 export const opencodeConfigFile = (ctx: HarnessContext) => {
@@ -60,7 +61,7 @@ export const opencodeConfigFile = (ctx: HarnessContext) => {
     }
     const dir = ctx.env.OPENCODE_CONFIG_DIR?.trim()
         ? resolveHomePath(ctx.home, ctx.env.OPENCODE_CONFIG_DIR)
-        : join(ctx.home, ".config", "opencode");
+        : join(configHome(ctx), "opencode");
     return (
         ["opencode.jsonc", "opencode.json", "config.json"]
             .map((name) => join(dir, name))

@@ -438,6 +438,23 @@ describe("opencode harness", () => {
         expect(snapshotFiles()).toHaveLength(0);
     });
 
+    it("configures and restores OpenCode in XDG_CONFIG_HOME", () => {
+        const xdg = join(home, "xdg");
+        const custom = { home, env: { XDG_CONFIG_HOME: xdg } };
+        const file = join(xdg, "opencode", "opencode.jsonc");
+        mkdirSync(join(xdg, "opencode"), { recursive: true });
+        const original = '{ // user preferences\n "theme": "dark", }';
+        writeFileSync(file, original);
+
+        configureOpenCode(custom, settings);
+
+        expect(existsSync(opencodeFile())).toBe(false);
+        expect(readJsonFile(file).model).toBe("pollinations/openai");
+        expect(opencode.status(custom).configured).toBe(true);
+        expect(disableOpenCode(custom).outcome).toBe("restored");
+        expect(readFileSync(file, "utf8")).toBe(original);
+    });
+
     it("honors OPENCODE_CONFIG", () => {
         const custom = join(home, "custom", "my-opencode.json");
         configureOpenCode({ home, env: { OPENCODE_CONFIG: custom } }, settings);
@@ -449,7 +466,13 @@ describe("opencode harness", () => {
     it("honors OPENCODE_CONFIG_DIR", () => {
         const customDir = join(home, "custom-dir");
         configureOpenCode(
-            { home, env: { OPENCODE_CONFIG_DIR: customDir } },
+            {
+                home,
+                env: {
+                    OPENCODE_CONFIG_DIR: customDir,
+                    XDG_CONFIG_HOME: join(home, "xdg"),
+                },
+            },
             settings,
         );
         expect(existsSync(join(customDir, "opencode.json"))).toBe(true);

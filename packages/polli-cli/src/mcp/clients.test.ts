@@ -251,6 +251,19 @@ describe("json config clients", () => {
         expect(result?.notes.join(" ")).not.toContain("sk-secret");
     });
 
+    it("installs OpenCode MCP servers under XDG_CONFIG_HOME", async () => {
+        const ctx = freshCtx();
+        const xdg = join(ctx.home, "xdg");
+        ctx.env.XDG_CONFIG_HOME = xdg;
+        const result = await findClient("opencode")?.install(
+            ctx,
+            SERVERS,
+            "sk-test",
+        );
+        expect(result?.files).toEqual([join(xdg, "opencode", "opencode.json")]);
+        expect(findClient("opencode")?.existingKey?.(ctx)).toBe("sk-test");
+    });
+
     it("opencode uses the mcp table with type remote", async () => {
         const ctx = freshCtx();
         await findClient("opencode")?.install(ctx, [SERVERS[0]], "sk-test");

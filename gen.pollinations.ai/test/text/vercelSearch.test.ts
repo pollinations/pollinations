@@ -1,3 +1,4 @@
+import { VERCEL_EXA_SEARCH_BILLING } from "@shared/registry/gemini-billing.ts";
 import { openaiUsageToUsage } from "@shared/registry/usage-headers.ts";
 import { describe, expect, it } from "vitest";
 import type {
@@ -104,6 +105,22 @@ function sse(events: unknown[]) {
         }),
         { headers: { "content-type": "text/event-stream" } },
     );
+}
+const partialAnswer = {
+    choices: [{ index: 0, delta: { content: '{"answer":' } }],
+};
+async function lastStreamEvent(config: OpenAIClientConfig) {
+    const result = await callVercelSearch(
+        messages,
+        { ...options, stream: true },
+        config,
+    );
+    const text = await new Response(result.responseStream).text();
+    return text
+        .split("\n")
+        .filter((l) => l.startsWith("data: ") && !l.includes("[DONE]"))
+        .map((l) => JSON.parse(l.slice(6)))
+        .at(-1);
 }
 describe("Vercel search then JSON formatting", () => {
     it("preserves instructions and format, sums actual charges/cached/reasoning tokens, and retains one search count", async () => {
@@ -333,20 +350,62 @@ describe("Vercel search then JSON formatting", () => {
         { events: [{ choices: [], usage: { cost: 0.01 } }] },
         { events: [{ choices: [], usage: { ...lastUsage, cost: undefined } }] },
     ])(
-        "fails a stream missing final token usage or charge %j",
+        "ends a stream missing final token usage or charge with an error that keeps the search charge %j",
         async ({ events }) => {
             const { config } = upstream([
                 Response.json(completion(firstUsage)),
                 sse([...events, "[DONE]"]),
             ]);
-            const result = await callVercelSearch(
-                messages,
-                { ...options, stream: true },
-                config,
+            const last = await lastStreamEvent(config);
+            expect(last.error.code).toBe("upstream_stream_error");
+            expect(last.usage).toBeUndefined();
+            expect(last.unbilledUsage.cost).toBeGreaterThanOrEqual(
+                firstUsage.cost,
             );
-            await expect(
-                new Response(result.responseStream).text(),
-            ).rejects.toThrow();
         },
     );
+    it("keeps the search charge when the answer stream is cut", async () => {
+        const { config } = upstream([
+            Response.json(completion(firstUsage)),
+            new Response(
+                new ReadableStream({
+                    async start(c) {
+                        c.enqueue(
+                            new TextEncoder().encode(
+                                `data: ${JSON.stringify(partialAnswer)}\n\n`,
+                            ),
+                        );
+                        await new Promise((resolve) => setTimeout(resolve, 20));
+                        c.error(new Error("connection reset"));
+                    },
+                }),
+                { headers: { "content-type": "text/event-stream" } },
+            ),
+        ]);
+        const last = await lastStreamEvent(config);
+        expect(last).toMatchObject({
+            error: { code: "upstream_stream_error" },
+            unbilledUsage: firstUsage,
+        });
+        expect(
+            VERCEL_EXA_SEARCH_BILLING.resolveTotalCost?.({
+                streamEvents: [last],
+            }),
+        ).toBeCloseTo(firstUsage.cost, 12);
+    });
+    it("adds the search charge to an error the provider sends", async () => {
+        const { config } = upstream([
+            Response.json(completion(firstUsage)),
+            sse([
+                partialAnswer,
+                { error: { message: "Overloaded" } },
+                "[DONE]",
+            ]),
+        ]);
+        const last = await lastStreamEvent(config);
+        expect(last).toMatchObject({
+            error: { message: "Overloaded" },
+            unbilledUsage: firstUsage,
+        });
+    });
 });

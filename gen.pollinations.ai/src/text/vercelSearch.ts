@@ -140,15 +140,22 @@ export async function callVercelSearch(
     const encoder = new TextEncoder();
     let lastUsage: Record<string, unknown> | undefined;
     let sentMetadata = false;
+    let failed = false;
     let emit: (event: string) => void;
+    const failureUsage = () =>
+        lastUsage ? sumUsage(searchUsage, lastUsage) : searchUsage;
     const parser = createParser({
         onEvent(event) {
             if (event.data.trim() === "[DONE]") {
-                requireUsage({ usage: lastUsage });
+                if (!failed) requireUsage({ usage: lastUsage });
                 emit("[DONE]");
                 return;
             }
             const chunk = JSON.parse(event.data) as ChatCompletion;
+            if (chunk.error) {
+                failed = true;
+                chunk.unbilledUsage = failureUsage();
+            }
             if (!sentMetadata && chunk.choices?.[0]?.delta) {
                 chunk.choices[0].delta.provider_metadata = metadata;
                 sentMetadata = true;
@@ -167,21 +174,51 @@ export async function callVercelSearch(
             emit(JSON.stringify(chunk));
         },
     });
-    result.responseStream = result.responseStream?.pipeThrough(
-        new TransformStream<Uint8Array, Uint8Array>({
-            transform(chunk, controller) {
-                emit = (data) =>
-                    controller.enqueue(encoder.encode(`data: ${data}\n\n`));
-                parser.feed(decoder.decode(chunk, { stream: true }));
-            },
-            flush(controller) {
-                emit = (data) =>
-                    controller.enqueue(encoder.encode(`data: ${data}\n\n`));
-                parser.feed(`${decoder.decode()}\n\n`);
-                parser.reset({ consume: true });
-                requireUsage({ usage: lastUsage });
-            },
-        }),
-    );
+    const reader = result.responseStream?.getReader();
+    if (!reader) return result;
+    result.responseStream = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            let emitted = false;
+            emit = (data) => {
+                controller.enqueue(encoder.encode(`data: ${data}\n\n`));
+                emitted = true;
+            };
+            try {
+                while (!emitted) {
+                    const { done, value } = await reader.read();
+                    parser.feed(
+                        done
+                            ? `${decoder.decode()}\n\n`
+                            : decoder.decode(value, { stream: true }),
+                    );
+                    if (done) {
+                        if (!failed) requireUsage({ usage: lastUsage });
+                        controller.close();
+                        return;
+                    }
+                }
+            } catch (error) {
+                // A cut connection would lose the search charge, so end with
+                // an error event that carries it for tracking.
+                if (!failed)
+                    emit(
+                        JSON.stringify({
+                            error: {
+                                message:
+                                    error instanceof UpstreamError
+                                        ? error.message
+                                        : "Vercel search stream failed",
+                                type: "upstream_error",
+                                code: "upstream_stream_error",
+                            },
+                            unbilledUsage: failureUsage(),
+                        }),
+                    );
+                controller.close();
+                await reader.cancel(error).catch(() => {});
+            }
+        },
+        cancel: (reason) => reader.cancel(reason),
+    });
     return result;
 }

@@ -38,6 +38,10 @@ const MIME_BY_EXT: Record<string, string> = {
     ".woff2": "font/woff2",
     ".ttf": "font/ttf",
     ".otf": "font/otf",
+    ".glb": "model/gltf-binary",
+    ".gltf": "model/gltf+json",
+    ".md": "text/markdown",
+    ".csv": "text/csv",
 };
 
 /** Guess a file's MIME type from its extension. Servers that validate a

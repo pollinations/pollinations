@@ -120,6 +120,91 @@ describe("sanitizeToolSchemas", () => {
         });
     });
 
+    it("keeps literal default and example values untouched", async () => {
+        const literalDefault = {
+            host: "localhost",
+            port: 8080,
+            type: "array",
+        };
+        const result = await transform([], {
+            tools: [
+                {
+                    type: "function",
+                    function: {
+                        name: "test",
+                        parameters: {
+                            type: "object",
+                            properties: {
+                                config: {
+                                    type: "object",
+                                    properties: {
+                                        host: { type: "string" },
+                                        port: { type: "number" },
+                                    },
+                                    default: literalDefault,
+                                    example: { type: "array", label: "keep me" },
+                                },
+                            },
+                        },
+                    },
+                },
+            ],
+        });
+
+        const tools = result.options.tools as FunctionTool[];
+        const params = tools[0].function?.parameters as {
+            properties: {
+                config: Record<string, unknown>;
+            };
+        };
+
+        expect(params.properties.config.default).toEqual(literalDefault);
+        expect(params.properties.config.default).not.toBe(literalDefault);
+        expect(params.properties.config.default).not.toHaveProperty("items");
+        expect(params.properties.config.example).toEqual({
+            type: "array",
+            label: "keep me",
+        });
+    });
+
+    it("keeps object values in enum untouched", async () => {
+        const result = await transform([], {
+            tools: [
+                {
+                    type: "function",
+                    function: {
+                        name: "test",
+                        parameters: {
+                            type: "object",
+                            properties: {
+                                preset: {
+                                    type: "object",
+                                    enum: [
+                                        { role: "admin", level: 1 },
+                                        { type: "array" },
+                                    ],
+                                },
+                            },
+                        },
+                    },
+                },
+            ],
+        });
+
+        const tools = result.options.tools as FunctionTool[];
+        const params = tools[0].function?.parameters as {
+            properties: {
+                preset: { enum: Record<string, unknown>[] };
+            };
+        };
+
+        expect(params.properties.preset.enum).toEqual([
+            { role: "admin", level: 1 },
+            { type: "array" },
+        ]);
+        expect(params.properties.preset.enum[1]).not.toHaveProperty("items");
+    });
+
     it("removes unsupported schema properties", async () => {
         const result = await transform([], {
             tools: [

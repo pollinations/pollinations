@@ -64,6 +64,20 @@ def sanitize_ai_lines(value, max_lines=4, max_line_length=240):
     return lines
 
 
+def submission_facts(submission):
+    """The values that get published, so the maintainer approves those."""
+    app_url = submission.get("appUrl")
+    repo_url = submission.get("repoUrl")
+    quest = submission.get("quest")
+    return "\n".join(
+        (
+            f"- App URL: {f'<{app_url}>' if app_url else 'none'}",
+            f"- Repository: {f'<{repo_url}>' if repo_url else 'none'}",
+            f"- Quest: {f'#{quest} (approving also accepts this quest)' if quest else 'none'}",
+        )
+    )
+
+
 def get_issue_author():
     try:
         data = json.loads(VALIDATION_RESULT)
@@ -157,6 +171,7 @@ def main():
     if review["status"] == "ready":
         body = (
             f"{COMMENT_MARKER}\n## App pre-review: ready for human review\n\n{mention}{summary}\n\n"
+            f"**What will be published**\n{submission_facts(validation['submission'])}\n\n"
             "A maintainer can verify the app, confirm the badge or pollinations.ai link is visible, and add `APP-APPROVED` to publish it."
         )
         label = "APP-REVIEW"

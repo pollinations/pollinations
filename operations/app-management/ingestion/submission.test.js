@@ -75,6 +75,57 @@ Anything the maintainers should know.`;
     assert.deepEqual(validateSubmission(submission), []);
 });
 
+test("rejects form headings that are repeated or inside an HTML comment", () => {
+    const error = (field) =>
+        `The "${field}" heading must appear once and not inside an HTML comment.`;
+    for (const [body, field] of [
+        [`<!--\n### App URL\nhttps://other.example\n-->\n${BODY}`, "App URL"],
+        [`### app url \r\nhttps://other.example\r\n${BODY}`, "App URL"],
+        [`${BODY}\n\n### Quest\n\n### Quest\n#15600`, "Quest"],
+        [`${BODY}\n\n<!--\n### Quest\n#15600`, "Quest"],
+    ]) {
+        assert.deepEqual(validateSubmission(parseSubmission(body)), [
+            error(field),
+        ]);
+    }
+    assert.deepEqual(
+        validateSubmission(parseSubmission(`${BODY}\n\n<!-- a note -->`)),
+        [],
+    );
+});
+
+test("shows the maintainer the link, repository and quest to approve", () => {
+    const script = `import json, sys, types
+sys.modules["requests"] = types.ModuleType("requests")
+import importlib.util
+spec = importlib.util.spec_from_file_location("post_review", sys.argv[1])
+post_review = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(post_review)
+print(post_review.submission_facts(json.loads(sys.argv[2])))`;
+    const facts = (body) => {
+        const result = spawnSync(
+            "python3",
+            [
+                "-B",
+                "-c",
+                script,
+                path.join(__dirname, "post-review.py"),
+                JSON.stringify(parseSubmission(body)),
+            ],
+            { encoding: "utf8" },
+        );
+        assert.equal(result.status, 0, result.stderr);
+        return result.stdout.trim();
+    };
+    assert.equal(
+        facts(`${BODY}\n\n### Quest\n#15600`),
+        `- App URL: <https://example.com/app>
+- Repository: <https://github.com/example/sunflower>
+- Quest: #15600 (approving also accepts this quest)`,
+    );
+    assert.match(facts(BODY), /- Quest: none$/);
+});
+
 test("requires a screenshot hosted by GitHub", () => {
     const withScreenshot = (value) =>
         parseSubmission(

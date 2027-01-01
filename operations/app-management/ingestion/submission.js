@@ -49,6 +49,31 @@ function clean(value, maxLength = 200) {
         .slice(0, maxLength);
 }
 
+const FIELD_LABELS = [
+    "App Name",
+    "App Description",
+    "App URL",
+    "GitHub Repository URL",
+    "App Category",
+    "Platform",
+    "App Language",
+    "Discord Username",
+    "Quest",
+    "Screenshot",
+];
+
+// Fields whose heading is repeated or sits in an HTML comment: the parser could
+// read another value than the one people see on the issue.
+function ambiguousFields(body) {
+    const text = String(body || "");
+    const visible = text.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+    return FIELD_LABELS.filter((label) => {
+        const heading = new RegExp(`^### ${label}[ \\t]*\\r?$`, "gim");
+        const count = (text.match(heading) || []).length;
+        return count > 1 || count !== (visible.match(heading) || []).length;
+    });
+}
+
 function section(body, label) {
     const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const match = String(body || "").match(
@@ -143,6 +168,7 @@ function parseSubmission(body) {
         quest,
         screenshotUrl,
         platform,
+        ambiguousFields: ambiguousFields(body),
         emoji: CATEGORY_EMOJI[category] || "🚀",
     };
 }
@@ -153,7 +179,10 @@ const CLOSING_REFERENCE =
     /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*(?:[\w.-]+\/[\w.-]+#\d|#\d|gh-\d|https:\/\/github\.com\/)/i;
 
 function validateSubmission(submission) {
-    const errors = [];
+    const errors = submission.ambiguousFields.map(
+        (field) =>
+            `The "${field}" heading must appear once and not inside an HTML comment.`,
+    );
     for (const [field, value] of [
         ["App Name", submission.name],
         ["App Description", submission.description],

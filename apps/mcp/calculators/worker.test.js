@@ -79,6 +79,7 @@ for (const modern of [false, true])
                 "next_cron_runs",
                 "rank_palette",
                 "time_convert",
+                "time_overlap",
                 "summarize_numbers",
                 "convert_units",
                 "evaluate_expression",
@@ -192,6 +193,75 @@ test("time conversion keeps Morocco's Ramadan offset between the two 2019 change
         ).isError,
         true,
     );
+});
+test("time_overlap intersects every window and measures real elapsed time across DST", async (t) => {
+    const client = await clientFor(t);
+    const { overlap } = await call(client, "time_overlap", {
+        windows: [
+            {
+                start: "2026-03-29T06:00",
+                end: "2026-03-29T08:00",
+                from_timezone: "Asia/Kathmandu",
+            },
+            {
+                start: "2026-03-29T01:30",
+                end: "2026-03-29T04:00",
+                from_timezone: "Europe/Berlin",
+            },
+            { start: "2026-03-29T00:00Z", end: "2026-03-29T01:15Z" },
+        ],
+    });
+    assert.equal(overlap.start.utc, "2026-03-29T00:30:00Z");
+    assert.equal(overlap.end.utc, "2026-03-29T01:15:00Z");
+    assert.equal(overlap.duration, "PT45M");
+    assert.match(overlap.start.zones["Asia/Kathmandu"], /06:15:00\+05:45/);
+    assert.match(overlap.end.zones["Europe/Berlin"], /03:15:00\+02:00/);
+});
+test("time_overlap returns empty zones for offset-only windows", async (t) => {
+    const client = await clientFor(t);
+    const { overlap } = await call(client, "time_overlap", {
+        windows: [
+            { start: "2026-12-28T14:30+05:30", end: "2026-12-28T16:00+05:30" },
+            { start: "2026-12-28T05:00-05:00", end: "2026-12-28T07:00-05:00" },
+        ],
+    });
+    assert.equal(overlap.start.utc, "2026-12-28T10:00:00Z");
+    assert.equal(overlap.end.utc, "2026-12-28T10:30:00Z");
+    assert.equal(overlap.duration, "PT30M");
+    assert.deepEqual(overlap.start.zones, {});
+    assert.deepEqual(overlap.end.zones, {});
+});
+test("time_overlap distinguishes no shared time from invalid windows", async (t) => {
+    const client = await clientFor(t);
+    const first = { start: "2026-10-25T00:00Z", end: "2026-10-25T01:00Z" };
+    const next = {
+        start: "2026-10-25T02:00+01:00",
+        end: "2026-10-25T04:00+01:00",
+    };
+    assert.deepEqual(
+        await call(client, "time_overlap", { windows: [first, next] }),
+        { overlap: null },
+    );
+    for (const windows of [
+        [first],
+        [first, { start: first.start, end: first.start }],
+        [first, { start: first.end, end: first.start }],
+        [
+            first,
+            next,
+            {
+                start: "2026-10-25T02:30",
+                end: "2026-10-25T04:00",
+                from_timezone: "Europe/Berlin",
+            },
+        ],
+    ]) {
+        const result = await client.callTool({
+            name: "time_overlap",
+            arguments: { windows },
+        });
+        assert.equal(result.isError, true);
+    }
 });
 test("date math clamps month ends, supports reverse intervals and rejects conflicting inputs", async (t) => {
     const client = await clientFor(t);

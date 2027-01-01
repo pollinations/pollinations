@@ -58,6 +58,55 @@ export const timeTools = [
             views(instant(time, from_timezone), to_timezones),
     ],
     [
+        "time_overlap",
+        "Find a shared meeting time from one window per person. Use local times with from_timezone or ISO times with offsets. Unzoned times use UTC. Returns UTC bounds, elapsed duration and local bounds for each supplied from_timezone. With offsets only, zones is empty. Overlap is null for disjoint or touching windows.",
+        {
+            windows: z
+                .array(
+                    z.strictObject({
+                        start: timestamp,
+                        end: timestamp,
+                        from_timezone: zone.optional(),
+                    }),
+                )
+                .min(2)
+                .max(20),
+        },
+        ({ windows }) => {
+            let latestStart;
+            let earliestEnd;
+            const timezones = new Set();
+            for (const { start, end, from_timezone } of windows) {
+                const from = instant(start, from_timezone);
+                const to = instant(end, from_timezone);
+                if (Temporal.Instant.compare(from, to) >= 0)
+                    throw new Error("Each window must end after it starts.");
+                if (
+                    !latestStart ||
+                    Temporal.Instant.compare(from, latestStart) > 0
+                )
+                    latestStart = from;
+                if (
+                    !earliestEnd ||
+                    Temporal.Instant.compare(to, earliestEnd) < 0
+                )
+                    earliestEnd = to;
+                if (from_timezone) timezones.add(from_timezone);
+            }
+            if (Temporal.Instant.compare(latestStart, earliestEnd) >= 0)
+                return { overlap: null };
+            return {
+                overlap: {
+                    start: views(latestStart, [...timezones]),
+                    end: views(earliestEnd, [...timezones]),
+                    duration: latestStart
+                        .until(earliestEnd, { largestUnit: "hours" })
+                        .toString(),
+                },
+            };
+        },
+    ],
+    [
         "time_math",
         "UTC calendar arithmetic: add/subtract units (month-end clamping), or measure the duration to an end instant. Provide exactly one of changes or end. Change values must have the same sign. A day is 24 hours, not a local DST calendar day.",
         {

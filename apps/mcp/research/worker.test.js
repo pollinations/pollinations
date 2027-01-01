@@ -916,6 +916,7 @@ for (const modern of [false, true]) {
                 "get_article",
                 "arxiv_search",
                 "arxiv_paper",
+                "nasa_image_search",
                 "get_indicator_data",
                 "list_countries",
                 "lookup_isbn",
@@ -923,19 +924,187 @@ for (const modern of [false, true]) {
                 "crossref_work",
                 "pubchem_compound",
                 "gbif_species",
-                "nsf_awards",
                 "uniprot_search",
                 "clinicaltrials_search",
                 "openlibrary_search",
+                "nsf_awards",
                 "preprint_lookup",
                 "datacite_search",
                 "datacite_doi",
                 "cve_record",
+                "federal_register_search",
                 "openfda_drug_label",
             ].sort(),
         );
     });
 }
+
+test("federal_register_search applies filters, asks for compact fields and honors limit=1", async (t) => {
+    let seen;
+    mock.method(globalThis, "fetch", async (url, options) => {
+        const target = new URL(String(url));
+        const headers = new Headers(options?.headers);
+        seen = { target, headers, options };
+        assert.equal(target.origin, "https://www.federalregister.gov");
+        assert.equal(target.pathname, "/api/v1/documents.json");
+        assert.equal(
+            target.searchParams.get("conditions[term]"),
+            '"breach notification"',
+        );
+        assert.deepEqual(target.searchParams.getAll("conditions[agencies][]"), [
+            "health-and-human-services-department",
+        ]);
+        assert.deepEqual(target.searchParams.getAll("conditions[type][]"), [
+            "RULE",
+        ]);
+        assert.equal(
+            target.searchParams.get("conditions[publication_date][gte]"),
+            "2024-01-01",
+        );
+        assert.equal(
+            target.searchParams.get("conditions[publication_date][lte]"),
+            "2024-12-31",
+        );
+        assert.equal(target.searchParams.get("order"), "newest");
+        assert.equal(target.searchParams.get("per_page"), "2");
+        assert.deepEqual(target.searchParams.getAll("fields[]"), [
+            "document_number",
+            "title",
+            "type",
+            "publication_date",
+            "agencies",
+            "abstract",
+            "html_url",
+            "pdf_url",
+            "citation",
+        ]);
+        assert.equal(headers.get("authorization"), null);
+        assert.equal(headers.get("cookie"), null);
+        assert.match(headers.get("user-agent"), /hello@pollinations.ai/);
+        assert.equal(options?.redirect, "follow");
+        return Response.json({
+            count: 36,
+            results: [
+                {
+                    document_number: "2024-12345",
+                    title: "  Example   Rule  ",
+                    type: "Rule",
+                    publication_date: "2024-12-31",
+                    citation: "89 FR 12345",
+                    agencies: [
+                        {
+                            name: "Health and Human Services Department",
+                            raw_name: "DEPARTMENT OF HEALTH AND HUMAN SERVICES",
+                        },
+                        {
+                            raw_name:
+                                "Administration for Children and Families",
+                        },
+                        { name: "Health and Human Services Department" },
+                    ],
+                    abstract: `  ${"Long abstract text. ".repeat(80)}  `,
+                    html_url:
+                        "https://www.federalregister.gov/documents/2024/12/31/2024-12345/example",
+                    pdf_url: "javascript:alert(1)",
+                },
+                {
+                    document_number: "2024-99999",
+                    title: "Second document",
+                },
+            ],
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "federal_register_search", {
+        query: '"breach notification"',
+        agency: "health-and-human-services-department",
+        document_type: "RULE",
+        start_date: "2024-01-01",
+        end_date: "2024-12-31",
+        limit: 1,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = value(result);
+    assert.equal(payload.query, '"breach notification"');
+    assert.equal(payload.agency, "health-and-human-services-department");
+    assert.equal(payload.document_type, "RULE");
+    assert.equal(payload.start_date, "2024-01-01");
+    assert.equal(payload.end_date, "2024-12-31");
+    assert.equal(payload.order, "newest");
+    assert.equal(payload.total, 36);
+    assert.equal(payload.returned, 1);
+    assert.equal(payload.results.length, 1);
+    const [document] = payload.results;
+    assert.equal(document.document_number, "2024-12345");
+    assert.equal(document.title, "Example Rule");
+    assert.equal(document.title_truncated, false);
+    assert.equal(document.type, "Rule");
+    assert.equal(document.publication_date, "2024-12-31");
+    assert.equal(document.citation, "89 FR 12345");
+    assert.deepEqual(document.agencies, [
+        "Health and Human Services Department",
+        "Administration for Children and Families",
+    ]);
+    assert.equal(document.abstract.length, 500);
+    assert.equal(document.abstract_truncated, true);
+    assert.equal(
+        document.html_url,
+        "https://www.federalregister.gov/documents/2024/12/31/2024-12345/example",
+    );
+    assert.equal(document.pdf_url, null);
+    assert.equal(seen.target.searchParams.get("per_page"), "2");
+});
+
+test("federal_register_search validates dates and bounds before fetching and handles empty or malformed responses", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({ count: 0, results: [] });
+    });
+    const c = await client(t);
+    for (const args of [
+        { query: "x".repeat(301) },
+        { agency: "Health and Human Services" },
+        { agency: "health and human" },
+        { document_type: "INVALID" },
+        { start_date: "2024-02-30" },
+        { end_date: "2024-13-01" },
+        { start_date: "2024-12-31", end_date: "2024-01-01" },
+        { limit: 0 },
+        { limit: 21 },
+        { query: "   " },
+    ]) {
+        const invalid = await call(c, "federal_register_search", args);
+        assert.equal(invalid.isError, true, JSON.stringify(args));
+    }
+    assert.equal(requests, 0);
+    const empty = await call(c, "federal_register_search", {
+        query: "zzzz-no-such-document",
+    });
+    assert.notEqual(empty.isError, true, JSON.stringify(empty));
+    assert.deepEqual(value(empty), {
+        query: "zzzz-no-such-document",
+        agency: null,
+        document_type: null,
+        start_date: null,
+        end_date: null,
+        order: "newest",
+        total: 0,
+        returned: 0,
+        results: [],
+    });
+    assert.equal(requests, 1);
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () => Response.json({}));
+    const malformed = await call(c, "federal_register_search", {
+        query: "artificial intelligence",
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(
+        malformed.content[0].text,
+        /Federal Register returned an unexpected response/,
+    );
+});
 
 test("preprint_lookup returns the latest bioRxiv version with bounded metadata and version history", async (t) => {
     let seen;
@@ -1259,6 +1428,152 @@ test("nsf_awards rejects invalid input before I/O and reports malformed or empty
         malformed.content[0].text,
         /NSF returned an unexpected response/,
     );
+});
+
+test("nasa_image_search queries the fixed NASA library endpoint with compact metadata", async (t) => {
+    let seen;
+    mock.method(globalThis, "fetch", async (url, options) => {
+        const target = new URL(url);
+        const headers = new Headers(options?.headers);
+        seen = { target, headers };
+        assert.equal(target.origin, "https://images-api.nasa.gov");
+        assert.equal(target.pathname, "/search");
+        assert.equal(target.searchParams.get("q"), "apollo 11");
+        assert.equal(target.searchParams.get("media_type"), "image");
+        assert.equal(target.searchParams.get("page_size"), "2");
+        assert.equal(target.searchParams.get("year_start"), "1969");
+        assert.equal(target.searchParams.get("year_end"), "1972");
+        assert.equal(headers.get("authorization"), null);
+        assert.equal(headers.get("cookie"), null);
+        assert.match(headers.get("user-agent"), /hello@pollinations.ai/);
+        return Response.json({
+            collection: {
+                metadata: { total_hits: 42 },
+                items: [
+                    {
+                        data: [
+                            {
+                                nasa_id: "jsc2007e034221",
+                                title: "  Apollo 11   pre-launch ",
+                                date_created: "1969-07-11T00:00:00Z",
+                                center: "JSC",
+                                keywords: Array.from(
+                                    { length: 10 },
+                                    (_, i) => `keyword-${i}`,
+                                ),
+                                description: `  ${"Apollo 11 mission description. ".repeat(30)}  `,
+                            },
+                        ],
+                        links: [
+                            {
+                                href: "https://images-assets.nasa.gov/image/jsc2007e034221/jsc2007e034221~thumb.jpg",
+                                rel: "preview",
+                                render: "image",
+                            },
+                            {
+                                href: "javascript:alert(1)",
+                                rel: "alternate",
+                            },
+                        ],
+                    },
+                    {
+                        data: [
+                            {
+                                nasa_id: "spaceship with/slash",
+                                title: "Second image",
+                                date_created: null,
+                                center: "KSC",
+                                keywords: [],
+                                description: "Short.",
+                            },
+                        ],
+                        links: [
+                            {
+                                href: "https://images-assets.nasa.gov/image/second~small.jpg",
+                                rel: "alternate",
+                                render: "image",
+                            },
+                        ],
+                    },
+                    { data: [{ title: "missing id" }], links: [] },
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "nasa_image_search", {
+        query: "apollo 11",
+        year_start: 1969,
+        year_end: 1972,
+        limit: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = value(result);
+    assert.equal(payload.query, "apollo 11");
+    assert.equal(payload.year_start, 1969);
+    assert.equal(payload.year_end, 1972);
+    assert.equal(payload.total, 42);
+    assert.equal(payload.returned, 2);
+    const [first, second] = payload.images;
+    assert.equal(first.nasa_id, "jsc2007e034221");
+    assert.equal(first.title, "Apollo 11 pre-launch");
+    assert.equal(first.center, "JSC");
+    assert.equal(first.keywords_truncated, true);
+    assert.equal(first.keywords.length, 8);
+    assert.equal(first.description_truncated, true);
+    assert.equal(first.description.length, 500);
+    assert.equal(
+        first.thumbnail_url,
+        "https://images-assets.nasa.gov/image/jsc2007e034221/jsc2007e034221~thumb.jpg",
+    );
+    assert.equal(
+        first.page_url,
+        "https://images.nasa.gov/details/jsc2007e034221",
+    );
+    assert.equal(
+        second.page_url,
+        "https://images.nasa.gov/details/spaceship%20with%2Fslash",
+    );
+    assert.equal(
+        second.thumbnail_url,
+        "https://images-assets.nasa.gov/image/second~small.jpg",
+    );
+    assert.equal(seen.target.searchParams.get("q"), "apollo 11");
+});
+
+test("nasa_image_search validates ranges before fetch and reports malformed or empty collections", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({
+            collection: { metadata: { total_hits: 0 }, items: [] },
+        });
+    });
+    const c = await client(t);
+    for (const args of [
+        { query: "mars", year_start: 1972, year_end: 1969 },
+        { query: "   " },
+        { query: "mars", limit: 21 },
+    ]) {
+        const result = await call(c, "nasa_image_search", args);
+        assert.equal(result.isError, true);
+    }
+    assert.equal(requests, 0);
+    const empty = await call(c, "nasa_image_search", { query: "nothing" });
+    assert.notEqual(empty.isError, true);
+    assert.deepEqual(value(empty), {
+        query: "nothing",
+        year_start: null,
+        year_end: null,
+        total: 0,
+        returned: 0,
+        images: [],
+    });
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () => Response.json({}));
+    const malformed = await call(c, "nasa_image_search", { query: "mars" });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /image collection/);
 });
 
 test("non-root routes stay private", async () => {

@@ -81,7 +81,7 @@
     "@types/node": "^22.20.1",
     "@types/update-notifier": "^6.0.8",
     "ai": "7.0.66",
-    "esbuild": "0.25.12",
+    "esbuild": "0.28.2",
     "tsup": "^9.0.0",
     "typescript": "^5.7.0",
     "vitest": "^4.1.12",

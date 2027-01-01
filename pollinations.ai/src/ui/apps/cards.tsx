@@ -205,7 +205,7 @@ export function AppRow({ app }: { app: DirectoryApp }) {
                     />
                 </a>
             )}
-            <div className="flex min-h-full min-w-0 flex-col gap-1.5">
+            <div className="flex min-h-full min-w-0 flex-col gap-1.5 [overflow-wrap:anywhere]">
                 {href ? (
                     <a
                         href={href}

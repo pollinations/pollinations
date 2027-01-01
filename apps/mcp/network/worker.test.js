@@ -63,6 +63,7 @@ for (const modern of [false, true])
             "email_domain_check",
             "http_probe",
             "inspect_cidr",
+            "inspect_idn",
             "inspect_mac",
             "ip_whois",
             "reverse_dns",
@@ -1324,4 +1325,65 @@ test("Tor relays reject bad inputs before I/O and expose upstream errors without
     });
     assert.equal(malformed.isError, true);
     assert.match(malformed.content[0].text, /unexpected response/);
+});
+
+test("inspect_idn converts with the platform IDNA mapping and flags spoofing hints", async (t) => {
+    const client = await clientFor(t);
+    const inspect = async (domain) => {
+        const response = await client.callTool({
+            name: "inspect_idn",
+            arguments: { domain },
+        });
+        assert.notEqual(response.isError, true, domain);
+        return JSON.parse(response.content[0].text);
+    };
+    const munich = await inspect("münchen.de");
+    assert.equal(munich.ascii, "xn--mnchen-3ya.de");
+    assert.equal(munich.unicode, "münchen.de");
+    assert.equal(munich.is_idn, true);
+    assert.equal(munich.suspicious, false);
+    assert.deepEqual(
+        (await inspect("xn--mnchen-3ya.de")).unicode,
+        "münchen.de",
+    );
+    assert.equal((await inspect("日本語.jp")).suspicious, false);
+    assert.equal((await inspect("пример.рф")).suspicious, false);
+    const plain = await inspect("Example.COM.");
+    assert.equal(plain.ascii, "example.com");
+    assert.equal(plain.is_idn, false);
+
+    // Fullwidth letters and zero-width spaces fold to plain ASCII names.
+    const fullwidth = await inspect("ｇoogle.com");
+    assert.equal(fullwidth.unicode, "google.com");
+    assert.deepEqual(fullwidth.warnings, ["compatibility_characters"]);
+    const hidden = await inspect("goo\u200bgle.com");
+    assert.equal(hidden.unicode, "google.com");
+    assert.deepEqual(hidden.warnings, ["invisible_characters"]);
+
+    const mixed = await inspect("аpple.com");
+    assert.equal(mixed.ascii, "xn--pple-43d.com");
+    assert.deepEqual(mixed.warnings, ["mixed_scripts"]);
+    assert.deepEqual(mixed.labels[0].scripts, ["Latin", "Cyrillic"]);
+    assert.deepEqual((await inspect("xn--pple-43d.com")).warnings, [
+        "mixed_scripts",
+    ]);
+    const cyrillic = await inspect("xn--80ak6aa92e.com");
+    assert.equal(cyrillic.unicode, "аррӏе.com");
+    assert.deepEqual(cyrillic.warnings, ["latin_lookalikes"]);
+    assert.equal(cyrillic.suspicious, true);
+
+    for (const domain of [
+        "https://example.com",
+        "example.com/path",
+        "a..b",
+        "-bad.com",
+        "xn--zzzz.com",
+        "exa mple.com",
+    ]) {
+        const response = await client.callTool({
+            name: "inspect_idn",
+            arguments: { domain },
+        });
+        assert.equal(response.isError, true, domain);
+    }
 });

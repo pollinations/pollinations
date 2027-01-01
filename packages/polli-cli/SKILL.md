@@ -50,6 +50,9 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Speech + character timings | `polli gen audio "<text>" --timestamps` (also writes `speech.mp3.json`) |
 | Transcribe audio | `polli gen transcribe path/to.mp3` |
 | Upload a local file | `polli upload path/to.png` (prints public URL) |
+| List your media with expiry | `polli media list` (`--all`, `--search`, `--source`, `--type`, `--cursor`) |
+| Extend a media file | `polli media extend <id>` (renew in its last 15 days, keeps the URL) |
+| Delete an upload or hide a generated file | `polli media delete <id>` / `polli media remove <id>` |
 | List all models | `polli models` |
 | Search models | `polli models <query>` (`--source official\|community`, `--reliability all`) |
 | Discover voices | `polli models --type audio --voices` (one line per model) |
@@ -91,6 +94,17 @@ URL=$(polli upload cat.png)
 polli gen image "make the cat purple" --image "$URL" --output purple.png
 ```
 `polli upload <file>` streams one raw-file request to `media.pollinations.ai` (400 MiB max; 30-day lifecycle, refreshed by GETs once the object is at least 15 days old). Each upload receives a unique id. Human mode: URL on stdout and id/size/contentType on stderr. `--json`: full upload response on stdout. The returned URL is public (no auth to fetch) and works anywhere `--image` is accepted — `gen image`, `gen video`, etc.
+
+### Manage your media library
+```bash
+polli media list
+polli media list --all --json
+polli media list --search cat --source uploaded --type image
+polli media extend <id>
+polli media delete <id>
+polli media remove <id>
+```
+`polli media list` shows uploads and generated files with their `expiresAt`; it pages like `/media/mine` (`--limit` up to 25, `--cursor <cursor>`, or `--all` to follow every page). `extend <id>` looks up the file's `storedAt` and renews it while 15 days or less remain, keeping the public URL; repeating the call returns the current expiry. `delete <id>` permanently deletes an upload, while `remove <id>` hides a generated file from your library (the file stays at its URL until expiry). All media commands require a user-owned secret (`sk_`) key and share a limit of 60 requests per minute per account.
 
 ### Generate text
 ```bash

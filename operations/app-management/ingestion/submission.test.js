@@ -83,6 +83,11 @@ test("rejects form headings that are repeated or inside an HTML comment", () => 
         [`### app url \r\nhttps://other.example\r\n${BODY}`, "App URL"],
         [`${BODY}\n\n### Quest\n\n### Quest\n#15600`, "Quest"],
         [`${BODY}\n\n<!--\n### Quest\n#15600`, "Quest"],
+        [
+            `${BODY}\n\n<!--\n### Quest\n#15600\n-->\n### Quest<!-- a -->\n`,
+            "Quest",
+        ],
+        [`${BODY}\n\n### Quest\n\n###  Quest\n#15600`, "Quest"],
     ]) {
         assert.deepEqual(validateSubmission(parseSubmission(body)), [
             error(field),

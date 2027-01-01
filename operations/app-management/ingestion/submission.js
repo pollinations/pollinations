@@ -66,9 +66,12 @@ const FIELD_LABELS = [
 // read another value than the one people see on the issue.
 function ambiguousFields(body) {
     const text = String(body || "");
-    const visible = text.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+    const visible = text.replace(/<!--[\s\S]*?(?:-->|$)/g, "-");
     return FIELD_LABELS.filter((label) => {
-        const heading = new RegExp(`^### ${label}[ \\t]*\\r?$`, "gim");
+        const heading = new RegExp(
+            `^ {0,3}###[ \\t]+${label}[ \\t]*\\r?$`,
+            "gim",
+        );
         const count = (text.match(heading) || []).length;
         return count > 1 || count !== (visible.match(heading) || []).length;
     });

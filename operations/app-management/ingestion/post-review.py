@@ -102,6 +102,10 @@ def github_api_all(path):
 
 
 def replace_review_comment(body):
+    # Publishing compares this with the issue, see validate-submission.js.
+    body_hash = json.loads(VALIDATION_RESULT or "{}").get("bodyHash")
+    if body_hash:
+        body += f"\n\n<!-- reviewed:{body_hash} -->"
     comments = github_api_all(f"/repos/{REPO}/issues/{ISSUE_NUMBER}/comments")
     existing = next(
         (
@@ -168,10 +172,11 @@ def main():
     for item in raw_questions:
         questions.extend(sanitize_ai_lines(item, max_lines=1, max_line_length=200))
     questions = questions[:4]
+    facts = f"**What will be published**\n{submission_facts(validation['submission'])}"
     if review["status"] == "ready":
         body = (
             f"{COMMENT_MARKER}\n## App pre-review: ready for human review\n\n{mention}{summary}\n\n"
-            f"**What will be published**\n{submission_facts(validation['submission'])}\n\n"
+            f"{facts}\n\n"
             "A maintainer can verify the app, confirm the badge or pollinations.ai link is visible, and add `APP-APPROVED` to publish it."
         )
         label = "APP-REVIEW"
@@ -185,7 +190,7 @@ def main():
             question_text += f"\n\nBadge snippet:\n\n{BADGE_SNIPPET}"
         body = (
             f"{COMMENT_MARKER}\n## App pre-review: more information needed\n\n{mention}{summary}\n\n"
-            f"{question_text}\n\nEdit the issue with the requested information; the pre-review will run again."
+            f"{question_text}\n\n{facts}\n\nEdit the issue with the requested information; the pre-review will run again."
         )
         label = "APP-NEEDS-INFO"
     replace_review_comment(body)

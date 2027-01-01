@@ -119,7 +119,7 @@ import {
     modelAbilities,
     takesFileLinks,
 } from "./model-abilities";
-import { modelMatchesPickerQuery } from "./model-picker-search";
+import { searchPickerModels } from "./model-picker-search";
 import {
     model3dImageError,
     model3dInput,
@@ -719,20 +719,26 @@ function ModelPicker({
               ? audioFilters
               : [];
     const [questOnly, setQuestOnly] = useState(false);
-    const eligibleModels = questOnly
-        ? models.filter((model) => !model.paidOnly)
-        : models;
+    const { eligibleModels, available, requiresPaid } = searchPickerModels(
+        models,
+        query,
+        questOnly,
+    );
     const filters = [
         "All",
         "Fast",
         ...filterOptions.filter((value) => value !== "All"),
     ].filter((value) => models.some((model) => matches(model, value)));
     const activeFilter = filters.includes(filter) ? filter : "All";
-    const visible = eligibleModels.filter(
-        (model) =>
-            matches(model, activeFilter) &&
-            modelMatchesPickerQuery(model, query),
-    );
+    const visible = available.filter((model) => matches(model, activeFilter));
+
+    function showAllMatches() {
+        setFilter("All");
+        modelMenu.current?.scrollTo(0, 0);
+        modelMenu.current
+            ?.querySelector("input")
+            ?.focus({ preventScroll: true });
+    }
     useEffect(() => {
         if (!menuOpen) return;
         const frame = requestAnimationFrame(() => {
@@ -991,9 +997,31 @@ function ModelPicker({
                                 )}
                                 <div className="flex flex-col gap-1">
                                     {visible.length === 0 && (
-                                        <p className="px-3 py-4 text-sm text-theme-text-muted">
-                                            No matching models.
-                                        </p>
+                                        <div className="flex flex-col items-center gap-3 px-3 py-4 text-center">
+                                            <p
+                                                role="status"
+                                                className="text-sm text-theme-text-base"
+                                            >
+                                                {available.length > 0
+                                                    ? `No matches in ${activeFilter}.`
+                                                    : requiresPaid
+                                                      ? "Matching models require a paid balance."
+                                                      : "No matching models."}
+                                            </p>
+                                            {available.length > 0 && (
+                                                <Button
+                                                    intent="surface"
+                                                    size="md"
+                                                    onClick={showAllMatches}
+                                                >
+                                                    Show {available.length}{" "}
+                                                    {available.length === 1
+                                                        ? "match"
+                                                        : "matches"}{" "}
+                                                    in All
+                                                </Button>
+                                            )}
+                                        </div>
                                     )}
                                     {visible.map((model, index) => (
                                         <Fragment key={model.id}>

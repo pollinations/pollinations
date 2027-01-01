@@ -337,7 +337,10 @@ catalog for the current rate. Endpoint
 ### Billing and permissions
 
 MCP calls use the same account balance as other Pollinations API requests. The catalog endpoint
-shows each server's current pricing. Pollinations generation tools use the
+shows each server's current pricing and its tools (name, description, and
+input schema), readable without a key; the tool lists come from each
+server's own `tools/list`, except Computer and Composio, which refuse a
+list without a user and are listed from fixed definitions. Pollinations generation tools use the
 selected model's listed rate. A `tools/call` on a server with its own rate
 needs a positive balance and returns 402 otherwise; `initialize` and
 `tools/list` stay free.

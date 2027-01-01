@@ -46,6 +46,207 @@ export const COMPOSIO_ROUTER_TOOLS = new Set([
     "COMPOSIO_MULTI_EXECUTE_TOOL",
 ]);
 
+/** One tool as listed by a server's `tools/list`, for the public catalog. */
+export type McpCatalogTool = {
+    name: string;
+    description?: string;
+    inputSchema: Record<string, unknown>;
+};
+
+/**
+ * Fixed catalog definitions for the servers that refuse a `tools/list`
+ * without a user, so the public catalog cannot ask them live. Computer's
+ * entries mirror `apps/mcp/computer/src/server.ts` (the descriptions there
+ * are the long form; these stay short so the catalog stays light).
+ * Composio's entries are its router meta-tools; their arguments follow
+ * Composio's published meta-tool schemas.
+ */
+export const FIXED_MCP_CATALOG_TOOLS: Readonly<
+    Partial<Record<string, readonly McpCatalogTool[]>>
+> = {
+    computer: [
+        {
+            name: "bash",
+            description:
+                "Run a bash command on your private, persistent computer. Files survive between runs, except /tmp, which is emptied after every call.",
+            inputSchema: {
+                type: "object",
+                properties: {
+                    command: {
+                        type: "string",
+                        description: "The bash command to run.",
+                    },
+                    stdin: {
+                        type: "string",
+                        description:
+                            "Text fed to the command's standard input.",
+                    },
+                    cwd: {
+                        type: "string",
+                        description: "Absolute working directory.",
+                    },
+                },
+                required: ["command"],
+                additionalProperties: false,
+            },
+        },
+        {
+            name: "javascript",
+            description:
+                "Run JavaScript on your private, persistent computer. `code` is an ES module that default-exports a function, run in a fresh isolate.",
+            inputSchema: {
+                type: "object",
+                properties: {
+                    code: {
+                        type: "string",
+                        description: "The ES module source to run.",
+                    },
+                    cwd: {
+                        type: "string",
+                        description: "Absolute working directory.",
+                    },
+                },
+                required: ["code"],
+                additionalProperties: false,
+            },
+        },
+    ],
+    composio: [
+        {
+            name: "COMPOSIO_SEARCH_TOOLS",
+            description:
+                "Discovers the right tools across 1,500+ toolkits for a task and returns them with an execution plan, connection status, and the session_id that ties the rest of the workflow together.",
+            inputSchema: {
+                type: "object",
+                properties: {
+                    queries: {
+                        type: "array",
+                        description:
+                            "Structured English search queries to process in parallel, one per app or action.",
+                        items: {
+                            type: "object",
+                            properties: {
+                                use_case: {
+                                    type: "string",
+                                    description:
+                                        "A normalized English description of the complete use case to search for.",
+                                },
+                                known_fields: {
+                                    type: "string",
+                                    description:
+                                        "Known workflow inputs as comma-separated key:value pairs.",
+                                },
+                            },
+                            required: ["use_case"],
+                            additionalProperties: false,
+                        },
+                    },
+                    session: {
+                        type: "object",
+                        description:
+                            "Session context for correlating meta tool calls within a workflow.",
+                        properties: {
+                            id: { type: "string" },
+                            generate_id: { type: "boolean" },
+                        },
+                        additionalProperties: false,
+                    },
+                    model: { type: "string" },
+                    search_strategy: {
+                        type: "string",
+                        enum: ["auto", "tool_search"],
+                    },
+                },
+                required: ["queries"],
+                additionalProperties: false,
+            },
+        },
+        {
+            name: "COMPOSIO_GET_TOOL_SCHEMAS",
+            description:
+                "Returns the full input schema for tools you already know the slug for, so you can build schema-compliant arguments before executing.",
+            inputSchema: {
+                type: "object",
+                properties: {
+                    tool_slugs: {
+                        type: "array",
+                        description:
+                            "Array of tool slugs to retrieve schemas for.",
+                        items: { type: "string" },
+                    },
+                    include: {
+                        type: "array",
+                        description: "Schema fields to include.",
+                        items: { type: "string" },
+                    },
+                    session_id: { type: "string" },
+                },
+                required: ["tool_slugs"],
+                additionalProperties: false,
+            },
+        },
+        {
+            name: "COMPOSIO_MANAGE_CONNECTIONS",
+            description:
+                "Checks connection status for a toolkit and returns a branded authentication link when the user needs to connect.",
+            inputSchema: {
+                type: "object",
+                properties: {
+                    toolkits: {
+                        type: "array",
+                        description:
+                            "Toolkit slugs to check or connect, for example ['gmail', 'github', 'slack'].",
+                        items: { type: "string" },
+                    },
+                    reinitiate_all: { type: "boolean" },
+                    session_id: { type: "string" },
+                },
+                required: ["toolkits"],
+                additionalProperties: false,
+            },
+        },
+        {
+            name: "COMPOSIO_MULTI_EXECUTE_TOOL",
+            description:
+                "Executes up to 50 tools in parallel and returns structured outputs ready for immediate analysis.",
+            inputSchema: {
+                type: "object",
+                properties: {
+                    tools: {
+                        type: "array",
+                        description:
+                            "List of logically independent tools to execute in parallel.",
+                        items: {
+                            type: "object",
+                            properties: {
+                                tool_slug: {
+                                    type: "string",
+                                    description:
+                                        "The slug of the tool to execute.",
+                                },
+                                arguments: {
+                                    type: "object",
+                                    description:
+                                        "The arguments to pass to the tool.",
+                                },
+                            },
+                            required: ["tool_slug", "arguments"],
+                            additionalProperties: false,
+                        },
+                    },
+                    thought: { type: "string" },
+                    sync_response_to_workbench: { type: "boolean" },
+                    current_step: { type: "string" },
+                    current_step_metric: { type: "string" },
+                    session_id: { type: "string" },
+                },
+                required: ["tools", "sync_response_to_workbench"],
+                additionalProperties: false,
+            },
+        },
+    ],
+};
+
 type McpServerDefinitionBase = {
     id: string;
     name: string;

@@ -30,6 +30,9 @@ const runList = async () => {
                 name: server.name,
                 url: server.url,
                 description: server.description ?? "",
+                ...(server.tools
+                    ? { tools: server.tools.map(({ name }) => name).join(", ") }
+                    : {}),
             })),
         );
     } catch (error) {

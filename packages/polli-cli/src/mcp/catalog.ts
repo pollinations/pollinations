@@ -7,6 +7,8 @@ export interface McpServer {
     description?: string;
     url: string;
     pricing?: string;
+    /** Tool names the public catalog lists for this server, when it can. */
+    tools?: { name: string }[];
 }
 
 /**

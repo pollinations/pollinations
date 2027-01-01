@@ -140,6 +140,19 @@ polli my-models list         # your community models: private by default, unlist
 polli my-models health <id>  # success rate, listed/hidden, 7 days, failures
 ```
 
+Manage your media library with a user-owned secret key:
+
+```bash
+polli media list --limit 20 --source uploaded --type image --query cat
+polli media list --json
+polli media list --all --source uploaded --json
+polli media extend <id> --stored-at <storedAt>
+polli media remove <generated-id>
+polli media delete <upload-id> --yes
+```
+
+Use the ID and exact `storedAt` from the same row, not `createdAt`. A file can be renewed when it has 15 days or less left. `--json` works on every command. For the next page, repeat the same filters with `--cursor <nextCursor>` while `hasMore` is true, even if `items` is empty. `--all` follows every remaining page and prints only after all requests succeed. For large libraries, page manually to stay within the shared 60 requests per minute. `remove` hides a generation but leaves its public URL intact. `delete` permanently deletes an upload and its tags. Check `canDelete` and the ID first.
+
 Manage agents with API-shaped JSON config files:
 
 ```bash

@@ -142,7 +142,10 @@ describe("sanitizeToolSchemas", () => {
                                         port: { type: "number" },
                                     },
                                     default: literalDefault,
-                                    example: { type: "array", label: "keep me" },
+                                    example: {
+                                        type: "array",
+                                        label: "keep me",
+                                    },
                                 },
                             },
                         },

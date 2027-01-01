@@ -115,6 +115,31 @@ async function fetchImage(url: string): Promise<Buffer> {
     return Buffer.from(res.data);
 }
 
+async function drawComic(
+    question: string,
+    avatarUrl: string | null,
+): Promise<Buffer> {
+    const catReply = await generateCatReply(question, avatarUrl);
+    const prompt = createPrompt(question, catReply, Boolean(avatarUrl));
+    return fetchImage(buildImageUrl(prompt, avatarUrl));
+}
+
+// The image safety filter rejects some avatars (known characters, suggestive
+// art) whatever the question. Start over without the avatar: a reply that saw
+// it can name the character and be blocked again.
+async function makeComic(
+    question: string,
+    avatarUrl: string | null,
+): Promise<Buffer> {
+    try {
+        return await drawComic(question, avatarUrl);
+    } catch (err: any) {
+        if (!avatarUrl || err.response?.status !== 422) throw err;
+        log("Image blocked by the safety filter, retrying without the avatar");
+        return drawComic(question, null);
+    }
+}
+
 async function publishImage(image: Buffer): Promise<void> {
     if (!API_KEY || GEN_URL !== "https://gen.pollinations.ai") return;
     try {
@@ -141,8 +166,8 @@ async function publishImage(image: Buffer): Promise<void> {
 
 const processing = new Set<string>();
 
-// Each answer costs a vision text call plus up to three image generations on
-// the shared org key; cap how many one person gets (polli's own control).
+// Each answer costs a few text calls and image generations on the shared org
+// key; cap how many one person gets (polli's own control).
 const ANSWERS_PER_HOUR = 10;
 const allowed = hourlyLimit(ANSWERS_PER_HOUR);
 
@@ -180,14 +205,11 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
         extension: "jpg",
         forceStatic: true, // animated avatars ignore `extension` and return .gif, which the API rejects (400)
     });
-    const catReply = await generateCatReply(question, avatarUrl);
-    const prompt = createPrompt(question, catReply, Boolean(avatarUrl));
-    const imageUrl = buildImageUrl(prompt, avatarUrl);
 
     const maxRetries = 2;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
-            const imageBuffer = await fetchImage(imageUrl);
+            const imageBuffer = await makeComic(question, avatarUrl);
             const attachment = new AttachmentBuilder(imageBuffer, {
                 name: IMAGE_FILENAME,
             });
@@ -199,7 +221,7 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
             logError(
                 `Attempt ${attempt + 1}/${maxRetries + 1}: ${err.message}`,
             );
-            if (attempt < maxRetries) {
+            if (attempt < maxRetries && err.response?.status !== 422) {
                 const wait = 2000 * (attempt + 1);
                 log(`Retrying in ${wait}ms...`);
                 await new Promise((r) => setTimeout(r, wait));
@@ -208,6 +230,7 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
             try {
                 await msg.reply("😾 CatGPT couldn't be bothered. Try again.");
             } catch {}
+            return;
         }
     }
 }
@@ -252,16 +275,14 @@ async function cliAsk(
     question: string,
     avatarUrl: string | null,
 ): Promise<void> {
-    const catReply = await generateCatReply(question, avatarUrl);
-    const prompt = createPrompt(question, catReply, Boolean(avatarUrl));
-    const imageBuffer = await fetchImage(buildImageUrl(prompt, avatarUrl));
+    const imageBuffer = await makeComic(question, avatarUrl);
     const channel = await client.channels.fetch(CHANNEL_ID);
     if (!channel || !("send" in channel))
         throw new Error("channel not sendable");
     await channel.send({
         files: [new AttachmentBuilder(imageBuffer, { name: IMAGE_FILENAME })],
     });
-    log(`CLI comic posted for "${question}" → "${catReply}"`);
+    log(`CLI comic posted for "${question}"`);
 }
 
 if (!INTERACTION_PORT && (!TOKEN || !CHANNEL_ID)) {
@@ -329,15 +350,7 @@ if (INTERACTION_PORT) {
         INTERACTION_PORT,
         "catgpt",
         IMAGE_FILENAME,
-        async (prompt, avatarUrl) => {
-            const reply = await generateCatReply(prompt, avatarUrl);
-            return fetchImage(
-                buildImageUrl(
-                    createPrompt(prompt, reply, Boolean(avatarUrl)),
-                    avatarUrl,
-                ),
-            );
-        },
+        makeComic,
         publishImage,
         allowed,
     );

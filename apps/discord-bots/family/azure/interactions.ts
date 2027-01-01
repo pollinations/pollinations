@@ -108,9 +108,15 @@ export function serveInteractions(
             await reply.body?.cancel();
             if (!reply.ok) throw new Error("Discord reply failed");
             await publish(image);
-        } catch {
-            await say("Generation failed. Please try again.");
-            console.error(`Discord command ${command} failed`);
+        } catch (error: any) {
+            await say(
+                error.response?.status === 422
+                    ? "The image safety filter blocked this one. Try different words."
+                    : "Generation failed. Please try again.",
+            );
+            console.error(
+                `Discord command ${command} failed: ${error.message}`,
+            );
         }
     });
     server.listen(port, "0.0.0.0");

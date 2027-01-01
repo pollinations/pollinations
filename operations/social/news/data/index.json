@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-31T06:07:10.869289+00:00",
+  "generated_at": "2027-01-01T06:11:14.774339+00:00",
   "models": [
     {
       "id": "2026-12-03:amazon/ergo-1.0",
@@ -6869,6 +6869,83 @@
           "after": null
         }
       }
+    },
+    {
+      "id": "2026-12-31:black-forest-labs/flux-3-1-image",
+      "model_id": "black-forest-labs/flux-3-1-image",
+      "title": "FLUX.3.1 Image",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "image",
+      "date": "2026-12-31",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionImageTokens": "0.01125"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionImageTokens": "0.015"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-31:typesafe/jev-1.16",
+      "model_id": "typesafe/jev-1.16",
+      "title": "Jev 1.16",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "decision",
+      "date": "2026-12-31",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000021"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000042"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-31:meta/muse-video-2",
+      "model_id": "meta/muse-video-2",
+      "title": "Muse Video 2",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-31",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.04",
+            "promptVideoSeconds": "0.04"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.08",
+            "promptVideoSeconds": "0.08"
+          }
+        }
+      }
     }
   ],
   "api": [
@@ -7528,6 +7605,116 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-31",
+      "emoji": "🎨",
+      "title": "Sound for Kling Pro",
+      "text": "Play now has an optional sound toggle for Kling 3.0 Pro videos. Sound is off by default. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        24335
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-31",
+      "emoji": "🎯",
+      "title": "Find your Quest rank",
+      "text": "Search the all-time Quest leaderboard by GitHub username when it has more than eight contributors. Matches keep their original ranks.",
+      "prs": [
+        24705
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-31",
+      "emoji": "🔗",
+      "title": "Wikisource for research agents",
+      "text": "Research MCP can search a selected Wikisource language edition and read pages as plain text. Page reads include source URLs and are capped at 20,000 characters. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24642
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-31",
+      "emoji": "🔗",
+      "title": "Look up FDA drug labels",
+      "text": "Research MCP can find public US FDA drug labels by brand or generic name and return indications, dosage, and warnings. Label data is not medical advice. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24685
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-31",
+      "emoji": "🎨",
+      "title": "Search NASA images",
+      "text": "Research MCP can search NASA's public image library by phrase and optional year range. Results include thumbnails, metadata, and image-page links; check image pages for third-party rights. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24696
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-31",
+      "emoji": "💡",
+      "title": "Find preprints by DOI",
+      "text": "Research MCP can look up a bioRxiv or medRxiv preprint by `10.1101/...` DOI or DOI URL. It returns the latest version's metadata and version history. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24698
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-31",
+      "emoji": "🔗",
+      "title": "Search Federal Register documents",
+      "text": "Research MCP can search US Federal Register documents by text, agency, document type, or publication date. Results include citations and document links. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24699
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-31",
+      "emoji": "💡",
+      "title": "Look up Arch packages",
+      "text": "Packages MCP can find official Arch Linux packages by exact name or search query, with versions, dependencies, and package links. It does not search the AUR or install packages. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24643
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-31",
+      "emoji": "💡",
+      "title": "Inspect WordPress plugins",
+      "text": "Packages MCP can look up a WordPress.org plugin by slug and return its version, ratings, compatibility details, and links. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24686
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-31",
+      "emoji": "💡",
+      "title": "Look up Perl modules",
+      "text": "Packages MCP can fetch metadata for Perl modules indexed by MetaCPAN, including versions, release details, and documentation links. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24694
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-31",
+      "emoji": "🚀",
+      "title": "Follow spaceflight news",
+      "text": "News MCP can list or search Spaceflight News API articles, with optional phrase and news-site filters. Results include sources, timestamps, links, and short summaries. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        24695
+      ],
+      "kind": "product"
+    },
     {
       "date": "2026-12-30",
       "emoji": "💡",

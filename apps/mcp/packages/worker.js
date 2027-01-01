@@ -1,5 +1,7 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { archLinuxTools } from "./tools/archlinux.js";
+import { cpanTools } from "./tools/cpan.js";
 import { dockerTools } from "./tools/docker.js";
 import { fdroidTools } from "./tools/fdroid.js";
 import { hfTools } from "./tools/huggingface.js";
@@ -9,6 +11,7 @@ import { osvTools } from "./tools/osv.js";
 import { packageTools } from "./tools/packages.js";
 import { spdxTools } from "./tools/spdx.js";
 import { terraformTools } from "./tools/terraform.js";
+import { wordpressTools } from "./tools/wordpress.js";
 
 const handler = createMcpHandler(
     () => {
@@ -17,15 +20,18 @@ const handler = createMcpHandler(
             { capabilities: { tools: {} } },
         );
         for (const [name, description, shape, run] of [
+            ...archLinuxTools,
             ...dockerTools,
+            ...cpanTools,
             ...nugetTools,
             ...packageTools,
             ...osvTools,
             ...hfTools,
             ...lifecycleTools,
-            ...terraformTools,
             ...spdxTools,
+            ...terraformTools,
             ...fdroidTools,
+            ...wordpressTools,
         ]) {
             server.registerTool(
                 name,

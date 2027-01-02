@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readlinkSync, renameSync, symlinkSync } from "node:fs";
+import {
+    lstatSync,
+    readlinkSync,
+    renameSync,
+    statSync,
+    symlinkSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { readTextIfExists, removeIfExists, writeTextAtomic } from "./fs.js";
 import type { HarnessContext, OffOutcome } from "./types.js";
@@ -83,8 +89,14 @@ const loadSnapshot = (
     return JSON.parse(text) as Snapshot;
 };
 
-export const hasSnapshot = (ctx: HarnessContext, id: string, paths: string[]) =>
-    loadSnapshot(ctx, id, paths) !== null;
+/** When the last `on` for these files ran; null without a snapshot. */
+export const snapshotTime = (
+    ctx: HarnessContext,
+    id: string,
+    paths: string[],
+) =>
+    statSync(snapshotPath(ctx, id, paths), { throwIfNoEntry: false })
+        ?.mtimeMs ?? null;
 
 /**
  * Apply a config update with a persisted pre-change snapshot. A failed update

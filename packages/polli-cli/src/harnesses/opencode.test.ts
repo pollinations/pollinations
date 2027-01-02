@@ -9,6 +9,7 @@ import {
     readlinkSync,
     rmSync,
     symlinkSync,
+    utimesSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -497,6 +498,45 @@ describe("opencode harness", () => {
 
         expect(read(opencodeFile())).toBe(other);
         expect(readJsonFile(keyFile).apiKey).toBe("sk_plugin_key");
+    });
+
+    it("keeps the restored plugin key when ~/.config was set up last", () => {
+        const env = { XDG_CONFIG_HOME: join(home, "xdg") };
+        const keyFile =
+            process.platform === "win32" || process.platform === "darwin"
+                ? legacyKeyFile()
+                : join(home, "xdg", "pollinations", "config.json");
+        mkdirSync(dirname(keyFile), { recursive: true });
+        writeFileSync(keyFile, '{"apiKey":"sk_plugin_key","mode":"x"}');
+        const original = '{"model":"other/model"}';
+        mkdirSync(dirname(opencodeFile()), { recursive: true });
+        writeFileSync(opencodeFile(), original);
+        configureOpenCode({ home, env }, settings);
+        for (const file of snapshotFiles())
+            utimesSync(join(home, ".pollinations", "harnesses", file), 1, 1);
+        configureOpenCode(
+            { home, env: { ...env, OPENCODE_CONFIG: opencodeFile() } },
+            settings,
+        );
+
+        expect(disableOpenCode({ home, env }).outcome).toBe("restored");
+
+        expect(readJsonFile(keyFile).apiKey).toBe("sk_plugin_key");
+        expect(read(opencodeFile())).toBe(original);
+        expect(snapshotFiles()).toHaveLength(0);
+    });
+
+    it("cleans up a setup made before XDG_CONFIG_HOME was set", () => {
+        const original = '{"theme":"dark"}';
+        mkdirSync(dirname(opencodeFile()), { recursive: true });
+        writeFileSync(opencodeFile(), original);
+        configureOpenCode(ctx, settings);
+
+        const env = { XDG_CONFIG_HOME: join(home, "xdg") };
+        expect(disableOpenCode({ home, env }).outcome).toBe("restored");
+
+        expect(read(opencodeFile())).toBe(original);
+        expect(snapshotFiles()).toHaveLength(0);
     });
 
     it("honors OPENCODE_CONFIG", () => {

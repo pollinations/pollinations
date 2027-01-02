@@ -221,7 +221,7 @@ function communityEntryToGenerationEntry(
         info: { ...entry.info, supported_endpoints: supportedEndpoints },
         communityEndpoint: entry.communityEndpoint,
         agentConfig: entry.agentConfig,
-        // Public endpoints appear for everyone. Private endpoints are added
+        // Public endpoints appear for everyone. Nonpublic endpoints are added
         // back for their owner by visibleEntries().
         visible:
             isVisibleModelDefinition(entry.definition) &&
@@ -327,7 +327,6 @@ function buildRegistry(
                 return (
                     isVisibleModelDefinition(entry.definition) &&
                     endpoint !== undefined &&
-                    endpoint.visibility === "private" &&
                     endpoint.ownerUserId === callerUserId
                 );
             }),

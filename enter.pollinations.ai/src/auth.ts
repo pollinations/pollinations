@@ -76,6 +76,8 @@ export function createAuth(
     const discordConfig = discordConfigFromEnv(env);
     // createAuth is request-scoped. Only the Google callback can set this.
     let verifiedGoogleEmail: string | undefined;
+    // Why the provider refused this callback's code, for sign_in_failed.
+    let codeRefusal: string | undefined;
     let signInName: string | undefined;
     let signInImage: string | undefined;
     let githubProfile: { id: number; username: string } | undefined;
@@ -268,6 +270,9 @@ export function createAuth(
         },
         logger: {
             log: (level, ...args) => {
+                // Better Auth only logs this; the error page gets invalid_code.
+                if (args[0] === "Failed to validate authorization code")
+                    codeRefusal = codeRefusalReason(args[1]);
                 // Preserve the database alert without forwarding OAuth URLs,
                 // SQL parameters or arbitrary error objects to either sink.
                 const message = args.some(isDatabaseError)
@@ -421,13 +426,20 @@ export function createAuth(
                 // own URL carries ?error=.
                 const error = callbackErrorCode(authContext.context.returned);
                 if (error && !authContext.context.newSession) {
-                    const returned = await countedReturn(authContext);
+                    // Discord only connects, so it has no sign_in_returned.
+                    const returned =
+                        provider === "discord" && authContext.query?.code
+                            ? { provider }
+                            : await countedReturn(authContext);
                     if (returned)
                         ctx?.waitUntil(
                             captureProductEvent(env, "sign_in_failed", "", {
                                 ...visitorCountry(authContext.headers),
                                 ...returned,
-                                reason: signInFailureReason(error),
+                                reason:
+                                    error === "invalid_code" && codeRefusal
+                                        ? `invalid_code:${codeRefusal}`
+                                        : signInFailureReason(error),
                             }),
                         );
                 }
@@ -488,16 +500,38 @@ export function createAuth(
                 },
             },
             user: {
-                // Admin removal skips deleteUser.beforeDelete. Sessions and
-                // logins are already gone here, so a failure is logged rather
-                // than leaving the account half-deleted.
                 delete: {
-                    before: async (user) => {
-                        await removeUserSites(env, user.id).catch(() =>
-                            console.error(
-                                `Failed to remove sites of user ${user.id}`,
-                            ),
-                        );
+                    // Runs for both ways to delete an account, before anything
+                    // is deleted, so a failure aborts and can be retried.
+                    before: async (user, context) => {
+                        // A failed removal still leaves them locked out.
+                        if (context?.path === "/admin/remove-user") {
+                            await db.batch([
+                                db
+                                    .update(userTable)
+                                    .set({ banned: true, banExpires: null })
+                                    .where(eq(userTable.id, user.id)),
+                                db
+                                    .delete(betterAuthSchema.apikey)
+                                    .where(
+                                        eq(
+                                            betterAuthSchema.apikey.referenceId,
+                                            user.id,
+                                        ),
+                                    ),
+                            ]);
+                        }
+                        await removeUserSites(env, user.id);
+                        // Deleting the logins can outlast the removal's lock.
+                        // Ends by itself in case the deletion fails.
+                        await db
+                            .update(userTable)
+                            .set({
+                                sitesLockedUntil: new Date(
+                                    Date.now() + 24 * 60 * 60 * 1000,
+                                ),
+                            })
+                            .where(eq(userTable.id, user.id));
                     },
                 },
                 create: {
@@ -644,12 +678,7 @@ export function createAuth(
               ],
         user: {
             additionalFields: authAdditionalFields.user,
-            deleteUser: {
-                enabled: true,
-                // Runs before anything is deleted, so a Cloudflare failure
-                // aborts the deletion cleanly.
-                beforeDelete: (user) => removeUserSites(env, user.id),
-            },
+            deleteUser: { enabled: true },
         },
         account: {
             additionalFields: isolatedStaging
@@ -833,6 +862,24 @@ const SIGN_IN_FAILURE_REASONS = new Set([
 ]);
 export function signInFailureReason(error: string): string {
     return SIGN_IN_FAILURE_REASONS.has(error) ? error : "other";
+}
+
+// The token endpoint's error codes (RFC 6749, section 5.2).
+const TOKEN_ERRORS = new Set([
+    "invalid_request",
+    "invalid_client",
+    "invalid_grant",
+    "unauthorized_client",
+    "unsupported_grant_type",
+    "invalid_scope",
+]);
+
+// Only a known code or the HTTP status: the rest of the response can hold
+// anything.
+function codeRefusalReason(refusal: unknown): string {
+    const { error, status } = (refusal ?? {}) as Record<string, unknown>;
+    if (typeof error === "string" && TOKEN_ERRORS.has(error)) return error;
+    return typeof status === "number" ? `http_${status}` : "other";
 }
 
 // The ?error= of the redirect a failed OAuth callback returns. The redirect

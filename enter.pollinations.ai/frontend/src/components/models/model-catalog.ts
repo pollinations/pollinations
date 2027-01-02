@@ -286,7 +286,12 @@ function modelPriceFromPricing(model: ApiModelInfo): ModelPrice | null {
         return [
             {
                 direction,
-                kind: price.type === "3d" && kind === "image" ? "3d" : kind,
+                kind:
+                    price.type === "3d" &&
+                    kind === "image" &&
+                    direction === "output"
+                        ? "3d"
+                        : kind,
                 price: value,
                 unit,
             },

@@ -323,6 +323,7 @@ describe("gen audio output", () => {
         [["hi", "--timestamps", "--negative-prompt", ""]],
         [["hi", "--timestamps", "--steps", "8"]],
         [["hi", "--timestamps", "--steps", ""]],
+        [["hi", "--timestamps", "--instructions", "softly"]],
     ])(
         "rejects --timestamps combined with music options (%j)",
         async (args) => {
@@ -340,12 +341,12 @@ describe("gen audio output", () => {
 
             expect(fetchMock).not.toHaveBeenCalled();
             expect(stderr.join("")).toContain(
-                "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt or --steps",
+                "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt, --steps or --instructions",
             );
         },
     );
 
-    it("forwards --negative-prompt and --steps to the audio request", async () => {
+    it("forwards --negative-prompt, --steps and --instructions to the audio request", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
         try {
             process.chdir(folder);
@@ -371,6 +372,8 @@ describe("gen audio output", () => {
                     "vocals, drums",
                     "--steps",
                     "8",
+                    "--instructions",
+                    "speak softly",
                 ],
                 { from: "user" },
             );
@@ -378,6 +381,7 @@ describe("gen audio output", () => {
             const params = new URL(requestUrl).searchParams;
             expect(params.get("negative_prompt")).toBe("vocals, drums");
             expect(params.get("steps")).toBe("8");
+            expect(params.get("instructions")).toBe("speak softly");
         } finally {
             process.chdir(originalCwd);
             rmSync(folder, { recursive: true });
@@ -477,5 +481,18 @@ describe("gen audio output", () => {
             process.chdir(originalCwd);
             rmSync(folder, { recursive: true });
         }
+    });
+
+    it("rejects an invalid --format before fetching", async () => {
+        const fetchMock = vi.fn();
+        vi.stubGlobal("fetch", fetchMock);
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+        await expect(
+            createAudioCommand()
+                .exitOverride()
+                .parseAsync(["hi", "--format", "ogg"], { from: "user" }),
+        ).rejects.toMatchObject({ code: "commander.invalidArgument" });
+        expect(fetchMock).not.toHaveBeenCalled();
     });
 });

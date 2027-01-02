@@ -16,6 +16,11 @@ import {
     requireSafePrompt,
 } from "../utils/azureContentSafety.ts";
 import {
+    CONTENT_POLICY_ERROR_CODE,
+    CONTENT_POLICY_STATUS,
+} from "../utils/contentModeration.ts";
+import { readImageJson } from "../utils/fetchUpstream.ts";
+import {
     base64ToBuffer,
     bufferToUint8Array,
     downloadUserImage,
@@ -94,8 +99,9 @@ export async function checkMaiInputs(
             const image = await downloadUserImage(imageUrl);
             const imageSafetyResult = await analyzeImageSafety(image.buffer);
             if (!imageSafetyResult.safe) {
-                throw UpstreamError.fromProvider(400, {
+                throw new UpstreamError(CONTENT_POLICY_STATUS, {
                     message: `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`,
+                    errorCode: CONTENT_POLICY_ERROR_CODE,
                 });
             }
             return image;
@@ -168,7 +174,7 @@ export async function callAzureMaiImage(
     const response = await fetch(endpoint, { method: "POST", headers, body });
     await ensureAzureImageOk(response, endpoint);
 
-    const data = ((await response.json()) ?? {}) as AzureMaiResponse;
+    const data = (await readImageJson(response)) as AzureMaiResponse;
     const encodedImage = data.data?.[0]?.b64_json;
     const responseSummary = JSON.stringify({
         responseKeys: Object.keys(data).sort(),

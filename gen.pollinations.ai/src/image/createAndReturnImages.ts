@@ -27,7 +27,10 @@ import {
 } from "./models/falFallbackMediaModel.ts";
 import { callFalMiniMaxH3Image } from "./models/falMiniMaxH3Image.ts";
 import { callFalQwenImageAPI } from "./models/falQwenImageModel.ts";
-import { callFlux31VercelAPI } from "./models/flux31VercelModel.ts";
+import {
+    callFlux3VercelAPI,
+    callFlux31VercelAPI,
+} from "./models/flux31VercelModel.ts";
 import { callFluxKleinAPI } from "./models/fluxKleinModel.ts";
 import { callHotshotXL } from "./models/hotshotXLModel.ts";
 import {
@@ -73,7 +76,10 @@ import {
     callSeedream5ProAPI,
     callSeedreamAPI,
 } from "./models/seedreamReplicateModel.ts";
-import { callSeedreamVercelAPI } from "./models/seedreamVercelModel.ts";
+import {
+    callSeedream45VercelAPI,
+    callSeedreamVercelAPI,
+} from "./models/seedreamVercelModel.ts";
 import { callStabilityImage } from "./models/stabilityImageModel.ts";
 import {
     callVercelGeminiImageAPI,
@@ -98,7 +104,7 @@ import {
     CONTENT_POLICY_STATUS,
 } from "./utils/contentModeration.ts";
 import { falBillableUnits } from "./utils/falBillableUnits.ts";
-import { fetchUpstream } from "./utils/fetchUpstream.ts";
+import { fetchUpstream, readImageJson } from "./utils/fetchUpstream.ts";
 import {
     base64ToBuffer,
     bufferToUint8Array,
@@ -209,14 +215,16 @@ function mapAzureGPTImageUsage(
  *
  * @param buffer - The input image buffer
  * @param maxDimension - Max width/height for resize (1536 for gpt-image-1, 3840 for gpt-image-2)
- * @returns Resized buffer (PNG format) if image exceeds max pixels, otherwise original
+ * @param format - Output format, JPEG by default
+ * @returns Re-encoded buffer that fits maxDimension, or the original if that fails
  */
 async function resizeInputImageForGptImage(
     buffer: Buffer,
     maxDimension = 1536,
+    format?: "image/png" | "image/webp",
 ): Promise<Buffer> {
     try {
-        return await resizeForGptImage(buffer, maxDimension);
+        return await resizeForGptImage(buffer, maxDimension, format);
     } catch {
         logError("Failed to resize input image, using original");
         return buffer;
@@ -576,16 +584,17 @@ async function callFalGPTImage(
             }),
         },
     );
-    const units = falBillableUnits(response);
-    const result = (JSON.parse((await response.text()) || "{}") ?? {}) as {
+    const result = (await readImageJson(response)) as {
         images?: { url?: string; content_type?: string }[];
     };
     const image = result.images?.[0];
     if (!image?.url) {
-        throw UpstreamError.fromProvider(502, {
+        throw new UpstreamError(502, {
+            upstreamStatus: response.status,
             message: "Fal GPT Image returned no image",
         });
     }
+    const units = falBillableUnits(response);
     const buffer = image.url.startsWith("data:")
         ? base64ToBuffer(image.url)
         : Buffer.from(await (await fetchUpstream(image.url)).arrayBuffer());
@@ -762,16 +771,17 @@ const callGPTImageWithEndpoint = async (
                 )
                     ? 3840
                     : 1536;
-                const buffer = await resizeInputImageForGptImage(
+                const jpegBuffer = await resizeInputImageForGptImage(
                     originalBuffer,
                     inputMaxDimension,
                 );
 
-                // Only check safety after we've successfully fetched the image
+                // Only check safety after we've successfully fetched the image.
+                // Send it the JPEG: a PNG can exceed Content Safety's 4 MB limit.
                 logCloudflare(
                     `Checking safety of input image ${i + 1}/${imageUrls.length}`,
                 );
-                const imageSafetyResult = await analyzeImageSafety(buffer);
+                const imageSafetyResult = await analyzeImageSafety(jpegBuffer);
 
                 if (!imageSafetyResult.safe) {
                     throw new UpstreamError(CONTENT_POLICY_STATUS, {
@@ -780,11 +790,25 @@ const callGPTImageWithEndpoint = async (
                     });
                 }
 
+                // JPEG has no alpha channel, so PNG and WebP keep their format.
+                // Hosts often mislabel images, so go by the bytes first.
+                const inputType =
+                    detectImageMimeType(originalBuffer) ?? mimeType;
+                const buffer =
+                    inputType === "image/png" || inputType === "image/webp"
+                        ? await resizeInputImageForGptImage(
+                              originalBuffer,
+                              inputMaxDimension,
+                              inputType,
+                          )
+                        : jpegBuffer;
+
                 // Use the image[] array notation as required by Azure OpenAI API
                 // Create a Blob with explicit MIME type to avoid application/octet-stream
-                const extension = `.${mimeType.split("/")[1]}`;
+                const uploadType = detectImageMimeType(buffer) ?? mimeType;
+                const extension = `.${uploadType.split("/")[1]}`;
                 const imageBlob = new Blob([bufferToUint8Array(buffer)], {
-                    type: mimeType,
+                    type: uploadType,
                 });
                 formData.append("image[]", imageBlob, `image${extension}`);
             }
@@ -844,7 +868,7 @@ const callGPTImageWithEndpoint = async (
 
     await ensureUpstreamOk(response, endpoint);
 
-    const data = (JSON.parse((await response.text()) || "{}") ?? {}) as {
+    const data = (await readImageJson(response)) as {
         data?: Array<{ b64_json?: string }>;
         usage?: AzureGPTImageUsage;
     };
@@ -1043,6 +1067,9 @@ const generateImage = async (
             return await callOpenRouterRiverflowAPI(prompt, safeParams);
 
         case "black-forest-labs/flux-3-image":
+            return await callFlux3VercelAPI(prompt, safeParams);
+
+        case "black-forest-labs/flux-3-image:openrouter":
             return await callOpenRouterFlux3API(prompt, safeParams);
 
         case "black-forest-labs/flux-3-1-image":
@@ -1123,6 +1150,8 @@ const generateImage = async (
             return await callSeedreamAPI(prompt, safeParams);
 
         case "bytedance/seedream-4.5":
+            return await callSeedream45VercelAPI(prompt, safeParams);
+        case "bytedance/seedream-4.5:openrouter":
             return await callOpenRouterSeedreamProAPI(prompt, safeParams);
 
         case "ideogram-ai/ideogram-vector-1":

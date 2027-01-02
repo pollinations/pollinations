@@ -1,6 +1,9 @@
 import { UpstreamError } from "@shared/error.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchUpstream } from "../../src/image/utils/fetchUpstream.ts";
+import {
+    fetchUpstream,
+    readImageJson,
+} from "../../src/image/utils/fetchUpstream.ts";
 
 afterEach(() => {
     vi.restoreAllMocks();
@@ -149,4 +152,16 @@ describe("fetchUpstream", () => {
         // errorLabel must not be passed to fetch as a RequestInit field
         expect(init).not.toHaveProperty("errorLabel");
     });
+});
+
+it("propagates image response stream failures", async () => {
+    const cause = new TypeError("disconnected");
+    const response = new Response(
+        new ReadableStream({
+            start(controller) {
+                controller.error(cause);
+            },
+        }),
+    );
+    await expect(readImageJson(response)).rejects.toThrow(cause);
 });

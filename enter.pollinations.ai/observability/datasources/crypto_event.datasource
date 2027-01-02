@@ -1,4 +1,3 @@
-TOKEN tinybird_ingest APPEND
 
 DESCRIPTION >
 NOWPayments crypto webhook events (payments) with full JSON payload

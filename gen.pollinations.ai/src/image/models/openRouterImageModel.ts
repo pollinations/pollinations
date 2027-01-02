@@ -1,5 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
+import { isTokenCount } from "@shared/registry/usage-headers.ts";
 import debug from "debug";
 import type {
     AuthResult,
@@ -13,6 +14,10 @@ import {
     closestRatioLogSpace,
 } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import {
+    GROK_IMAGE_2_ASPECT_RATIOS,
+    resolveGrokImageAspectRatio,
+} from "../utils/grokImageAspectRatio.ts";
 import {
     base64ToBuffer,
     detectMimeType,
@@ -74,7 +79,7 @@ type SeedreamProAspectRatio = (typeof SEEDREAM_PRO_ASPECT_RATIOS)[number];
 // Seed rejects normalized 2K landscape/portrait dimensions below 3,686,400px.
 // These are its canonical 2K presets and preserve the previous route's output
 // ratios without silently promoting every non-square request to 4K.
-const SEEDREAM_PRO_2K_SIZES: Record<SeedreamProAspectRatio, string> = {
+export const SEEDREAM_PRO_2K_SIZES: Record<SeedreamProAspectRatio, string> = {
     "1:1": "2048x2048",
     "4:3": "2304x1728",
     "3:4": "1728x2304",
@@ -187,10 +192,6 @@ async function postOpenRouterImage(
         errorLabel,
     });
     return (await response.json()) as OpenRouterImageResponse;
-}
-
-function isTokenCount(value: unknown): value is number {
-    return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
 function invalidOpenRouterImageUsage(
@@ -312,7 +313,7 @@ function resolveGeminiReasoningEffort(
     return safeParams.reasoning === "fast" ? "low" : "high";
 }
 
-function resolveSeedreamProAspectRatio(
+export function resolveSeedreamProAspectRatio(
     safeParams: ImageParams,
     referenceDimensions?: { width: number; height: number },
 ): SeedreamProAspectRatio | "auto" {
@@ -413,11 +414,8 @@ export async function callOpenRouterSeedreamProAPI(
     return {
         buffer: base64ToBuffer(encodedImage),
         trackingData: {
-            actualModel: "bytedance/seedream-4.5",
-            usage: {
-                completionImageTokens: 1,
-                totalTokenCount: 1,
-            },
+            actualModel: "bytedance/seedream-4.5:openrouter",
+            usage: { completionImageTokens: 1 },
         },
     };
 }
@@ -735,7 +733,10 @@ export async function callOpenRouterGrokImagineImage2API(
         },
     };
 
-    const aspectRatio = closestAspectRatio(safeParams.width, safeParams.height);
+    const aspectRatio = resolveGrokImageAspectRatio(
+        safeParams,
+        GROK_IMAGE_2_ASPECT_RATIOS,
+    );
     if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
     if (inputReferences.length > 0) {
         requestBody.input_references = inputReferences;
@@ -923,10 +924,9 @@ export async function callOpenRouterFlux3API(
     return {
         buffer: base64ToBuffer(encodedImage),
         trackingData: {
-            actualModel: FLUX3_MODEL,
+            actualModel: `${FLUX3_MODEL}:openrouter`,
             // Our cost is OpenRouter's reported charge plus its 5.5%
-            // credit-purchase fee, so the launch discount ending needs no
-            // code change.
+            // credit-purchase fee.
             providerBilling: { units: providerCost, unitCost: 1.055 },
             usage: { completionImageTokens: 1 },
         },

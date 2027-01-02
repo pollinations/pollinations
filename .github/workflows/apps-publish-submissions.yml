@@ -14,6 +14,7 @@ jobs:
     if: |
       github.event.issue.state == 'open' &&
       github.event.label.name == 'APP-APPROVED' &&
+      contains(fromJSON('["ElliotEtag", "voodoohop"]'), github.event.sender.login) &&
       contains(github.event.issue.labels.*.name, 'APP-SUBMISSION')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -43,14 +44,14 @@ jobs:
           echo "login=$BOT_LOGIN" >> "$GITHUB_OUTPUT"
           echo "id=$BOT_ID" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         id: checkout
         with:
           ref: main
           fetch-depth: 0
           token: ${{ steps.token.outputs.token }}
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
           check-latest: true
@@ -70,6 +71,7 @@ jobs:
           ISSUE_BODY: ${{ github.event.issue.body }}
           ISSUE_CREATED_AT: ${{ github.event.issue.created_at }}
           ISSUE_URL: ${{ github.event.issue.html_url }}
+          BOT_ID: ${{ steps.bot.outputs.id }}
           POLLINATIONS_API_KEY: ${{ secrets.PLN_GITHUB_POLLY_KEY }}
         run: bash operations/app-management/ingestion/run-publication.sh prepare
 

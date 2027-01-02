@@ -199,6 +199,10 @@ describe("Vercel Seedance Flash input modes", () => {
             expected: { duration: -1 },
         },
         {
+            inputs: { aspectRatio: "adaptive" },
+            expected: { duration: -1 },
+        },
+        {
             inputs: { task_type: "edit", duration: 6, aspectRatio: "9:16" },
             expected: {
                 duration: -1,

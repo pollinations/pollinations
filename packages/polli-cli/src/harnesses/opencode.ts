@@ -10,7 +10,7 @@ import {
 } from "./fs.js";
 import { resolveHarnessKey } from "./keys.js";
 import { fetchHarnessModels } from "./models.js";
-import { applyWithSnapshot, restoreOrStrip } from "./snapshot.js";
+import { applyWithSnapshot, restoreOrStrip, snapshotTime } from "./snapshot.js";
 import type {
     HarnessAdapter,
     HarnessContext,
@@ -33,6 +33,11 @@ const MAX_OUTPUT_TOKENS = 32768;
 /** The 1.x plugin earlier versions of `on` enabled; cleaned up when found. */
 const LEGACY_PLUGIN = "opencode-pollinations-plugin";
 
+const configHome = (ctx: HarnessContext) => {
+    const xdg = ctx.env.XDG_CONFIG_HOME?.trim();
+    return xdg ? resolveHomePath(ctx.home, xdg) : join(ctx.home, ".config");
+};
+
 /**
  * OpenCode 1.x and 2.0 both read the 1.x `provider` block: 2.0 normalizes V1
  * config in memory and no longer loads 1.x plugins, which is why `on` writes a
@@ -47,12 +52,14 @@ const legacyConfigDir = (ctx: HarnessContext) => {
     if (process.platform === "darwin") {
         return join(ctx.home, "Library", "Application Support", "pollinations");
     }
-    const xdg = ctx.env.XDG_CONFIG_HOME?.trim();
-    return join(
-        xdg ? resolveHomePath(ctx.home, xdg) : join(ctx.home, ".config"),
-        "pollinations",
-    );
+    return join(configHome(ctx), "pollinations");
 };
+
+const findConfigFile = (dir: string) =>
+    ["opencode.jsonc", "opencode.json", "config.json"]
+        .map((name) => join(dir, name))
+        .find((path) => readTextIfExists(path) !== null) ??
+    join(dir, "opencode.json");
 
 export const opencodeConfigFile = (ctx: HarnessContext) => {
     if (ctx.env.OPENCODE_CONFIG?.trim()) {
@@ -60,13 +67,21 @@ export const opencodeConfigFile = (ctx: HarnessContext) => {
     }
     const dir = ctx.env.OPENCODE_CONFIG_DIR?.trim()
         ? resolveHomePath(ctx.home, ctx.env.OPENCODE_CONFIG_DIR)
-        : join(ctx.home, ".config", "opencode");
-    return (
-        ["opencode.jsonc", "opencode.json", "config.json"]
-            .map((name) => join(dir, name))
-            .find((path) => readTextIfExists(path) !== null) ??
-        join(dir, "opencode.json")
-    );
+        : join(configHome(ctx), "opencode");
+    return findConfigFile(dir);
+};
+
+/**
+ * The config earlier versions wrote when XDG_CONFIG_HOME was set: they ignored
+ * it and used ~/.config. Null when that is not a separate, unused folder.
+ */
+export const oldOpencodeConfigFile = (ctx: HarnessContext) => {
+    const oldHome = join(ctx.home, ".config");
+    return ctx.env.OPENCODE_CONFIG?.trim() ||
+        ctx.env.OPENCODE_CONFIG_DIR?.trim() ||
+        configHome(ctx) === oldHome
+        ? null
+        : findConfigFile(join(oldHome, "opencode"));
 };
 
 /** `~/.config/pollinations/config.json`, written by the removed 1.x plugin. */
@@ -158,8 +173,7 @@ const legacyKey = (ctx: HarnessContext): string | null => {
 };
 
 /** Drops the removed plugin's key, keeping its other settings (as main did). */
-const deleteLegacyKey = (ctx: HarnessContext) => {
-    const path = legacyKeyFile(ctx);
+const deleteLegacyKey = (path: string) => {
     const config = readJson(path);
     if (config === null || config.apiKey === undefined) return false;
     delete config.apiKey;
@@ -205,13 +219,12 @@ const writeConfig = (
     removeLegacyPlugin(config);
     writeJson(path, config);
     // The provider block above now carries the key.
-    deleteLegacyKey(ctx);
+    deleteLegacyKey(legacyKeyFile(ctx));
 };
 
-const stripConfig = (ctx: HarnessContext): boolean => {
+const stripConfig = ([path, keyFile]: string[]): boolean => {
     let changed = false;
 
-    const path = opencodeConfigFile(ctx);
     const config = readJson(path);
     if (config !== null) {
         const providers = providersOf(config);
@@ -229,7 +242,7 @@ const stripConfig = (ctx: HarnessContext): boolean => {
         if (changed) writeJson(path, config);
     }
 
-    if (deleteLegacyKey(ctx)) changed = true;
+    if (deleteLegacyKey(keyFile)) changed = true;
     return changed;
 };
 
@@ -262,7 +275,27 @@ export const configureOpenCode = (
 };
 
 export const disableOpenCode = (ctx: HarnessContext): HarnessResult => {
-    const outcome = restoreOrStrip(ctx, ID, files(ctx), () => stripConfig(ctx));
+    const current = files(ctx);
+    const candidates = [current];
+    const oldFile = oldOpencodeConfigFile(ctx);
+    if (oldFile) {
+        candidates.push(
+            [oldFile, legacyKeyFile(ctx)],
+            // Set up before XDG_CONFIG_HOME was set (Linux).
+            [oldFile, join(ctx.home, ".config", "pollinations", "config.json")],
+        );
+    }
+    // Undo the newest setup first: they can share the legacy key file.
+    const saved = candidates
+        .map((paths) => ({ paths, time: snapshotTime(ctx, ID, paths) }))
+        .filter(({ time }) => time !== null)
+        .sort((a, b) => Number(b.time) - Number(a.time))
+        .map(({ paths }) => paths);
+    const outcomes = (saved.length ? saved : [current]).map((paths) =>
+        restoreOrStrip(ctx, ID, paths, () => stripConfig(paths)),
+    );
+    const outcome =
+        outcomes.find((value) => value === "stripped") ?? outcomes[0];
     return { ...result(ctx), configured: false, outcome };
 };
 

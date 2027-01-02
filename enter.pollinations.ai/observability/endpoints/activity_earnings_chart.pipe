@@ -5,7 +5,6 @@ DESCRIPTION >
     Use 'grain=hour' to group daily buckets by hour; defaults to daily.
     Use 'timezone' for calendar bounds and buckets; defaults to UTC.
 
-TOKEN "tinybird_read" READ
 TOKEN "tinybird_enter_read" READ
 
 NODE activity_earnings_chart_node

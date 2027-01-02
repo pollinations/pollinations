@@ -352,7 +352,7 @@ export function openaiImageUsageToUsage(usage: OpenAIImageUsage): Usage {
     };
 }
 
-function isTokenCount(value: unknown): value is number {
+export function isTokenCount(value: unknown): value is number {
     return (
         typeof value === "number" && Number.isSafeInteger(value) && value >= 0
     );

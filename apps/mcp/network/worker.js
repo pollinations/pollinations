@@ -4,6 +4,7 @@ import { cidrTools } from "./tools/cidr.js";
 import { dnsTools } from "./tools/dns.js";
 import { emailTools } from "./tools/email.js";
 import { httpTools } from "./tools/http.js";
+import { idnTools } from "./tools/idn.js";
 import { macTools } from "./tools/mac.js";
 import { rdapTools } from "./tools/rdap.js";
 import { reverseDnsTools } from "./tools/reverse-dns.js";
@@ -26,6 +27,7 @@ const handler = createMcpHandler(
             ...reverseDnsTools,
             ...subnetTools,
             ...torTools,
+            ...idnTools,
         ]) {
             server.registerTool(
                 name,
@@ -36,6 +38,7 @@ const handler = createMcpHandler(
                         readOnlyHint: true,
                         openWorldHint: ![
                             "inspect_cidr",
+                            "inspect_idn",
                             "inspect_mac",
                             "subnet_ops",
                         ].includes(name),

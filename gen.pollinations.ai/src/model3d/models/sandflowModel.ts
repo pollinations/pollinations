@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 import { sleep } from "@/image/util.ts";
 import { fetchUserImage } from "@/userImage.ts";
-import { assertGlb, requirePrompt } from "../modelUtils.ts";
+import { assertGlb, chargedError, requirePrompt } from "../modelUtils.ts";
 import type { Model3dParams } from "../params.ts";
 import { createSandflowLimits } from "../sandflowLimits.ts";
 
@@ -56,7 +56,22 @@ export function sandflowBilling(micros: unknown, paid: boolean) {
     return { units: micros / 1e6, unitCost: 1 };
 }
 
-type Job = {
+type SandflowFailure = { error?: { code?: string } | null };
+
+export function sandflowFailure(
+    failure: SandflowFailure | null,
+    message: string,
+) {
+    if (failure?.error?.code === "input_refused")
+        return new UpstreamError(422, {
+            errorCode: "content_policy_violation",
+            message:
+                "Sandflow declined this input. Try a different prompt or reference image.",
+        });
+    return UpstreamError.fromProvider(502, { message });
+}
+
+type Job = SandflowFailure & {
     id: string;
     status: string;
     files?: { name: string; url: string }[];
@@ -132,6 +147,11 @@ export async function callSandflow(
                     // A broken stream can interrupt a successful response.
                 }
             } else if (response?.status === 429) await limits.backoff(response);
+            if (response?.status === 400 && url.startsWith(`${base}/`))
+                throw sandflowFailure(
+                    await response.json<SandflowFailure>().catch(() => null),
+                    "Sandflow request failed.",
+                );
             const status = response?.ok ? undefined : response?.status;
             const delay = sandflowRetryDelay(status, attempt, operation);
             if (delay === undefined || Date.now() + delay >= limits.deadline)
@@ -204,29 +224,36 @@ export async function callSandflow(
             ...body,
             ...(images.length ? { images } : {}),
         });
-        if (!job.id) throw invalid();
-        const path = `/generations/${encodeURIComponent(job.id)}`;
         while (job.status === "queued" || job.status === "running") {
+            if (!job.id) throw invalid();
             await sleep(agent ? 20000 : 8000);
             await limits.request();
-            job = await api<Job>(path, "GET");
+            job = await api<Job>(
+                `/generations/${encodeURIComponent(job.id)}`,
+                "GET",
+            );
         }
         pending = false;
         if (job.status !== "succeeded")
-            throw UpstreamError.fromProvider(502, {
-                message: "Sandflow generation failed.",
-            });
+            throw sandflowFailure(job, "Sandflow generation failed.");
         const providerBilling = sandflowBilling(
             job.cost?.charged?.usd_micro,
             paid,
         );
-        const mesh = job.files?.find((file) => file.name === "model.glb");
-        if (!mesh) throw invalid();
-        await limits.request();
-        const buffer = Buffer.from(
-            await request(mesh.url, {}, (response) => response.arrayBuffer()),
-        );
-        assertGlb(buffer);
+        let buffer: Buffer;
+        try {
+            const mesh = job.files?.find((file) => file.name === "model.glb");
+            if (!mesh) throw invalid();
+            await limits.request();
+            buffer = Buffer.from(
+                await request(mesh.url, {}, (response) =>
+                    response.arrayBuffer(),
+                ),
+            );
+            assertGlb(buffer);
+        } catch (error) {
+            throw chargedError(error, providerBilling);
+        }
         return {
             buffer,
             contentType: "model/gltf-binary",
@@ -237,6 +264,8 @@ export async function callSandflow(
         };
     } finally {
         // Keep the reservation until expiry if the upstream job may still be running.
-        if (!pending) await limits.finish();
+        // Releasing the slot early is best-effort: it must not replace the
+        // result or a charged error; the reservation expires on its own.
+        if (!pending) await limits.finish().catch(() => undefined);
     }
 }

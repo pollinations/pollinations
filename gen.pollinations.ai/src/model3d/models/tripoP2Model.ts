@@ -2,6 +2,7 @@ import { UpstreamError } from "@shared/error.ts";
 import { falBillableUnits } from "../../image/utils/falBillableUnits.ts";
 import type { Model3dGenerationResult } from "../createAndReturnModel3d.ts";
 import {
+    absorbProviderCost,
     assertGlb,
     downloadMesh,
     requirePrompt,
@@ -15,7 +16,7 @@ export async function callTripoP2(
     params: Model3dParams,
 ): Promise<Model3dGenerationResult> {
     requirePrompt(prompt, params.model);
-    if (params.image.length || prompt.length > 1024) {
+    if (params.image.length || Array.from(prompt).length > 1024) {
         throw new UpstreamError(400, {
             message: "This model accepts text only, up to 1024 characters",
         });
@@ -42,18 +43,19 @@ export async function callTripoP2(
             },
         });
         const billableUnits = falBillableUnits(response);
-        const data = (await response.json()) as Record<string, unknown>;
-        const buffer = await downloadMesh(extractFalModelMesh(data).url);
-        assertGlb(buffer);
-        return {
-            buffer,
-            contentType: "model/gltf-binary",
-            trackingData: {
-                // 110 fal credits × $0.01 = one $1.10 catalog generation.
-                // Normalize the reported quantity, never assume one generation.
-                usage: { completionImageTokens: billableUnits / 110 },
-            },
-        };
+        // 110 fal credits × $0.01 = one $1.10 catalog generation.
+        // Normalize the reported quantity, never assume one generation.
+        const usage = { completionImageTokens: billableUnits / 110 };
+        return await absorbProviderCost(usage, undefined, async () => {
+            const data = (await response.json()) as Record<string, unknown>;
+            const buffer = await downloadMesh(extractFalModelMesh(data).url);
+            assertGlb(buffer);
+            return {
+                buffer,
+                contentType: "model/gltf-binary",
+                trackingData: { usage },
+            };
+        });
     } catch (error) {
         throw toUpstreamError(error);
     }

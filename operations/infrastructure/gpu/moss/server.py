@@ -40,6 +40,7 @@ MAX_PIXELS = int(os.getenv("MAX_PIXELS", str(2048 * 1024)))
 QUEUE_LIMIT = int(os.getenv("QUEUE_LIMIT", "8"))
 SERVICE_TYPE = os.getenv("SERVICE_TYPE", "moss")
 REGISTER_URL = os.getenv("REGISTER_URL", "https://gen.pollinations.ai/register")
+# During a rotation PLN_GPU_TOKEN holds two comma-separated tokens: send the first, accept either.
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 
 
@@ -101,7 +102,7 @@ async def send_heartbeat() -> None:
         return
     try:
         url = f"https://{public_ip}"
-        token = BACKEND_TOKEN or os.getenv("PLN_GPU_TOKEN", "")
+        token = (BACKEND_TOKEN or os.getenv("PLN_GPU_TOKEN", "")).split(",")[0]
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         async with aiohttp.ClientSession() as session:
             async with session.post(
@@ -118,6 +119,10 @@ async def send_heartbeat() -> None:
 
 
 async def periodic_heartbeat() -> None:
+    if os.getenv("GPU_DIRECT_URL"):
+        from tunnel_heartbeat import report_tunnel
+
+        return await report_tunnel()
     while True:
         try:
             await send_heartbeat()
@@ -199,8 +204,8 @@ app = FastAPI(title="MOSS-Image-SFT API", lifespan=lifespan)
 def verify_backend_token(
     x_backend_token: str | None = Header(None, alias="x-backend-token"),
 ) -> bool:
-    expected = BACKEND_TOKEN
-    if not expected or not x_backend_token or not hmac.compare_digest(x_backend_token, expected):
+    expected = [t.strip() for t in (BACKEND_TOKEN or "").split(",")]
+    if not x_backend_token or not any(hmac.compare_digest(x_backend_token, token) for token in expected):
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True
@@ -209,6 +214,13 @@ def verify_backend_token(
 def reserve_generation_slot():
     with generation_queue.slot():
         yield
+
+
+if os.getenv("GPU_DIRECT_URL"):
+    @app.post("/generate/health", status_code=204, include_in_schema=False)
+    async def backup_health(_auth=Depends(verify_backend_token)):
+        if pipe is None or generate_fn is None:
+            raise HTTPException(status_code=503, detail="Model not loaded")
 
 
 @app.post("/generate")
@@ -282,4 +294,5 @@ if __name__ == "__main__":
     import uvicorn
 
     port = int(os.getenv("PORT", "10002"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    host = "127.0.0.1" if os.getenv("GPU_DIRECT_URL") else "0.0.0.0"
+    uvicorn.run(app, host=host, port=port)

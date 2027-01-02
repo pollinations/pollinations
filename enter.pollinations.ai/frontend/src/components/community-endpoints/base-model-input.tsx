@@ -17,7 +17,7 @@ export function BaseModelInput({
     const catalog = useModelCatalog();
     const textModels = useMemo(
         () =>
-            getModelPricesFromCatalog(catalog).filter(
+            getModelPricesFromCatalog(catalog ?? []).filter(
                 (model) => model.type === "text" && !model.agent,
             ),
         [catalog],
@@ -37,7 +37,11 @@ export function BaseModelInput({
             aria-label="Base model"
             placeholder={value ? comboboxProps.placeholder : "openai"}
             align="end"
-            emptyMessage="No models match. You can still type any model ID."
+            emptyMessage={
+                catalog
+                    ? "No models match. You can still type any model ID."
+                    : "Loading models…"
+            }
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}

@@ -113,4 +113,40 @@ describe("gen image output", () => {
             rmSync(folder, { recursive: true });
         }
     });
+
+    it("forwards --format and GIF frame fields to Gen query params", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-image-test-"));
+        process.chdir(folder);
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+        const urls: string[] = [];
+        vi.stubGlobal("fetch", async (url: string) => {
+            urls.push(url);
+            return new Response(new Uint8Array([1]), {
+                headers: { "content-type": "image/gif" },
+            });
+        });
+        try {
+            await createImageCommand().parseAsync(
+                [
+                    "a fox",
+                    "--format",
+                    "gif",
+                    "--frame-count",
+                    "8",
+                    "--frame-duration",
+                    "120",
+                ],
+                { from: "user" },
+            );
+            const params = new URL(urls[0]).searchParams;
+            expect(params.get("output_format")).toBe("gif");
+            expect(params.get("frame_count")).toBe("8");
+            expect(params.get("frame_duration_ms")).toBe("120");
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
 });

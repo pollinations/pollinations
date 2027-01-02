@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.73] - 2027-01-02
+
+### Added
+
+- `useEmbeddings()` creates embeddings with the signed-in user's key (#23058 by @Suraj7450).
+
 ## [5.1.0-alpha.67] - 2026-12-30
 
 ### Added

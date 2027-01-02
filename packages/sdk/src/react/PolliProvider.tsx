@@ -32,9 +32,16 @@ export interface PolliProviderProps {
      * Optional: without one, the consent screen shows the page's hostname
      * and usage isn't attributed to an app. Changing it resets auth and
      * remounts children. Apps on one origin without an App Key share a
-     * connection when their `models` are the same.
+     * connection when their `models` are the same, unless they set `name`.
      */
     appKey?: string;
+    /**
+     * Names the saved connection of an app without an App Key, so it stays
+     * separate from other apps on the origin and is kept when `models` change.
+     * A saved key keeps the models it was granted: call `login()` again after
+     * adding one. Changing the name resets auth and remounts children.
+     */
+    name?: string;
     children: ReactNode;
     /**
      * Saves the API key and OAuth state. Defaults to `"localStorage"`.
@@ -198,10 +205,17 @@ function warnAuthSetup(appKey: string, redirectUrl: string | null): void {
 
 /**
  * Names the saved connection. Apps without an App Key can share an origin
- * (GitHub Pages), so they are told apart by the models their key allows.
+ * (GitHub Pages), so they are told apart by their `name`, or else by the models
+ * their key allows.
  */
-function connectionId(appKey = "", models: readonly string[] = []): string {
-    if (appKey || models.length === 0) return appKey;
+function connectionId({
+    appKey = "",
+    name,
+    models = [],
+}: Pick<PolliProviderProps, "appKey" | "name" | "models">): string {
+    if (appKey) return appKey;
+    if (name) return `app:${name}`;
+    if (models.length === 0) return "";
     return `models:${[...models].sort().join(",")}`;
 }
 
@@ -209,12 +223,7 @@ function connectionId(appKey = "", models: readonly string[] = []): string {
  * Wrap your app to share login state. Account hooks fetch data separately.
  */
 export function PolliProvider(props: PolliProviderProps) {
-    return (
-        <AppPolliProvider
-            key={connectionId(props.appKey, props.models)}
-            {...props}
-        />
-    );
+    return <AppPolliProvider key={connectionId(props)} {...props} />;
 }
 
 function trimTrailingSlashes(value: string): string {
@@ -225,6 +234,7 @@ function trimTrailingSlashes(value: string): string {
 
 function AppPolliProvider({
     appKey = "",
+    name,
     children,
     storage: storageOption,
     permissions,
@@ -240,7 +250,7 @@ function AppPolliProvider({
         [storageOption],
     );
     const resolvedApiBaseUrl = apiBaseUrl ?? `${enterUrl}/api`;
-    const storagePrefix = `polli:${connectionId(appKey, defaultModels)}`;
+    const storagePrefix = `polli:${connectionId({ appKey, name, models: defaultModels })}`;
     const storageKey = `${storagePrefix}:token`;
     const stateStorageKey = `${storagePrefix}:oauth_state`;
     const verifierStorageKey = `${storagePrefix}:oauth_verifier`;

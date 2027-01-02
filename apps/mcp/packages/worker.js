@@ -7,6 +7,7 @@ import { fdroidTools } from "./tools/fdroid.js";
 import { hfTools } from "./tools/huggingface.js";
 import { lifecycleTools } from "./tools/lifecycle.js";
 import { nugetTools } from "./tools/nuget.js";
+import { openVsxTools } from "./tools/openvsx.js";
 import { osvTools } from "./tools/osv.js";
 import { packageTools } from "./tools/packages.js";
 import { spdxTools } from "./tools/spdx.js";
@@ -23,6 +24,7 @@ const handler = createMcpHandler(
             ...dockerTools,
             ...cpanTools,
             ...nugetTools,
+            ...openVsxTools,
             ...packageTools,
             ...osvTools,
             ...hfTools,

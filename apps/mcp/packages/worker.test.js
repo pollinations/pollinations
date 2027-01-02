@@ -9,6 +9,7 @@ import { fetchText } from "./fetch.js";
 import { cpanModule } from "./tools/cpan.js";
 import { imageTags } from "./tools/docker.js";
 import { fdroidVersions } from "./tools/fdroid.js";
+import { openVsxExtension } from "./tools/openvsx.js";
 import { lookup } from "./tools/packages.js";
 import { wordpressPlugin } from "./tools/wordpress.js";
 import worker from "./worker.js";
@@ -231,6 +232,7 @@ for (const modern of [false, true])
                 "hf_search_models",
                 "hf_space_info",
                 "nuget_package",
+                "openvsx_extension",
                 "osv_query",
                 "osv_query_batch",
                 "osv_vulnerability",
@@ -248,6 +250,117 @@ for (const modern of [false, true])
         for (const [key, value] of Object.entries(expected))
             assert.deepEqual(data[key], value);
     });
+test("openvsx_extension returns compact metadata and maps 404", async (t) => {
+    let missing = false;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(
+            request.headers.get("user-agent"),
+            /Pollinations-Packages/,
+        );
+        if (missing) {
+            assert.equal(request.url, "https://open-vsx.org/api/no-such/ext");
+            return new Response("not found", { status: 404 });
+        }
+        assert.equal(request.url, "https://open-vsx.org/api/vscodevim/vim");
+        return Response.json({
+            namespace: "vscodevim",
+            name: "vim",
+            version: "1.33.1",
+            displayName: "Vim",
+            description: "Vim emulation for Visual Studio Code",
+            publishedBy: {
+                loginName: "J-Fields",
+                fullName: "Jason Fields",
+                provider: "github",
+                homepage: "https://github.com/J-Fields",
+            },
+            verified: true,
+            downloadCount: 2108363,
+            averageRating: 4.75,
+            reviewCount: 16,
+            license: "MIT",
+            homepage: "https://github.com/VSCodeVim/Vim",
+            repository: "https://github.com/VSCodeVim/Vim.git",
+            bugs: "https://github.com/VSCodeVim/Vim/issues",
+            timestamp: "2026-12-01T01:24:38.391180Z",
+            preRelease: false,
+            deprecated: false,
+            engines: { vscode: "^1.90.0" },
+            files: {
+                download:
+                    "https://open-vsx.org/api/vscodevim/vim/1.33.1/file/vscodevim.vim-1.33.1.vsix",
+            },
+            categories: ["Other", "Keymaps"],
+            tags: ["vim", "keybindings"],
+        });
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "openvsx_extension", {
+        id: "vscodevim/vim",
+    });
+    assert.deepEqual(data, {
+        id: "vscodevim.vim",
+        namespace: "vscodevim",
+        name: "vim",
+        displayName: "Vim",
+        version: "1.33.1",
+        description: "Vim emulation for Visual Studio Code",
+        verified: true,
+        publisher: {
+            login: "J-Fields",
+            name: "Jason Fields",
+            provider: "github",
+            homepage: "https://github.com/J-Fields",
+        },
+        downloadCount: 2108363,
+        averageRating: 4.75,
+        reviewCount: 16,
+        license: "MIT",
+        engine: "^1.90.0",
+        preRelease: false,
+        deprecated: false,
+        timestamp: "2026-12-01T01:24:38.391180Z",
+        homepage: "https://github.com/VSCodeVim/Vim",
+        repository: "https://github.com/VSCodeVim/Vim.git",
+        bugs: "https://github.com/VSCodeVim/Vim/issues",
+        downloadUrl:
+            "https://open-vsx.org/api/vscodevim/vim/1.33.1/file/vscodevim.vim-1.33.1.vsix",
+        categories: ["Other", "Keymaps"],
+        tags: ["vim", "keybindings"],
+        openVsxUrl: "https://open-vsx.org/extension/vscodevim/vim",
+    });
+    missing = true;
+    await assert.rejects(
+        () => openVsxExtension({ id: "no-such/ext" }),
+        /Open VSX has no extension with id "no-such\/ext"/,
+    );
+});
+
+test("openvsx_extension rejects malformed responses and invalid ids without extra I/O", async (t) => {
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        calls++;
+        return Response.json({ namespace: "broken", name: "extension" });
+    });
+    await assert.rejects(
+        () => openVsxExtension({ id: "broken/extension" }),
+        /Open VSX returned an unexpected response/,
+    );
+    for (const id of ["bad", "a/b/c", "../evil", "a/.."]) {
+        await assert.rejects(() => openVsxExtension({ id }), /namespace\/name/);
+    }
+    const client = await clientFor(t);
+    const rejected = await client.callTool({
+        name: "openvsx_extension",
+        arguments: { id: "bad" },
+    });
+    assert.equal(rejected.isError, true);
+    assert.equal(calls, 1);
+});
+
 test("npm default latest and exact-version requests", async (t) => {
     const urls = [];
     t.mock.method(globalThis, "fetch", async (url) => {

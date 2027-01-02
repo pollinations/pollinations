@@ -60,9 +60,9 @@ export const needsVoiceDescription = (model: { id: string }) =>
 
 export const VIDEO_EXTENSIONS = [".mp4", ".mov", ".webm", ".mkv"];
 
-// Some browsers leave `type` empty (e.g. .mkv), so fall back to the extension.
+// Fall back to the extension when the browser has no specific MIME type.
 export const isVideo = (file: File) =>
-    file.type
+    file.type && file.type !== "application/octet-stream"
         ? file.type.startsWith("video/")
         : VIDEO_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext));
 
@@ -238,9 +238,10 @@ export function audioConstraintError(
     files: File[],
     durations: ReadonlyMap<File, number | null>,
     hasVisual: boolean,
+    hasFirstFrame = false,
 ) {
     if (!rules || !files.length) return null;
-    if (rules.requires_reference_visual && !hasVisual)
+    if (rules.requires_reference_visual && !hasVisual && !hasFirstFrame)
         return "Add a reference image or video with the audio.";
     if (!rules.min_seconds && !rules.max_seconds && !rules.max_total_seconds)
         return null;

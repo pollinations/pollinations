@@ -1505,6 +1505,19 @@ describe("GenerationCoordinator", () => {
                     ),
                 ).toBe(2),
             );
+            // Age the saved job before either executor resumes polling.
+            const elapsedMs = 21 * 60_000;
+            await vi.waitFor(() =>
+                runInDurableObject(stub, async (_, state) => {
+                    const saved = await state.storage.get<GenerationJob>("job");
+                    if (!saved?.providerJob)
+                        throw new Error("Waiting for provider job");
+                    await state.storage.put("job", {
+                        ...saved,
+                        admittedAt: Date.now() - elapsedMs,
+                    });
+                }),
+            );
             const job = await runInDurableObject(stub, (_, state) =>
                 state.storage.get<GenerationJob>("job"),
             );
@@ -1527,18 +1540,6 @@ describe("GenerationCoordinator", () => {
                     release.resolve();
                 }
             } else {
-                // Interrupt polling once the job is saved. The joined caller
-                // reconnects to a fresh object.
-                await vi.waitFor(async () =>
-                    expect(
-                        await runInDurableObject(
-                            stub,
-                            async (_, state) =>
-                                (await state.storage.get<GenerationJob>("job"))
-                                    ?.providerJob,
-                        ),
-                    ).toBeDefined(),
-                );
                 await expect(
                     runInDurableObject(stub, (_, state) =>
                         state.abort("test interruption"),
@@ -1597,6 +1598,11 @@ describe("GenerationCoordinator", () => {
             );
             expect(billed).toHaveLength(1);
             expect(billed[0].totalPrice).toBeGreaterThan(0);
+            expect(new Date(billed[0].startTime).getTime()).toBe(
+                job.admittedAt,
+            );
+            expect(billed[0].responseTime).toBeGreaterThanOrEqual(elapsedMs);
+            expect(billed[0].attemptResponseTime).toBeLessThan(elapsedMs);
             const after = await getUserBalance(drizzle(env.DB), userId);
             expect(before.packBalance - after.packBalance).toBeCloseTo(
                 billed[0].totalPrice,

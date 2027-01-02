@@ -34,11 +34,14 @@ function formatAnswer(answer: Answer): string {
 async function readRequest(file?: string): Promise<object> {
     if (file) requireFile(file);
     const text = file ? readFileSync(file, "utf-8") : await readStdin();
-    if (!text.trim())
+    // A UTF-8 byte-order mark (common in files saved by Windows editors)
+    // is not valid JSON, so strip it before parsing.
+    const cleaned = text.replace(/^\uFEFF/, "");
+    if (!cleaned.trim())
         fail("No request provided. Pass a JSON file or pipe JSON via stdin.");
     let request: unknown;
     try {
-        request = JSON.parse(text);
+        request = JSON.parse(cleaned);
     } catch (error) {
         fail(`Invalid JSON in the request: ${(error as Error).message}`);
     }

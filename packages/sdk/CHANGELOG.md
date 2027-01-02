@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.76] - 2027-01-02
+
+### Fixed
+
+- JSDoc shows the current defaults for the image edit model, the decision model and the key lifetime (#23337 by @patbing).
+
 ## [5.1.0-alpha.75] - 2027-01-02
 
 ### Fixed

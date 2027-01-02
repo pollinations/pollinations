@@ -2421,6 +2421,7 @@ test("DataCite search supports resource_type filtering and formats dataset and s
         "https://doi.org/10.5281/zenodo.1234567",
         "https://doi.org/10.5281/zenodo.1234567?utm_source=example",
         "https://doi.org/10.5281/zenodo.1234567#citation",
+        "https://doi.org/10.5281%2Fzenodo.1234567",
         "https://doi.org/10.5281/zenodo.1234567?utm_source=example#citation",
     ]) {
         const doiRes = await call(c, "datacite_doi", { doi: doiInput });
@@ -2440,7 +2441,7 @@ test("DataCite search supports resource_type filtering and formats dataset and s
             subjects: ["climate", "earth science"],
         });
     }
-    assert.equal(requests.length, 6);
+    assert.equal(requests.length, 7);
 });
 
 test("DataCite search accepts every DataCite resource type", async (t) => {
@@ -2527,6 +2528,9 @@ test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch
         "../etc/passwd",
         "10.5281/../other",
         "10.5281/%2e%2e/other",
+        "https://doi.org/10.5281/%2e%2e/other",
+        "https://doi.org/10.5281/zenodo%3Ffoo=bar",
+        "https://doi.org/10.5281/zenodo.%zz",
         "10.5281/zenodo?foo=bar",
         "10.5281/zenodo#frag",
         "10.5281/zenodo\\escape",
@@ -2712,6 +2716,33 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
     assert.equal(value(detail).work.published, null);
 });
 
+test("CrossRef partial null date-parts do not render as 'null'", async (t) => {
+    const items = [
+        {
+            DOI: "10.1000/partial-month",
+            published: { "date-parts": [[2020, null, 2]] },
+        },
+        {
+            DOI: "10.1000/partial-year-only",
+            published: { "date-parts": [[2020, null]] },
+        },
+    ];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/works") {
+            return Response.json({ message: { items } });
+        }
+        return Response.json({ message: items[0] });
+    });
+    const c = await client(t);
+    const search = await call(c, "crossref_search", { query: "dates" });
+    assert.notEqual(search.isError, true, JSON.stringify(search));
+    assert.deepEqual(
+        value(search).works.map((work) => work.published),
+        ["2020", "2020"],
+    );
+});
+
 test("World Bank keeps countries separate when ISO3 codes are empty", async (t) => {
     mock.method(globalThis, "fetch", async () =>
         Response.json([
@@ -2845,6 +2876,33 @@ test("rfc_section finds the indented subsection headings of older RFCs", () => {
     assert.deepEqual(read("1"), [1, 12]);
     assert.deepEqual(read("C.1"), [17, 18]);
     assert.deepEqual(read("C.2"), [19, 19]);
+});
+
+test("rfc_section finds indented headings that start with punctuation", () => {
+    const text = [
+        "     2.  NOTATIONAL CONVENTIONS",
+        "",
+        "     2.2.  RULE1 / RULE2:  ALTERNATIVES",
+        "",
+        "     2.3.  (RULE1 RULE2):  LOCAL ALTERNATIVES",
+        "",
+        "     2.4.  *RULE:  REPETITION",
+        "",
+        "     2.5.  [RULE]:  OPTIONAL",
+        "",
+        "     2.7.  #RULE:  LISTS",
+        "",
+        "     2.8.  ; COMMENTS",
+    ].join("\n");
+    for (const [section, line] of [
+        ["2.3", 5],
+        ["2.4", 7],
+        ["2.5", 9],
+        ["2.7", 11],
+        ["2.8", 13],
+    ]) {
+        assert.equal(extractSection(text, { section }).startLine, line);
+    }
 });
 
 test("rfc_section finds indented top-level headings of older RFCs", () => {

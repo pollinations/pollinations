@@ -15,11 +15,11 @@ import {
     analyzeImageSafety,
     requireSafePrompt,
 } from "../utils/azureContentSafety.ts";
-import { readImageJson } from "../utils/fetchUpstream.ts";
 import {
     CONTENT_POLICY_ERROR_CODE,
     CONTENT_POLICY_STATUS,
 } from "../utils/contentModeration.ts";
+import { readImageJson } from "../utils/fetchUpstream.ts";
 import {
     base64ToBuffer,
     bufferToUint8Array,

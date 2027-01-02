@@ -2210,7 +2210,11 @@ export class Pollinations {
         if (options.permissions?.length)
             params.set("scope", options.permissions.join(" "));
 
-        return `${options.authBaseUrl ?? AUTH_BASE_URL}/authorize?${params.toString()}`;
+        const authBase = (options.authBaseUrl ?? AUTH_BASE_URL).replace(
+            /\/$/,
+            "",
+        );
+        return `${authBase}/authorize?${params.toString()}`;
     }
 
     authorizeUrl(options: AuthorizeOptions): string {

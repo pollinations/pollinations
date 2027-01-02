@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.72] - 2027-01-02
+
+### Fixed
+
+- `authorizeUrl()` accepts an `authBaseUrl` with a trailing slash (#24444 by @aboabainc-stack).
+
 ## [5.1.0-alpha.71] - 2027-01-02
 
 ### Fixed

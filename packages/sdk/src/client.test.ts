@@ -2211,6 +2211,22 @@ describe("Pollinations model discovery", () => {
     });
 });
 
+describe("Pollinations.authorizeUrl", () => {
+    it.each(["https://enter.example", "https://enter.example/"])(
+        "builds one slash before authorize from %s",
+        (authBaseUrl) => {
+            const url = Pollinations.authorizeUrl({
+                appKey: "pk_test",
+                redirectUrl: "https://app.example/callback",
+                authBaseUrl,
+            });
+            expect(url.startsWith("https://enter.example/authorize?")).toBe(
+                true,
+            );
+        },
+    );
+});
+
 describe("Pollinations.authorizeDevice", () => {
     const deviceCode = {
         device_code: "dev",

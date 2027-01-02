@@ -21,7 +21,7 @@ import {
     mediaResponseDescription,
 } from "../media/response-output.ts";
 import { mediaResponses } from "../media/responses.ts";
-import { largeChatBody } from "../middleware/large-chat-body.ts";
+import { largeTextBody } from "../middleware/large-chat-body.ts";
 import {
     ingestInputs,
     raiseInputError,
@@ -43,6 +43,7 @@ import { modelListMarkdown } from "./model-list-markdown.ts";
 const resolver = <T extends Parameters<typeof baseResolver>[0]>(schema: T) =>
     baseResolver(schema, { reused: "ref" });
 
+import { canAccessCommunityModel } from "@shared/community-endpoints.ts";
 import { createErrorResponseSchema } from "@shared/error.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
@@ -115,6 +116,15 @@ import {
     getGenerationModelRegistry,
     getRetiredModelMessage,
 } from "../model-registry.ts";
+import {
+    generateModerationResponse,
+    moderationRequestCost,
+} from "../moderations/handler.ts";
+import {
+    CreateModerationRequestSchema,
+    CreateModerationResponseSchema,
+    DEFAULT_MODERATION_MODEL,
+} from "../schemas/moderations.ts";
 import { handleSimpleAudio, speechAudioCache } from "./audio.ts";
 import {
     generateChatCompletion,
@@ -256,7 +266,7 @@ const model3dHandlers = factory.createHandlers(
 
 // Group access/coordination to stay within Hono's typed handler-count limit.
 const chatCompletionHandlers = factory.createHandlers(
-    every(largeChatBody, textBodyLimit),
+    every(largeTextBody("chat"), textBodyLimit),
     validator("json", CreateChatCompletionRequestSchema),
     mediaResponses("chat/completions"),
     resolveModel("generate.text", {
@@ -295,7 +305,7 @@ const decisionResponses = {
 };
 
 const responsesHandlers = factory.createHandlers(
-    textBodyLimit,
+    every(largeTextBody("responses"), textBodyLimit),
     validator("json", CreateResponseRequestSchema),
     mediaResponses("responses"),
     resolveModel("generate.text", { supportedEndpoint: "/v1/responses" }),
@@ -351,7 +361,14 @@ const modelsListHandler = (
                 paidBalance,
             );
             const catalog = await filterCatalogEntries(c, entries);
-            const models = catalog.map((entry) => entry.info);
+            const models = catalog.map((entry) =>
+                entry.fallbackEntries?.length
+                    ? {
+                          ...entry.info,
+                          required_safety: getRequiredSafetyFeatures(entry),
+                      }
+                    : entry.info,
+            );
             // An agent picking a model pays for every byte it reads, and the
             // JSON list is hundreds of KB. An explicit `Accept: text/markdown`
             // gets one line per model instead; anything else keeps the JSON.
@@ -501,25 +518,19 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
     };
 }
 
-// Resolve one model by ID or alias against the caller-visible registry view.
-// Returns null when unknown, unavailable, or a private community model owned by
-// someone else.
+// Resolve one model by ID or alias. Unlisted community models resolve for
+// anyone; private ones only for their owner. Returns null otherwise.
 async function resolveVisibleModelEntry(
     c: Context<Env>,
     modelId: string,
 ): Promise<GenerationModelEntry | null> {
     const entry = (await getGenerationModelRegistry(c.env)).resolve(modelId);
     if (!entry) return null;
-    if (!entry.visible) {
-        const endpoint = entry.communityEndpoint;
-        if (
-            endpoint?.visibility !== "private" ||
-            endpoint.ownerUserId !== c.var.auth?.user?.id
-        ) {
-            return null;
-        }
-    }
-    return entry;
+    const endpoint = entry.communityEndpoint;
+    return entry.visible ||
+        (endpoint && canAccessCommunityModel(endpoint, c.var.auth?.user?.id))
+        ? entry
+        : null;
 }
 
 export const proxyRoutes = new Hono<Env>()
@@ -559,7 +570,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "List Models (OpenAI-compatible)",
             description:
-                'Returns available models in the OpenAI-compatible format (`{object: "list", data: [...]}`), with Pollinations pricing and capability extensions. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. Use `/models`, `/text/models`, `/image/models`, `/audio/models`, or `/embeddings/models` for richer metadata. When authenticated: the owner\'s private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.',
+                'Returns available models in the OpenAI-compatible format (`{object: "list", data: [...]}`), with Pollinations pricing and capability extensions. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding, safety), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. Use `/models`, `/text/models`, `/image/models`, `/audio/models`, or `/embeddings/models` for richer metadata. When authenticated: the owner\'s private and unlisted community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.',
             responses: {
                 200: {
                     description: "Success",
@@ -598,7 +609,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "Retrieve Model (OpenAI-compatible)",
             description:
-                "Returns a single model by ID or alias in the OpenAI-compatible format, resolved to its canonical ID with stable created timestamps and Pollinations pricing and capability extensions. Manual visibility, API-key model permissions, and paid-only rules match the list endpoint. Retrieval does not apply the automatic reliability filter. Metadata matches the `/v1/models?reliability=all` entry, including `health`. Returns 404 when the model does not exist or is not accessible to the caller.",
+                "Returns a single model by ID or alias in the OpenAI-compatible format, resolved to its canonical ID with stable created timestamps and Pollinations pricing and capability extensions. API-key model permissions and paid-only rules match the list endpoint. Unlisted community models resolve for any caller; private ones only for their owner. Retrieval does not apply the automatic reliability filter. Metadata matches the `/v1/models?reliability=all` entry, including `health`. Returns 404 when the model does not exist or is not accessible to the caller.",
             responses: {
                 200: {
                     description: "Success",
@@ -648,7 +659,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "List Models",
             description:
-                "Returns all available models with pricing, capabilities, and metadata. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available models with pricing, capabilities, and metadata. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding, safety), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. When authenticated: the owner's private and unlisted community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -736,7 +747,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "List Text Models (Detailed)",
             description:
-                "Returns all available text generation and community text models with pricing, capabilities, and metadata including context window size, supported modalities, and tool support. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available text generation and community text models with pricing, capabilities, and metadata including context window size, supported modalities, and tool support. When authenticated: the owner's private and unlisted community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -833,7 +844,7 @@ export const proxyRoutes = new Hono<Env>()
                 "Generate text responses using AI models. Fully compatible with the OpenAI Chat Completions API. Use an OpenAI SDK by pointing it to `https://gen.pollinations.ai/v1`.",
                 "",
                 "Supports streaming, function calling, vision (image input), structured outputs, and reasoning/thinking modes depending on the model.",
-                "JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf). For requests over 16 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Stored media are unlisted but publicly readable for provider access; retention is 30 days.",
+                "JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf). For requests over 16 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Temporary Media links are unlisted and readable by anyone with the URL. Inputs are scheduled for deletion after two days.",
                 "",
                 "Successful text JSON responses contain usage. Text streams contain a usage chunk before `[DONE]`; missing text-provider usage fails the response.",
                 "",
@@ -918,13 +929,16 @@ export const proxyRoutes = new Hono<Env>()
             summary: "Create Response",
             description: [
                 "Generate a stateless OpenAI-compatible Response through a model that advertises `/v1/responses` in `supported_endpoints`.",
-                "JSON request bodies may be up to 32 MiB, including inline images.",
+                "JSON bodies up to 32 MiB are accepted inline. Authenticated requests with Content-Length may reach 100 MiB when inline media can be replaced with URLs. Above 32 MiB, each encoded item is limited to 20 MiB and the remaining JSON to 16 MiB. Supported fields are `input_image.image_url`, `input_video.video_url` where supported, and PDF `input_file.file_url` or `input_file.file_data` (data URI or raw base64 with a .pdf filename). Model and provider limits still apply. Routes requiring inline conversion accept up to 20 MiB of decoded media in total. Image conversion defaults to eight images unless the model declares its own limit.",
+                "Temporary Media links are unlisted and readable by anyone with the URL. Inputs are excluded from your library and scheduled for deletion after two days.",
                 "",
                 "Built-in models use their configured Responses URL. Community text models and endpoint agents registered with the Responses API use their selected URL for both Responses and adapted Chat requests. Managed prompt agents serialize Responses JSON and SSE around their configured prompt and MCP tool loop. Every other text model, including community models registered with Chat Completions, runs through the Chat Completions pipeline with the same billing, key permissions, safety, rate limits, caching and fallback; `max_tool_calls`, automatic `truncation`, `top_logprobs` and hosted tools return 400 on these models.",
                 "",
-                "OpenAI prompt_cache_options and prompt_cache_breakpoint controls pass through direct Responses requests and Chat requests adapted to Responses. Managed prompt agents preserve caller breakpoints or apply an explicit breakpoint after their configured static prompt.",
+                "OpenAI prompt_cache_options and prompt_cache_breakpoint controls pass through direct Responses requests and Chat requests adapted to Responses. Omit the cache TTL or set it to 30m. Managed prompt agents preserve caller breakpoints or apply an explicit breakpoint after their configured static prompt.",
                 "",
                 "Response storage, previous response IDs, conversations, background execution, and item references are not supported; encrypted reasoning items may be replayed in input. Prompt and code agents execute their own tools on the server and return caller-supplied function calls for the client to execute. Replay output items with matching function_call_output results to continue. Completed MCP pairs are history, not client tool requests. Caller tool names must not start with mcp__; tool_choice supports only auto.",
+                "",
+                "When a conversation holds more images than the model's `max_reference_images`, the oldest images, including those in tool results, are each replaced with the text `[image omitted: over the N-image limit]`. Images are replaced in blocks of one fifth of the limit (at most 10), so the prompt prefix stays the same between cuts and prompt caching keeps working. Images after the last model output are never replaced; if they alone exceed the limit, the request returns HTTP 400.",
                 "",
                 "Successful text JSON responses and terminal streaming events contain usage; missing text-provider usage fails the response.",
                 "",
@@ -977,17 +991,17 @@ export const proxyRoutes = new Hono<Env>()
             description: [
                 "Generate vector embeddings with an OpenAI-compatible response format.",
                 "",
-                "**Models:** `google/gemini-embedding-2` supports text, image, audio, and video. `cohere/embed-v4.0` supports text and one image. OpenAI and Qwen embedding models are text-only.",
+                "**Models:** `google/gemini-embedding-2` supports text, image, audio, and video. `cohere/embed-v4.0` and `cohere/embed-v5.0-fast` support text and one image per input. OpenAI and Qwen embedding models are text-only.",
                 "",
                 "**Input:** Pass a string, an array of up to 32 strings, or supported multimodal content parts (`text`, `image_url`, `input_audio`, `video_url`) in the `input` field.",
                 "",
                 "**Retrieval roles:** Use `task_type` with Gemini text input; it is converted to the model's recommended prompt instruction. Use `input_type` (`query` or `document`) with Cohere.",
                 "",
-                "**Billing:** Gemini task instructions count toward prompt token usage. Cohere image requests expose one combined usage count, so text accompanying an image is billed at the image-input rate.",
+                "**Billing:** Gemini task instructions count toward prompt token usage. Cohere Embed 5 Fast bills text and image tokens at their respective rates. Cohere Embed 4 bills the combined usage for requests containing an image at the image-input rate.",
                 "",
                 "**Gemini migration:** `google/gemini-embedding-2` uses the GA embedding space. Do not mix preview-era and GA vectors; re-embed stored `google/gemini-embedding-2` data before comparing it with new results.",
                 "",
-                "**Dimensions:** Defaults are model-specific. Qwen supports up to 4096; Gemini and OpenAI large up to 3072; OpenAI small up to 1536; Cohere supports 256, 512, 1024, or 1536.",
+                "**Dimensions:** Defaults are model-specific. Qwen supports up to 4096; Gemini and OpenAI large up to 3072; OpenAI small up to 1536; Cohere Embed 4 supports 256, 512, 1024, or 1536. Embed 5 Fast also supports 768 and 2048.",
             ].join("\n"),
             responses: {
                 200: {
@@ -1012,6 +1026,48 @@ export const proxyRoutes = new Hono<Env>()
         generateEmbeddingsResponse,
     )
     .post(
+        "/v1/moderations",
+        describeRoute({
+            tags: ["Safety"],
+            summary: "Create Moderation",
+            description: [
+                "Classify a string or up to 32 strings in order. Text only. Paid credit is required. Each completed input is billed even if a later input fails.",
+                "The default `qwen-safety` flags Unsafe and Controversial verdicts. It reports violence, illicit, sexual and self-harm with binary scores (0 or 1) and bills by token.",
+                "`guardrails` checks up to 50,000 characters per input and bills each input in units of up to 1,000 characters. It maps hate, insults (harassment), sexual content, violence and misconduct (illicit) when assessed. Confidence scores are 0, 0.33, 0.66 or 1. Only detected or blocked categories set `flagged`. Prompt attacks are excluded.",
+                "Other categories have empty applied input types and zero scores. An input may be flagged without a matching category.",
+            ].join("\n\n"),
+            responses: {
+                200: {
+                    description: "Success",
+                    content: {
+                        "application/json": {
+                            schema: resolver(CreateModerationResponseSchema),
+                        },
+                    },
+                },
+                ...errorResponseDescriptions(
+                    400,
+                    401,
+                    402,
+                    403,
+                    413,
+                    429,
+                    500,
+                    502,
+                ),
+            },
+        }),
+        textBodyLimit,
+        validator("json", CreateModerationRequestSchema),
+        resolveModel("generate.text", {
+            defaultModel: DEFAULT_MODERATION_MODEL,
+            supportedEndpoint: "/v1/moderations",
+        }),
+        track("generate.text"),
+        every(moderationRequestCost, generationAccess),
+        generateModerationResponse,
+    )
+    .post(
         "/text",
         describeRoute({
             tags: ["✍️ Text"],
@@ -1033,7 +1089,7 @@ export const proxyRoutes = new Hono<Env>()
         }),
         textBodyLimit,
         validator("json", CreateChatCompletionRequestSchema),
-        resolveModel("generate.text"),
+        resolveModel("generate.text", { supportedEndpoint: "/text" }),
         every(textBalanceNotice, track("generate.text")),
         textCache,
         every(textRequestCost, generationAccess),
@@ -1074,7 +1130,7 @@ export const proxyRoutes = new Hono<Env>()
             }),
         ),
         validator("query", GenerateTextRequestQueryParamsSchema),
-        resolveModel("generate.text"),
+        resolveModel("generate.text", { supportedEndpoint: "/text/{prompt}" }),
         every(textBalanceNotice, track("generate.text")),
         textCache,
         every(textRequestCost, generationAccess),
@@ -1165,7 +1221,11 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "You can pass reference images via the `image` parameter: `image[0]` is the start frame, and `image[1]` is the end frame for models with `end_frame` in `video_capabilities`.",
                 "",
-                "Seedance 2.0, Seedance 2.5, Wan 3.0, and MiniMax H3 Max also accept `reference_images`, `reference_videos`, and `reference_audios` for guidance distinct from frame controls. Separate URLs with `|`; commas inside URLs are preserved.",
+                "Models with `reference_images`, `reference_videos` or `reference_audios` in `video_capabilities` accept those URLs for guidance distinct from frame controls. Separate URLs with `|`; commas inside URLs are preserved.",
+                "",
+                "Models with `video_tasks` take `task_type` to choose how the reference media is used: `edit` changes the first reference video, `extend` continues it. The model description says how long the output is and whether extend returns the whole clip or only the new part.",
+                "",
+                "HappyWan and HappyWan Prime accept the same reference media. Set `task_type=edit` to restyle the first reference video at its own length, or `task_type=extend` to continue it.",
                 "",
                 "`mirelo/sfx-2.0` adds sound effects to an existing video: pass exactly one `reference_videos` URL and describe the sound in the prompt. The output keeps the source dimensions. It covers the first 120 seconds, or the whole video if shorter; set `duration` to cover less. Billing is per returned second.",
                 "",
@@ -1210,7 +1270,7 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 `**Available models:** ${model3dModelNames}. \`${DEFAULT_3D_MODEL}\` is the default.`,
                 "",
-                "Pass reference image URL(s) via the `image` parameter for image-to-3D models (`microsoft/trellis-2`, `nvidia/asset-harvester`). Separate multiple URLs with `|` or `,`. `hyper3d/rodin-2.5` accepts both images and a text prompt.",
+                "Pass reference image URL(s) via the `image` parameter for image-to-3D models (`microsoft/trellis-2`, `nvidia/asset-harvester`). Separate multiple URLs with `|` or `,`. Models declaring both input modalities can use a prompt and reference images; check the model catalog for limits.",
                 "",
                 "Browse all available models and their input requirements at [`/3d/models`](https://gen.pollinations.ai/3d/models).",
             ].join("\n"),
@@ -1249,7 +1309,7 @@ export const proxyRoutes = new Hono<Env>()
             tags: ["🧊 3D"],
             summary: "Generate 3D Model With JSON",
             description:
-                "Generate a 3D model from a text prompt or reference image using JSON parameters. `microsoft/trellis-2` supports `low`, `medium`, and `high` resolution with variable pricing. `nvidia/asset-harvester` returns PLY.",
+                "Generate a 3D model from a text prompt or reference image using JSON parameters. Select a model-specific resolution tier from /3d/models; higher tiers and reference images may have additional costs. `nvidia/asset-harvester` returns PLY.",
             responses: {
                 200: {
                     description: "Success - Returns the generated 3D model",
@@ -1310,6 +1370,8 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "**Output formats:** Model-dependent. Defaults to mp3 except Gemini TTS (wav); Gemini TTS supports wav and raw 24 kHz pcm and rejects other explicit formats. Other available formats include opus, aac, and flac.",
                 "",
+                "**Voice design:** Set `model=elevenlabs/voice-design-v4` and describe the voice in `instructions` (20-1000 characters). The text (100-1000 characters) is read in the new voice.",
+                "",
                 "**Dialogue:** Set `model=elevenlabs/eleven-v3:dialogue`; provide one `<voice>: <text>` turn per line.",
                 "",
                 "**Music generation:** Set `model=elevenlabs/music-v2`, `elevenlabs/music-v2.5`, `google/lyria-3-clip-preview`, `google/lyria-3.5`, `stability-ai/stable-audio-3-medium`, or `stability-ai/stable-audio-3` to generate music instead of speech. `google/lyria-3.5` returns MP3 songs with approximate length described in the prompt and does not accept `duration`; `google/lyria-3-clip-preview` returns a fixed 30-second MP3 clip; the ElevenLabs Music models support `duration` (3-300 seconds) and `instrumental` mode; the Stable Audio models support `seconds` (1-380), `steps`, `seed`, and `negative_prompt`. Pass any publicly accessible audio URL as `reference_audio` to `POST /v1/audio/speech`.",
@@ -1334,7 +1396,7 @@ export const proxyRoutes = new Hono<Env>()
             z.object({
                 text: z.string().min(1).meta({
                     description:
-                        "Text or prompt to generate. Dialogue operation expects one `voice: text` turn per line.",
+                        "Text or prompt to generate. Maximum 10000 characters. Dialogue operation expects one `voice: text` turn per line.",
                     example: "Hello, welcome to Pollinations!",
                 }),
             }),

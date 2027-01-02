@@ -103,6 +103,8 @@ export function createMessagesRoutes(dispatch: Dispatch) {
                 "",
                 "Runs every model that lists `/v1/messages` in `supported_endpoints`. These are the same text models as Chat Completions, with the same balance checks, key permissions, rate limits, caching, and billing. Supports streaming, tools, images, PDF documents (base64), system prompts, stop sequences (ignored by models that reject them), `cache_control`, and thinking. Thinking maps to `reasoning_effort`; provider reasoning returns as `thinking` blocks.",
                 "",
+                "When a conversation holds more images than the model's `max_reference_images`, the oldest images, including those in tool results, are each replaced with the text `[image omitted: over the N-image limit]`. Images are replaced in blocks of one fifth of the limit (at most 10), so the prompt prefix stays the same between cuts and prompt caching keeps working. Images after the last assistant message are replaced only when they alone exceed the limit.",
+                "",
                 "Errors use Anthropic's error shape. Authenticate with a bearer token or `x-api-key`; `count_tokens`, batches, files, and server tools are not supported.",
             ].join("\n"),
             responses: {
@@ -181,8 +183,12 @@ export function createMessagesRoutes(dispatch: Dispatch) {
             const headers = new Headers(c.req.raw.headers);
             headers.delete("content-length");
             headers.set("Content-Type", "application/json");
+            // Clients add their own query (?beta=true); Chat only needs `safe`.
+            const url = new URL("/v1/chat/completions", c.req.url);
+            const safe = c.req.query("safe");
+            if (safe !== undefined) url.searchParams.set("safe", safe);
             const response = await dispatch(
-                new Request(new URL("/v1/chat/completions", c.req.url), {
+                new Request(url, {
                     method: "POST",
                     headers,
                     body: JSON.stringify(chatRequest),

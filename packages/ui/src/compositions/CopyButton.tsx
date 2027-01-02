@@ -1,11 +1,8 @@
+import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from "react";
 import {
-    type ButtonHTMLAttributes,
-    type MouseEvent,
-    type ReactNode,
-    useEffect,
-    useRef,
-    useState,
-} from "react";
+    type CopyValue,
+    useCopyToClipboard,
+} from "../hooks/use-copy-to-clipboard.ts";
 import { cn } from "../lib/cn.ts";
 import {
     Button,
@@ -33,11 +30,6 @@ export function CopyStateIcon({
         <ClipboardIcon {...props} className={className} />
     );
 }
-
-type CopyValue = string | (() => string | Promise<string>);
-
-/** How long the check shows, the same for every copy button. */
-const COPIED_MS = 1500;
 
 export type CopyButtonProps = Omit<
     ButtonHTMLAttributes<HTMLButtonElement>,
@@ -82,58 +74,14 @@ export function CopyButton({
     onCopyError,
     ...buttonProps
 }: CopyButtonProps) {
-    const [copied, setCopied] = useState(false);
-    const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const { copied, copy } = useCopyToClipboard({
+        onCopied,
+        onError: onCopyError,
+    });
 
-    useEffect(
-        () => () => {
-            if (timeoutRef.current) clearTimeout(timeoutRef.current);
-        },
-        [],
-    );
-
-    async function handleCopy(event: MouseEvent<HTMLButtonElement>) {
+    function handleCopy(event: MouseEvent<HTMLButtonElement>) {
         event.stopPropagation();
-        try {
-            const text = typeof value === "function" ? value() : value;
-            const clipboard = navigator.clipboard;
-            if (typeof text === "string") {
-                await clipboard.writeText(text);
-            } else if (
-                typeof ClipboardItem === "function" &&
-                typeof clipboard.write === "function"
-            ) {
-                // Begin the write within the click. Waiting for a network
-                // response first can lose the user gesture on Safari.
-                const blob = text.then(
-                    (content) => new Blob([content], { type: "text/plain" }),
-                );
-                // Observe rejection even if constructing or writing the item
-                // throws before Promise.all can attach its handlers.
-                void blob.catch(() => {});
-                try {
-                    await Promise.all([
-                        blob,
-                        clipboard.write([
-                            new ClipboardItem({ "text/plain": blob }),
-                        ]),
-                    ]);
-                } catch {
-                    // Some browsers expose write but reject a promised
-                    // representation. Try text when the payload is available;
-                    // the browser still decides whether to allow the write.
-                    await clipboard.writeText(await text);
-                }
-            } else {
-                await clipboard.writeText(await text);
-            }
-            setCopied(true);
-            onCopied?.();
-            if (timeoutRef.current) clearTimeout(timeoutRef.current);
-            timeoutRef.current = setTimeout(() => setCopied(false), COPIED_MS);
-        } catch (error) {
-            onCopyError?.(error);
-        }
+        void copy(value);
     }
 
     const Control = variant === "button" ? Button : "button";

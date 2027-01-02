@@ -116,6 +116,24 @@ targets, but never a second candidate for an already locked production slot.
 Enforce the aggregate concurrency and spend ceiling supplied by the scheduled
 task.
 
+## Give a new worker the GPU token
+
+Every worker shares `PLN_GPU_TOKEN`. Copy it from a healthy worker instead of
+decrypting production SOPS. Founder recovery keys stay outside agent sessions.
+This does not change the token, but it needs explicit approval naming the
+source and target instances.
+
+1. Test the candidate with a dummy token and its production tunnel off. On a
+   shared tunnel, a worker with the wrong token rejects real requests.
+2. Attach a temporary SSH key to the source worker with `vastai attach ssh`.
+   Prefer a workload that has a second replica.
+3. Pipe the value from the source's `.env.<model>` file straight into the
+   target's over SSH. Never print it or write it to the operator's machine.
+4. From the target, require HTTP 200 from an authenticated
+   `GET https://gen.pollinations.ai/register`.
+5. Run `vastai detach ssh`, then confirm that login fails. Detaching can leave
+   the key in `/root/.ssh/authorized_keys`; remove only that line if so.
+
 ## Prepare isolated canaries
 
 Keep the existing production worker and fallback unchanged.

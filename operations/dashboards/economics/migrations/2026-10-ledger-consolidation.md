@@ -52,9 +52,13 @@ private deployment directory alongside the new definitions. Keep the old Sales
 API until its replacement data passes the checks below. Review the entire change
 table; stop for changes outside this PR.
 
-```sh
-tb --cloud --host https://api.europe-west2.gcp.tinybird.co deployment create --check --no-allow-destructive-operations
-tb --cloud --host https://api.europe-west2.gcp.tinybird.co deployment create --wait --no-allow-destructive-operations
+Load [`tb_private`](../../../../.claude/skills/tinybird-deploy/SKILL.md#protect-the-local-token-cache)
+in Bash or Zsh before running these commands. Passing `--host` directly to `tb`
+can save the deploy token in `.tinyb`, even during a dry run.
+
+```bash
+tb_private --cloud --host https://api.europe-west2.gcp.tinybird.co deployment create --check --no-allow-destructive-operations
+tb_private --cloud --host https://api.europe-west2.gcp.tinybird.co deployment create --wait --no-allow-destructive-operations
 ```
 
 These commands create an unpromoted deployment. Do not add `--auto` or promote

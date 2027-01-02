@@ -26,6 +26,7 @@ export {
     useAuth,
     useAuthActions,
     useAuthState,
+    useEmbeddings,
     useImageGeneration,
     useModelCatalog,
     useRealtime,

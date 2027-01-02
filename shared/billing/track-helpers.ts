@@ -46,6 +46,8 @@ export type CommunityModelRewardInput = {
     basePrice?: number;
 };
 
+// Only public listings earn: the served one, or a public listing rescued by
+// its owner's own nonpublic fallback.
 export function selectCommunityModelReward(
     requestedCommunityEndpoint: CommunityEndpointRuntime | null | undefined,
     servedCommunityEndpoint: CommunityEndpointRuntime | null | undefined,
@@ -61,8 +63,7 @@ export function selectCommunityModelReward(
 
     if (
         requestedCommunityEndpoint?.visibility === "public" &&
-        servedCommunityEndpoint?.visibility === "private" &&
-        servedCommunityEndpoint.ownerUserId ===
+        servedCommunityEndpoint?.ownerUserId ===
             requestedCommunityEndpoint.ownerUserId
     ) {
         return {
@@ -330,6 +331,23 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
         lastPackPollen,
         billedPrice,
     };
+}
+
+/**
+ * Paid credit just before this charge, from the debit itself: concurrent
+ * requests each see their own, so quest sums count only the spend it covered.
+ */
+export function paidBalanceBeforeCharge(deduction: {
+    payerBucket: Bucket | null;
+    postDeductionPackBalance: number | null;
+    billedPrice: number;
+}): number | null {
+    return deduction.payerBucket === "pack" &&
+        deduction.postDeductionPackBalance != null
+        ? roundPollenLedgerAmount(
+              deduction.postDeductionPackBalance + deduction.billedPrice,
+          )
+        : null;
 }
 
 /** Baseline charge + dev markup, snapped to the shared ledger precision. */

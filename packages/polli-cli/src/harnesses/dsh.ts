@@ -50,8 +50,15 @@ const skillPath = (ctx: HarnessContext) =>
     join(dshHome(ctx), "skills", "polli", "SKILL.md");
 
 // parseDocument keeps comments and untouched entries intact on rewrite.
-const loadYaml = (path: string): Document =>
-    parseDocument(readTextIfExists(path) ?? "", { customTags: [JS_TAG] });
+const loadYaml = (path: string): Document => {
+    const doc = parseDocument(readTextIfExists(path) ?? "", {
+        customTags: [JS_TAG],
+    });
+    // Parser errors quote the file, which can hold an API key.
+    if (doc.errors.length)
+        throw new Error(`Cannot parse ${path}; leaving it unchanged.`);
+    return doc;
+};
 
 const files = (ctx: HarnessContext) => [
     settingsPath(ctx),
@@ -219,16 +226,15 @@ const writeConfig = (ctx: HarnessContext, settings: DshSettings) => {
 const stripConfig = (ctx: HarnessContext) => {
     const doc = loadYaml(settingsPath(ctx));
     let changed = false;
-    if (doc.hasIn(PROVIDER_PATH)) {
+    // A manually configured provider can use the same name with its own key.
+    if (doc.getIn([...PROVIDER_PATH, "apiKeyEnv"]) === KEY_ENV) {
         doc.deleteIn(PROVIDER_PATH);
-        changed = true;
-    }
-    if (doc.getIn([...DEFAULT_MODEL_PATH, "provider"]) === PROVIDER) {
-        doc.deleteIn(DEFAULT_MODEL_PATH);
-        changed = true;
-    }
-    if (changed)
+        if (doc.getIn([...DEFAULT_MODEL_PATH, "provider"]) === PROVIDER) {
+            doc.deleteIn(DEFAULT_MODEL_PATH);
+        }
         writeTextAtomic(settingsPath(ctx), doc.toString(YAML_OUT), 0o600);
+        changed = true;
+    }
 
     changed = deleteEnvKey(ctx) || changed;
     changed = removeMcpEntry(ctx) || changed;

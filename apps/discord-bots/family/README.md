@@ -89,7 +89,10 @@ On a running Azure sandbox, share each app's port using
 `{"discordPublicKey":"<Discord application's public key>"}` from the sandbox's
 normal payer. Set that app's Discord Interactions Endpoint URL to the returned
 URL. Register `/catgpt` and `/opposite` with a required string option named
-`prompt` limited to 1,000 characters.
+`prompt` limited to 1,000 characters. Give `/catgpt` an optional attachment
+option named `image` too (JPEG or PNG): the cat roasts that picture and it is
+drawn into the comic. Say in its description that comics may appear in the
+public feed.
 
 First test in a Discord test server with Auto set to 10 minutes. Confirm the
 sandbox is paused, then send both commands together. Verify each command returns
@@ -99,9 +102,9 @@ endpoint verification ping does not wake the sandbox.
 Discord Bot Family is off. Its source and bot configuration are retained for
 a future Azure deployment after a live Discord login test.
 
-For local development, start one Family bot at a time:
+For local development, set `DISCORD_BOT_TOKEN` in the environment and start one Family bot at a time.
 ```bash
-npm run start-bot -- <model> <token> --channels <ids>
+npm run start-bot -- <model> --channels <ids>
 ```
 
 ## bot commands

@@ -5,7 +5,10 @@ import {
 } from "cloudflare:test";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
-import { test as workerTest } from "@shared/test/fixtures/index.ts";
+import {
+    createTestApiKey,
+    test as workerTest,
+} from "@shared/test/fixtures/index.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index.ts";
 import {
@@ -86,9 +89,80 @@ describe("ElevenLabs timestamped TTS", () => {
     });
 
     describe.each([
-        ["elevenlabs/eleven-v4", "eleven_v4"],
-        ["elevenlabs/eleven-v4-turbo", "eleven_v4_turbo"],
-    ] as const)("%s", (modelName, modelId) => {
+        ["speech", generateElevenLabsSpeech],
+        ["timestamps", generateElevenLabsSpeechWithTimestamps],
+    ] as const)("Flash v2 %s billing", (_name, generate) => {
+        // ElevenLabs usage analytics metered 48 characters for this text; its
+        // header reports 12 rounded credits, which convert to 50.
+        const tagged = `<phoneme alphabet="cmu-arpabet" ph="${Array(12).fill("HH AH0 L OW1").join(" ")}">hi</phoneme>`;
+        it.each([
+            ["plain text by Unicode character", "Hi 😀", "1", "4"],
+            ["unmetered plain text the same way", "Hi 😀", null, "4"],
+            ["a less-than sign as plain text", "1 < 23", null, "6"],
+            ["both comparison signs", "2 < 3 and 5 > 4", null, "15"],
+            ["a comparison without spaces", "a<b", null, "3"],
+            ["metered comparison signs exactly", "1 < 23", "1", "6"],
+            ["a phoneme tag by rounded credits", tagged, "12", "50"],
+            ["a tag the model ignores by credits", "<b>a</b>", "1", "4"],
+        ])("counts %s", async (_case, text, credits, billed) => {
+            const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                Response.json(providerResponse, {
+                    headers: credits ? { "character-cost": credits } : {},
+                }),
+            );
+            const response = await generate({
+                modelName: "elevenlabs/eleven-flash-v2",
+                text,
+                voice: "nova",
+                responseFormat: "mp3",
+                apiKey: "test-eleven-key",
+                log,
+            });
+            expect(
+                response.headers.get("x-usage-completion-audio-tokens"),
+            ).toBe(billed);
+            const request = new Request(
+                fetchMock.mock.calls[0][0],
+                fetchMock.mock.calls[0][1],
+            );
+            await expect(request.json()).resolves.toMatchObject({
+                text,
+                model_id: "eleven_flash_v2",
+            });
+            await response.arrayBuffer();
+        });
+
+        it.each([null, "0", "-1", "unknown"])(
+            "rejects markup when the provider reports %s credits",
+            async (credits) => {
+                vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                    Response.json(providerResponse, {
+                        headers: credits ? { "character-cost": credits } : {},
+                    }),
+                );
+                await expect(
+                    generate({
+                        modelName: "elevenlabs/eleven-flash-v2",
+                        text: tagged,
+                        voice: "nova",
+                        responseFormat: "mp3",
+                        apiKey: "test-eleven-key",
+                        log,
+                    }),
+                ).rejects.toMatchObject({ status: 502 });
+            },
+        );
+    });
+
+    describe.each([
+        ["elevenlabs/eleven-v4", "eleven_v4", {}],
+        ["elevenlabs/eleven-v4-turbo", "eleven_v4_turbo", {}],
+        [
+            "elevenlabs/eleven-v3-conversational",
+            "eleven_v3_conversational",
+            { style: 0, use_speaker_boost: true },
+        ],
+    ] as const)("%s", (modelName, modelId, extraSettings) => {
         it.each([
             ["speech", generateElevenLabsSpeech],
             ["timestamps", generateElevenLabsSpeechWithTimestamps],
@@ -118,7 +192,11 @@ describe("ElevenLabs timestamped TTS", () => {
                     text: "Hi 😀",
                     model_id: modelId,
                     seed: 42,
-                    voice_settings: { stability: 0.5, similarity_boost: 0.75 },
+                    voice_settings: {
+                        stability: 0.5,
+                        similarity_boost: 0.75,
+                        ...extraSettings,
+                    },
                 });
                 await response.arrayBuffer();
             },
@@ -255,6 +333,122 @@ workerTest(
     },
 );
 
+describe("Flash v2 input limit and missing metering", () => {
+    const model = "elevenlabs/eleven-flash-v2";
+    const speechRequests = {
+        simple: (input: string) => ({
+            path: `/audio/${encodeURIComponent(input)}?model=${model}`,
+            body: undefined,
+        }),
+        speech: (input: string) => ({
+            path: "/v1/audio/speech",
+            body: { model, input },
+        }),
+        timestamps: (input: string) => ({
+            path: "/v1/audio/speech/with-timestamps",
+            body: { model, input },
+        }),
+        chat: (input: string) => ({
+            path: "/v1/chat/completions",
+            body: { model, messages: [{ role: "user", content: input }] },
+        }),
+        responses: (input: string) => ({
+            path: "/v1/responses",
+            body: { model, input },
+        }),
+    };
+
+    /** Runs one request against a mocked provider that reports no metering. */
+    async function send(route: keyof typeof speechRequests, input: string) {
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        let providerCalls = 0;
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (target, init) => {
+                const { hostname, pathname } = new URL(
+                    new Request(target, init).url,
+                );
+                if (hostname !== "api.elevenlabs.io") {
+                    return Response.json({ data: [] });
+                }
+                providerCalls++;
+                return pathname.endsWith("/with-timestamps")
+                    ? Response.json(providerResponse)
+                    : new Response("ID3", {
+                          headers: { "content-type": "audio/mpeg" },
+                      });
+            });
+        const ctx = createExecutionContext();
+        try {
+            const { path, body } = speechRequests[route](input);
+            const response = await worker.fetch(
+                new Request(`https://gen.pollinations.ai${path}`, {
+                    method: body ? "POST" : "GET",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: body && JSON.stringify(body),
+                }),
+                withInlineGenerationCoordinator({
+                    ...env,
+                    ELEVENLABS_API_KEY: "test-eleven-key",
+                } as unknown as CloudflareBindings),
+                ctx,
+            );
+            const text = await response.text();
+            await waitOnExecutionContext(ctx);
+            const wallet = await env.DB.prepare(
+                "SELECT pack_balance FROM user WHERE id = ?",
+            )
+                .bind(userId)
+                .first<{ pack_balance: number }>();
+            return {
+                status: response.status,
+                text,
+                providerCalls,
+                balance: wallet?.pack_balance,
+            };
+        } finally {
+            fetchMock.mockRestore();
+        }
+    }
+
+    workerTest.for(
+        Object.keys(speechRequests) as (keyof typeof speechRequests)[],
+    )("%s rejects 10,001 characters before the provider", async (route) => {
+        const result = await send(route, "a".repeat(10_001));
+        expect(result).toMatchObject({
+            status: 400,
+            providerCalls: 0,
+            balance: 100,
+        });
+        expect(result.text).toContain("10000");
+    });
+
+    workerTest("accepts 10,000 characters on the simple route", async () => {
+        // The emoji is two UTF-16 units but counts as one character.
+        const result = await send("simple", `${"a".repeat(9_999)}😀`);
+        expect(result).toMatchObject({ status: 200, providerCalls: 1 });
+        expect(result.balance).toBeCloseTo(99.6);
+    });
+
+    workerTest.for(["simple", "speech", "timestamps", "chat"] as const)(
+        "%s returns 502 for markup without metering",
+        async (route) => {
+            const result = await send(route, "Say <b>hi</b>.");
+            expect(result).toMatchObject({
+                status: 502,
+                providerCalls: 1,
+                balance: 100,
+            });
+            expect(result.text).toContain("valid usage metering");
+        },
+    );
+});
+
 workerTest(
     "uses the shared fallback loop for audio",
     async ({ paidApiKey }) => {
@@ -338,6 +532,7 @@ workerTest(
 for (const testCase of [
     { model: "elevenlabs/eleven-v3", format: "mp3", magic: "ID3" },
     { model: "elevenlabs/eleven-flash-v2.5", format: "wav", magic: "RIFF" },
+    { model: "elevenlabs/eleven-flash-v2", format: "mp3", magic: "ID3" },
     {
         model: "elevenlabs/eleven-multilingual-v2",
         format: "opus",

@@ -1,3 +1,4 @@
+import { SafeSchema } from "@shared/schemas/safety.ts";
 import { z } from "zod";
 
 // Anthropic Messages API request and response shapes. Objects pass unknown
@@ -167,7 +168,7 @@ export const CreateMessageRequestSchema = z
             .int()
             .min(1)
             .describe(
-                "Maximum generated tokens, including reasoning for reasoning models. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by thinking effort. Non-streaming requests that exhaust the limit without an answer return 400 invalid_request_error; reported usage, including reasoning tokens, is billed. Increase the limit or reduce thinking effort. Partial answers retain stop_reason max_tokens.",
+                "Maximum generated tokens, including reasoning for reasoning models. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by thinking effort. An answer that reaches the limit returns stop_reason max_tokens, even with no text, and is billed from reported usage, including reasoning tokens. Increase the limit or reduce thinking effort.",
             ),
         messages: z.array(MessageSchema).min(1),
         system: z.union([z.string(), z.array(TextBlockSchema)]).optional(),
@@ -179,6 +180,7 @@ export const CreateMessageRequestSchema = z
             .describe("Custom text sequences that stop generation (up to 4)."),
         temperature: z.number().optional(),
         top_p: z.number().optional(),
+        safe: SafeSchema.optional(),
         tools: z.array(ToolSchema).optional(),
         tool_choice: z
             .object({

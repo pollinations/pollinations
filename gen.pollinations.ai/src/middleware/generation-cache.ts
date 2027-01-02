@@ -1,5 +1,5 @@
 import { bytesToHex } from "@shared/client-ip.ts";
-import { UpstreamError } from "@shared/error.ts";
+import { errorCategory, UpstreamError } from "@shared/error.ts";
 import stableStringify from "fast-json-stable-stringify";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -8,6 +8,10 @@ import type { RequestIdVariables } from "hono/request-id";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { StoredInput } from "@/middleware/multipart-inputs.ts";
+import type {
+    ProviderJob,
+    UpdateProviderJob,
+} from "./generation-deduplication.ts";
 import type { ModelVariables } from "./model.ts";
 
 /** Caller-specific attempts must not share another payer's refusal or result. */
@@ -42,6 +46,40 @@ export function callerListCacheScope(
 
 export type GenerationCacheStorage = "media" | "text";
 
+/** Error names logged as is; any other name is author-controlled text. */
+const KNOWN_ERROR_NAMES = new Set([
+    "Error",
+    "TypeError",
+    "RangeError",
+    "SyntaxError",
+    "AbortError",
+    "TimeoutError",
+    "HTTPException",
+    "UpstreamError",
+]);
+
+/**
+ * Why a cache read failed, as fixed categories: the error's own text can hold
+ * keys or provider output, so it is never logged. R2 read errors are named by
+ * operation and code here only; errorCategory keeps the labels Infra Watch
+ * matches.
+ */
+export function cacheFailureFields(error: unknown): {
+    cause: string;
+    errorName: string;
+} {
+    if (!(error instanceof Error)) {
+        return { cause: "non_error", errorName: "non_error" };
+    }
+    const r2Read = /^(get|head): .+\((\d{5})\)$/.exec(error.message);
+    return {
+        cause: r2Read
+            ? `${r2Read[1]}: R2 error (${r2Read[2]})`
+            : errorCategory(error),
+        errorName: KNOWN_ERROR_NAMES.has(error.name) ? error.name : "other",
+    };
+}
+
 /** Opaque identity shared by coordination and low-volume cache telemetry. */
 export async function hashGenerationCacheIdentity(
     storage: GenerationCacheStorage,
@@ -54,7 +92,6 @@ export async function hashGenerationCacheIdentity(
 export type GenerationCacheVariables = {
     /** Caller-scoped entries stay internal; shared HTTP caches must not replay them. */
     generationCachePrivate?: boolean;
-    generationCacheSkipWrite?: boolean;
     /** Detached media can hand the cache its only copy of a large provider stream. */
     generationMediaStream?: {
         body: ReadableStream<Uint8Array>;
@@ -81,6 +118,9 @@ export type GenerationCacheVariables = {
     generationCacheBody?: string;
     /** The detached executor writes to the identity chosen by its caller. */
     generationExecution?: {
+        admittedAt?: number;
+        providerJob?: ProviderJob;
+        updateProviderJob?: UpdateProviderJob;
         cacheKey: string;
         originalPath?: string;
         originalModel?: string;
@@ -192,13 +232,48 @@ function replaceCapturedResponse(
     c.res = captured;
 }
 
+/**
+ * Waits before each extra cache read. A brief storage error must not fail a
+ * request with 503, nor cost a caller a run that already finished and billed.
+ */
+export const CACHE_READ_RETRY_DELAYS_MS = [200, 600];
+
+/** Reads a cache entry, retrying failed reads. It only reads, never generates. */
+export async function readCache(
+    c: Context<GenerationCacheEnv>,
+    adapter: GenerationCacheAdapter,
+    key: string,
+    stage: string,
+    retryDelaysMs = CACHE_READ_RETRY_DELAYS_MS,
+): Promise<Response | null> {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await adapter.get(c, key);
+        } catch (error) {
+            const retryIn = retryDelaysMs[attempt];
+            c.get("log")
+                .getChild(adapter.label)
+                .error("Error reading cached response {cause}", {
+                    stage,
+                    attempt: attempt + 1,
+                    willRetry: retryIn !== undefined,
+                    ...cacheFailureFields(error),
+                });
+            if (retryIn === undefined) throw error;
+            await new Promise((resolve) => setTimeout(resolve, retryIn));
+        }
+    }
+}
+
 async function lookup(
     c: Context<GenerationCacheEnv>,
     adapter: GenerationCacheAdapter,
     cacheKey: string,
+    stage: string,
+    retryDelaysMs?: number[],
 ): Promise<Response | null> {
     const log = c.get("log").getChild(adapter.label);
-    const cached = await adapter.get(c, cacheKey);
+    const cached = await readCache(c, adapter, cacheKey, stage, retryDelaysMs);
     if (cached) {
         log.info("Cache HIT");
     } else {
@@ -221,10 +296,6 @@ function capture(
         return;
     }
 
-    if (c.var.generationCacheSkipWrite) {
-        c.res.headers.set("Cache-Control", "private, no-store");
-        return;
-    }
     c.get("log").getChild(adapter.label).debug("Caching response");
     const captured = adapter.capture(c, cacheKey, c.res);
     replaceCapturedResponse(c, captured.response);
@@ -249,10 +320,17 @@ export function createGenerationCache(adapter: GenerationCacheAdapter) {
         const coordinate = track?.streamRequested !== true;
 
         try {
-            const cached = await lookup(c, adapter, cacheKey);
+            // A streamed request generates uncached when the read fails, so
+            // only a request that would get a 503 waits for retries.
+            const cached = await lookup(
+                c,
+                adapter,
+                cacheKey,
+                "lookup",
+                coordinate ? undefined : [],
+            );
             if (cached) return cached;
         } catch (error) {
-            log.error("Error retrieving cached response");
             if (coordinate) {
                 throw new HTTPException(503, {
                     message: "Generation cache is temporarily unavailable",
@@ -286,17 +364,20 @@ export function createGenerationExecutionCache(
     adapter: GenerationCacheAdapter,
 ) {
     return createMiddleware<GenerationCacheEnv>(async (c, next) => {
-        const log = c.get("log").getChild(adapter.label);
         const execution = c.var.generationExecution;
         if (!execution)
             throw new Error("Generation execution context is missing");
         const cacheKey = execution.cacheKey;
 
         try {
-            const cached = await lookup(c, adapter, cacheKey);
+            const cached = await lookup(
+                c,
+                adapter,
+                cacheKey,
+                "execution_lookup",
+            );
             if (cached) return cached;
         } catch (error) {
-            log.error("Error retrieving cached response");
             throw new HTTPException(503, {
                 message: "Generation cache is temporarily unavailable",
                 cause: error,

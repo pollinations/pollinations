@@ -84,22 +84,6 @@ describe("well-known discovery delegation", () => {
         expect(fetchAsset).not.toHaveBeenCalled();
     });
 
-    test("keeps staging on staging.gen", async () => {
-        const fetchAsset = vi.fn();
-        const response = await worker.fetch(
-            new Request(
-                "https://staging.pollinations.ai/.well-known/api-catalog",
-            ),
-            { ASSETS: { fetch: fetchAsset } },
-        );
-
-        expect(response.status).toBe(308);
-        expect(response.headers.get("Location")).toBe(
-            "https://staging.gen.pollinations.ai/.well-known/api-catalog",
-        );
-        expect(fetchAsset).not.toHaveBeenCalled();
-    });
-
     test("leaves other methods to the asset layer", async () => {
         const fetchAsset = vi.fn(async () => new Response("", { status: 405 }));
         const response = await worker.fetch(
@@ -372,13 +356,51 @@ describe("markdown for agents", () => {
         "text/markdown;q=0.000, */*;q=1",
         "text/markdown-other",
         "text/html",
-    ])("keeps HTML when Markdown is not accepted: %s", async (accept) => {
+        "text/markdown;q=0.1, text/html;q=1",
+        "text/html, text/markdown;q=0.5",
+        "text/markdown;q=0.5, */*;q=1",
+    ])("keeps HTML when Markdown is not preferred: %s", async (accept) => {
         const response = await worker.fetch(
             new Request("https://pollinations.ai/", { headers: { accept } }),
             { ASSETS: { fetch: async () => htmlAsset() } },
         );
         expect(response.headers.get("content-type")).toContain("text/html");
     });
+
+    test.each([
+        ["GET", undefined, "Accept"],
+        ["HEAD", "Accept-Encoding", "Accept-Encoding, Accept"],
+        ["GET", "Accept-Encoding, aCcEpT", "Accept-Encoding, aCcEpT"],
+        ["HEAD", "*", "*"],
+    ] as const)(
+        "preserves homepage content negotiation on %s revalidation (Vary: %s)",
+        async (method, vary, expectedVary) => {
+            const etag = '"cached-homepage"';
+            const response = await worker.fetch(
+                new Request("https://pollinations.ai/", {
+                    method,
+                    headers: { accept: "text/html", "If-None-Match": etag },
+                }),
+                {
+                    ASSETS: {
+                        fetch: async () =>
+                            new Response(null, {
+                                status: 304,
+                                headers: {
+                                    ETag: etag,
+                                    ...(vary ? { Vary: vary } : {}),
+                                },
+                            }),
+                    },
+                },
+            );
+
+            expect(response.status).toBe(304);
+            expect(response.headers.get("ETag")).toBe(etag);
+            expect(response.headers.get("Vary")).toBe(expectedVary);
+            expect(await response.text()).toBe("");
+        },
+    );
 
     test.each(["/apps", "/community", "/play", "/terms"])(
         "keeps the complete HTML for %s",

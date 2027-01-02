@@ -3,7 +3,7 @@ name: Evals / Run weekly model evals
 # Scores every text model in /text/models (community models included) with
 # operations/monitoring/model-evals and publishes the results to the `evals` data branch,
 # which Community → Trust on model-monitor.pollinations.ai reads. Needs
-# PLN_GITHUB_EVALS_KEY in the encrypted evals secrets file: a pollinationsagent
+# PLN_GITHUB_EVALS_KEY in the weekly-evals environment, a pollinationsagent
 # key with no model limit, on an account with around $20 in balance,
 # including paid balance for models that require it.
 
@@ -43,6 +43,10 @@ concurrency:
 
 jobs:
   evals:
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    environment:
+      name: weekly-evals
+      deployment: false
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -55,8 +59,6 @@ jobs:
           node-version: '24'
           check-latest: true
 
-      - uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
-
       - name: Check out the evals data branch
         run: |
           if git ls-remote --exit-code --heads origin evals >/dev/null 2>&1; then
@@ -68,19 +70,19 @@ jobs:
 
       - name: Score models
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          POLLINATIONS_API_KEY: ${{ secrets.PLN_GITHUB_EVALS_KEY }}
           SCOPE: ${{ inputs.scope || 'all' }}
           MODELS: ${{ inputs.models }}
           SAMPLES: ${{ inputs.samples || '10' }}
           BUDGET: ${{ inputs.budget || '12' }}
         run: |
-          sops exec-env operations/monitoring/model-evals/secrets/prod.vars.json \
-            'POLLINATIONS_API_KEY="$PLN_GITHUB_EVALS_KEY" node operations/monitoring/model-evals/run.js \
-              --out "$RUNNER_TEMP/evals/data" \
-              --scope "$SCOPE" \
-              --samples "$SAMPLES" \
-              --budget "$BUDGET" \
-              ${MODELS:+--models "$MODELS"}'
+          : "${POLLINATIONS_API_KEY:?PLN_GITHUB_EVALS_KEY is required}"
+          node operations/monitoring/model-evals/run.js \
+            --out "$RUNNER_TEMP/evals/data" \
+            --scope "$SCOPE" \
+            --samples "$SAMPLES" \
+            --budget "$BUDGET" \
+            ${MODELS:+--models "$MODELS"}
 
       - name: Publish results to the evals branch
         working-directory: ${{ runner.temp }}/evals

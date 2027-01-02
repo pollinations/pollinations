@@ -208,6 +208,41 @@ describe("sanitizeToolSchemas", () => {
         expect(params.properties.preset.enum[1]).not.toHaveProperty("items");
     });
 
+    it("preserves own __proto__ keys in literal data", async () => {
+        const literal = { ["__proto__"]: { label: "keep me" } };
+        const result = await transform([], {
+            tools: [
+                {
+                    type: "function",
+                    function: {
+                        name: "test",
+                        parameters: {
+                            type: "object",
+                            default: literal,
+                            example: literal,
+                            enum: [literal],
+                        },
+                    },
+                },
+            ],
+        });
+
+        const tools = result.options.tools as FunctionTool[];
+        const params = tools[0].function?.parameters as {
+            default: typeof literal;
+            example: typeof literal;
+            enum: (typeof literal)[];
+        };
+
+        for (const value of [params.default, params.example, ...params.enum]) {
+            expect(Object.hasOwn(value, "__proto__")).toBe(true);
+            expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
+            expect(value).toEqual(literal);
+            expect(value).not.toBe(literal);
+            expect(value["__proto__"]).not.toBe(literal["__proto__"]);
+        }
+    });
+
     it("removes unsupported schema properties", async () => {
         const result = await transform([], {
             tools: [

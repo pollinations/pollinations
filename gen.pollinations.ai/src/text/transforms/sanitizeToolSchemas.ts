@@ -44,18 +44,6 @@ const PROPERTY_MAPS = new Set(["properties", "$defs"]);
 // untouched so data keys are not filtered and no `items` is injected.
 const LITERAL_KEYS = new Set(["default", "example", "enum"]);
 
-function cloneLiteral(value: unknown): unknown {
-    if (Array.isArray(value)) return value.map(cloneLiteral);
-    if (value && typeof value === "object") {
-        const copy: Record<string, unknown> = {};
-        for (const [key, entry] of Object.entries(value)) {
-            copy[key] = cloneLiteral(entry);
-        }
-        return copy;
-    }
-    return value;
-}
-
 function sanitize(obj: unknown): unknown {
     if (!obj || typeof obj !== "object") return obj;
     if (Array.isArray(obj)) return obj.map(sanitize);
@@ -64,7 +52,7 @@ function sanitize(obj: unknown): unknown {
     for (const [key, value] of Object.entries(obj)) {
         if (!SUPPORTED.has(key)) continue;
         if (LITERAL_KEYS.has(key)) {
-            result[key] = cloneLiteral(value);
+            result[key] = structuredClone(value);
         } else if (
             PROPERTY_MAPS.has(key) &&
             value &&

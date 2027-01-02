@@ -618,7 +618,16 @@ export async function stopExpiredAzureSandboxes(env: CloudflareBindings) {
                         Date.parse(found.createdAt) + CREATE_GRACE_MS) <= now,
             )
             .map((found) =>
-                aca(env, `/sandboxes/${found.id}/stop`, { method: "POST" }),
+                aca(env, `/sandboxes/${found.id}/stop`, {
+                    method: "POST",
+                }).catch((error) =>
+                    // A box Azure won't stop must not hold up the others or
+                    // the keeper's heartbeat; the next run tries it again.
+                    console.error(
+                        `Stopping Azure sandbox ${found.id} failed`,
+                        error,
+                    ),
+                ),
             ),
     );
 }

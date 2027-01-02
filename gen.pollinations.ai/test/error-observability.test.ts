@@ -13,6 +13,7 @@ import {
     errorCategory,
     getErrorCodesForStatus,
     handleError,
+    RESPONSE_ERROR_CODES,
     UpstreamError,
 } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
@@ -25,6 +26,8 @@ import type { Env } from "@/env.ts";
 import { balance } from "@/middleware/balance.ts";
 import { logger } from "@/middleware/logger.ts";
 import { handleChatCompletionLocal } from "@/text/handler.ts";
+import earlyErrorsPipe from "../../enter.pollinations.ai/observability/endpoints/infra_watch_early_errors.pipe?raw";
+import modelSamplePipe from "../../enter.pollinations.ai/observability/endpoints/infra_watch_model_sample.pipe?raw";
 import { isRetryableFallbackError } from "../src/fallback.ts";
 import { throwImageError } from "../src/image/handler.ts";
 import { throw3dError } from "../src/model3d/handler.ts";
@@ -239,6 +242,58 @@ describe("error observability", () => {
                     responseBody,
                 });
             }
+        },
+    );
+
+    it.each([
+        ["moderation_blocked", "Request rejected"],
+        [null, "Your request was rejected by the safety system."],
+    ])(
+        "returns a GPT Image 400 refusal (code %s) as a content-policy 422",
+        async (code, message) => {
+            const error = await ensureUpstreamOk(
+                Response.json({ error: { code, message } }, { status: 400 }),
+                "https://provider.test",
+            ).catch((error) => error);
+            let caught: unknown;
+            try {
+                throwImageError(error);
+            } catch (thrown) {
+                caught = thrown;
+            }
+            expect(caught).toMatchObject({
+                status: 422,
+                errorCode: "content_policy_violation",
+                upstreamStatus: 400,
+            });
+        },
+    );
+
+    it.each([
+        ["refusal", "Provider returned error", 422],
+        ["permission_denied", "Request blocked by the content filter", 502],
+    ])(
+        "classifies an OpenRouter image 403 typed %s",
+        async (errorType, message, status) => {
+            const responseBody = JSON.stringify({
+                error: {
+                    code: 403,
+                    message,
+                    metadata: { error_type: errorType },
+                },
+            });
+            const error = await ensureUpstreamOk(
+                new Response(responseBody, { status: 403 }),
+                "https://openrouter.ai/api/v1/chat/completions",
+            ).catch((error) => error);
+            expect(isRetryableFallbackError(error)).toBe(status >= 500);
+            let caught: unknown;
+            try {
+                throwImageError(error);
+            } catch (thrown) {
+                caught = thrown;
+            }
+            expect(caught).toMatchObject({ status, upstreamStatus: 403 });
         },
     );
 
@@ -495,7 +550,6 @@ describe("error observability", () => {
         [400, "unsupported_parameter"],
         [402, "QUEST_POLLEN_RESTRICTED"],
         [429, "community_model_rate_limit"],
-        [502, "empty_response"],
     ] as const)("publishes the %s %s error code", (status, code) => {
         const body = {
             status,
@@ -902,6 +956,159 @@ describe("error observability", () => {
         expect(errorCategory(new Error(message))).toBe(label);
     });
 
+    it.each([
+        [
+            "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
+            "output_limit_too_low",
+        ],
+        [
+            "400 Bad Request: azure-openai error: max_tokens must be at least 2 for this deployment.",
+            "output_limit_too_low",
+        ],
+        [
+            "400 Bad Request: azure-openai error: Could not finish the message because max_tokens or model output limit was reached. Please try again with higher max_tokens.",
+            "output_limit_too_low",
+        ],
+        // A limit above the maximum is not too low.
+        [
+            "max_tokens must be at least 1 and at most 4096, got 8192",
+            "upstream_error",
+        ],
+        [
+            "max_tokens must be at least 16, and at most 4096, got 8192",
+            "upstream_error",
+        ],
+        [
+            "max_tokens must be at least 16 (and at most 4096), got 8192",
+            "upstream_error",
+        ],
+        [
+            "Unsupported parameter: 'stop' is not supported with this model.",
+            "unsupported_parameter",
+        ],
+        [
+            "Unsupported value: 'temperature' does not support 0.5 with this model.",
+            "unsupported_parameter",
+        ],
+        [
+            "Invalid 'temperature': integer below minimum value.",
+            "upstream_error",
+        ],
+    ])("labels the provider 400 %j", (message, label) => {
+        const error = new UpstreamError(400, {
+            upstreamStatus: 400,
+            responseBody: JSON.stringify({ error: { message } }),
+        });
+        expect(errorCategory(error)).toBe(label);
+    });
+
+    it.each([
+        [JSON.stringify({ detail: "Queue full" }), "queue_full"],
+        [JSON.stringify({ detail: "Model not loaded" }), "upstream_error"],
+        // A typed refusal outranks the queue text.
+        [
+            JSON.stringify({ detail: "Queue full", error_type: "refusal" }),
+            "content_filtered",
+        ],
+        // Only the GPU worker's JSON shape counts, not any matching text.
+        ["Queue full", "upstream_error"],
+    ])("labels a GPU worker 503 %s", (responseBody, label) => {
+        const error = UpstreamError.fromProvider(503, {
+            message: "Image backend rejected request with status 503",
+            responseBody,
+            requestUrl: new URL("https://flux.example.test/generate"),
+        });
+        expect(errorCategory(error)).toBe(label);
+    });
+
+    it("discards unrecognized diagnostics even from an untyped caller", () => {
+        const error = UpstreamError.fromProvider(
+            502,
+            JSON.parse('{"diagnostic":"gemini_private-output"}'),
+        );
+        expect(errorCategory(error)).toBe("upstream_error");
+    });
+
+    it("labels our concurrency limit as a rate limit, not billing", () => {
+        const error = new PaymentRequiredError(
+            "CONCURRENCY_LIMIT",
+            "Wait for one to finish, or buy a credit pack.",
+            "https://enter.pollinations.ai/top-up",
+            true,
+            429,
+        );
+        expect(errorCategory(error)).toBe("rate_limited");
+    });
+
+    it("keeps an empty GPU pool an outage, not a full queue", () => {
+        const error = UpstreamError.fromProvider(503, {
+            message: "No active flux servers available",
+        });
+        expect(errorCategory(error)).toBe("upstream_error");
+    });
+
+    it.each([
+        [
+            {
+                error: {
+                    message: "Provider returned error",
+                    metadata: { error_type: "refusal" },
+                },
+            },
+            "content_filtered",
+        ],
+        [
+            {
+                error: { message: "Provider returned error" },
+                error_type: "content_policy_violation",
+            },
+            "content_filtered",
+        ],
+        [
+            {
+                error: {
+                    message: "Request blocked by the content filter guardrail",
+                    metadata: { error_type: "permission_denied" },
+                },
+            },
+            "authentication",
+        ],
+    ])("labels an OpenRouter 403 by its typed error %j", (body, label) => {
+        const error = new UpstreamError(502, {
+            upstreamStatus: 403,
+            responseBody: JSON.stringify(body),
+        });
+        expect(errorCategory(error)).toBe(label);
+    });
+
+    it("labels Gen's own output-limit check without an upstream status", () => {
+        const error = new UpstreamError(400, {
+            message: "This route requires an output token limit of at least 16",
+        });
+        expect(errorCategory(error)).toBe("output_limit_too_low");
+    });
+
+    it("keeps a provider 5xx mentioning an unsupported parameter on its label", () => {
+        const error = new UpstreamError(502, {
+            upstreamStatus: 500,
+            responseBody: JSON.stringify({
+                error: { message: "Unsupported parameter: 'stop'" },
+            }),
+        });
+        expect(errorCategory(error)).toBe("upstream_error");
+    });
+
+    it("ignores an output-limit phrase echoed outside the provider error fields", () => {
+        const error = new UpstreamError(400, {
+            upstreamStatus: 400,
+            responseBody: JSON.stringify({
+                error: { message: "Invalid request" },
+                input: "Tell me why max_tokens must be at least 2",
+            }),
+        });
+        expect(errorCategory(error)).toBe("upstream_error");
+    });
+
     it("asks clients to retry later when D1 is overloaded", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
         const overloaded = new Error(
@@ -1015,6 +1222,19 @@ describe("error observability", () => {
             code: "context_length_exceeded",
             retryAfter: null,
         },
+        {
+            providerStatus: 400,
+            providerError: {
+                message:
+                    "azure-openai error: max_tokens must be at least 2 for this deployment.",
+            },
+            status: 400,
+            code: "output_token_limit_exceeded",
+            message:
+                "The output token limit is too low for this model. Increase the output token limit before retrying.",
+            maxTokens: 1,
+            retryAfter: null,
+        },
     ])(
         "returns $code and appropriate retry guidance through chat",
         async ({
@@ -1023,6 +1243,8 @@ describe("error observability", () => {
             providerHeaders,
             status,
             code,
+            message,
+            maxTokens,
             retryAfter,
         }) => {
             vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
@@ -1042,6 +1264,7 @@ describe("error observability", () => {
                     body: JSON.stringify({
                         model: "openai/gpt-5-nano",
                         messages: [{ role: "user", content: "test" }],
+                        ...(maxTokens && { max_tokens: maxTokens }),
                     }),
                 }),
                 {
@@ -1055,7 +1278,11 @@ describe("error observability", () => {
             expect(response.status).toBe(status);
             expect(response.headers.get("retry-after")).toBe(retryAfter);
             await expect(response.json()).resolves.toMatchObject({
-                error: { code, details: { upstreamStatus: providerStatus } },
+                error: {
+                    code,
+                    ...(message && { message }),
+                    details: { upstreamStatus: providerStatus },
+                },
             });
         },
     );
@@ -1538,4 +1765,13 @@ describe("published 400 error schema", () => {
         });
         expect(result.success).toBe(true);
     });
+});
+
+it.each([
+    ["infra_watch_early_errors", earlyErrorsPipe],
+    ["infra_watch_model_sample", modelSamplePipe],
+])("%s keeps every recorded Responses failure code", (_name, pipe) => {
+    expect(
+        RESPONSE_ERROR_CODES.filter((code) => !pipe.includes(`'${code}'`)),
+    ).toEqual([]);
 });

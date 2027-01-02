@@ -944,7 +944,7 @@ def commit_files_to_branch(
 # ── Model post ───────────────────────────────────────────────────────
 
 CATEGORIES: tuple[str, ...] = (
-    "text", "image", "video", "audio", "embeddings", "3d", "realtime", "decision"
+    "text", "image", "video", "audio", "embeddings", "3d", "realtime", "decision", "safety"
 )
 
 

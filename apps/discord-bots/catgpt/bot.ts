@@ -18,6 +18,7 @@ const API_KEY = process.env.TEXT_POLLINATIONS_TOKEN;
 const GEN_URL =
     process.env.POLLINATIONS_BASE_URL || "https://gen.pollinations.ai";
 const TEXT_API = `${GEN_URL}/v1/chat/completions`;
+const TEXT_MODEL = "openai/gpt-6.1-terra";
 const IMAGE_API = `${GEN_URL}/image`;
 const INTERACTION_PORT = Number(process.env.DISCORD_INTERACTION_PORT);
 const MEDIA_API = "https://media.pollinations.ai/upload";
@@ -53,9 +54,7 @@ async function generateCatReply(
     question: string,
     imageUrl: string | null,
 ): Promise<string> {
-    log(
-        `Text API request for cat reply to: "${question}"${imageUrl ? " (with image)" : ""}`,
-    );
+    const started = Date.now();
     const userContent = imageUrl
         ? [
               { type: "text", text: question },
@@ -65,7 +64,7 @@ async function generateCatReply(
     const res = await axios.post(
         TEXT_API,
         {
-            model: "openai/gpt-6.1-terra",
+            model: TEXT_MODEL,
             reasoning_effort: "none",
             max_tokens: 64,
             messages: [
@@ -78,7 +77,9 @@ async function generateCatReply(
     const reply = res.data.choices[0].message.content
         .trim()
         .replace(/^["']|["']$/g, "");
-    log(`Cat reply: "${reply}"`);
+    log(
+        `Text API response: model=${TEXT_MODEL}, ${res.status}, ${Date.now() - started}ms, ${reply.length} characters`,
+    );
     return reply;
 }
 
@@ -105,13 +106,15 @@ function buildImageUrl(prompt: string, avatarUrl: string | null): string {
 }
 
 async function fetchImage(url: string): Promise<Buffer> {
-    log(`Image API request: ${url}`);
+    const started = Date.now();
     const res = await axios.get(url, {
         headers: AUTH,
         responseType: "arraybuffer",
         timeout: 120_000,
     });
-    log(`Image API response: ${res.status}, ${res.data.length} bytes`);
+    log(
+        `Image API response: model=${IMAGE_MODEL}, ${res.status}, ${Date.now() - started}ms, ${res.data.length} bytes`,
+    );
     return Buffer.from(res.data);
 }
 
@@ -167,8 +170,6 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
         return;
     }
 
-    log(`Question from ${msg.author.username}: "${question}"`);
-
     try {
         if ("sendTyping" in msg.channel)
             await (msg.channel as any).sendTyping();
@@ -193,7 +194,7 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
             });
             await msg.reply({ files: [attachment] });
             await publishImage(imageBuffer);
-            log(`Reply sent for "${question}"`);
+            log("Reply sent");
             return;
         } catch (err: any) {
             logError(
@@ -261,7 +262,7 @@ async function cliAsk(
     await channel.send({
         files: [new AttachmentBuilder(imageBuffer, { name: IMAGE_FILENAME })],
     });
-    log(`CLI comic posted for "${question}" → "${catReply}"`);
+    log("CLI comic posted");
 }
 
 if (!INTERACTION_PORT && (!TOKEN || !CHANNEL_ID)) {
@@ -280,7 +281,10 @@ process.on("uncaughtException", (err) => {
     process.exit(1);
 });
 process.on("unhandledRejection", (reason) =>
-    logError("UNHANDLED REJECTION:", reason),
+    logError(
+        "UNHANDLED REJECTION:",
+        reason instanceof Error ? reason.stack : typeof reason,
+    ),
 );
 process.on("SIGTERM", () => {
     log("SIGTERM");

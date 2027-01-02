@@ -11,11 +11,17 @@ import { getUserBalance } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { heldFromKey } from "@shared/billing/wallet-holds.ts";
 import { apikey } from "@shared/db/better-auth.ts";
+import {
+    COMPOSIO_FIXED_TOOLS,
+    COMPUTER_FIXED_TOOLS,
+} from "@shared/mcp-fixed-tools.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "@shared/mcp-usage.ts";
 import {
     MCP_SERVERS,
     MCP_USAGE_HEADERS,
+    MCP_USER_GITHUB_HEADER,
+    MCP_USER_ID_HEADER,
     type McpServerDefinition,
 } from "@shared/registry/mcp.ts";
 import {
@@ -200,271 +206,477 @@ test("accepts a case-insensitive bearer scheme and extra whitespace", async () =
 test("lists the MCP servers exposed through Gen", async () => {
     const response = await SELF.fetch("https://gen.pollinations.ai/mcp");
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-        data: [
-            {
-                id: "pollinations",
-                alpha: true,
-                name: "Pollinations",
+    const body = (await response.json()) as {
+        data: Array<Record<string, unknown> & { tools?: unknown }>;
+    };
+    expect(body.data.map(({ tools: _tools, ...server }) => server)).toEqual([
+        {
+            id: "pollinations",
+            alpha: true,
+            name: "Pollinations",
+            description:
+                "Access Pollinations models and API capabilities through agent tools.",
+            url: "https://gen.pollinations.ai/mcp/pollinations",
+            pricing: {
                 description:
-                    "Access Pollinations models and API capabilities through agent tools.",
-                url: "https://gen.pollinations.ai/mcp/pollinations",
-                pricing: {
-                    description:
-                        "Generation tools use each selected model's listed rate. Discovery and account tools are free.",
-                    rates: [],
-                },
+                    "Generation tools use each selected model's listed rate. Discovery and account tools are free.",
+                rates: [],
             },
-            {
-                id: "ask-jev",
-                alpha: true,
-                name: "Ask Jev",
+        },
+        {
+            id: "ask-jev",
+            alpha: true,
+            name: "Ask Jev",
+            description:
+                "Evaluate state with typed choice, score, and probability questions.",
+            url: "https://gen.pollinations.ai/mcp/ask-jev",
+            pricing: {
                 description:
-                    "Evaluate state with typed choice, score, and probability questions.",
-                url: "https://gen.pollinations.ai/mcp/ask-jev",
-                pricing: {
-                    description:
-                        "Decision tools use the selected decision model's listed rate, Jev by default. No additional MCP fee.",
-                    rates: [],
-                },
+                    "Decision tools use the selected decision model's listed rate, Jev by default. No additional MCP fee.",
+                rates: [],
             },
-            {
-                id: "ffmpeg",
-                alpha: true,
-                name: "FFmpeg",
+        },
+        {
+            id: "ffmpeg",
+            alpha: true,
+            name: "FFmpeg",
+            description:
+                "Trim, convert, resize, compress, and remix audio and video.",
+            url: "https://gen.pollinations.ai/mcp/ffmpeg",
+            pricing: {
+                rates: [
+                    {
+                        name: "cloudflare.container.basic_runtime.v1",
+                        label: "Runtime",
+                        kind: "compute",
+                        price: "0.00000778",
+                        currency: "pollen",
+                        quantity: 1,
+                        unit: "second",
+                    },
+                ],
+            },
+        },
+        {
+            id: "exa",
+            alpha: true,
+            name: "Exa Search",
+            description:
+                "Search the live web and fetch clean content from source pages.",
+            url: "https://gen.pollinations.ai/mcp/exa",
+            pricing: {
+                rates: [
+                    {
+                        name: "exa.search.v1",
+                        label: "Search",
+                        kind: "search_request",
+                        price: "0.007",
+                        currency: "pollen",
+                        quantity: 1,
+                        unit: "request",
+                        suffix: "up to 10 results",
+                    },
+                    {
+                        name: "exa.contents.text.v1",
+                        label: "Fetch",
+                        kind: "page",
+                        price: "0.001",
+                        currency: "pollen",
+                        quantity: 1,
+                        unit: "page",
+                    },
+                ],
+            },
+        },
+        {
+            id: "composio",
+            alpha: true,
+            name: "Connectors",
+            description:
+                "Read Gmail, read and commit to GitHub, update Sheets, and post to Slack through Composio. Each user connects their own accounts when needed.",
+            url: "https://gen.pollinations.ai/mcp/composio",
+            pricing: {
+                description: "Launch price",
+                rates: [
+                    {
+                        name: "composio.tool_call.v1",
+                        label: "Tool call",
+                        kind: "tool_call",
+                        price: "0.0002",
+                        currency: "pollen",
+                        quantity: 1,
+                        unit: "call",
+                    },
+                ],
+            },
+        },
+        {
+            id: "computer",
+            alpha: true,
+            name: "Computer",
+            description:
+                "A private persistent computer: files that survive between runs, a bash shell and JavaScript.",
+            url: "https://gen.pollinations.ai/mcp/computer",
+            pricing: {
+                description: "Preview price",
+                rates: [
+                    {
+                        name: "computer.tool_call.v1",
+                        label: "Tool call",
+                        kind: "tool_call",
+                        price: "0.0002",
+                        currency: "pollen",
+                        quantity: 1,
+                        unit: "call",
+                    },
+                ],
+            },
+        },
+        {
+            id: "machines",
+            alpha: true,
+            name: "Machines",
+            description:
+                "Start, pause, resume, and run commands and file operations in Linux sandboxes.",
+            url: "https://gen.pollinations.ai/mcp/machines",
+            pricing: {
                 description:
-                    "Trim, convert, resize, compress, and remix audio and video.",
-                url: "https://gen.pollinations.ai/mcp/ffmpeg",
-                pricing: {
-                    rates: [
-                        {
-                            name: "cloudflare.container.basic_runtime.v1",
-                            label: "Runtime",
-                            kind: "compute",
-                            price: "0.00000778",
-                            currency: "pollen",
-                            quantity: 1,
-                            unit: "second",
-                        },
-                    ],
-                },
+                    "Sandboxes bill per running second while active; paused sandboxes cost nothing. No additional MCP fee.",
+                rates: [],
             },
-            {
-                id: "exa",
-                alpha: true,
-                name: "Exa Search",
+        },
+        {
+            id: "calculators",
+            alpha: true,
+            name: "Calculators",
+            description:
+                "Time, cron schedules, Unicode, color contrast, QR codes, hashes, version ordering, and ECB rates.",
+            url: "https://gen.pollinations.ai/mcp/calculators",
+            pricing: {
+                description: "Local utilities and public ECB rates. Free.",
+                rates: [],
+            },
+        },
+        {
+            id: "network",
+            alpha: true,
+            name: "Network",
+            description:
+                "Public DNS records, HTTP diagnostics, IPv4/IPv6 subnets and RDAP registration data.",
+            url: "https://gen.pollinations.ai/mcp/network",
+            pricing: {
+                description: "Network diagnostics. Free.",
+                rates: [],
+            },
+        },
+        {
+            id: "packages",
+            alpha: true,
+            name: "Packages",
+            description:
+                "Package versions, known vulnerabilities and public Hugging Face models and Spaces.",
+            url: "https://gen.pollinations.ai/mcp/packages",
+            pricing: {
+                description: "Public registry lookups. Free.",
+                rates: [],
+            },
+        },
+        {
+            id: "news",
+            alpha: true,
+            name: "News & Feeds",
+            description:
+                "Hacker News, RSS/Atom feeds, archived snapshots and USGS earthquakes.",
+            url: "https://gen.pollinations.ai/mcp/news",
+            pricing: {
+                description: "Free public sources. Upstream limits apply.",
+                rates: [],
+            },
+        },
+        {
+            id: "research",
+            alpha: true,
+            name: "Research",
+            description:
+                "Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref and World Bank data.",
+            url: "https://gen.pollinations.ai/mcp/research",
+            pricing: {
                 description:
-                    "Search the live web and fetch clean content from source pages.",
-                url: "https://gen.pollinations.ai/mcp/exa",
-                pricing: {
-                    rates: [
-                        {
-                            name: "exa.search.v1",
-                            label: "Search",
-                            kind: "search_request",
-                            price: "0.007",
-                            currency: "pollen",
-                            quantity: 1,
-                            unit: "request",
-                            suffix: "up to 10 results",
-                        },
-                        {
-                            name: "exa.contents.text.v1",
-                            label: "Fetch",
-                            kind: "page",
-                            price: "0.001",
-                            currency: "pollen",
-                            quantity: 1,
-                            unit: "page",
-                        },
-                    ],
-                },
+                    "Research lookups are free. No additional MCP fee.",
+                rates: [],
             },
-            {
-                id: "composio",
-                alpha: true,
-                name: "Connectors",
+        },
+        {
+            id: "pollinations-code",
+            alpha: true,
+            name: "Pollinations Code",
+            description:
+                "Run JavaScript that combines the tools of every other hosted MCP server.",
+            url: "https://gen.pollinations.ai/mcp/pollinations-code",
+            pricing: {
                 description:
-                    "Read Gmail, read and commit to GitHub, update Sheets, and post to Slack through Composio. Each user connects their own accounts when needed.",
-                url: "https://gen.pollinations.ai/mcp/composio",
-                pricing: {
-                    description: "Launch price",
-                    rates: [
-                        {
-                            name: "composio.tool_call.v1",
-                            label: "Tool call",
-                            kind: "tool_call",
-                            price: "0.0002",
-                            currency: "pollen",
-                            quantity: 1,
-                            unit: "call",
-                        },
-                    ],
-                },
+                    "Each call inside the code is billed at that server's rate. No additional execution fee.",
+                rates: [],
             },
-            {
-                id: "computer",
-                alpha: true,
-                name: "Computer",
-                description:
-                    "A private persistent computer: files that survive between runs, a bash shell and JavaScript.",
-                url: "https://gen.pollinations.ai/mcp/computer",
-                pricing: {
-                    description: "Preview price",
-                    rates: [
-                        {
-                            name: "computer.tool_call.v1",
-                            label: "Tool call",
-                            kind: "tool_call",
-                            price: "0.0002",
-                            currency: "pollen",
-                            quantity: 1,
-                            unit: "call",
-                        },
-                    ],
-                },
+        },
+        {
+            id: "repo",
+            alpha: true,
+            name: "Pollinations Repo",
+            description:
+                "Keyword and semantic search plus file reading over the pollinations/pollinations repository on main.",
+            url: "https://gen.pollinations.ai/mcp/repo",
+            pricing: {
+                rates: [
+                    {
+                        name: "repo.search.v1",
+                        label: "Search",
+                        kind: "search_request",
+                        price: "0",
+                        currency: "pollen",
+                        quantity: 1,
+                        unit: "request",
+                        suffix: "up to 10 results",
+                    },
+                    {
+                        name: "repo.read_file.v1",
+                        label: "Read file",
+                        kind: "tool_call",
+                        price: "0",
+                        currency: "pollen",
+                        quantity: 1,
+                        unit: "call",
+                    },
+                ],
             },
-            {
-                id: "machines",
-                alpha: true,
-                name: "Machines",
-                description:
-                    "Start, pause, resume, and run commands and file operations in Linux sandboxes.",
-                url: "https://gen.pollinations.ai/mcp/machines",
-                pricing: {
-                    description:
-                        "Sandboxes bill per running second while active; paused sandboxes cost nothing. No additional MCP fee.",
-                    rates: [],
-                },
+        },
+        {
+            id: "visuals",
+            alpha: true,
+            name: "Visuals",
+            description:
+                "Render charts, Mermaid diagrams and tables as hosted PNG images.",
+            url: "https://gen.pollinations.ai/mcp/visuals",
+            pricing: {
+                rates: [
+                    {
+                        name: "cloudflare.browser_run.v1",
+                        label: "Rendering",
+                        kind: "compute",
+                        price: "0.000025",
+                        currency: "pollen",
+                        quantity: 1,
+                        unit: "second",
+                    },
+                ],
             },
-            {
-                id: "calculators",
-                alpha: true,
-                name: "Calculators",
-                description:
-                    "Time, cron schedules, Unicode, color contrast, QR codes, hashes, version ordering, and ECB rates.",
-                url: "https://gen.pollinations.ai/mcp/calculators",
-                pricing: {
-                    description: "Local utilities and public ECB rates. Free.",
-                    rates: [],
+        },
+    ]);
+    expect(body.data.find((server) => server.id === "composio")?.tools).toEqual(
+        expect.arrayContaining([
+            expect.objectContaining({ name: "COMPOSIO_SEARCH_TOOLS" }),
+            expect.objectContaining({ name: "COMPOSIO_MULTI_EXECUTE_TOOL" }),
+        ]),
+    );
+    expect(body.data.find((server) => server.id === "computer")?.tools).toEqual(
+        expect.arrayContaining([
+            expect.objectContaining({
+                name: "bash",
+                inputSchema: expect.objectContaining({
+                    required: ["command"],
+                }),
+            }),
+            expect.objectContaining({
+                name: "javascript",
+                inputSchema: expect.objectContaining({
+                    required: ["code"],
+                }),
+            }),
+        ]),
+    );
+});
+
+function toolListBinding(
+    onFetch: (request: Request, init?: RequestInit) => Promise<Response>,
+) {
+    return { fetch: onFetch } as unknown as Fetcher;
+}
+
+async function fetchMcpCatalog(overrides: Record<string, Fetcher>) {
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request("https://gen.pollinations.ai/mcp"),
+        { ...env, ...overrides } as unknown as typeof env,
+        ctx,
+    );
+    await waitOnExecutionContext(ctx);
+    return response;
+}
+
+function toolListResponse() {
+    return Response.json({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+            tools: [
+                {
+                    name: "echo",
+                    description: "Echo a message.",
+                    inputSchema: { type: "object" },
                 },
-            },
-            {
-                id: "network",
-                alpha: true,
-                name: "Network",
-                description:
-                    "Public DNS records, HTTP diagnostics, IPv4/IPv6 subnets and RDAP registration data.",
-                url: "https://gen.pollinations.ai/mcp/network",
-                pricing: {
-                    description: "Network diagnostics. Free.",
-                    rates: [],
-                },
-            },
-            {
-                id: "packages",
-                alpha: true,
-                name: "Packages",
-                description:
-                    "Package versions, known vulnerabilities and public Hugging Face models and Spaces.",
-                url: "https://gen.pollinations.ai/mcp/packages",
-                pricing: {
-                    description: "Public registry lookups. Free.",
-                    rates: [],
-                },
-            },
-            {
-                id: "news",
-                alpha: true,
-                name: "News & Feeds",
-                description:
-                    "Hacker News, RSS/Atom feeds, archived snapshots and USGS earthquakes.",
-                url: "https://gen.pollinations.ai/mcp/news",
-                pricing: {
-                    description: "Free public sources. Upstream limits apply.",
-                    rates: [],
-                },
-            },
-            {
-                id: "research",
-                alpha: true,
-                name: "Research",
-                description:
-                    "Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref and World Bank data.",
-                url: "https://gen.pollinations.ai/mcp/research",
-                pricing: {
-                    description:
-                        "Research lookups are free. No additional MCP fee.",
-                    rates: [],
-                },
-            },
-            {
-                id: "pollinations-code",
-                alpha: true,
-                name: "Pollinations Code",
-                description:
-                    "Run JavaScript that combines the tools of every other hosted MCP server.",
-                url: "https://gen.pollinations.ai/mcp/pollinations-code",
-                pricing: {
-                    description:
-                        "Each call inside the code is billed at that server's rate. No additional execution fee.",
-                    rates: [],
-                },
-            },
-            {
-                id: "repo",
-                alpha: true,
-                name: "Pollinations Repo",
-                description:
-                    "Keyword and semantic search plus file reading over the pollinations/pollinations repository on main.",
-                url: "https://gen.pollinations.ai/mcp/repo",
-                pricing: {
-                    rates: [
-                        {
-                            name: "repo.search.v1",
-                            label: "Search",
-                            kind: "search_request",
-                            price: "0",
-                            currency: "pollen",
-                            quantity: 1,
-                            unit: "request",
-                            suffix: "up to 10 results",
-                        },
-                        {
-                            name: "repo.read_file.v1",
-                            label: "Read file",
-                            kind: "tool_call",
-                            price: "0",
-                            currency: "pollen",
-                            quantity: 1,
-                            unit: "call",
-                        },
-                    ],
-                },
-            },
-            {
-                id: "visuals",
-                alpha: true,
-                name: "Visuals",
-                description:
-                    "Render charts, Mermaid diagrams and tables as hosted PNG images.",
-                url: "https://gen.pollinations.ai/mcp/visuals",
-                pricing: {
-                    rates: [
-                        {
-                            name: "cloudflare.browser_run.v1",
-                            label: "Rendering",
-                            kind: "compute",
-                            price: "0.000025",
-                            currency: "pollen",
-                            quantity: 1,
-                            unit: "second",
-                        },
-                    ],
-                },
-            },
-        ],
+            ],
+        },
     });
+}
+
+test("caches the complete MCP catalog for the public cache lifetime", async () => {
+    let calls = 0;
+    const bindings = Object.fromEntries(
+        MCP_SERVERS.map((server) => [
+            server.binding,
+            toolListBinding(async () => {
+                calls++;
+                return toolListResponse();
+            }),
+        ]),
+    );
+
+    const first = await fetchMcpCatalog(bindings);
+    expect(first.status).toBe(200);
+    expect(first.headers.get("Cache-Control")).toBe("public, max-age=300");
+    const firstBody = (await first.json()) as {
+        data: Array<{ tools?: unknown[] }>;
+    };
+    expect(firstBody.data.every((server) => server.tools?.length)).toBe(true);
+    expect(calls).toBe(MCP_SERVERS.length);
+
+    const second = await fetchMcpCatalog(bindings);
+    expect(second.status).toBe(200);
+    expect(second.headers.get("Cache-Control")).toBe("public, max-age=300");
+    expect(calls).toBe(MCP_SERVERS.length);
+});
+
+test("does not cache or publicly mark an incomplete MCP catalog", async () => {
+    const calls = new Map<string, number>();
+    const bindings = Object.fromEntries(
+        MCP_SERVERS.map((server) => [
+            server.binding,
+            toolListBinding(async () => {
+                calls.set(server.binding, (calls.get(server.binding) ?? 0) + 1);
+                return server.id === "calculators"
+                    ? new Response("missing user", { status: 500 })
+                    : toolListResponse();
+            }),
+        ]),
+    );
+
+    for (let i = 0; i < 2; i++) {
+        const response = await fetchMcpCatalog(bindings);
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Cache-Control")).toBe("no-store");
+        const body = (await response.json()) as {
+            data: Array<{ id: string; tools?: unknown[] }>;
+        };
+        expect(
+            body.data.find((server) => server.id === "calculators")?.tools,
+        ).toBeUndefined();
+        expect(
+            body.data.find((server) => server.id === "network")?.tools,
+        ).toHaveLength(1);
+    }
+    expect(calls.get("CALCULATORS_MCP")).toBe(2);
+    expect(calls.get("NETWORK_MCP")).toBe(1);
+});
+
+test("times out a hanging MCP server instead of holding up the catalog", async () => {
+    const bindings = Object.fromEntries(
+        MCP_SERVERS.map((server) => [
+            server.binding,
+            toolListBinding(async () => toolListResponse()),
+        ]),
+    );
+    bindings.EXA_MCP = toolListBinding(
+        (_request, init) =>
+            new Promise((_resolve, reject) => {
+                const signal = init?.signal;
+                if (!signal) {
+                    reject(new Error("missing timeout signal"));
+                    return;
+                }
+                signal.addEventListener("abort", () => reject(signal.reason), {
+                    once: true,
+                });
+            }),
+    );
+
+    const response = await fetchMcpCatalog(bindings);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const body = (await response.json()) as {
+        data: Array<{ id: string; tools?: unknown[] }>;
+    };
+    expect(
+        body.data.find((server) => server.id === "exa")?.tools,
+    ).toBeUndefined();
+    expect(
+        body.data.find((server) => server.id === "network")?.tools,
+    ).toHaveLength(1);
+});
+
+test("lists fixed tools when composio and computer refuse a userless catalog probe", async () => {
+    const refusals: Record<string, () => Response> = {
+        COMPOSIO_MCP: () =>
+            Response.json(
+                {
+                    error: "connected_apps_error",
+                    message: "Missing Pollinations user",
+                },
+                { status: 401 },
+            ),
+        COMPUTER_MCP: () =>
+            Response.json(
+                { error: "Missing Pollinations user" },
+                { status: 401 },
+            ),
+    };
+    const probed: string[] = [];
+    const bindings = Object.fromEntries(
+        MCP_SERVERS.map((server) => [
+            server.binding,
+            toolListBinding(async (request) => {
+                const refuse = refusals[server.binding];
+                if (!refuse) return toolListResponse();
+                probed.push(server.id);
+                expect(request.method).toBe("POST");
+                expect(request.url).toBe("https://mcp.internal/");
+                expect(request.headers.get("authorization")).toBeNull();
+                expect(request.headers.get("x-api-key")).toBeNull();
+                expect(request.headers.get("cookie")).toBeNull();
+                expect(request.headers.get(MCP_USER_ID_HEADER)).toBeNull();
+                expect(request.headers.get(MCP_USER_GITHUB_HEADER)).toBeNull();
+                expect(await request.json()).toEqual({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/list",
+                });
+                return refuse();
+            }),
+        ]),
+    );
+
+    const response = await fetchMcpCatalog(bindings);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
+    expect(probed.sort()).toEqual(["composio", "computer"]);
+    const body = (await response.json()) as {
+        data: Array<{ id: string; tools?: unknown[] }>;
+    };
+    expect(body.data.find((server) => server.id === "composio")?.tools).toEqual(
+        COMPOSIO_FIXED_TOOLS,
+    );
+    expect(body.data.find((server) => server.id === "computer")?.tools).toEqual(
+        COMPUTER_FIXED_TOOLS,
+    );
 });
 
 test("routes Pollinations MCP with caller authorization for downstream billing", async () => {

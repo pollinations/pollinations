@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "The Brass Bench",
+    "url": "https://the-brass-bench.vercel.app",
+    "description": "Open up a padlock piece by piece: twelve true parts, a working pin stack, and a guide who answers from the facts. Pollinations text and image models; sign in and pay.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "GekkeTovie",
+    "githubUserId": "143883097",
+    "repositoryUrl": "https://github.com/GekkeTovie/the-brass-bench",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-30",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24657",
+    "approvedDate": "2027-01-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/bc233576-1f03-4691-83cd-bc56ca27ff33"
+  },
+  {
+    "emoji": "📚",
     "name": "Teach Zib",
     "url": "https://teach-zib.vercel.app",
     "description": "Teach a curious visitor from Fennel-9 one thing you know, answer its questions, and watch it try. Pollinations text and image models; sign in and pay with credits.",

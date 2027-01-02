@@ -8,8 +8,7 @@ export const SANDBOX_AUTO_IDLE_SECONDS = 600;
 
 // What each provider charges us per running second, in US dollars:
 // E2B's list prices, and Azure's for a running box, which our Azure credits
-// pay. Callers pay `share` of them: a launch promo on both providers, review
-// by 2027-03-31.
+// pay. Callers pay `share` of them: a launch promo on both providers.
 export const SANDBOX_PROVIDERS: Record<
     SandboxProvider,
     { name: string; vcpuSecond: number; gibSecond: number; share: number }
@@ -27,6 +26,10 @@ export const SANDBOX_PROVIDERS: Record<
         share: 0.25,
     },
 };
+
+// The launch promo's last day, as the dashboard shows it. Nothing ends the promo
+// by itself: that takes setting each `share` to 1.
+export const SANDBOX_PROMO_LAST_DAY = "2027-03-31";
 
 export type SandboxTemplate = {
     id: string;

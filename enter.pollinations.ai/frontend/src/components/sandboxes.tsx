@@ -47,7 +47,7 @@ import { Footnotes } from "./pollen/pollen-balance.tsx";
 import { type SandboxError, sandboxError } from "./sandbox-error.ts";
 import {
     amount,
-    LAUNCH_DISCOUNT,
+    LAUNCH_OFFER,
     SandboxTemplateList,
 } from "./sandbox-templates.tsx";
 
@@ -697,6 +697,9 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
             )}
             <Section
                 title="Sandboxes"
+                intro={
+                    LAUNCH_OFFER && <Chip intent="success">{LAUNCH_OFFER}</Chip>
+                }
                 action={<CopyDocs section="sandboxes" />}
             >
                 {loadError && (
@@ -740,11 +743,7 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
                 <Footnotes>
                     <p className="flex items-start gap-1.5">
                         <WalletIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <span>
-                            Paid 10 minutes at a time.
-                            {LAUNCH_DISCOUNT > 0 &&
-                                ` Launch price: ${LAUNCH_DISCOUNT}% off.`}
-                        </span>
+                        <span>Paid 10 minutes at a time.</span>
                     </p>
                     <p className="flex items-start gap-1.5">
                         <ClockIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />

@@ -1,6 +1,8 @@
 import { Button, ClockIcon, TerminalIcon, WalletIcon } from "@pollinations/ui";
 import { OrganizationIcon } from "@pollinations/ui/gen";
 import {
+    perSecond,
+    SANDBOX_PROMO_LAST_DAY,
     SANDBOX_PROVIDERS,
     SANDBOX_TEMPLATES,
     type SandboxProvider,
@@ -15,7 +17,18 @@ const gb = (mb: number) => Math.round(mb / 1024);
 const shares = Object.values(SANDBOX_PROVIDERS).map(({ share }) => share);
 
 // The launch promo's discount, from the provider that discounts least.
-export const LAUNCH_DISCOUNT = Math.round((1 - Math.max(...shares)) * 100);
+const discount = Math.round((1 - Math.max(...shares)) * 100);
+
+/** "75% off until March 31, 2027", or null without a promo. */
+export const LAUNCH_OFFER =
+    discount > 0
+        ? `${discount}% off until ${new Date(
+              SANDBOX_PROMO_LAST_DAY,
+          ).toLocaleDateString("en-US", {
+              dateStyle: "long",
+              timeZone: "UTC",
+          })}`
+        : null;
 
 const ProviderLogo: FC<{ provider: SandboxProvider }> = ({ provider }) => (
     <span title={SANDBOX_PROVIDERS[provider].name} className="flex">
@@ -90,6 +103,24 @@ export const SandboxTemplateList: FC<{
                                 <BalanceAccessChip access="quest" />
                             </div>
                         </LedgerRow>
+                        {SANDBOX_PROVIDERS[template.provider].share < 1 && (
+                            <LedgerRow Icon={ClockIcon} label="Regular">
+                                <s className="text-right text-sm tabular-nums text-theme-text-muted">
+                                    $
+                                    {amount(
+                                        perSecond(
+                                            SANDBOX_PROVIDERS[
+                                                template.provider
+                                            ],
+                                            template,
+                                        ) * 3600,
+                                    )}
+                                </s>
+                                <span className="text-xs text-theme-text-muted">
+                                    /hour
+                                </span>
+                            </LedgerRow>
+                        )}
                         <LedgerRow Icon={ClockIcon} label="Price">
                             <span className="text-right text-sm font-semibold tabular-nums text-theme-text-strong">
                                 ${amount(prices[template.id])}

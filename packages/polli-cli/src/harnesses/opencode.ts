@@ -10,7 +10,7 @@ import {
 } from "./fs.js";
 import { resolveHarnessKey } from "./keys.js";
 import { fetchHarnessModels } from "./models.js";
-import { applyWithSnapshot, restoreOrStrip } from "./snapshot.js";
+import { applyWithSnapshot, hasSnapshot, restoreOrStrip } from "./snapshot.js";
 import type {
     HarnessAdapter,
     HarnessContext,
@@ -55,6 +55,12 @@ const legacyConfigDir = (ctx: HarnessContext) => {
     return join(configHome(ctx), "pollinations");
 };
 
+const findConfigFile = (dir: string) =>
+    ["opencode.jsonc", "opencode.json", "config.json"]
+        .map((name) => join(dir, name))
+        .find((path) => readTextIfExists(path) !== null) ??
+    join(dir, "opencode.json");
+
 export const opencodeConfigFile = (ctx: HarnessContext) => {
     if (ctx.env.OPENCODE_CONFIG?.trim()) {
         return resolveHomePath(ctx.home, ctx.env.OPENCODE_CONFIG);
@@ -62,12 +68,7 @@ export const opencodeConfigFile = (ctx: HarnessContext) => {
     const dir = ctx.env.OPENCODE_CONFIG_DIR?.trim()
         ? resolveHomePath(ctx.home, ctx.env.OPENCODE_CONFIG_DIR)
         : join(configHome(ctx), "opencode");
-    return (
-        ["opencode.jsonc", "opencode.json", "config.json"]
-            .map((name) => join(dir, name))
-            .find((path) => readTextIfExists(path) !== null) ??
-        join(dir, "opencode.json")
-    );
+    return findConfigFile(dir);
 };
 
 /** `~/.config/pollinations/config.json`, written by the removed 1.x plugin. */
@@ -209,10 +210,9 @@ const writeConfig = (
     deleteLegacyKey(ctx);
 };
 
-const stripConfig = (ctx: HarnessContext): boolean => {
+const stripConfig = (ctx: HarnessContext, path: string): boolean => {
     let changed = false;
 
-    const path = opencodeConfigFile(ctx);
     const config = readJson(path);
     if (config !== null) {
         const providers = providersOf(config);
@@ -263,7 +263,27 @@ export const configureOpenCode = (
 };
 
 export const disableOpenCode = (ctx: HarnessContext): HarnessResult => {
-    const outcome = restoreOrStrip(ctx, ID, files(ctx), () => stripConfig(ctx));
+    const current = files(ctx);
+    const candidates = [current];
+    // Earlier versions ignored XDG_CONFIG_HOME and wrote to ~/.config instead.
+    const oldHome = join(ctx.home, ".config");
+    if (
+        !ctx.env.OPENCODE_CONFIG?.trim() &&
+        !ctx.env.OPENCODE_CONFIG_DIR?.trim() &&
+        configHome(ctx) !== oldHome
+    ) {
+        candidates.push([
+            findConfigFile(join(oldHome, "opencode")),
+            legacyKeyFile(ctx),
+        ]);
+    }
+    // Undo the newest setup first: both share the legacy key file.
+    const saved = candidates.filter((paths) => hasSnapshot(ctx, ID, paths));
+    const outcomes = (saved.length ? saved : [current]).map((paths) =>
+        restoreOrStrip(ctx, ID, paths, () => stripConfig(ctx, paths[0])),
+    );
+    const outcome =
+        outcomes.find((value) => value === "stripped") ?? outcomes[0];
     return { ...result(ctx), configured: false, outcome };
 };
 

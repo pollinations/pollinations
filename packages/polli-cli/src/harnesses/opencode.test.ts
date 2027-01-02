@@ -12,7 +12,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, normalize } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { configureOpenCode, disableOpenCode, opencode } from "./opencode.js";
 import { applyWithSnapshot } from "./snapshot.js";
@@ -453,6 +453,50 @@ describe("opencode harness", () => {
         expect(opencode.status(custom).configured).toBe(true);
         expect(disableOpenCode(custom).outcome).toBe("restored");
         expect(readFileSync(file, "utf8")).toBe(original);
+    });
+
+    it("cleans up ~/.config when XDG_CONFIG_HOME was ignored by an earlier version", () => {
+        const env = { XDG_CONFIG_HOME: join(home, "xdg") };
+        const original = '{"theme":"dark"}';
+        mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+        writeFileSync(opencodeFile(), original);
+        // Naming the file keeps the paths an earlier version saved.
+        configureOpenCode(
+            { home, env: { ...env, OPENCODE_CONFIG: opencodeFile() } },
+            settings,
+        );
+        configureOpenCode({ home, env }, settings);
+
+        expect(disableOpenCode({ home, env }).outcome).toBe("restored");
+        expect(read(opencodeFile())).toBe(original);
+        expect(existsSync(join(home, "xdg", "opencode", "opencode.json"))).toBe(
+            false,
+        );
+        expect(snapshotFiles()).toHaveLength(0);
+    });
+
+    it("leaves ~/.config and the restored plugin key alone without a backup", () => {
+        const xdg = join(home, "xdg");
+        const custom = { home, env: { XDG_CONFIG_HOME: xdg } };
+        const keyFile =
+            process.platform === "win32" || process.platform === "darwin"
+                ? legacyKeyFile()
+                : join(xdg, "pollinations", "config.json");
+        const other = '{"model":"pollinations/kimi"}';
+        for (const [path, text] of [
+            [opencodeFile(), other],
+            [keyFile, '{"apiKey":"sk_plugin_key"}'],
+        ]) {
+            mkdirSync(dirname(path), { recursive: true });
+            writeFileSync(path, text);
+        }
+
+        configureOpenCode(custom, settings);
+        expect(existsSync(keyFile)).toBe(false);
+        expect(disableOpenCode(custom).outcome).toBe("restored");
+
+        expect(read(opencodeFile())).toBe(other);
+        expect(readJsonFile(keyFile).apiKey).toBe("sk_plugin_key");
     });
 
     it("honors OPENCODE_CONFIG", () => {

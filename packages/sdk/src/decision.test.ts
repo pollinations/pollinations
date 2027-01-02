@@ -29,6 +29,18 @@ describe("decisions", () => {
             baseUrl: "https://example.test",
         });
         const state = { state: "nested", questions: ["preserve this"] };
+        const questions = {
+            urgent: {
+                type: "noul" as const,
+                instructions: "Is this urgent?",
+                criteria: { true: null, false: "Not urgent" },
+            },
+            delayed: {
+                type: "noul" as const,
+                instructions: "Is there a delay?",
+                criteria: { true: "Delayed", false: null },
+            },
+        };
 
         expect(await client.decision({ state, questions })).toEqual(response);
         const [url, init] = fetchMock.mock.calls[0];

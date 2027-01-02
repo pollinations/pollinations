@@ -93,6 +93,16 @@ describe("gen text output", () => {
         });
     });
 
+    it("sends safe=true when --safe is passed", async () => {
+        const { request } = await run(["--safe"], false);
+        expect(request.safe).toBe(true);
+    });
+
+    it("leaves safe out of the request without --safe", async () => {
+        const { request } = await run([], false);
+        expect(request).not.toHaveProperty("safe");
+    });
+
     it("uses server metadata when streaming is explicitly requested", async () => {
         const { request, output } = await run(["--stream"], false);
         expect(request.stream).toBe(true);

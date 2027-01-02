@@ -434,6 +434,38 @@ describe("media.pollinations.ai", () => {
         await waitOnExecutionContext(ctx);
     });
 
+    it("matches stored usage to its job without publishing the job ID", async () => {
+        const id = "b".repeat(64);
+        const ctx = createExecutionContext();
+        const storage = new MediaUpload(ctx, env);
+        const job = "private-project/language";
+        const headers = new Headers({
+            "content-type": "audio/flac",
+            "x-usage-test": "2",
+        });
+        await storage.putStream(
+            id,
+            new Blob(["dub"]).stream(),
+            3,
+            headers,
+            job,
+        );
+        expect(
+            (await storage.getGenerationUsage(id, job))?.get("x-usage-test"),
+        ).toBe("2");
+        expect(await storage.getGenerationUsage(id, "other")).toBeNull();
+        const url = `https://media.pollinations.ai/${id}`;
+        const response = await SELF.fetch(url);
+        expect([...response.headers.values()].join(" ")).not.toContain(job);
+        expect(await response.text()).toBe("dub");
+        expect(
+            await (await SELF.fetch(`${url}/metadata`)).text(),
+        ).not.toContain(job);
+        await storage.put(id, new Response("replacement"));
+        expect(await storage.getGenerationUsage(id, job)).toBeNull();
+        await waitOnExecutionContext(ctx);
+    });
+
     it("does not regenerate a missing file, but a new generation may reuse its ID", async () => {
         const id = "b".repeat(64);
         const ctx = createExecutionContext();
@@ -2319,6 +2351,26 @@ describe("media.pollinations.ai", () => {
             new TextEncoder().encode("hello"),
         );
         expect(notes.contentType).toBe("text/plain");
+
+        // Standard image/audio extensions not in the original table were
+        // stored as text/plain (the busboy fallback) instead of their type.
+        const avif = await upload("cover.avif", new Uint8Array([1, 2, 3]));
+        expect(avif.contentType).toBe("image/avif");
+        const servedAvif = await SELF.fetch(avif.url);
+        expect(servedAvif.headers.get("content-type")).toBe("image/avif");
+        expect(servedAvif.headers.get("content-disposition")).toMatch(
+            /^inline;/,
+        );
+        await servedAvif.arrayBuffer();
+
+        const opus = await upload("voice.opus", new Uint8Array([1, 2, 3]));
+        expect(opus.contentType).toBe("audio/ogg");
+        const servedOpus = await SELF.fetch(opus.url);
+        expect(servedOpus.headers.get("content-type")).toBe("audio/ogg");
+        expect(servedOpus.headers.get("content-disposition")).toMatch(
+            /^inline;/,
+        );
+        await servedOpus.arrayBuffer();
     });
 
     it("stops a multipart upload at the file-byte limit and clears staged parts", async () => {
@@ -4883,6 +4935,30 @@ describe("media.pollinations.ai", () => {
                     variant(21),
                 );
             }
+        });
+
+        it("stores a data URL under a JSON-escaped property name", async () => {
+            const json = `{"im\\u0061ge":${JSON.stringify(dataUrl(variant(23)))}}`;
+            const result = await ingest(json, 3);
+            if ("error" in result) throw new Error(result.error.message);
+            expect(result.inputs).toHaveLength(1);
+            expect(result.inputs[0]).toMatchObject({
+                sha256: sha256Hex(variant(23)),
+                contentType: "image/png",
+            });
+            expect(JSON.parse(result.json)).toEqual({
+                image: result.inputs[0].url,
+            });
+        });
+
+        it("stores a data URL under an escaped property name in an array", async () => {
+            const json = `{"image":[{"\\u0069mage_url":${JSON.stringify(dataUrl(variant(24)))}}]}`;
+            const result = await ingest(json, 3);
+            if ("error" in result) throw new Error(result.error.message);
+            expect(result.inputs).toHaveLength(1);
+            expect(JSON.parse(result.json)).toEqual({
+                image: [{ image_url: result.inputs[0].url }],
+            });
         });
 
         it("stores a data URL whose media type has parameters", async () => {

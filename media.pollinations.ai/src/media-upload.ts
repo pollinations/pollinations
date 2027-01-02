@@ -728,6 +728,17 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         return readMedia(this.env, id, this.ctx, method, rangeHeader);
     }
 
+    /** A shared cache entry can only settle the provider job that wrote it. */
+    async getGenerationUsage(
+        id: string,
+        providerJobId: string,
+    ): Promise<Headers | null> {
+        const object = await this.env.MEDIA_BUCKET.head(id);
+        if (!object || object.customMetadata?.providerJobId !== providerJobId)
+            return null;
+        return mediaHeaders(this.env, object, id, false);
+    }
+
     async has(id: string): Promise<boolean> {
         return (
             !id.includes("/") && (await this.env.MEDIA_BUCKET.head(id)) !== null
@@ -790,8 +801,10 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         body: ReadableStream<Uint8Array>,
         length: number,
         headers: Headers,
+        providerJobId?: string,
     ): Promise<void> {
         const options = generationMediaOptions(id, headers);
+        if (providerJobId) options.customMetadata.providerJobId = providerJobId;
         if (!Number.isSafeInteger(length) || length <= 0) {
             throw new Error("Invalid generated media length");
         }

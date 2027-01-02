@@ -111,6 +111,21 @@ describe("/openapi.json", () => {
         // Gen-owned merged paths prove the real merge ran (not a stub/404).
         expect(schema.paths["/v1/chat/completions"]).toBeDefined();
         expect(schema.paths["/v1/responses"]).toBeDefined();
+        expect(schema).toHaveProperty(
+            [
+                "paths",
+                "/v1/audio/speech",
+                "post",
+                "requestBody",
+                "content",
+                "application/json",
+                "schema",
+                "properties",
+                "reference_video",
+                "format",
+            ],
+            "uri",
+        );
         expect(schema).toHaveProperty([
             "paths",
             "/v1/messages",

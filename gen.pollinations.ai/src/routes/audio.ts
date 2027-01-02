@@ -74,6 +74,11 @@ import { generateLyria35 } from "../audio/lyria.ts";
 import { transcribeMai } from "../audio/mai-transcription.ts";
 import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
 import { audioUploadCost, stemInputSeconds } from "../audio/stem-separation.ts";
+import {
+    generateVideoMusic,
+    prepareMusicVideo,
+    requireVideoMusicOptions,
+} from "../audio/video-music.ts";
 import { toSimplified } from "../audio/zh-simplified.ts";
 import {
     type FallbackCandidate,
@@ -81,6 +86,7 @@ import {
     withModelFallbackResponse,
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
+import type { CheckedVideo } from "../utils/checked-video.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { streamForm } from "../utils/stream-form.ts";
 import { audioAttemptCost } from "../utils/wallet-hold.ts";
@@ -182,7 +188,7 @@ export const CreateSpeechRequestSchema = z
         }),
         reference_video: z.url().optional().meta({
             description:
-                "Public HTTP(S) URL of the video to create sound effects for (`sonilo/sonilo-1.1-sfx` only).",
+                "Public HTTP(S) URL of the video to create sound effects for (`sonilo/sonilo-1.1-sfx`) or music for (`elevenlabs/music-v2`, `elevenlabs/music-v2.5`).",
             example:
                 "https://media.pollinations.ai/3f9c1e2a-7b4d-4e2f-9a1c-8d6b5e4f3a2b",
         }),
@@ -3898,6 +3904,7 @@ async function dispatchAudioGeneration(
         compositionPlan?: unknown;
         referenceAudio?: File;
         referenceVideo?: string;
+        musicVideo?: CheckedVideo;
         strength?: number;
         instructions?: string;
         speed?: number;
@@ -3927,6 +3934,7 @@ async function dispatchAudioGeneration(
         compositionPlan,
         referenceAudio,
         referenceVideo,
+        musicVideo,
         strength,
         instructions,
         speed,
@@ -3951,6 +3959,21 @@ async function dispatchAudioGeneration(
                 { input: text, voice, responseFormat },
                 c.env.BETTER_AUTH_SECRET,
             ),
+        );
+    }
+
+    if (model in ELEVENLABS_MUSIC_MODEL_IDS && musicVideo) {
+        const modelName = model as ElevenLabsMusicModelName;
+        return withSafetyHeaders(
+            c,
+            await generateVideoMusic({
+                modelName,
+                modelId: ELEVENLABS_MUSIC_MODEL_IDS[modelName],
+                prompt: text,
+                video: musicVideo,
+                media: c.env.MEDIA,
+                apiKey,
+            }),
         );
     }
 
@@ -4290,6 +4313,7 @@ async function generateAudioFromSpeechRequest(
         | Promise<{ text: string; voice: string }[]>
         | undefined;
     let referenceAudio: Promise<File> | undefined;
+    let musicVideo: CheckedVideo | undefined;
 
     const requestedDuration = request.duration ?? request.seconds;
     const requestedModel = c.var.model;
@@ -4339,9 +4363,21 @@ async function generateAudioFromSpeechRequest(
             conditioningRef: conditioning_ref,
             storeForInpainting: store_for_inpainting,
         });
-        if (reference_video && model !== SONILO_MODEL) {
+        if (reference_video && model in ELEVENLABS_MUSIC_MODEL_IDS) {
+            requireVideoMusicOptions(
+                {
+                    duration,
+                    instrumental,
+                    reference_audio,
+                    composition_plan,
+                    conditioning_ref,
+                    store_for_inpainting,
+                },
+                responseFormat,
+            );
+        } else if (reference_video && model !== SONILO_MODEL) {
             throw new UpstreamError(400 as ContentfulStatusCode, {
-                message: `reference_video is only supported with model=${SONILO_MODEL}.`,
+                message: `reference_video is only supported with model=${SONILO_MODEL}, elevenlabs/music-v2, or elevenlabs/music-v2.5.`,
             });
         }
         requireStableAudioStrength(model, {
@@ -4407,6 +4443,14 @@ async function generateAudioFromSpeechRequest(
 
         safeInput ??= applySafetyToInput(c, input, safe);
         const text = await safeInput;
+        if (reference_video && model in ELEVENLABS_MUSIC_MODEL_IDS) {
+            // Measured before the hold below sets its exact cost aside.
+            musicVideo ??= await prepareMusicVideo(
+                c.env.MEDIA,
+                text,
+                reference_video,
+            );
+        }
         return async () => {
             if (reference_audio) {
                 referenceAudio ??= fetchReferenceAudio(reference_audio);
@@ -4426,6 +4470,7 @@ async function generateAudioFromSpeechRequest(
                 compositionPlan: composition_plan,
                 referenceAudio: await referenceAudio,
                 referenceVideo: reference_video,
+                musicVideo,
                 strength,
                 instructions,
                 speed,
@@ -4442,8 +4487,13 @@ async function generateAudioFromSpeechRequest(
             });
         };
     };
-    c.set("attemptCost", ({ definition }) =>
-        audioAttemptCost(definition, request),
+    c.set("attemptCost", ({ id, definition }) =>
+        audioAttemptCost(
+            definition,
+            musicVideo && id in ELEVENLABS_MUSIC_MODEL_IDS
+                ? { input, duration: musicVideo.seconds }
+                : request,
+        ),
     );
     // Speech learns which text to scan from the candidate (dialogue has
     // separate turns). Settle any scan fee before reserving generation funds:
@@ -5090,6 +5140,8 @@ export const audioRoutes = new Hono<Env>()
                 "",
                 "Set `model` to `elevenlabs/music-v2`, `elevenlabs/music-v2.5`, `google/lyria-3-clip-preview`, `google/lyria-3.5`, `stability-ai/stable-audio-3-medium`, or `stability-ai/stable-audio-3` to generate music. Lyria Clip returns one fixed 30-second MP3 clip. For `google/lyria-3.5`, describe song structure and approximate length in the prompt; the output is MP3 and the `duration` parameter is not supported. Pass any publicly accessible audio URL as `reference_audio` to run audio-to-audio (style transfer) on `stability-ai/stable-audio-3-medium` or `stability-ai/stable-audio-3` (`strength` 0-1 sets how far the output may depart from it), or reference-audio conditioning on either ElevenLabs Music model; for ElevenLabs inpainting, pass a `composition_plan`.",
                 "",
+                "To generate music for a video, set `model` to `elevenlabs/music-v2` or `elevenlabs/music-v2.5` and pass a public MP4, MOV, or WebM URL as `reference_video` (up to 300 seconds and 50 MB). Describe the music in `input`, up to 4,100 characters. Returns one MP3 as long as the video, billed per second of video. `duration`, `instrumental`, `reference_audio`, `composition_plan`, `conditioning_ref`, and `store_for_inpainting` cannot be combined with it, and `seed` is not sent to the model: a new value generates and bills again.",
+                "",
                 `**\`zyphra/zonos3-mini\`** — ${AUDIO_SERVICES["zyphra/zonos3-mini"].description} Pass a public HTTP(S) audio URL in \`reference_audio\`. Accepted formats are WAV, MP3, FLAC, Ogg, AAC, M4A/MP4 audio, and WebM audio. References can be up to 20 MiB. Only the first 60 seconds are used. Start with 5–10 seconds of clear speech from one speaker. Output is mono 24 kHz MP3 or raw signed 16-bit little-endian PCM. Output length follows the text. Reuse the same reference URL with new text for another generation.`,
                 "",
                 "**`qwen/qwen-audio-3.1-tts-flash`** and **`qwen/qwen-audio-3.1-tts-plus`** — Use a preset voice, or pass a public HTTP(S) audio URL in `reference_audio` to clone a voice; `voice` is then ignored. Send 10–20 seconds of clear speech from one speaker as WAV, MP3, M4A, Ogg, or FLAC, up to 10 MB. The cloned voice is deleted after the request. A cloning request usually takes 20–30 seconds.",
@@ -5165,6 +5217,12 @@ export const audioRoutes = new Hono<Env>()
                                     format: "uri",
                                     description:
                                         "Public HTTP(S) audio URL for voice cloning on zyphra/zonos3-mini, qwen/qwen-audio-3.1-tts-flash, or qwen/qwen-audio-3.1-tts-plus, music conditioning, or audio-to-audio generation.",
+                                },
+                                reference_video: {
+                                    type: "string",
+                                    format: "uri",
+                                    description:
+                                        "Public HTTP(S) URL of the video to create sound effects for (sonilo/sonilo-1.1-sfx) or music for (elevenlabs/music-v2, elevenlabs/music-v2.5).",
                                 },
                                 strength: {
                                     type: "number",

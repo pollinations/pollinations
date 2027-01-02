@@ -1675,10 +1675,16 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         isAudioTranscription && currentModel
             ? transcriptionControls(currentModel)
             : undefined;
+    // The music then follows the video, and audio clip limits do not apply.
+    const scoresVideo =
+        audioTask === "music-and-sound-effects" &&
+        !!audioFiles[0] &&
+        isVideo(audioFiles[0]);
     const showsAudioLength =
         currentModel &&
         audioTask === "music-and-sound-effects" &&
-        supportsAudioLength(currentModel);
+        supportsAudioLength(currentModel) &&
+        !scoresVideo;
     const audioDurationRange = showsAudioLength
         ? mediaModelSettings(currentModel).duration
         : undefined;
@@ -1813,7 +1819,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             ? rememberClipDuration
             : undefined;
     const clipError =
-        currentModel?.category === "audio" ||
+        (currentModel?.category === "audio" && !scoresVideo) ||
         videoReferenceMedia.includes("audio")
             ? audioConstraintError(
                   inputConstraints,

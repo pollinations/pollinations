@@ -713,7 +713,8 @@ const AUDIO_BASE_SERVICES = {
         paidOnly: true,
         cost: {
             // ElevenLabs Music v2: reference ingestion and generated output
-            // are each billed at $0.15/minute.
+            // are each billed at $0.15/minute. Music for a video costs the same
+            // per second of video.
             promptAudioSeconds: 0.0025,
             // Measured empirically (ffprobe-verified, 10s & 30s clips): 15.05 credits/sec.
             // Scale plan $0.166/1k credits => 15.05 * 0.166/1000 ≈ $0.0025/sec ($0.15/min).
@@ -721,8 +722,9 @@ const AUDIO_BASE_SERVICES = {
         },
         title: "Eleven Music",
         description:
-            "Compose music from a description, optionally using a reference track to guide the sound.",
-        inputModalities: ["text", "audio"],
+            "Compose music from a description, guided by a reference track or timed to a video.",
+        inputModalities: ["text", "audio", "video"],
+        maxReferenceVideos: 1, // One reference_video URL.
         maxReferenceAudios: 1, // One reference_audio URL.
         audioInputConstraints: ELEVEN_MUSIC_REFERENCE,
         outputModalities: ["audio"],
@@ -739,14 +741,16 @@ const AUDIO_BASE_SERVICES = {
         paidOnly: true,
         cost: {
             // ElevenLabs Music v2.5: reference ingestion and generated output
-            // are each billed at $0.15/minute.
+            // are each billed at $0.15/minute. Music for a video costs the same
+            // per second of video.
             promptAudioSeconds: 0.0025,
             completionAudioSeconds: 0.0025,
         },
         title: "Eleven Music v2.5",
         description:
-            "Compose music from a detailed prompt or guide the result with a reference track.",
-        inputModalities: ["text", "audio"],
+            "Compose music from a detailed prompt, guide it with a reference track, or score a video.",
+        inputModalities: ["text", "audio", "video"],
+        maxReferenceVideos: 1, // One reference_video URL.
         maxReferenceAudios: 1, // One reference_audio URL.
         audioInputConstraints: ELEVEN_MUSIC_REFERENCE,
         outputModalities: ["audio"],

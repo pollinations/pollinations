@@ -1,6 +1,22 @@
+import {
+    createExecutionContext,
+    env,
+    waitOnExecutionContext,
+} from "cloudflare:test";
+import { getUserBalance } from "@shared/billing/balance.ts";
+import {
+    createTestApiKey,
+    test as fixtureTest,
+} from "@shared/test/fixtures/index.ts";
+import { createFetchMock } from "@shared/test/mocks/fetch.ts";
+import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
+import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import worker from "../src/index.ts";
 import { generateMusic } from "../src/routes/audio.ts";
+import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 import { silentWav } from "./helpers/silent-wav.ts";
+import { prunaSource } from "./image/fixtures/pruna-source-videos.ts";
 
 const log = {
     info: vi.fn(),
@@ -311,3 +327,252 @@ describe("ElevenLabs Music", () => {
         },
     );
 });
+
+const sourceVideo = Uint8Array.from(atob(prunaSource), (c) => c.charCodeAt(0));
+
+/** Silent 192 kbps MP3 frames, as ElevenLabs returns for a video. */
+function mp3(seconds: number): Uint8Array<ArrayBuffer> {
+    const frame = new Uint8Array(626);
+    frame.set([0xff, 0xfb, 0xb0, 0x00]);
+    const count = Math.ceil((seconds * 44_100) / 1152);
+    const song = new Uint8Array(count * frame.length);
+    for (let i = 0; i < count; i++) song.set(frame, i * frame.length);
+    return song;
+}
+
+const brokenDownload = () =>
+    new ReadableStream({
+        start: (controller) =>
+            controller.error(new Error("Network connection lost.")),
+    });
+
+/** Runs video requests through the real coordinator, wallet and Media storage. */
+async function videoMusicSetup(
+    packBalance: number,
+    songs: (() => BodyInit | null)[],
+    source: () => Response = () =>
+        new Response(sourceVideo, {
+            headers: { "content-length": String(sourceVideo.length) },
+        }),
+) {
+    const tinybird = createMockTinybird();
+    const uploads: FormData[] = [];
+    let downloads = 0;
+    const mocks = createFetchMock({
+        tinybird,
+        elevenlabs: {
+            state: {},
+            reset() {},
+            handlerMap: {
+                "example.com": async () => {
+                    downloads++;
+                    return source();
+                },
+                "api.elevenlabs.io": async (request) => {
+                    expect(request.url).toBe(
+                        "https://api.elevenlabs.io/v1/music/video-to-music?output_format=mp3_44100_192",
+                    );
+                    uploads.push(await request.formData());
+                    return new Response(songs[uploads.length - 1](), {
+                        headers: {
+                            "content-type": "audio/mpeg",
+                            "song-id": "video-song",
+                        },
+                    });
+                },
+            },
+        },
+    });
+    await mocks.enable("elevenlabs", "tinybird");
+    const { key, userId } = await createTestApiKey({ user: { packBalance } });
+    // The coordinator's alarm reads its own bindings.
+    const bindings = env as unknown as CloudflareBindings;
+    bindings.ELEVENLABS_API_KEY = "not-a-secret-workers-test-only";
+    const input = `calm piano ${crypto.randomUUID()}`;
+    return {
+        uploads,
+        input,
+        downloads: () => downloads,
+        billed: () =>
+            tinybird.state.events.filter((event) => event.isBilledUsage),
+        balance: async () =>
+            (await getUserBalance(drizzle(env.DB), userId)).packBalance,
+        async post(model = "elevenlabs/music-v2.5") {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request("https://gen.pollinations.ai/v1/audio/speech", {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        model,
+                        input,
+                        reference_video: "https://example.com/clip.mp4",
+                    }),
+                }),
+                bindings,
+                ctx,
+            );
+            const body = new Uint8Array(await response.arrayBuffer());
+            await waitOnExecutionContext(ctx);
+            return {
+                status: response.status,
+                headers: response.headers,
+                body,
+                text: new TextDecoder().decode(body),
+            };
+        },
+    };
+}
+
+fixtureTest.for([
+    ["elevenlabs/music-v2", "music_v2"],
+    ["elevenlabs/music-v2.5", "music_v2_5"],
+] as const)(
+    "sends the measured copy of a video to %s and bills its seconds",
+    async ([model, modelId]) => {
+        const song = mp3(10);
+        const run = await videoMusicSetup(1, [() => song]);
+        const response = await run.post(model);
+
+        expect(response.status).toBe(200);
+        expect(response.body).toEqual(song);
+        expect(response.headers.get("song-id")).toBe("video-song");
+        // A second download could serve another video than the measured one.
+        expect(run.downloads()).toBe(1);
+        expect(run.uploads).toHaveLength(1);
+        expect(run.uploads[0].get("model_id")).toBe(modelId);
+        expect(run.uploads[0].get("description")).toBe(run.input);
+        const file = run.uploads[0].get("videos") as File;
+        expect(new Uint8Array(await file.arrayBuffer())).toEqual(sourceVideo);
+        // The alarm settles after it answers.
+        await vi.waitFor(() => expect(run.billed()).toHaveLength(1));
+        expect(run.billed()).toMatchObject([
+            { tokenCountCompletionAudioSeconds: 10, totalPrice: 0.025 },
+        ]);
+        expect(await run.balance()).toBeCloseTo(0.975, 8);
+    },
+);
+
+fixtureTest(
+    "refuses a video the balance cannot cover before paying for it",
+    async () => {
+        // The 10-second video costs $0.025.
+        const run = await videoMusicSetup(0.024, []);
+        expect((await run.post()).status).toBe(402);
+        expect(run.uploads).toHaveLength(0);
+        expect(await run.balance()).toBe(0.024);
+    },
+);
+
+fixtureTest(
+    "charges once when a song's download fails and the caller retries",
+    async () => {
+        const song = mp3(10);
+        const run = await videoMusicSetup(1, [brokenDownload, () => song]);
+
+        const failed = await run.post();
+        expect(failed.status).toBe(502);
+        expect(failed.text).toContain("was not charged");
+        expect(run.billed()).toHaveLength(0);
+        expect(await run.balance()).toBe(1);
+
+        const retry = await run.post();
+        expect(retry.status).toBe(200);
+        expect(retry.body).toEqual(song);
+        // Served from the cache.
+        expect((await run.post()).status).toBe(200);
+        expect(run.uploads).toHaveLength(2);
+        await vi.waitFor(() => expect(run.billed()).toHaveLength(1));
+        expect(await run.balance()).toBeCloseTo(0.975, 8);
+    },
+);
+
+fixtureTest.for<[string, () => BodyInit | null]>([
+    ["an empty body", () => null],
+    ["JSON", () => '{"status":"ok"}'],
+    ["a song longer than the video", () => mp3(13)],
+    ["a valid song shorter than the video", () => mp3(8)],
+])("does not charge for %s in a 200", async ([, song]) => {
+    const run = await videoMusicSetup(1, [song]);
+    expect((await run.post()).status).toBe(502);
+    expect(run.uploads).toHaveLength(1);
+    expect(run.billed()).toHaveLength(0);
+    expect(await run.balance()).toBe(1);
+});
+
+fixtureTest.for([
+    ["breaks off", sourceVideo, String(sourceVideo.length + 1), "broke off"],
+    ["has no Content-Length", sourceVideo, "", "Content-Length header"],
+    [
+        "is over 50 MB",
+        sourceVideo,
+        String(50 * 1024 * 1024 + 1),
+        "50 MB or smaller",
+    ],
+    ["is not a video", new Uint8Array(64), "64", "Could not read the length"],
+    [
+        "hides a second video behind the first",
+        new Uint8Array([...sourceVideo, ...sourceVideo]),
+        String(sourceVideo.length * 2),
+        "Could not read the length",
+    ],
+] as const)(
+    "refuses a source that %s before paying for it",
+    async ([, bytes, length, message]) => {
+        const run = await videoMusicSetup(
+            1,
+            [],
+            () =>
+                new Response(bytes, { headers: { "content-length": length } }),
+        );
+        const response = await run.post();
+        expect(response.status).toBe(400);
+        expect(response.text).toContain(message);
+        expect(run.uploads).toHaveLength(0);
+        expect(await run.balance()).toBe(1);
+    },
+);
+
+fixtureTest(
+    "rejects options the video endpoint cannot apply",
+    async ({ paidApiKey }) => {
+        for (const [option, message] of [
+            [{ duration: 10 }, "duration cannot be combined"],
+            [{ instrumental: true }, "instrumental cannot be combined"],
+            [{ composition_plan: {} }, "composition_plan cannot be combined"],
+            [{ response_format: "wav" }, "supports mp3 output only"],
+        ] as const) {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(
+                    "https://staging.gen.pollinations.ai/v1/audio/speech",
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${paidApiKey}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({
+                            model: "elevenlabs/music-v2.5",
+                            input: "calm piano",
+                            reference_video: "https://example.com/clip.mp4",
+                            ...option,
+                        }),
+                    },
+                ),
+                withInlineGenerationCoordinator(
+                    env as unknown as CloudflareBindings,
+                ),
+                ctx,
+            );
+            expect(response.status).toBe(400);
+            await expect(response.json()).resolves.toMatchObject({
+                error: { message: expect.stringContaining(message) },
+            });
+            await waitOnExecutionContext(ctx);
+        }
+    },
+);

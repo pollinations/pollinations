@@ -194,6 +194,29 @@ export type BillingAdjustment = {
     price: number;
 };
 
+/** One media request as its options and source clips describe it, before it runs. */
+export type HoldRequest = {
+    resolution?: string;
+    quality?: string;
+    task?: VideoTaskType;
+    pixels: number;
+    /** Every input image, references included. */
+    images: number;
+    referenceImages: number;
+    /** Requested output length, else the model's default. */
+    seconds: number;
+    requestedSeconds?: number;
+    /** Total reference video length: measured, else `maxReferenceVideoSeconds`. */
+    sourceSeconds: number;
+    /** Total reference audio length, when it could be measured. */
+    speechSeconds?: number;
+    /** The caller left length and shape open, so they follow the reference video. */
+    followsReference: boolean;
+};
+
+/** Usage a request is expected to bill, with any pricing facts it implies. */
+export type HoldUsage = { usage: Usage; input?: Partial<PricingInput> };
+
 export type ModelDefinition = {
     aliases: string[];
     /** Supplier attributed to this route's cost, not its publisher or API protocol.
@@ -299,8 +322,14 @@ export type ModelDefinition = {
     minBilledSeconds?: number; // Video-only: seconds the provider bills at least per clip
     billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks, up to maxPickedSeconds, else the requested duration, else maxDuration
     maxPickedSeconds?: number; // Video-only: longest output the provider picks from a reference video when it ignores the requested duration
-    videoHoldTokensPerSecond?: Readonly<Record<string, number>>; // By resolution, for reservations only
-    maxReferenceVideoSeconds?: number; // Video-only: total reference video seconds the provider accepts and bills
+    maxReferenceVideoSeconds?: number; // Video-only: total reference video seconds the provider accepts; sizes a hold when a clip's length cannot be read
+    billedSecondsFollowSpeech?: boolean; // Video-only: the reference audio sets the billed output length
+    /**
+     * Media only: the usage to reserve when the listed rates and options alone
+     * do not give it (tokens, megapixels, provider units, source seconds).
+     * Priced like any usage. Never used to settle a charge.
+     */
+    holdUsage?: (request: HoldRequest) => HoldUsage | undefined;
     allowedDurations?: number[]; // Video and audio: explicit set of valid durations (overrides min/max range)
     durationStep?: number; // Video-only: duration must be a multiple of this value
     maxReferenceImages?: number; // Video guidance (reference_images) or other models' input images. Excludes keyframes.

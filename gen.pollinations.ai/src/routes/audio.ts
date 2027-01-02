@@ -81,6 +81,7 @@ import {
     withModelFallbackResponse,
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
+import { readMediaDuration } from "../image/utils/mediaDuration.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { streamForm } from "../utils/stream-form.ts";
 import { audioAttemptCost } from "../utils/wallet-hold.ts";
@@ -4441,8 +4442,11 @@ async function generateAudioFromSpeechRequest(
             });
         };
     };
+    const referenceVideoSeconds = request.reference_video
+        ? await readMediaDuration(request.reference_video, "video")
+        : undefined;
     c.set("attemptCost", ({ definition }) =>
-        audioAttemptCost(definition, request),
+        audioAttemptCost(definition, request, referenceVideoSeconds),
     );
     // Speech learns which text to scan from the candidate (dialogue has
     // separate turns). Settle any scan fee before reserving generation funds:

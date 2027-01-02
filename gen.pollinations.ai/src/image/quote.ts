@@ -3,6 +3,7 @@ import {
     isFlatRateModel,
     isFreeModel,
     type ModelDefinition,
+    type PricingInput,
     type Usage,
     type UsageType,
 } from "@shared/registry/registry.ts";
@@ -18,14 +19,11 @@ const PICKS_LENGTH: Record<string, (params: MediaQuoteParams) => boolean> = {
     "bytedance/seedance-2.0-mini": seedanceV2PicksLength,
     "bytedance/seedance-2.0-fast": seedanceV2PicksLength,
     "bytedance/seedance-2.5": seedance25PicksLength,
+    "alibaba/wan-3.0": (params) => params.duration === undefined,
 };
 
-// These also bill the source video's seconds, which no registry limit bounds.
-const BILLS_SOURCE_SECONDS = new Set([
-    "alibaba/happywan",
-    "alibaba/happywan-prime",
-    "kwaivgi/kling-v4.0-flash",
-]);
+/** Measured seconds of the request's reference clips, where readable. */
+export type SourceSeconds = { video?: number; speech?: number };
 
 // An upscaler bills the resolution it returns, and a source larger than the
 // requested resolution raises it, so quote the largest it can return.
@@ -34,40 +32,68 @@ const LARGEST_RESOLUTION: Record<string, string> = {
 };
 
 /**
- * Listed price of one image or video request with these options, or undefined
- * when it is known only after generation (token-priced, provider-metered or
- * set by reference media without a registry ceiling). A quote, never the
- * charge: billing rates the usage the provider reports. Rates, rate-sheet
- * selection, fees and rounding all come from `calculateUsageBilling`; this
- * only states the usage the options ask for.
+ * Price to set aside for one image, video or 3D request with these options,
+ * or undefined when nothing in the registry sizes it. Never the charge:
+ * billing rates the usage the provider reports. Rates, rate-sheet selection,
+ * fees and rounding all come from `calculateUsageBilling`; this only states
+ * the usage the options and source clips ask for.
  */
 export function quoteMediaRequest(
     model: string,
     definition: ModelDefinition,
     params: MediaQuoteParams,
+    measured: SourceSeconds = {},
 ): number | undefined {
     const input = pricingInputFromParams(params);
     input.resolution = LARGEST_RESOLUTION[model] ?? input.resolution;
-    // Edit and extend output length follows the source video.
-    if (params.task_type === "edit" || params.task_type === "extend") {
-        return undefined;
-    }
-    if (input.hasReferenceVideo && BILLS_SOURCE_SECONDS.has(model)) {
-        return undefined;
+    const bill = (usage: Usage, facts?: Partial<PricingInput>) =>
+        calculateUsageBilling({
+            model,
+            usage,
+            servedBy: definition,
+            input: { ...input, ...facts },
+        });
+
+    if (definition.holdUsage) {
+        const referenceImages = params.reference_images?.length ?? 0;
+        const estimate = definition.holdUsage({
+            resolution: input.resolution ?? definition.resolutions?.[0],
+            quality: params.quality,
+            task: params.task_type,
+            pixels: (params.width ?? 0) * (params.height ?? 0),
+            images: (params.image?.length ?? 0) + referenceImages,
+            referenceImages,
+            seconds: params.duration ?? definition.defaultDuration ?? 0,
+            requestedSeconds: params.duration,
+            sourceSeconds: input.hasReferenceVideo
+                ? (measured.video ?? definition.maxReferenceVideoSeconds ?? 0)
+                : 0,
+            speechSeconds: measured.speech,
+            followsReference: seedanceAdaptiveReference(params),
+        });
+        return (
+            estimate && bill(estimate.usage, estimate.input).price.totalPrice
+        );
     }
 
-    const bill = (usage: Usage) =>
-        calculateUsageBilling({ model, usage, servedBy: definition, input });
-    // When the provider picks the billed length from a reference video,
-    // quote the longest it can pick; otherwise what the request fixes.
+    // When the provider picks the billed length from a reference video, quote
+    // that video's length up to the longest it can pick, or that maximum when
+    // the video could not be read. Otherwise the request fixes the length.
     const picksLength =
         input.hasReferenceVideo &&
         definition.billedSecondsFollowReference &&
         (PICKS_LENGTH[model]?.(params) ?? true);
+    const longest =
+        definition.maxPickedSeconds ??
+        params.duration ??
+        definition.maxDuration;
     const requested = picksLength
-        ? (definition.maxPickedSeconds ??
-          params.duration ??
-          definition.maxDuration)
+        ? longest && measured.video
+            ? Math.min(
+                  longest,
+                  Math.max(measured.video, definition.minDuration ?? 0),
+              )
+            : longest
         : (params.duration ?? definition.defaultDuration);
     const duration =
         requested && Math.max(requested, definition.minBilledSeconds ?? 0);
@@ -99,8 +125,9 @@ export function quoteMediaRequest(
                 break;
             case "promptVideoSeconds":
                 if (!input.hasReferenceVideo) break;
-                if (!definition.maxReferenceVideoSeconds) return undefined;
-                usage.promptVideoSeconds = definition.maxReferenceVideoSeconds;
+                usage.promptVideoSeconds =
+                    measured.video ?? definition.maxReferenceVideoSeconds;
+                if (!usage.promptVideoSeconds) return undefined;
                 break;
             default:
                 return undefined;
@@ -109,38 +136,4 @@ export function quoteMediaRequest(
     const price = bill(usage).price.totalPrice;
     // No listed rate on a paid model: the provider's own units set the charge.
     return price === 0 && !isFreeModel(definition) ? undefined : price;
-}
-
-/** Hold known media prices as-is. For token-priced video, estimate usage
- * before dispatch and let the usual registry rate sheet price it. */
-export function mediaRequestHold(
-    model: string,
-    definition: ModelDefinition,
-    params: MediaQuoteParams,
-): number | undefined {
-    const rates = definition.videoHoldTokensPerSecond;
-    if (!rates) return quoteMediaRequest(model, definition, params);
-
-    const input = pricingInputFromParams(params);
-    const resolution = input.resolution ?? definition.resolutions?.[0];
-    const tokensPerSecond = resolution && rates[resolution];
-    // Seedance meters source and output together. Reserve the source limit
-    // once, regardless of how many reference clips the request supplies.
-    const source = input.hasReferenceVideo
-        ? (definition.maxReferenceVideoSeconds ?? 0)
-        : 0;
-    const adaptive =
-        params.task_type === "edit" ||
-        (params.task_type === "extend" && (!source || !params.duration)) ||
-        (source && seedanceAdaptiveReference(params));
-    const duration = adaptive
-        ? definition.maxDuration
-        : (params.duration ?? definition.defaultDuration);
-    if (!tokensPerSecond || !duration) return undefined;
-    return calculateUsageBilling({
-        model,
-        servedBy: definition,
-        input,
-        usage: { completionVideoTokens: (source + duration) * tokensPerSecond },
-    }).price.totalPrice;
 }

@@ -4,7 +4,6 @@ import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 
 import debug from "debug";
-import { Input, MP4, QTFF, UrlSource, WEBM } from "mediabunny";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
@@ -15,6 +14,7 @@ import {
     downloadImageAsBase64,
     toDataUri,
 } from "../utils/imageDownload.ts";
+import { readMediaDuration } from "../utils/mediaDuration.ts";
 import {
     runReplicatePrediction,
     toReplicateUpstreamError,
@@ -441,40 +441,13 @@ export const callPrunaVideoAPI = (
     );
 
 async function readSourceVideoDuration(url: string): Promise<number> {
-    const source = validateUserMediaUrl(url);
-    if (!source.ok) {
+    if (!validateUserMediaUrl(url).ok) {
         throw new UpstreamError(400, {
             message: "Provide a publicly accessible source video URL.",
         });
     }
-
-    const deadline = AbortSignal.timeout(8_000);
-    const input = new Input({
-        formats: [MP4, QTFF, WEBM],
-        source: new UrlSource(source.url, {
-            requestInit: { redirect: "manual" },
-            getRetryDelay: () => null,
-            maxCacheSize: 1024 * 1024,
-            fetchFn: (url, init) =>
-                fetch(url, {
-                    ...init,
-                    signal: init?.signal
-                        ? AbortSignal.any([deadline, init.signal])
-                        : deadline,
-                }),
-        }),
-    });
-    try {
-        const track = await input.getPrimaryVideoTrack();
-        const duration = await track?.computeDuration({ skipLiveWait: true });
-        if (duration && Number.isFinite(duration) && duration > 0) {
-            return duration;
-        }
-    } catch {
-        logOps("Could not read the source video duration");
-    } finally {
-        input.dispose();
-    }
+    const duration = await readMediaDuration(url, "video");
+    if (duration) return duration;
     throw new UpstreamError(400, {
         message:
             "Could not read the source video duration. Use a public MP4, MOV, or WebM URL.",

@@ -2416,6 +2416,67 @@ describe("priced media and tools", () => {
         expect(await heldTotal(userId)).toBe(0);
     });
 
+    it("holds HeyGen speech at its real length before dispatch", async () => {
+        // Silent 8-bit mono WAV at 1 kHz: one byte is one millisecond.
+        const wav = (seconds: number) => {
+            const size = seconds * 1000;
+            const view = new DataView(new ArrayBuffer(44 + size));
+            const text = (at: number, value: string) =>
+                [...value].forEach((char, i) => {
+                    view.setUint8(at + i, char.charCodeAt(0));
+                });
+            text(0, "RIFF");
+            view.setUint32(4, 36 + size, true);
+            text(8, "WAVEfmt ");
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, 1, true);
+            view.setUint32(24, 1000, true);
+            view.setUint32(28, 1000, true);
+            view.setUint16(32, 1, true);
+            view.setUint16(34, 8, true);
+            text(36, "data");
+            view.setUint32(40, size, true);
+            return view.buffer;
+        };
+        let falCalls = 0;
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const url = new URL(new Request(input, init).url);
+                if (/fal\.(run|ai)$/.test(url.hostname)) falCalls++;
+                const speech = /speech-(\d+)\.wav/.exec(url.pathname);
+                return speech
+                    ? new Response(wav(Number(speech[1])))
+                    : new Response("{}", { status: 500 });
+            },
+        );
+        const animate = async (seconds: number) => {
+            const { userId, key } = await account({ pack: 2, bought: 2 });
+            const ctx = createExecutionContext();
+            const query = new URLSearchParams({
+                model: "heygen/heygen-avatar-6-turbo",
+                image: "https://example.com/face.png",
+                reference_audios: `https://example.com/speech-${seconds}.wav`,
+            });
+            const response = await worker.fetch(
+                new Request(`https://gen.pollinations.ai/image/hi?${query}`, {
+                    headers: { authorization: `Bearer ${key}` },
+                }),
+                withInlineGenerationCoordinator({ ...env, FAL_KEY: "test" }),
+                ctx,
+            );
+            await response.text();
+            await waitOnExecutionContext(ctx);
+            expect(await heldTotal(userId)).toBe(0);
+            return response.status;
+        };
+        // 108 seconds billed $5.40 in production.
+        expect(await animate(108)).toBe(402);
+        expect(falCalls).toBe(0);
+        expect(await animate(10)).not.toBe(402);
+        expect(falCalls).toBeGreaterThan(0);
+    });
+
     /** One request's context; each attempt of a real request shares one. */
     function attemptContext(
         userId: string,
@@ -2619,6 +2680,17 @@ describe("priced media and tools", () => {
                 reference_audio: "https://a",
             }),
         ).toBeUndefined();
+        // A music plan states its length; a source video sets a sound track's.
+        const perSecond = { ...speech, cost: { completionAudioSeconds: 0.01 } };
+        const composition_plan = {
+            chunks: [{ duration_ms: 12_500 }, { duration_ms: 7_500 }],
+        };
+        expect(
+            audioAttemptCost(perSecond, { input: "", composition_plan }),
+        ).toBeCloseTo(0.2, 8);
+        const video = { input: "", reference_video: "https://a" };
+        expect(audioAttemptCost(perSecond, video, 66)).toBeCloseTo(0.66, 8);
+        expect(audioAttemptCost(perSecond, video)).toBeUndefined();
     });
 
     describe("speech through the gateway", () => {

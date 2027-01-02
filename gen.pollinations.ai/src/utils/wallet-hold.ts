@@ -440,10 +440,23 @@ export async function releaseRequestHold(c: {
     c.set("walletHold", undefined);
 }
 
+/** Output seconds a music plan asks for, or undefined when it has no lengths. */
+function planSeconds(plan: unknown): number | undefined {
+    const chunks = (plan as { chunks?: { duration_ms?: unknown }[] } | null)
+        ?.chunks;
+    if (!Array.isArray(chunks)) return undefined;
+    const total = chunks.reduce(
+        (sum, chunk) => sum + (positiveInteger(chunk?.duration_ms) ?? 0),
+        0,
+    );
+    return total ? total / 1000 : undefined;
+}
+
 /**
  * The most a speech, music or sound request can bill: characters or bytes of
  * its text, or seconds of output. Undefined when token-metered or shaped by
- * reference media, which only the provider's receipt prices.
+ * reference audio, which only the provider's receipt prices, or by a
+ * reference video whose length could not be read.
  */
 export function audioAttemptCost(
     definition: ModelDefinition | undefined,
@@ -456,19 +469,25 @@ export function audioAttemptCost(
         reference_video?: unknown;
         conditioning_ref?: unknown;
     },
+    referenceVideoSeconds?: number,
 ): number | undefined {
     const { input } = request;
+    const followed = request.composition_plan
+        ? planSeconds(request.composition_plan)
+        : request.reference_video
+          ? referenceVideoSeconds
+          : undefined;
     if (
         definition?.category !== "audio" ||
         definition.billing ||
         typeof input !== "string" ||
-        request.composition_plan ||
+        ((request.composition_plan || request.reference_video) && !followed) ||
         request.reference_audio ||
-        request.reference_video ||
         request.conditioning_ref
     )
         return undefined;
     const seconds =
+        followed ??
         request.duration ??
         request.seconds ??
         definition.defaultDuration ??

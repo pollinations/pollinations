@@ -2396,6 +2396,26 @@ describe("text requests through the gateway", () => {
 });
 
 describe("priced media and tools", () => {
+    it("blocks ten seconds of 1080p Seedance before dispatch with only $2 paid", async () => {
+        const { userId, key } = await account({ pack: 2, bought: 2 });
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(
+                "https://gen.pollinations.ai/image/test?model=bytedance%2Fseedance-2.6&resolution=1080p&duration=10",
+                {
+                    headers: { authorization: `Bearer ${key}` },
+                },
+            ),
+            withInlineGenerationCoordinator({ ...env }),
+            ctx,
+        );
+        const body = await response.text();
+        await waitOnExecutionContext(ctx);
+        expect(response.status, body).toBe(402);
+        expect(body).toContain("INSUFFICIENT_BALANCE");
+        expect(await heldTotal(userId)).toBe(0);
+    });
+
     /** One request's context; each attempt of a real request shares one. */
     function attemptContext(
         userId: string,

@@ -6,6 +6,7 @@ import {
     type Usage,
     type UsageType,
 } from "@shared/registry/registry.ts";
+import { seedanceAdaptiveReference } from "./models/openRouterVideoModel.ts";
 import { seedance25PicksLength } from "./models/seedance25VideoModel.ts";
 import { seedanceV2PicksLength } from "./models/seedanceV2VideoModel.ts";
 import { type MediaQuoteParams, pricingInputFromParams } from "./params.ts";
@@ -108,4 +109,38 @@ export function quoteMediaRequest(
     const price = bill(usage).price.totalPrice;
     // No listed rate on a paid model: the provider's own units set the charge.
     return price === 0 && !isFreeModel(definition) ? undefined : price;
+}
+
+/** Hold known media prices as-is. For token-priced video, estimate usage
+ * before dispatch and let the usual registry rate sheet price it. */
+export function mediaRequestHold(
+    model: string,
+    definition: ModelDefinition,
+    params: MediaQuoteParams,
+): number | undefined {
+    const rates = definition.videoHoldTokensPerSecond;
+    if (!rates) return quoteMediaRequest(model, definition, params);
+
+    const input = pricingInputFromParams(params);
+    const resolution = input.resolution ?? definition.resolutions?.[0];
+    const tokensPerSecond = resolution && rates[resolution];
+    // Seedance meters source and output together. Reserve the source limit
+    // once, regardless of how many reference clips the request supplies.
+    const source = input.hasReferenceVideo
+        ? (definition.maxReferenceVideoSeconds ?? 0)
+        : 0;
+    const adaptive =
+        params.task_type === "edit" ||
+        (params.task_type === "extend" && (!source || !params.duration)) ||
+        (source && seedanceAdaptiveReference(params));
+    const duration = adaptive
+        ? definition.maxDuration
+        : (params.duration ?? definition.defaultDuration);
+    if (!tokensPerSecond || !duration) return undefined;
+    return calculateUsageBilling({
+        model,
+        servedBy: definition,
+        input,
+        usage: { completionVideoTokens: (source + duration) * tokensPerSecond },
+    }).price.totalPrice;
 }

@@ -30,7 +30,7 @@ import {
     generateImageOrVideoResponse,
     parseImageParams,
 } from "@/image/handler.ts";
-import { quoteMediaRequest } from "@/image/quote.ts";
+import { mediaRequestHold } from "@/image/quote.ts";
 import { normalizedJsonBody } from "@/middleware/generation-cache.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER, MAX_SEED } from "@/schemas/image.ts";
@@ -391,7 +391,7 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
                 c.req.method === "POST"
                     ? (c.req.valid("json" as never) as Record<string, unknown>)
                     : undefined;
-            return quoteMediaRequest(
+            return mediaRequestHold(
                 resolved,
                 definition,
                 parseImageParams(

@@ -8,7 +8,7 @@ import {
 } from "@shared/registry/registry.ts";
 import { describe, expect, it, vi } from "vitest";
 import { ImageParamsSchema } from "../../src/image/params.ts";
-import { quoteMediaRequest } from "../../src/image/quote.ts";
+import { mediaRequestHold, quoteMediaRequest } from "../../src/image/quote.ts";
 
 /** The quote for a request as the media routes would parse it. */
 function quote(model: ImageModelName, options: Record<string, unknown> = {}) {
@@ -25,6 +25,67 @@ const billed = (model: ImageModelName, usage: Usage, input?: PricingInput) =>
 
 const referenceVideo = "https://example.com/clip.mp4";
 const referenceImage = "https://example.com/frame.png";
+
+describe("mediaRequestHold", () => {
+    function hold(
+        model: ImageModelName,
+        options: Record<string, unknown> = {},
+    ) {
+        return mediaRequestHold(
+            model,
+            IMAGE_SERVICES[model],
+            ImageParamsSchema.parse({ model, ...options }),
+        );
+    }
+
+    it("reserves enough for a ten-second 1080p Seedance generation without changing settlement", () => {
+        const model = "bytedance/seedance-2.6";
+        const options = { resolution: "1080p", duration: 10 };
+        const reserved = hold(model, options);
+        const actual = billed(
+            model,
+            { completionVideoTokens: 488025 },
+            options,
+        );
+        expect(actual).toBeCloseTo(6.24672, 7);
+        expect(reserved).toBeGreaterThanOrEqual(actual);
+        expect(reserved).toBeLessThan(6.5);
+    });
+
+    it("uses the registry's default resolution, duration and token rate", () => {
+        for (const [model, tokens] of [
+            ["bytedance/seedance-2.5-flash", 50000],
+            ["bytedance/seedance-2.6-flash", 112500],
+            ["google/gemini-omni-1.2-flash", 28960],
+        ] as const) {
+            expect(hold(model)).toBe(
+                billed(model, { completionVideoTokens: tokens }),
+            );
+        }
+    });
+
+    it("includes the source once and uses the reference rate for adaptive and fixed clips", () => {
+        const model = "bytedance/seedance-2.6-flash";
+        const options = {
+            reference_videos: referenceVideo,
+            resolution: "720p",
+        };
+        const input = { hasReferenceVideo: true, resolution: "720p" };
+        expect(hold(model, options)).toBe(
+            billed(model, { completionVideoTokens: 60 * 22500 }, input),
+        );
+        expect(hold(model, { ...options, duration: 4 })).toBe(
+            billed(model, { completionVideoTokens: 34 * 22500 }, input),
+        );
+    });
+    it("keeps per-second video and image quotes unchanged", () => {
+        for (const model of [
+            "alibaba/wan-2.2-fast",
+            "openai/gpt-image-2",
+        ] as const)
+            expect(hold(model)).toBe(quote(model));
+    });
+});
 
 describe("quoteMediaRequest", () => {
     it.each([

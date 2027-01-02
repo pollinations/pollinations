@@ -1,7 +1,12 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
 import { IMAGE_FALLBACKS } from "./image-fallbacks";
 import { mergeFallbacks } from "./merge-fallbacks";
-import { flux31ImageCost, flux31VideoCost, perMillion } from "./price-helpers";
+import {
+    flux31ImageCost,
+    flux31VideoCost,
+    GEMINI_OMNI_VIDEO_TOKENS_PER_SECOND,
+    perMillion,
+} from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
 const MUSE_VIDEO_PROMO_START = Date.parse("2026-12-16T00:00:00Z");
@@ -18,6 +23,18 @@ export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;
 export const HOTSHOT_XL_SIDE_LENGTH = 512;
 // https://replicate.com/pricing (shared Nvidia L40S)
 export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
+
+// Seedance reports video tokens after generation. Round up the observed
+// per-second counts to cover aspect-ratio rounding and the extra first frame.
+// These units size wallet holds only. Never use them for settlement.
+const SEEDANCE_TOKEN_HOLD = {
+    maxReferenceVideoSeconds: 30,
+    videoHoldTokensPerSecond: {
+        "480p": 10_000,
+        "720p": 22_500,
+        "1080p": 50_000,
+    },
+} as const;
 
 // The same shapes can be strict (aspectRatios) or selectable without
 // restricting requests (selectableAspectRatios). Keep adapter snapping order intact.
@@ -1336,6 +1353,7 @@ const IMAGE_BASE_SERVICES = {
         allowedDurations: [4, 6, 8],
     },
     "google/gemini-omni-1.2-flash": {
+        videoHoldTokensPerSecond: GEMINI_OMNI_VIDEO_TOKENS_PER_SECOND,
         aliases: [],
         provider: "google",
         publisher: "Google",
@@ -2747,6 +2765,7 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5,
     },
     "bytedance/seedance-2.5-flash": {
+        ...SEEDANCE_TOKEN_HOLD,
         aliases: ["seedance-2.5-flash"],
         provider: "vercel",
         publisher: "ByteDance",
@@ -2945,6 +2964,7 @@ const IMAGE_BASE_SERVICES = {
         maxPickedSeconds: 30,
     },
     "bytedance/seedance-2.6": {
+        ...SEEDANCE_TOKEN_HOLD,
         aliases: ["seedance-2.6"],
         provider: "vercel",
         publisher: "ByteDance",
@@ -3042,6 +3062,7 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5,
     },
     "bytedance/seedance-2.6-flash": {
+        ...SEEDANCE_TOKEN_HOLD,
         aliases: [],
         provider: "vercel",
         publisher: "ByteDance",

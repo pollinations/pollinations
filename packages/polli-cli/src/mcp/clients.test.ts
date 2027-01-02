@@ -535,6 +535,17 @@ describe("key recovery for reinstalls", () => {
         );
         expect(findClient("codex")?.existingKey?.(ctx)).toBe("sk-codex");
     });
+
+    it("codex treats an empty CODEX_HOME as unset", () => {
+        const ctx = { ...freshCtx(), env: { CODEX_HOME: "" } };
+        mkdirSync(join(ctx.home, ".codex"));
+        writeFileSync(
+            join(ctx.home, ".codex", ".env"),
+            "POLLI_MCP_CODEX_API_KEY=sk-codex\n",
+            { mode: 0o600 },
+        );
+        expect(findClient("codex")?.existingKey?.(ctx)).toBe("sk-codex");
+    });
 });
 
 describe("codexInstalledIds", () => {

@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.68] - 2027-01-02
+
+### Fixed
+
+- `ChatChoice.finish_reason` accepts provider-specific reasons such as `"max_tokens"`, `null` and a missing value (#24732 by @khushiiii24).
+
 ## [5.1.0-alpha.67] - 2026-12-30
 
 ### Added

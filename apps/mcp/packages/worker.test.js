@@ -6,9 +6,11 @@ import {
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { fetchText } from "./fetch.js";
+import { cpanModule } from "./tools/cpan.js";
 import { imageTags } from "./tools/docker.js";
 import { fdroidVersions } from "./tools/fdroid.js";
 import { lookup } from "./tools/packages.js";
+import { wordpressPlugin } from "./tools/wordpress.js";
 import worker from "./worker.js";
 
 async function clientFor(t, modern = false) {
@@ -221,18 +223,22 @@ for (const modern of [false, true])
         assert.deepEqual(
             (await client.listTools()).tools.map((x) => x.name).sort(),
             [
+                "archlinux_package",
                 "container_image_tags",
+                "cpan_module",
                 "fdroid_versions",
                 "hf_model_info",
                 "hf_search_models",
                 "hf_space_info",
                 "nuget_package",
                 "osv_query",
+                "osv_query_batch",
                 "osv_vulnerability",
                 "package_downloads",
                 "package_lookup",
                 "product_lifecycle",
                 "spdx_license",
+                "wordpress_plugin",
             ],
         );
         const data = await call(client, "package_lookup", {
@@ -255,6 +261,105 @@ test("npm default latest and exact-version requests", async (t) => {
         "https://registry.npmjs.org/zod/4.5.4",
     ]);
 });
+test("cpan_module returns MetaCPAN metadata and maps 404", async (t) => {
+    let missing = false;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(
+            request.headers.get("user-agent"),
+            /Pollinations-Packages/,
+        );
+        if (missing) {
+            assert.equal(
+                decodeURIComponent(request.url),
+                "https://fastapi.metacpan.org/v1/module/Missing::Module",
+            );
+            return new Response("not found", { status: 404 });
+        }
+        assert.equal(
+            request.url,
+            "https://fastapi.metacpan.org/v1/module/Test%3A%3AMore",
+        );
+        return Response.json({
+            distribution: "Test-Simple",
+            version: "1.302226",
+            abstract: "yet another framework for writing test scripts",
+            description:
+                "STOP! If you're just getting started writing tests, have a look at Test2::Suite first.",
+            author: "EXODIST",
+            release: "Test-Simple-1.302226",
+            date: "2026-10-19T23:21:32",
+            status: "latest",
+            maturity: "released",
+            deprecated: false,
+            indexed: true,
+            download_url:
+                "https://cpan.metacpan.org/authors/id/E/EX/EXODIST/Test-Simple-1.302226.tar.gz",
+            dist_fav_count: 203,
+            sloc: 594,
+        });
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "cpan_module", {
+        module: "Test::More",
+    });
+    assert.deepEqual(data, {
+        module: "Test::More",
+        distribution: "Test-Simple",
+        version: "1.302226",
+        abstract: "yet another framework for writing test scripts",
+        description:
+            "STOP! If you're just getting started writing tests, have a look at Test2::Suite first.",
+        author: "EXODIST",
+        release: "Test-Simple-1.302226",
+        date: "2026-10-19T23:21:32",
+        status: "latest",
+        maturity: "released",
+        deprecated: false,
+        indexed: true,
+        downloadUrl:
+            "https://cpan.metacpan.org/authors/id/E/EX/EXODIST/Test-Simple-1.302226.tar.gz",
+        favorites: 203,
+        sloc: 594,
+        metaCpanUrl: "https://metacpan.org/pod/Test%3A%3AMore",
+    });
+    missing = true;
+    await assert.rejects(
+        () => cpanModule({ module: "Missing::Module" }),
+        /CPAN has no module with name "Missing::Module"/,
+    );
+});
+
+test("cpan_module rejects malformed responses and invalid module names without extra I/O", async (t) => {
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        calls++;
+        return Response.json({ distribution: "Test-Simple" });
+    });
+    await assert.rejects(
+        () => cpanModule({ module: "Test::More" }),
+        /MetaCPAN returned an unexpected response/,
+    );
+    for (const module of [
+        "",
+        "bad module",
+        "Foo::::Bar",
+        "Foo::",
+        "Foo/Bar",
+        "123::Bad",
+    ])
+        await assert.rejects(() => cpanModule({ module }), /Perl module name/);
+    const client = await clientFor(t);
+    const rejected = await client.callTool({
+        name: "cpan_module",
+        arguments: { module: "bad module" },
+    });
+    assert.equal(rejected.isError, true);
+    assert.equal(calls, 1);
+});
+
 test("PyPI exact/latest keeps SPDX license, dependencies, Python and yank information", async (t) => {
     const info = {
         name: "Example",
@@ -699,6 +804,8 @@ test("invalid input cannot escape provider paths and makes no upstream request",
         ["osv_vulnerability", { id: "../query" }],
         ["fdroid_versions", { package: "not a package" }],
         ["fdroid_versions", { package: "../../bad" }],
+        ["wordpress_plugin", { slug: "../../bad" }],
+        ["wordpress_plugin", { slug: "Akismet" }],
     ])
         assert.equal(
             (await client.callTool({ name, arguments: args })).isError,
@@ -792,6 +899,7 @@ test("PyPI licence comes from the classifiers when the fields hold no name", asy
         [{ license: "UNKNOWN", classifiers }, "BSD License"],
         [{ license: "MIT", classifiers }, "MIT"],
         [{ license: text, classifiers: [] }, text],
+        [{ license: "UNKNOWN", classifiers: [] }, undefined],
     ]) {
         info = { name: "example", version: "1.0", ...fields };
         const data = await lookup({ ecosystem: "pypi", name: "example" });
@@ -1865,4 +1973,413 @@ test("F-Droid unknown packages 404 and malformed responses are clean errors", as
         fdroidVersions({ package: "org.fdroid.fdroid" }),
         /unexpected response/,
     );
+});
+
+test("archlinux_package looks up an exact package and formats its fields", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        assert.equal(url.origin, "https://archlinux.org");
+        assert.equal(url.pathname, "/packages/search/json/");
+        assert.equal(url.searchParams.get("name"), "firefox");
+        assert.equal(url.searchParams.get("limit"), "10");
+        assert.equal(url.searchParams.get("q"), null);
+        return Response.json({
+            version: 2,
+            limit: 10,
+            valid: true,
+            count: 1,
+            results: [
+                {
+                    pkgname: "firefox",
+                    pkgbase: "firefox",
+                    pkgver: "162.0.2",
+                    pkgrel: "1",
+                    epoch: 1,
+                    pkgdesc: "Fast, Private & Safe Web Browser",
+                    repo: "extra",
+                    arch: "x86_64",
+                    url: "https://www.firefox.com/",
+                    licenses: ["MPL-2.0"],
+                    groups: [],
+                    provides: ["firefox"],
+                    depends: ["gtk3", "nss"],
+                    optdepends: ["profile-sync-daemon: reduce disk writes"],
+                    conflicts: ["firefox-esr"],
+                    replaces: [],
+                    maintainers: ["heftig"],
+                    packager: "eworm",
+                    compressed_size: "92785856",
+                    installed_size: "323105261",
+                    build_date: "2026-12-21T20:22:05.665Z",
+                    last_update: "2026-12-21T20:22:05.665Z",
+                    flag_date: null,
+                },
+            ],
+        });
+    });
+    const data = await call(await clientFor(t), "archlinux_package", {
+        name: "firefox",
+    });
+    assert.deepEqual(data.lookup, { name: "firefox" });
+    assert.equal(data.total, 1);
+    assert.equal(data.results.length, 1);
+    assert.deepEqual(data.results[0], {
+        name: "firefox",
+        base: "firefox",
+        version: "1:162.0.2-1",
+        description: "Fast, Private & Safe Web Browser",
+        repo: "extra",
+        arch: "x86_64",
+        url: "https://www.firefox.com/",
+        licenses: ["MPL-2.0"],
+        groups: [],
+        provides: ["firefox"],
+        depends: ["gtk3", "nss"],
+        optionalDepends: ["profile-sync-daemon: reduce disk writes"],
+        conflicts: ["firefox-esr"],
+        replaces: [],
+        maintainers: ["heftig"],
+        packager: "eworm",
+        compressedSize: 92785856,
+        installedSize: 323105261,
+        buildDate: "2026-12-21T20:22:05.665Z",
+        lastUpdate: "2026-12-21T20:22:05.665Z",
+        flaggedDate: null,
+        packageUrl: "https://archlinux.org/packages/extra/x86_64/firefox/",
+    });
+});
+
+test("archlinux_package searches by keyword, caps results and validates input", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        urls.push(url);
+        if (
+            url.searchParams.get("q") === "zzzznotapkgzzz" ||
+            url.searchParams.get("name") === "nonexistentpkgzzz"
+        )
+            return Response.json({
+                version: 2,
+                valid: true,
+                count: 0,
+                results: [],
+            });
+        return Response.json({
+            version: 2,
+            valid: true,
+            count: 231,
+            results: [
+                { pkgname: "browserpass-firefox", repo: "extra", arch: "any" },
+                { pkgname: "curl-impersonate", repo: "extra", arch: "x86_64" },
+                { pkgname: "dump_syms", repo: "extra", arch: "x86_64" },
+            ],
+        });
+    });
+    const c = await clientFor(t);
+    const data = await call(c, "archlinux_package", {
+        query: "firefox",
+        limit: 2,
+    });
+    assert.deepEqual(data.lookup, { query: "firefox" });
+    assert.equal(data.total, 231);
+    assert.equal(data.results.length, 2);
+    assert.equal(urls.length, 1);
+    assert.equal(urls[0].searchParams.get("q"), "firefox");
+    assert.equal(urls[0].searchParams.get("limit"), "2");
+    assert.equal(urls[0].searchParams.get("name"), null);
+    assert.equal(
+        data.results[0].packageUrl,
+        "https://archlinux.org/packages/extra/any/browserpass-firefox/",
+    );
+    const empty = await call(c, "archlinux_package", {
+        query: "zzzznotapkgzzz",
+    });
+    assert.equal(empty.total, 0);
+    assert.deepEqual(empty.results, []);
+    for (const args of [
+        { name: "nonexistentpkgzzz" },
+        { name: "Firefox" },
+        { name: "firefox", query: "browser" },
+        { limit: 5 },
+    ]) {
+        const result = await c.callTool({
+            name: "archlinux_package",
+            arguments: args,
+        });
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
+    assert.equal(urls.length, 3);
+});
+
+test("archlinux_package rejects an invalid upstream response", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({ version: 2, valid: false, results: [] }),
+    );
+    const result = await (await clientFor(t)).callTool({
+        name: "archlinux_package",
+        arguments: { query: "firefox" },
+    });
+    assert.equal(result.isError, true);
+    assert.match(
+        result.content[0].text,
+        /Arch Linux package search rejected the request/,
+    );
+});
+
+test("wordpress_plugin returns sanitized plugin metadata from the fixed API", async (t) => {
+    let seen;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        seen = { url: String(url), init };
+        return Response.json({
+            name: "Akismet Anti-spam: Spam Protection",
+            slug: "akismet",
+            version: "5.7.2",
+            author: '<a href="https://profiles.wordpress.org/automattic/">Automattic</a>',
+            author_profile: "https://profiles.wordpress.org/automattic/",
+            rating: 94,
+            num_ratings: 1187,
+            active_installs: 5000000,
+            requires: "5.8",
+            tested: "7.2",
+            requires_php: "5.6.20",
+            last_updated: "2026-12-08 11:33am GMT",
+            added: "2005-10-25",
+            homepage: "https://akismet.com/",
+            support_url: "https://wordpress.org/support/plugin/akismet/",
+            download_link:
+                "https://downloads.wordpress.org/plugin/akismet.5.7.2.zip",
+            tags: {
+                "anti-spam": "anti-spam",
+                antispam: "antispam",
+                comments: "comments",
+            },
+            sections: {
+                description:
+                    "<p>The best anti-spam protection &amp; more &#8211; for comments.</p>",
+            },
+        });
+    });
+    const c = await clientFor(t);
+    const data = await call(c, "wordpress_plugin", { slug: "akismet" });
+    assert.equal(
+        seen.url,
+        "https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request%5Bslug%5D=akismet",
+    );
+    assert.equal(seen.init.headers.Authorization, undefined);
+    assert.equal(seen.init.headers.Cookie, undefined);
+    assert.match(seen.init.headers["User-Agent"], /hello@pollinations\.ai/);
+    assert.equal(seen.init.redirect, "follow");
+    assert.deepEqual(data, {
+        slug: "akismet",
+        name: "Akismet Anti-spam: Spam Protection",
+        version: "5.7.2",
+        author: "Automattic",
+        authorProfile: "https://profiles.wordpress.org/automattic/",
+        description:
+            "The best anti-spam protection & more \u2013 for comments.",
+        rating: 94,
+        numRatings: 1187,
+        activeInstalls: 5000000,
+        requires: "5.8",
+        tested: "7.2",
+        requiresPhp: "5.6.20",
+        lastUpdated: "2026-12-08 11:33am GMT",
+        added: "2005-10-25",
+        homepage: "https://akismet.com/",
+        supportUrl: "https://wordpress.org/support/plugin/akismet/",
+        downloadLink:
+            "https://downloads.wordpress.org/plugin/akismet.5.7.2.zip",
+        tags: ["anti-spam", "antispam", "comments"],
+        wordpressUrl: "https://wordpress.org/plugins/akismet/",
+    });
+});
+
+test("wordpress_plugin reports missing plugins and malformed responses", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response('{"error":"Plugin not found."}', { status: 404 }),
+    );
+    const c = await clientFor(t);
+    const missing = await c.callTool({
+        name: "wordpress_plugin",
+        arguments: { slug: "missing-plugin" },
+    });
+    assert.equal(missing.isError, true);
+    assert.match(
+        missing.content[0].text,
+        /no plugin with slug "missing-plugin"/,
+    );
+    stub.mock.mockImplementation(async () => Response.json({ name: 123 }));
+    await assert.rejects(
+        wordpressPlugin({ slug: "akismet" }),
+        /unexpected response/,
+    );
+    await assert.rejects(
+        wordpressPlugin({ slug: "Akismet" }),
+        /WordPress\.org plugin slug/,
+    );
+});
+
+// Answers querybatch from `batches` in order and advisory reads from `records`.
+function mockOsv(t, batches, records = {}) {
+    const seen = { queries: [], reads: [] };
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(String(input));
+        assert.equal(url.hostname, "api.osv.dev");
+        if (url.pathname === "/v1/querybatch") {
+            assert.equal(init.method, "POST");
+            seen.queries.push(JSON.parse(init.body).queries);
+            return Response.json({ results: batches.shift() });
+        }
+        const id = url.pathname.replace("/v1/vulns/", "");
+        seen.reads.push(id);
+        return records[id]
+            ? Response.json(records[id])
+            : new Response("nope", { status: 500 });
+    });
+    return seen;
+}
+const pypi = (name, version = "1.0") => ({ ecosystem: "PyPI", name, version });
+const ids = (...list) => ({ vulns: list.map((id) => ({ id })) });
+
+test("osv_query_batch keeps input order and names fixes for that package only", async (t) => {
+    const seen = mockOsv(t, [[{}, ids("GHSA-a")]], {
+        "GHSA-a": {
+            id: "GHSA-a",
+            aliases: ["CVE-1"],
+            details: "Only details, no summary",
+            database_specific: { severity: "HIGH" },
+            affected: [
+                {
+                    package: { ecosystem: "PyPI", name: "my-pkg" },
+                    ranges: [
+                        {
+                            type: "ECOSYSTEM",
+                            events: [{ introduced: "0" }, { fixed: "1.2" }],
+                        },
+                        { type: "GIT", events: [{ fixed: "abc123" }] },
+                    ],
+                },
+                {
+                    package: { ecosystem: "PyPI", name: "other" },
+                    ranges: [{ type: "ECOSYSTEM", events: [{ fixed: "9.9" }] }],
+                },
+            ],
+        },
+    });
+    const data = await call(await clientFor(t), "osv_query_batch", {
+        packages: [pypi("clean"), pypi("My_Pkg")],
+    });
+    assert.deepEqual(seen.queries[0][1], {
+        package: { ecosystem: "PyPI", name: "My_Pkg" },
+        version: "1.0",
+    });
+    assert.equal(data.vulnerablePackages, 1);
+    assert.equal(data.incompletePackages, 0);
+    assert.equal(data.advisoriesWithoutDetails, 0);
+    assert.deepEqual(data.packages[0], {
+        ...pypi("clean"),
+        complete: true,
+        vulnerabilities: [],
+    });
+    assert.deepEqual(data.packages[1].vulnerabilities, [
+        {
+            id: "GHSA-a",
+            aliases: ["CVE-1"],
+            summary: "Only details, no summary",
+            severity: "HIGH",
+            fixedVersions: ["1.2"],
+        },
+    ]);
+});
+
+test("osv_query_batch names the fix for a crate written with an underscore", async (t) => {
+    const ecosystem = "crates.io";
+    mockOsv(t, [[ids("RUSTSEC-1")]], {
+        "RUSTSEC-1": {
+            id: "RUSTSEC-1",
+            affected: [
+                {
+                    package: { ecosystem, name: "crossbeam-channel" },
+                    ranges: [{ type: "SEMVER", events: [{ fixed: "0.5.15" }] }],
+                },
+            ],
+        },
+    });
+    const data = await call(await clientFor(t), "osv_query_batch", {
+        packages: [{ ecosystem, name: "crossbeam_channel", version: "0.5.14" }],
+    });
+    assert.deepEqual(data.packages[0].vulnerabilities[0].fixedVersions, [
+        "0.5.15",
+    ]);
+});
+
+test("osv_query_batch pages only unfinished queries and flags what remains", async (t) => {
+    const more = { next_page_token: "more" };
+    const seen = mockOsv(t, [
+        [{}, { ...ids("A"), ...more }],
+        [{ ...ids("B"), ...more }],
+        [more],
+        [more],
+        [more],
+    ]);
+    const data = await call(await clientFor(t), "osv_query_batch", {
+        packages: [pypi("one"), pypi("two")],
+    });
+    assert.equal(seen.queries.length, 5);
+    assert.equal(seen.queries[1].length, 1);
+    assert.equal(seen.queries[1][0].package.name, "two");
+    assert.equal(seen.queries[1][0].page_token, "more");
+    assert.equal(data.incompletePackages, 1);
+    assert.equal(data.packages[0].complete, true);
+    assert.equal(data.packages[1].complete, false);
+    // Both ids survive although their details could not be read.
+    assert.deepEqual(data.packages[1].vulnerabilities, [
+        { id: "A" },
+        { id: "B" },
+    ]);
+    assert.equal(data.advisoriesWithoutDetails, 2);
+});
+
+test("osv_query_batch shares detail reads and puts malware reports first", async (t) => {
+    const noisy = Array.from({ length: 50 }, (_, i) => `GHSA-${i}`);
+    const seen = mockOsv(t, [[ids(...noisy), ids("GHSA-x", "MAL-1")]]);
+    const data = await call(await clientFor(t), "osv_query_batch", {
+        packages: [pypi("noisy"), pypi("bad")],
+    });
+    assert.equal(seen.reads.length, 30);
+    assert.ok(seen.reads.includes("MAL-1"));
+    assert.ok(seen.reads.includes("GHSA-x"));
+    assert.equal(data.packages[0].vulnerabilities.length, 50);
+    assert.equal(data.packages[1].vulnerabilities[0].id, "MAL-1");
+});
+
+test("osv_query_batch reads a malware report behind 30 other packages", async (t) => {
+    const others = Array.from({ length: 30 }, (_, i) => ids(`GHSA-${i}`));
+    const seen = mockOsv(t, [[...others, ids("MAL-1")]]);
+    await call(await clientFor(t), "osv_query_batch", {
+        packages: [...others.map((_, i) => pypi(`p${i}`)), pypi("bad")],
+    });
+    assert.equal(seen.reads.length, 30);
+    assert.equal(seen.reads[0], "MAL-1");
+});
+
+test("osv_query_batch refuses oversized input and mismatched results", async (t) => {
+    const seen = mockOsv(t, [[{}]]);
+    const client = await clientFor(t);
+    for (const packages of [[], Array(101).fill(pypi("a"))]) {
+        const result = await client
+            .callTool({ name: "osv_query_batch", arguments: { packages } })
+            .catch(() => ({ isError: true }));
+        assert.equal(result.isError, true);
+    }
+    assert.equal(seen.queries.length, 0);
+    const result = await client.callTool({
+        name: "osv_query_batch",
+        arguments: { packages: [pypi("a"), pypi("b")] },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /unexpected number of results/);
 });

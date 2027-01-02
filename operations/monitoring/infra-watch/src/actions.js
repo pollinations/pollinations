@@ -14,6 +14,9 @@ const EVENTS = new Set([
     "release",
 ]);
 const FAILED = new Set(["failure", "timed_out", "startup_failure"]);
+const DAY = 24 * 60 * 60 * 1000;
+// Judged attempts remembered: several days of them.
+const KEEP = 5000;
 const RED = 0xe24b4a;
 const GREEN = 0x639922;
 
@@ -25,26 +28,42 @@ const tag = (run) => `${run.id}:${run.run_attempt}`;
 // repo (not a fork's own `main`), on a watched branch and event, that passed
 // or failed and are not in `state.judged`, oldest completion first. The
 // first check, with nothing judged, judges only each workflow's newest run.
-// `state.judged` keeps only attempts GitHub still lists.
+// GitHub sometimes lists runs from days ago as if they were the newest, so
+// failures from over a day before `state.latest`, the newest run ever listed,
+// are skipped, and judged attempts are remembered when not listed.
 export function pending(state, runs, repo) {
-    const listed = new Set(runs.map(tag));
+    const latest = [state.latest ?? "", ...runs.map((run) => run.updated_at)]
+        .sort()
+        .at(-1);
     const deciding = runs.filter(
         (run) =>
             run.head_repository?.full_name === repo &&
             EVENTS.has(run.event) &&
             BRANCHES.includes(run.head_branch) &&
-            (run.conclusion === "success" || FAILED.has(run.conclusion)),
+            (run.conclusion === "success" ||
+                (FAILED.has(run.conclusion) &&
+                    Date.parse(run.updated_at) >= Date.parse(latest) - DAY)),
     );
     const newest = (run) =>
         deciding.every((r) => keyOf(r) !== keyOf(run) || r.id <= run.id);
-    const judged = state.judged
-        ? state.judged.filter((t) => listed.has(t))
-        : deciding.filter((run) => !newest(run)).map(tag);
+    const judged =
+        state.judged ?? deciding.filter((run) => !newest(run)).map(tag);
+    const attempts = new Map();
+    for (const [id, attempt] of judged.map((t) => t.split(":").map(Number)))
+        attempts.set(id, Math.max(attempt, attempts.get(id) ?? 0));
+    // A failure listed after the newer run that fixed it: judge that one again.
+    const fixes = (run) =>
+        run.conclusion === "success" &&
+        run.run_attempt === attempts.get(run.id) &&
+        run.id > (state.failing?.[keyOf(run)] ?? Infinity);
     return {
         todo: deciding
-            .filter((run) => !judged.includes(tag(run)))
+            .filter(
+                (run) =>
+                    run.run_attempt > (attempts.get(run.id) ?? 0) || fixes(run),
+            )
             .sort((a, b) => a.updated_at.localeCompare(b.updated_at)),
-        state: { ...state, judged },
+        state: { ...state, judged, latest },
     };
 }
 
@@ -64,8 +83,8 @@ export function apply(state, run) {
         delete failing[key];
         post = run;
     }
-    const judged = [...(state.judged ?? []), tag(run)];
-    return { post, state: { judged, failing } };
+    const judged = [...(state.judged ?? []), tag(run)].slice(-KEEP);
+    return { post, state: { ...state, judged, failing } };
 }
 
 // One card per run, a line per field, so people and agents can read it.

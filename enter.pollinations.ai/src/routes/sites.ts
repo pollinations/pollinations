@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { Env } from "../env.ts";
 import type { AuthEnv } from "../middleware/auth.ts";
 import { limitAccountAction } from "../services/action-cooldown.ts";
+import { getSiteStats } from "../services/site-stats.ts";
 import {
     deleteSite,
     prepareInlineFiles,
@@ -127,6 +128,23 @@ const SiteSchema = z.object({
     createdAt: z.string(),
     publishedAt: z.string().nullable(),
     blocked: z.boolean(),
+});
+
+const SiteStatsSchema = z.object({
+    name: z.string(),
+    from: z.string(),
+    to: z.string(),
+    pageLoads: z.number(),
+    sampled: z.boolean().meta({
+        description:
+            "True when Cloudflare estimated the counts from a sample of the requests",
+    }),
+    daily: z.array(
+        z.object({
+            date: z.string().meta({ example: "2026-01-31" }),
+            pageLoads: z.number(),
+        }),
+    ),
 });
 
 type SiteRow = typeof site.$inferSelect;
@@ -250,6 +268,67 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
                     sites: siteCountLimit(c.env, user.id),
                 },
             });
+        },
+    )
+    .get(
+        "/:name/stats",
+        describeRoute({
+            tags: ["👤 Account"],
+            summary: "Get Site Stats",
+            description: [
+                "Page loads of one of your sites per UTC day. API keys need `account:machines`.",
+                "",
+                "A page load is one successful GET request for an HTML page. It is not a visitor count: repeat loads, bots, link previews and scripts are included, and page changes inside a single-page app are not. Paths with a dot, such as `/favicon.ico`, `/robots.txt` or `/docs/v1.2`, are left out, because browsers and scanners request such files on their own. An uploaded `about.html` counts, because it is served at `/about`. Counting starts one minute after you claim the name. Days without page loads are left out of `daily`. Counts come from Cloudflare and can be estimates, so a few loads on a quiet day can be missed.",
+            ].join("\n"),
+            responses: {
+                200: {
+                    description: "Page loads",
+                    content: {
+                        "application/json": {
+                            schema: resolver(SiteStatsSchema),
+                        },
+                    },
+                },
+                400: { description: "Invalid number of days" },
+                ...errors,
+                404: { description: "Site not found" },
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
+                502: { description: "Statistics temporarily unavailable" },
+                503: { description: "Statistics not configured" },
+            },
+        }),
+        validator(
+            "param",
+            z.object({ name: z.string().meta({ example: "my-site" }) }),
+        ),
+        validator(
+            "query",
+            z.object({
+                days: z.coerce.number().int().min(1).max(30).default(7).meta({
+                    description: "UTC days to cover, including today",
+                }),
+            }),
+        ),
+        async (c) => {
+            const user = c.var.auth.requireUser();
+            requireAccountPermission(c, "machines");
+            await limitAccountAction(c, "site-stats", user.id);
+            const { name } = c.req.valid("param");
+            const row = await findSite(drizzle(c.env.DB), name);
+            if (row?.userId !== user.id) {
+                throw new HTTPException(404, { message: "Site not found" });
+            }
+            requireUsable(row, user.id);
+            const stats = await getSiteStats(
+                c.env,
+                new URL(siteUrl(c.env, name)).host,
+                row.createdAt,
+                c.req.valid("query").days,
+            );
+            return c.json({ name, ...stats });
         },
     )
     .post(

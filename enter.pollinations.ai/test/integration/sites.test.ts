@@ -8,6 +8,7 @@ import { site as siteTable } from "@shared/db/sites.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect } from "vitest";
+import { getSiteStats } from "../../src/services/site-stats.ts";
 import { test } from "../fixtures.ts";
 
 const MiB = 1024 * 1024;
@@ -23,6 +24,7 @@ type Manifest = Record<string, { hash: string; size: number }>;
 // buckets Cloudflare asks for.
 function fakeCloudflare(
     missing: (manifest: Manifest) => string[][] = () => [["b".repeat(32)]],
+    analytics: unknown = {},
 ) {
     const calls: { method: string; url: string; body: string | FormData }[] =
         [];
@@ -54,6 +56,7 @@ function fakeCloudflare(
                 result: { jwt: "completion-jwt" },
             });
         }
+        if (request.url.endsWith("/graphql")) return Response.json(analytics);
         return Response.json({ success: true, result: {} });
     }) as typeof fetch;
     return calls;
@@ -96,6 +99,18 @@ async function fixtureUserId() {
     if (!user) throw new Error("Missing fixture user");
     return user.id;
 }
+
+// Whole seconds, as D1 stores them.
+const daysAgo = (days: number) =>
+    new Date(Math.floor(Date.now() / 1000) * 1000 - days * 86_400_000);
+
+const claim = (name: string, userId: string, createdAt: Date) =>
+    drizzle(env.DB).insert(siteTable).values({ name, userId, createdAt });
+
+const analyticsOf = (httpRequestsAdaptiveGroups: unknown[]) => ({
+    data: { viewer: { zones: [{ httpRequestsAdaptiveGroups }] } },
+    errors: null,
+});
 
 describe("/api/account/sites", () => {
     test("uploads, publishes, lists and deletes a site", async ({
@@ -369,6 +384,139 @@ describe("/api/account/sites", () => {
         expect(tooBig.status).toBe(413);
         expect(calls).toEqual([]);
         expect(await drizzle(env.DB).select().from(siteTable)).toEqual([]);
+    });
+
+    test("returns a site's page loads per day", async ({ accountToken }) => {
+        const calls = fakeCloudflare(
+            undefined,
+            analyticsOf([
+                {
+                    count: 12,
+                    avg: { sampleInterval: 1 },
+                    dimensions: { date: "2026-01-30" },
+                },
+                {
+                    count: 30,
+                    avg: { sampleInterval: 10 },
+                    dimensions: { date: "2026-01-31" },
+                },
+            ]),
+        );
+        await claim("example", await fixtureUserId(), daysAgo(90));
+
+        const response = await sites(
+            accountToken,
+            "GET",
+            "/example/stats?days=2",
+        );
+        expect(response.status).toBe(200);
+        const stats = (await response.json()) as { from: string; to: string };
+        expect(stats).toEqual({
+            name: "example",
+            from: expect.stringMatching(/T00:00:00\.000Z$/),
+            to: expect.any(String),
+            pageLoads: 42,
+            sampled: true,
+            daily: [
+                { date: "2026-01-30", pageLoads: 12 },
+                { date: "2026-01-31", pageLoads: 30 },
+            ],
+        });
+        const { variables } = JSON.parse(calls[0].body as string);
+        expect(variables).toEqual({
+            zone: "test-sites-zone",
+            filter: {
+                datetime_geq: stats.from,
+                datetime_lt: stats.to,
+                clientRequestHTTPHost: "example.pollinations.app",
+                clientRequestHTTPMethodName: "GET",
+                clientRequestPath_notlike: "%.%",
+                requestSource: "eyeball",
+                edgeResponseContentTypeName: "html",
+                edgeResponseStatus: 200,
+            },
+        });
+    });
+
+    test("stats leave out traffic from before the current claim", async ({
+        accountToken,
+    }) => {
+        const calls = fakeCloudflare(undefined, analyticsOf([]));
+        const userId = await fixtureUserId();
+        const claimedAt = daysAgo(1);
+        await claim("reclaimed", userId, claimedAt);
+        await claim("just-claimed", userId, new Date());
+
+        expect(
+            (await sites(accountToken, "GET", "/reclaimed/stats?days=30"))
+                .status,
+        ).toBe(200);
+        const { variables } = JSON.parse(calls[0].body as string);
+        expect(Date.parse(variables.filter.datetime_geq)).toBe(
+            claimedAt.getTime() + 60_000,
+        );
+
+        const fresh = await sites(accountToken, "GET", "/just-claimed/stats");
+        expect(await fresh.json()).toMatchObject({ pageLoads: 0, daily: [] });
+        expect(calls).toHaveLength(1);
+    });
+
+    test("only the owner can read a site's stats", async ({
+        accountToken,
+        apiKey,
+    }) => {
+        const calls = fakeCloudflare(undefined, analyticsOf([]));
+        await drizzle(env.DB).insert(userTable).values({
+            id: "other-user",
+            name: "Other",
+            email: "other@example.com",
+        });
+        await claim("taken", "other-user", daysAgo(9));
+        await claim("mine", await fixtureUserId(), daysAgo(9));
+
+        for (const [token, path, status] of [
+            [accountToken, "/taken/stats", 404],
+            [accountToken, "/missing/stats", 404],
+            [accountToken, "/mine/stats?days=31", 400],
+            [apiKey, "/mine/stats", 403],
+        ] as const) {
+            expect((await sites(token, "GET", path)).status, path).toBe(status);
+        }
+        expect(calls).toEqual([]);
+    });
+
+    test("stats never report a failed query as zero page loads", async ({
+        accountToken,
+    }) => {
+        await claim("example", await fixtureUserId(), daysAgo(9));
+        for (const analytics of [
+            { data: null, errors: [{ message: "quota exceeded" }] },
+            { data: { viewer: { zones: [] } }, errors: null },
+        ]) {
+            fakeCloudflare(undefined, analytics);
+            const response = await sites(accountToken, "GET", "/example/stats");
+            expect(response.status).toBe(502);
+        }
+        globalThis.fetch = (async () => {
+            throw new TypeError("connection lost");
+        }) as typeof fetch;
+        await expect(
+            getSiteStats(
+                {
+                    SITES_ANALYTICS_API_TOKEN: "test",
+                    SITES_ANALYTICS_ZONE_ID: "test",
+                },
+                "example.pollinations.app",
+                daysAgo(9),
+                7,
+            ),
+        ).rejects.toMatchObject({ status: 502 });
+        await expect(
+            getSiteStats({}, "example.pollinations.app", daysAgo(9), 7),
+        ).rejects.toMatchObject({
+            status: 503,
+            message: "Site statistics are not configured",
+        });
     });
 
     test("API keys need account:machines", async ({ apiKey }) => {

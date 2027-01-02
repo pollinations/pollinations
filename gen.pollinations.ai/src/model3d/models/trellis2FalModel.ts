@@ -1,4 +1,4 @@
-import type { Model3dGenerationResult } from "../createAndReturnModel3d.ts";
+import type { StreamedModel3dGenerationResult } from "../createAndReturnModel3d.ts";
 import { downloadMesh, requireImages, toUpstreamError } from "../modelUtils.ts";
 import type { Model3dParams } from "../params.ts";
 import { extractFalModelMesh, runFalJob } from "./falClient.ts";
@@ -11,7 +11,7 @@ const RESOLUTION = {
 
 export async function callTrellis2Fal(
     params: Model3dParams,
-): Promise<Model3dGenerationResult> {
+): Promise<StreamedModel3dGenerationResult> {
     requireImages(params, "microsoft/trellis-2");
 
     try {
@@ -24,7 +24,7 @@ export async function callTrellis2Fal(
         });
         const mesh = extractFalModelMesh(result);
         return {
-            buffer: await downloadMesh(mesh.url),
+            ...(await downloadMesh(mesh.url)),
             contentType: "model/gltf-binary",
             trackingData: {
                 actualModel: "microsoft/trellis-2:fal",

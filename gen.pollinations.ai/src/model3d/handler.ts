@@ -63,9 +63,23 @@ export async function generate3dResponse(
                     params,
                     c,
                 );
+                const headers = mediaHeaders(originalPrompt, params, result);
+                if ("stream" in result) {
+                    if (!c.var.generationExecution) {
+                        await result.stream.cancel();
+                        throw new UpstreamError(503, {
+                            message: "Generation coordination is unavailable.",
+                        });
+                    }
+                    c.set("generationMediaStream", {
+                        body: result.stream,
+                        length: result.length,
+                    });
+                    return new Response(null, { headers });
+                }
                 assertNonEmptyMedia(result);
                 return new Response(bufferToUint8Array(result.buffer), {
-                    headers: mediaHeaders(originalPrompt, params, result),
+                    headers,
                 });
             },
             c.var.track?.attempts,
@@ -136,7 +150,7 @@ function contentDisposition(prompt: string, contentType: string): string {
 export function mediaHeaders(
     prompt: string,
     safeParams: Model3dParams,
-    result: Model3dGenerationResult,
+    result: Pick<Model3dGenerationResult, "contentType" | "trackingData">,
 ): Headers {
     const headers = new Headers({
         "Content-Type": result.contentType,

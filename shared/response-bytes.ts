@@ -101,7 +101,8 @@ export async function readResponsePrefix(
             filled += take;
         }
     } finally {
-        await reader?.cancel().catch(() => undefined);
+        // Not awaited: a clone's cancel settles only when the original ends.
+        void reader?.cancel().catch(() => undefined);
     }
     return prefix.slice(0, filled);
 }

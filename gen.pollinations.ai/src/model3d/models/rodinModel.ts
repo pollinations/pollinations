@@ -1,4 +1,4 @@
-import type { Model3dGenerationResult } from "../createAndReturnModel3d.ts";
+import type { StreamedModel3dGenerationResult } from "../createAndReturnModel3d.ts";
 import { downloadMesh, requirePrompt, toUpstreamError } from "../modelUtils.ts";
 import type { Model3dParams } from "../params.ts";
 import { extractFalModelMesh, runFalJob } from "./falClient.ts";
@@ -12,7 +12,7 @@ export const RODIN_TEXT_ENDPOINT = "fal-ai/hyper3d/rodin/v2.5/text-to-3d/fast";
 export async function callRodinFalAPI(
     prompt: string,
     params: Model3dParams,
-): Promise<Model3dGenerationResult> {
+): Promise<StreamedModel3dGenerationResult> {
     const hasImages = params.image.length > 0;
     if (!hasImages) requirePrompt(prompt, "hyper3d/rodin-2.5");
 
@@ -35,15 +35,14 @@ export async function callRodinFalAPI(
                       input: { prompt, ...seedInput },
                   },
         );
-        const mesh = extractFalModelMesh(result);
-        const buffer = await downloadMesh(mesh.url);
+        const mesh = await downloadMesh(extractFalModelMesh(result).url);
         // fal's mesh.content_type isn't consistently "model/gltf-binary"
         // (sometimes application/octet-stream) even though the file is a GLB
         // by default (we don't pass geometry_file_format), so pin the
         // content-type the same way trellis2Model.ts does — this also keeps
         // model3dCache's "model/" content-type check matching for both models.
         return {
-            buffer,
+            ...mesh,
             contentType: "model/gltf-binary",
         };
     } catch (err) {

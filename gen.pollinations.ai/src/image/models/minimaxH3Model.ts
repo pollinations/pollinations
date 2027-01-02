@@ -11,15 +11,7 @@ import { videoBody } from "../utils/videoBody.ts";
 
 const H3_ENDPOINT = "minimax/h3/text-to-video";
 const H3_MAX_MODEL = "minimax/minimax-h3-max";
-const H3_MAX_TEXT_ENDPOINT = "minimax/h3-max/text-to-video";
-const H3_MAX_IMAGE_ENDPOINT = "minimax/h3-max/image-to-video";
-const H3_MAX_R2V_ENDPOINT = "minimax/h3-max/reference-to-video";
 const H3_MAX_TURBO_MODEL = "minimax/minimax-h3-max-turbo";
-const H3_MAX_TURBO_TEXT_ENDPOINT = "minimax/h3-max-turbo/text-to-video";
-const H3_MAX_TURBO_IMAGE_ENDPOINT = "minimax/h3-max-turbo/image-to-video";
-const H3_MAX_TURBO_R2V_ENDPOINT = "minimax/h3-max-turbo/reference-to-video";
-const H3_MAX_EXTEND_ENDPOINT = "minimax/h3-max/extend-video";
-const H3_MAX_TURBO_EXTEND_ENDPOINT = "minimax/h3-max-turbo/extend-video";
 const H3_TIMEOUT_MS = 10 * 60 * 1_000;
 const H3_DURATION_SECONDS = 5;
 const H3_RESOLUTIONS = {
@@ -58,6 +50,87 @@ function remainingTime(deadline: number, title: string): number {
     return remaining;
 }
 
+export type MaxPrice = { endpoint: string; unitCost: number };
+type MaxParams = Pick<
+    ImageParams,
+    | "task_type"
+    | "image"
+    | "reference_images"
+    | "reference_videos"
+    | "reference_audios"
+>;
+
+function maxEndpoint(model: string, params: MaxParams) {
+    const base =
+        model === H3_MAX_TURBO_MODEL
+            ? "minimax/h3-max-turbo"
+            : "minimax/h3-max";
+    if (params.task_type === "extend") return `${base}/extend-video`;
+    if (
+        params.reference_images?.length ||
+        params.reference_videos?.length ||
+        params.reference_audios?.length
+    )
+        return `${base}/reference-to-video`;
+    return base + (params.image?.length ? "/image-to-video" : "/text-to-video");
+}
+
+export async function minimaxHoldPrice(
+    model: string,
+    params: MaxParams,
+    apiKey?: string,
+) {
+    if (!apiKey || (model !== H3_MAX_MODEL && model !== H3_MAX_TURBO_MODEL))
+        return;
+    const endpoint = maxEndpoint(model, params);
+    const unitCost = await lookupPrice(
+        endpoint,
+        model,
+        apiKey,
+        Date.now() + 8000,
+    );
+    return { endpoint, unitCost };
+}
+
+async function lookupPrice(
+    endpoint: string,
+    title: string,
+    apiKey: string,
+    deadline: number,
+) {
+    const authorization = { Authorization: `Key ${apiKey}` };
+    const pricingResponse = await fetchUpstream(
+        `https://api.fal.ai/v1/models/pricing?endpoint_id=${encodeURIComponent(endpoint)}`,
+        {
+            headers: authorization,
+            signal: AbortSignal.timeout(remainingTime(deadline, title)),
+            errorLabel: `${title} pricing lookup failed`,
+        },
+    );
+    const pricing = await readJson<{
+        prices?: {
+            endpoint_id: string;
+            unit_price: number;
+            currency: string;
+            unit: string;
+        }[];
+    }>(pricingResponse, `${title} returned invalid pricing`);
+    const price = pricing.prices?.find(
+        (price) => price.endpoint_id === endpoint,
+    );
+    if (
+        price?.currency !== "USD" ||
+        price.unit !== "seconds" ||
+        !Number.isFinite(price.unit_price) ||
+        price.unit_price <= 0
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message: `${title} returned invalid pricing`,
+        });
+    }
+    return price.unit_price;
+}
+
 async function callFalH3API(
     title: string,
     endpoint: string,
@@ -73,41 +146,10 @@ async function callFalH3API(
         });
 
     const deadline = Date.now() + H3_TIMEOUT_MS;
-    const authorization = { Authorization: `Key ${apiKey}` };
-    let unitCost = providerUnitCost;
-    if (unitCost === "lookup") {
-        const pricingResponse = await fetchUpstream(
-            `https://api.fal.ai/v1/models/pricing?endpoint_id=${encodeURIComponent(endpoint)}`,
-            {
-                headers: authorization,
-                signal: AbortSignal.timeout(remainingTime(deadline, title)),
-                errorLabel: `${title} pricing lookup failed`,
-            },
-        );
-        const pricing = await readJson<{
-            prices?: {
-                endpoint_id: string;
-                unit_price: number;
-                currency: string;
-                unit: string;
-            }[];
-        }>(pricingResponse, `${title} returned invalid pricing`);
-        const price = pricing.prices?.find(
-            (price) => price.endpoint_id === endpoint,
-        );
-        if (
-            !price ||
-            price.currency !== "USD" ||
-            price.unit !== "seconds" ||
-            !Number.isFinite(price.unit_price) ||
-            price.unit_price <= 0
-        ) {
-            throw UpstreamError.fromProvider(502, {
-                message: `${title} returned invalid pricing`,
-            });
-        }
-        unitCost = price.unit_price;
-    }
+    const unitCost =
+        providerUnitCost === "lookup"
+            ? await lookupPrice(endpoint, title, apiKey, deadline)
+            : providerUnitCost;
     const resultResponse = await runFalJobResponse(
         {
             endpoint,
@@ -224,13 +266,9 @@ function extendBody(
 async function callFalMinimaxMaxVariant(
     title: string,
     modelId: string,
-    textEndpoint: string,
-    imageEndpoint: string,
-    r2vEndpoint: string,
-    extendEndpoint: string,
     prompt: string,
     safeParams: ImageParams,
-    providerUnitCost: number | "lookup",
+    price?: MaxPrice,
 ): Promise<StreamedVideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
 
@@ -243,10 +281,13 @@ async function callFalMinimaxMaxVariant(
         });
     }
 
+    const endpoint = maxEndpoint(modelId, safeParams);
+    const providerUnitCost =
+        price?.endpoint === endpoint ? price.unitCost : "lookup";
     if (safeParams.task_type === "extend") {
         return callFalH3API(
             title,
-            extendEndpoint,
+            endpoint,
             extendBody(title, prompt, safeParams, duration, upstreamResolution),
             duration,
             modelId,
@@ -256,11 +297,7 @@ async function callFalMinimaxMaxVariant(
 
     const images = safeParams.image ?? [];
     const hasFrames = images.length > 0;
-    const hasReference =
-        (safeParams.reference_images?.length ?? 0) > 0 ||
-        (safeParams.reference_videos?.length ?? 0) > 0 ||
-        (safeParams.reference_audios?.length ?? 0) > 0;
-
+    const hasReference = endpoint.endsWith("/reference-to-video");
     if (hasFrames && hasReference) {
         throw UpstreamError.fromProvider(400, {
             message:
@@ -268,11 +305,6 @@ async function callFalMinimaxMaxVariant(
         });
     }
 
-    const endpoint = hasReference
-        ? r2vEndpoint
-        : hasFrames
-          ? imageEndpoint
-          : textEndpoint;
     const requestedAspectRatio = safeParams.aspectRatio;
 
     return callFalH3API(
@@ -341,33 +373,27 @@ async function callFalMinimaxMaxVariant(
 export async function callMinimaxH3MaxAPI(
     prompt: string,
     safeParams: ImageParams,
+    price?: MaxPrice,
 ): Promise<StreamedVideoGenerationResult> {
     return callFalMinimaxMaxVariant(
         "MiniMax H3 Max",
         H3_MAX_MODEL,
-        H3_MAX_TEXT_ENDPOINT,
-        H3_MAX_IMAGE_ENDPOINT,
-        H3_MAX_R2V_ENDPOINT,
-        H3_MAX_EXTEND_ENDPOINT,
         prompt,
         safeParams,
-        "lookup",
+        price,
     );
 }
 
 export async function callMinimaxH3MaxTurboAPI(
     prompt: string,
     safeParams: ImageParams,
+    price?: MaxPrice,
 ): Promise<StreamedVideoGenerationResult> {
     return callFalMinimaxMaxVariant(
         "MiniMax H3 Max Turbo",
         H3_MAX_TURBO_MODEL,
-        H3_MAX_TURBO_TEXT_ENDPOINT,
-        H3_MAX_TURBO_IMAGE_ENDPOINT,
-        H3_MAX_TURBO_R2V_ENDPOINT,
-        H3_MAX_TURBO_EXTEND_ENDPOINT,
         prompt,
         safeParams,
-        "lookup",
+        price,
     );
 }

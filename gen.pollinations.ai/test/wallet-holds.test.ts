@@ -44,6 +44,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
+import { quoteMediaRequest } from "../src/image/quote.ts";
 import worker from "../src/index.ts";
 import * as modelRegistry from "../src/model-registry.ts";
 import { requireAccountFunds } from "../src/utils/generation-access.ts";
@@ -53,6 +54,7 @@ import {
     HELD_SHARE_OF_OUTPUT_LIMIT,
     releaseFunds,
     reserveAttemptFunds,
+    reserveFunds,
     textAttemptCost,
 } from "../src/utils/wallet-hold.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
@@ -2396,6 +2398,91 @@ describe("text requests through the gateway", () => {
 });
 
 describe("priced media and tools", () => {
+    it("blocks ten seconds of 1080p Seedance before dispatch with only $2 paid", async () => {
+        const { userId, key } = await account({ pack: 2, bought: 2 });
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(
+                "https://gen.pollinations.ai/image/test?model=bytedance%2Fseedance-2.6&resolution=1080p&duration=10",
+                {
+                    headers: { authorization: `Bearer ${key}` },
+                },
+            ),
+            withInlineGenerationCoordinator({ ...env }),
+            ctx,
+        );
+        const body = await response.text();
+        await waitOnExecutionContext(ctx);
+        expect(response.status, body).toBe(402);
+        expect(body).toContain("INSUFFICIENT_BALANCE");
+        expect(await heldTotal(userId)).toBe(0);
+    });
+
+    it("holds HeyGen speech at its real length before dispatch", async () => {
+        // Silent 8-bit mono WAV at 1 kHz: one byte is one millisecond.
+        const wav = (seconds: number) => {
+            const size = seconds * 1000;
+            const view = new DataView(new ArrayBuffer(44 + size));
+            const text = (at: number, value: string) =>
+                [...value].forEach((char, i) => {
+                    view.setUint8(at + i, char.charCodeAt(0));
+                });
+            text(0, "RIFF");
+            view.setUint32(4, 36 + size, true);
+            text(8, "WAVEfmt ");
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, 1, true);
+            view.setUint32(24, 1000, true);
+            view.setUint32(28, 1000, true);
+            view.setUint16(32, 1, true);
+            view.setUint16(34, 8, true);
+            text(36, "data");
+            view.setUint32(40, size, true);
+            return view.buffer;
+        };
+        let speechReads = 0;
+        let falCalls = 0;
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const url = new URL(new Request(input, init).url);
+                if (/fal\.(run|ai)$/.test(url.hostname)) falCalls++;
+                const speech = /speech-(\d+)\.wav/.exec(url.pathname);
+                if (speech) speechReads++;
+                return speech
+                    ? new Response(wav(Number(speech[1])))
+                    : new Response("{}", { status: 500 });
+            },
+        );
+        const animate = async (seconds: number) => {
+            const { userId, key } = await account({ pack: 2, bought: 2 });
+            const ctx = createExecutionContext();
+            const query = new URLSearchParams({
+                model: "heygen/heygen-avatar-6-turbo",
+                image: "https://example.com/face.png",
+                reference_audios: `https://example.com/speech-${seconds}.wav`,
+            });
+            const response = await worker.fetch(
+                new Request(`https://gen.pollinations.ai/image/hi?${query}`, {
+                    headers: { authorization: `Bearer ${key}` },
+                }),
+                withInlineGenerationCoordinator({ ...env, FAL_KEY: "test" }),
+                ctx,
+            );
+            await response.text();
+            await waitOnExecutionContext(ctx);
+            expect(await heldTotal(userId)).toBe(0);
+            return response.status;
+        };
+        // 108 seconds billed $5.40 in production.
+        expect(await animate(108)).toBe(402);
+        expect(falCalls).toBe(0);
+        expect(speechReads).toBe(1);
+        expect(await animate(10)).not.toBe(402);
+        expect(speechReads).toBe(2);
+        expect(falCalls).toBeGreaterThan(0);
+    });
+
     /** One request's context; each attempt of a real request shares one. */
     function attemptContext(
         userId: string,
@@ -2417,6 +2504,44 @@ describe("priced media and tools", () => {
         } as unknown as Parameters<typeof reserveAttemptFunds>[0];
     }
     const candidate = { id: "image" } as FallbackCandidate;
+
+    it.each([
+        ["quiverai/arrow-2", 0.2, 0.62],
+        ["sourceful/riverflow-v2.7-pro", 0.13715, 0.342875],
+    ] as const)(
+        "reserves the target or smaller affordable balance for %s",
+        async (model, minimum, target) => {
+            const price = quoteMediaRequest(
+                model,
+                getRegistryModelDefinition(model),
+                {},
+            );
+            expect(price).toMatchObject({
+                atLeast: expect.closeTo(minimum, 7),
+                target: expect.closeTo(target, 7),
+            });
+            for (const pack of [minimum - 0.01, minimum, 0.3, 1]) {
+                const { userId } = await account({ pack });
+                const c = attemptContext(userId, undefined, {
+                    "v1:meter:pack": pack,
+                });
+                const pending = reserveFunds(c, true, price);
+                if (pack < minimum) {
+                    await expect(pending).rejects.toMatchObject({
+                        status: 402,
+                    });
+                } else {
+                    const held = await pending;
+                    expect(await heldTotal(userId)).toBeCloseTo(
+                        Math.min(pack, target),
+                        7,
+                    );
+                    if (held) await releaseFunds(c, held);
+                }
+                expect(await heldTotal(userId)).toBe(0);
+            }
+        },
+    );
 
     it("reserves fixed prices from one wallet across simultaneous requests", async () => {
         const { userId } = await account({ tier: 0.25, bought: 2 });
@@ -2599,6 +2724,17 @@ describe("priced media and tools", () => {
                 reference_audio: "https://a",
             }),
         ).toBeUndefined();
+        // A music plan states its length; a source video sets a sound track's.
+        const perSecond = { ...speech, cost: { completionAudioSeconds: 0.01 } };
+        const composition_plan = {
+            chunks: [{ duration_ms: 12_500 }, { duration_ms: 7_500 }],
+        };
+        expect(
+            audioAttemptCost(perSecond, { input: "", composition_plan }),
+        ).toBeCloseTo(0.2, 8);
+        const video = { input: "", reference_video: "https://a" };
+        expect(audioAttemptCost(perSecond, video, 66)).toBeCloseTo(0.66, 8);
+        expect(audioAttemptCost(perSecond, video)).toBeUndefined();
     });
 
     describe("speech through the gateway", () => {

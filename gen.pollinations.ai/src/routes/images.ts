@@ -5,7 +5,6 @@
  */
 
 import { StringDecoder } from "node:string_decoder";
-import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { HOTSHOT_XL_MODEL, IMAGE_SERVICES } from "@shared/registry/image.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
@@ -30,7 +29,9 @@ import {
     generateImageOrVideoResponse,
     parseImageParams,
 } from "@/image/handler.ts";
-import { quoteMediaRequest } from "@/image/quote.ts";
+import { minimaxHoldPrice } from "@/image/models/minimaxH3Model.ts";
+import { type MediaMeasurements, quoteMediaRequest } from "@/image/quote.ts";
+import { totalMediaDuration } from "@/image/utils/mediaDuration.ts";
 import { normalizedJsonBody } from "@/middleware/generation-cache.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER, MAX_SEED } from "@/schemas/image.ts";
@@ -376,43 +377,70 @@ export const prepareOpenAIImageEditReplay = createMiddleware<Env>(
 
 /**
  * Prices an image or video request from its options (duration, resolution,
- * sound, references). Each model of a caller's list is priced on its own
- * definition. Runs before the entry check and again in the durable
- * execution, which sets each attempt's price aside.
+ * sound, references) and the length of its source clips. Each model of a
+ * caller's list is priced on its own definition. Runs before the entry check
+ * and again in the durable execution, which sets each attempt's price aside.
  */
 export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
-    const quote = (
-        resolved: string,
-        definition: ModelDefinition,
-        communityEndpoint: CommunityEndpointRuntime | undefined,
-    ) => {
+    const params = (model: typeof c.var.model) => {
+        const json =
+            c.req.method === "POST"
+                ? (c.req.valid("json" as never) as Record<string, unknown>)
+                : undefined;
+        return parseImageParams(
+            c,
+            json ? { ...json, ...resolveParams(json) } : {},
+            model,
+        );
+    };
+    let measured: MediaMeasurements = c.var.mediaMeasurements ?? {};
+    if (
+        !c.var.mediaMeasurements &&
+        c.var.model.definition.category === "video" &&
+        !c.var.model.communityEndpoint
+    ) {
         try {
-            const json =
-                c.req.method === "POST"
-                    ? (c.req.valid("json" as never) as Record<string, unknown>)
-                    : undefined;
-            return quoteMediaRequest(
-                resolved,
-                definition,
-                parseImageParams(
-                    c,
-                    json ? { ...json, ...resolveParams(json) } : {},
-                    { ...c.var.model, resolved, definition, communityEndpoint },
+            const parsed = params(c.var.model);
+            const { reference_videos, reference_audios } = parsed;
+            const [video, speech, falPrice] = await Promise.all([
+                totalMediaDuration(reference_videos, "video"),
+                c.var.model.definition.billedSecondsFollowSpeech
+                    ? totalMediaDuration(reference_audios, "audio")
+                    : undefined,
+                minimaxHoldPrice(parsed.model, parsed, c.env.FAL_KEY).catch(
+                    () => undefined,
                 ),
+            ]);
+            measured = { video, speech, falPrice };
+            c.set("mediaMeasurements", measured);
+        } catch {
+            // Invalid options are reported below, by the generator.
+        }
+    }
+    // The entry check and each attempt's hold use the same price, a
+    // community fallback's too.
+    c.set("attemptCost", ({ id, definition, communityEndpoint }) => {
+        if (!definition) return undefined;
+        try {
+            return quoteMediaRequest(
+                id,
+                definition,
+                params({
+                    ...c.var.model,
+                    resolved: id,
+                    definition,
+                    communityEndpoint,
+                }),
+                id === c.var.model.resolved
+                    ? measured
+                    : { ...measured, falPrice: undefined },
             );
         } catch {
             // Invalid options are the generator's to report, as before;
             // the check then uses the model's average.
             return undefined;
         }
-    };
-    // The entry check and each attempt's hold use the same price, a
-    // community fallback's too.
-    c.set(
-        "attemptCost",
-        ({ id, definition, communityEndpoint }) =>
-            definition && quote(id, definition, communityEndpoint),
-    );
+    });
     await next();
 });
 

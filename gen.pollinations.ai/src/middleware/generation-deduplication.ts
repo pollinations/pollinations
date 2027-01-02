@@ -73,6 +73,7 @@ export type GenerationJob = {
     balanceCheckResult: BalanceCheckResult;
     /** Server-measured attachment sizes for replaying compact Responses requests. */
     storedInputs?: GenerationCacheEnv["Variables"]["storedInputs"];
+    mediaMeasurements?: GenerationCacheEnv["Variables"]["mediaMeasurements"];
     safetyScanSettled?: boolean;
 };
 
@@ -185,6 +186,7 @@ async function createJob(
         auth: createAuthSnapshot(c.var.auth),
         ...(adapter.storage === "text" &&
             c.var.storedInputs && { storedInputs: c.var.storedInputs }),
+        mediaMeasurements: c.var.mediaMeasurements,
         safetyScanSettled: c.var.safetyScanSettled,
         requestId: c.get("requestId"),
         balanceCheckResult,

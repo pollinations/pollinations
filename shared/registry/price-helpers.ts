@@ -42,3 +42,12 @@ export const flux31ImageCost = (listPrice: number) => ({
         return listPrice * (Date.now() < FLUX31_IMAGE_PROMO_END ? 0.75 : 1);
     },
 });
+
+// Google's video tokens per output second (with audio). OpenRouter reports
+// only the charge, which equals these tokens at $12/M (verified 2026-12-18).
+export const GEMINI_OMNI_VIDEO_TOKENS_PER_SECOND = {
+    "360p": 1931,
+    "720p": 5792,
+    "1080p": 8688,
+    "4k": 17376,
+} as const;

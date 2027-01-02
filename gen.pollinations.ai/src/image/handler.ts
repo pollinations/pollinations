@@ -399,7 +399,11 @@ async function generateMediaWithFallback(
                 | StreamedVideoGenerationResult
             >(c, attempt.id, () =>
                 video
-                    ? generateVideoResult(prompt, params)
+                    ? createAndReturnVideo(
+                          prompt,
+                          params as ImageParams,
+                          c.var.mediaMeasurements,
+                      )
                     : generateImageResult(c, prompt, params),
             );
             if ("buffer" in generated)
@@ -438,13 +442,6 @@ async function generateMediaWithFallback(
         ...result,
         servedIndex: start + index,
     };
-}
-
-async function generateVideoResult(
-    originalPrompt: string,
-    safeParams: RuntimeImageParams,
-): Promise<VideoGenerationResult | StreamedVideoGenerationResult> {
-    return createAndReturnVideo(originalPrompt, safeParams as ImageParams);
 }
 
 /**

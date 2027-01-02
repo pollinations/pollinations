@@ -390,6 +390,16 @@ describe("prunaModel - p-video-edit", () => {
         },
     );
 
+    it("uses the measured length even when unreadable, without probing again", async () => {
+        const fetches = vi.spyOn(globalThis, "fetch");
+        for (const measured of [{ video: 16 }, {}]) {
+            await expect(
+                callPrunaEditAPI("edit", editParams, measured),
+            ).rejects.toMatchObject({ status: 400 });
+        }
+        expect(fetches).not.toHaveBeenCalled();
+    });
+
     it("rejects a source video over 15 seconds before submitting", async () => {
         const requests: ProviderRequest[] = [];
         mockPrunaFetch(requests);

@@ -637,7 +637,7 @@ describe("computer MCP worker", () => {
             "assets publish /workspace/data.constructor",
         );
         expect(publish.isError, publish.text).toBe(false);
-        const url = publish.text.trim();
+        const [url] = publish.text.trim().split("\n");
         const stored = await env.MEDIA.get(url.slice(url.lastIndexOf("/") + 1));
         expect(stored?.headers.get("content-type")).toBe(
             "application/octet-stream",

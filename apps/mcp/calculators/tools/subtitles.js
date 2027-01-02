@@ -2,6 +2,7 @@ import { z } from "zod";
 
 const srtTime = /^(\d{2,}):([0-5]\d):([0-5]\d),(\d{3})$/;
 const vttTime = /^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)\.(\d{3})$/;
+const cueTiming = /^([ \t]*)(\S+)([ \t]+-->[ \t]+)(\S+)([ \t].*)?$/;
 
 function shiftTime(value, offset, vtt, line) {
     const match = (vtt ? vttTime : srtTime).exec(value);
@@ -37,6 +38,7 @@ function shiftSubtitles({ text, offset_ms }) {
     // Keep each line ending in its own slot, including mixed CRLF/LF files.
     const lines = text.slice(bom.length).split(/(\r\n?|\n)/);
     const vtt = /^WEBVTT(?:[ \t]|$)/.test(lines[0]);
+    const timestamp = vtt ? vttTime : srtTime;
     let cueCount = 0;
     for (let i = 0; i < lines.length; i += 2) {
         if (!lines[i].trim()) continue;
@@ -60,11 +62,7 @@ function shiftSubtitles({ text, offset_ms }) {
         // A timing line is either first in a block or follows one cue identifier.
         const index = lines[first].includes("-->") ? first : first + 2;
         const line = index / 2 + 1;
-        const timing =
-            index < i &&
-            /^([ \t]*)(\S+)([ \t]+-->[ \t]+)(\S+)([ \t].*)?$/.exec(
-                lines[index],
-            );
+        const timing = index < i && cueTiming.exec(lines[index]);
         if (
             !timing ||
             (!vtt && index !== first && !/^\d+$/.test(lines[first].trim()))
@@ -81,7 +79,8 @@ function shiftSubtitles({ text, offset_ms }) {
         // WebVTT can also time individual words inside a cue.
         let previous = start.ms;
         for (let j = index + 2; j < i; j += 2) {
-            if (/^[ \t]*\d[\d:]*[.,]\d{3}[ \t]+-->/.test(lines[j]))
+            const next = cueTiming.exec(lines[j]);
+            if (next && timestamp.test(next[2]) && timestamp.test(next[4]))
                 throw new Error(
                     `Missing blank line before cue on line ${j / 2 + 1}.`,
                 );

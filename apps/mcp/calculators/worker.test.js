@@ -127,6 +127,17 @@ test("subtitle_shift advances SRT cues without reformatting the file", async (t)
     });
 });
 
+test("subtitle_shift preserves dialogue with time-like text on either side of an arrow", async (t) => {
+    const client = await clientFor(t);
+    const dialogue =
+        "1.000 --> Exit\n00:00:02,000 --> Exit\n1.000 --> 00:00:03,000";
+    const result = await call(client, "subtitle_shift", {
+        text: `00:00:01,000 --> 00:00:04,000\n${dialogue}`,
+        offset_ms: 500,
+    });
+    assert.equal(result.text, `00:00:01,500 --> 00:00:04,500\n${dialogue}`);
+});
+
 test("subtitle_shift keeps WebVTT metadata and moves word timestamps with their cue", async (t) => {
     const client = await clientFor(t, true);
     const header = `WEBVTT demo
@@ -174,6 +185,9 @@ test("subtitle_shift rejects invalid input without returning a partial file", as
         { text: cue, offset_ms: 0.5 },
         { text: cue, offset_ms: Number.MAX_SAFE_INTEGER },
         { text: "WEBVTT\n\nNOTE no cues" },
+        {
+            text: "WEBVTT\n\n00:00.000 --> 00:01.000\na\n00:02.000 --> 00:03.000 align:start\nb",
+        },
         {
             text: "WEBVTT\n00:00.000 --> 00:01.000\na\n\n00:02.000 --> 00:03.000\nb",
         },

@@ -69,11 +69,13 @@ for (const modern of [false, true])
                 "convert_number_base",
                 "check_digit",
                 "integer_math",
+                "allocate_units",
                 "loan_payment",
                 "diff_text",
                 "create_qr",
                 "hash_text",
                 "inspect_unicode",
+                "unicode_normalize",
                 "next_cron_runs",
                 "rank_palette",
                 "time_convert",
@@ -85,6 +87,7 @@ for (const modern of [false, true])
                 "combinatorics",
                 "date_weekday",
                 "add_business_days",
+                "iso_week",
                 "distance_between",
                 "convert_color",
                 "inverse_planar_arm",
@@ -93,6 +96,7 @@ for (const modern of [false, true])
                 "geohash_decode",
                 "checksum_crc32",
                 "id_inspect",
+                "jwt_inspect",
                 "url_parse",
                 "levenshtein",
                 "transform_encoding",
@@ -569,6 +573,45 @@ test("Unicode flags lookalikes and invisible characters without calling the netw
         true,
     );
 });
+test("unicode_normalize applies NFC/NFKC and reports whether text changed", async (t) => {
+    const client = await clientFor(t);
+    const nfc = await call(client, "unicode_normalize", {
+        text: "e\u0301",
+    });
+    assert.equal(nfc.form, "NFC");
+    assert.equal(nfc.normalized, "é");
+    assert.equal(nfc.changed, true);
+    assert.equal(nfc.codePointCount, 1);
+
+    const nfkc = await call(client, "unicode_normalize", {
+        text: "① Ａ",
+        form: "NFKC",
+    });
+    assert.equal(nfkc.normalized, "1 A");
+    assert.equal(nfkc.changed, true);
+
+    const unchanged = await call(client, "unicode_normalize", {
+        text: "already plain",
+    });
+    assert.equal(unchanged.changed, false);
+
+    for (const args of [
+        { text: "x", form: "XYZ" },
+        { text: "a".repeat(4001) },
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "unicode_normalize",
+                    arguments: args,
+                })
+            ).isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
 test("QR generates real SVG and rejects empty or oversized UTF-8 payloads", async (t) => {
     const client = await clientFor(t);
     const qr = await client.callTool({
@@ -1218,6 +1261,41 @@ test("check_digit rejects values that are not the shape of their scheme", async 
     }
 });
 
+test("allocate_units splits indivisible amounts without losing the remainder", async (t) => {
+    const client = await clientFor(t);
+    const split = async (total, weights) =>
+        (await call(client, "allocate_units", { total, weights })).shares;
+    assert.deepEqual(await split(1000, [1, 1, 1]), [334, 333, 333]);
+    assert.deepEqual(await split(10, [3, 2, 1]), [5, 3, 2]);
+    assert.deepEqual(await split(2, [0, 1, 1, 1]), [0, 1, 1, 0]);
+    assert.deepEqual(await split(0, [1, 2]), [0, 0]);
+
+    // The sum and products exceed Number's safe range. The last share
+    // has the largest remainder even though it has the smallest weight.
+    const max = Number.MAX_SAFE_INTEGER;
+    const half = Math.floor(max / 2);
+    assert.deepEqual(await split(max, [max, max, 1]), [half, half, 1]);
+});
+
+test("allocate_units rejects invalid totals and weights", async (t) => {
+    const client = await clientFor(t);
+    for (const [total, weights] of [
+        [-1, [1, 1]],
+        [1.5, [1, 1]],
+        [Number.MAX_SAFE_INTEGER + 1, [1, 1]],
+        [1, [0, 0]],
+        [1, [-1, 2]],
+        [1, [1, 0.5]],
+        [1, []],
+        [1, Array(101).fill(1)],
+    ]) {
+        const result = await client.callTool({
+            name: "allocate_units",
+            arguments: { total, weights },
+        });
+        assert.equal(result.isError, true);
+    }
+});
 test("integer_math is exact past the range of a JSON number", async (t) => {
     const client = await clientFor(t);
 
@@ -2163,6 +2241,43 @@ test("weekdays and business days come from the calendar, not the clock", async (
         );
 });
 
+test("iso_week follows ISO week-year boundaries", async (t) => {
+    const client = await clientFor(t);
+    for (const [date, weekYear, week, dayOfWeek, isoWeekDate] of [
+        ["2026-01-01", 2026, 1, 4, "2026-W01-4"],
+        ["2019-12-30", 2020, 1, 1, "2020-W01-1"],
+        ["2020-12-31", 2020, 53, 4, "2020-W53-4"],
+        ["2021-01-01", 2020, 53, 5, "2020-W53-5"],
+        ["2026-12-31", 2026, 53, 4, "2026-W53-4"],
+        ["2027-01-01", 2026, 53, 5, "2026-W53-5"],
+        ["0999-06-15", 999, 24, 6, "0999-W24-6"],
+        ["0000-01-01", -1, 52, 6, "-0001-W52-6"],
+        ["0000-01-02", -1, 52, 7, "-0001-W52-7"],
+    ])
+        assert.deepEqual(
+            await call(client, "iso_week", { date }),
+            {
+                iso: date,
+                isoWeekDate,
+                weekYear,
+                week,
+                dayOfWeek,
+            },
+            date,
+        );
+    for (const date of ["2026-02-29", "2026-13-01", "2026-4-01"])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "iso_week",
+                    arguments: { date },
+                })
+            ).isError,
+            true,
+            date,
+        );
+});
+
 test("add_business_days takes custom weekends, holidays and a count-until mode", async (t) => {
     const client = await clientFor(t);
     // 2026-01-01 is a Thursday. The holiday on Friday 2 January is skipped.
@@ -2658,6 +2773,28 @@ test("next_rrule_runs handles COUNT, UNTIL, after, exdates, DST and bounded impo
     );
     assert.equal(withUntilAndAfter.truncated, false);
 
+    // UNTIL ends a sparse rule before the safety horizon, so it is not truncated.
+    const untilEndsSparse = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=YEARLY;INTERVAL=500;UNTIL=20271231",
+        dtstart: "2026-01-01T00:00:00Z",
+    });
+    assert.deepEqual(
+        untilEndsSparse.runs.map((r) => r.utc),
+        ["2026-01-01T00:00:00Z"],
+    );
+    assert.equal(untilEndsSparse.truncated, false);
+
+    // UNTIL past the safety horizon still reports the horizon as truncated.
+    const horizonSparse = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=YEARLY;INTERVAL=500;UNTIL=30001231",
+        dtstart: "2026-01-01T00:00:00Z",
+    });
+    assert.deepEqual(
+        horizonSparse.runs.map((r) => r.utc),
+        ["2026-01-01T00:00:00Z"],
+    );
+    assert.equal(horizonSparse.truncated, true);
+
     // DST spring-forward in Europe/Berlin (2026-03-29): local wall-clock stays 09:00, UTC shifts +01:00 -> +02:00.
     const dst = await call(client, "next_rrule_runs", {
         rrule: "FREQ=DAILY",
@@ -2716,6 +2853,7 @@ test("next_rrule_runs rejects invalid rules, zones and impossible dates", async 
         { rrule: "FREQ=HOURLY", dtstart: "2026-01-01" },
         { rrule: "INTERVAL=2", dtstart: "2026-01-01" },
         { rrule: "FREQ=WEEKLY;BYDAY=2MO", dtstart: "2026-01-01" },
+        { rrule: "FREQ=WEEKLY;BYMONTHDAY=15", dtstart: "2026-01-01" },
         { rrule: "FREQ=MONTHLY;BYMONTHDAY=0", dtstart: "2026-01-01" },
         { rrule: "FREQ=DAILY", dtstart: "2026-01-01", timezone: "Not/AZone" },
         { rrule: "FREQ=DAILY", dtstart: "2026-02-30T09:00:00" },
@@ -3528,4 +3666,107 @@ test("text stats counts Unicode line separators and NEL whitespace", async (t) =
         lines: 2,
         sentences: 0,
     });
+});
+
+const b64urlJson = (value) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+const jwtNote =
+    "Decoded values only: no signature is checked, so the header and claims are unauthenticated. exp and nbf are compared against the local clock or at.";
+
+test("jwt_inspect checks exp and nbf of decoded header and claims at an instant", async (t) => {
+    const client = await clientFor(t);
+    const header = { alg: "HS256", typ: "JWT" };
+    const claims = { sub: "user-123", exp: 1000, nbf: 500, iat: 250 };
+
+    assert.deepEqual(
+        await call(client, "jwt_inspect", {
+            header,
+            claims,
+            at: "1970-01-01T00:10:00Z",
+        }),
+        {
+            algorithm: "HS256",
+            timing: {
+                asOf: "1970-01-01T00:10:00Z",
+                expiresAt: "1970-01-01T00:16:40.000Z",
+                expired: false,
+                notBefore: "1970-01-01T00:08:20.000Z",
+                notYetValid: false,
+                issuedAt: "1970-01-01T00:04:10.000Z",
+            },
+            verified: false,
+            note: jwtNote,
+        },
+    );
+
+    const early = await call(client, "jwt_inspect", {
+        header,
+        claims,
+        at: "1970-01-01T00:05:00Z",
+    });
+    assert.equal(early.timing.notYetValid, true);
+    assert.equal(early.timing.expired, false);
+
+    // RFC 7519 requires the current time to be strictly before exp.
+    const atExpiry = await call(client, "jwt_inspect", {
+        header,
+        claims,
+        at: "1970-01-01T00:16:40Z",
+    });
+    assert.equal(atExpiry.timing.notYetValid, false);
+    assert.equal(atExpiry.timing.expired, true);
+});
+
+test("jwt_inspect handles unsecured headers and ignores non-numeric timing claims", async (t) => {
+    const client = await clientFor(t);
+    const header = { alg: "none", typ: "JWT" };
+    const unsecured = await call(client, "jwt_inspect", {
+        header,
+        claims: { sub: "u" },
+        at: "2026-01-01T00:00:00Z",
+    });
+    assert.equal(unsecured.algorithm, "none");
+    assert.deepEqual(unsecured.timing, { asOf: "2026-01-01T00:00:00Z" });
+    assert.equal(unsecured.verified, false);
+
+    const oddClaims = await call(client, "jwt_inspect", {
+        header,
+        claims: { exp: "4102444800", nbf: null, iat: 1e300 },
+        at: "2026-01-01T00:00:00Z",
+    });
+    assert.deepEqual(oddClaims.timing, {
+        asOf: "2026-01-01T00:00:00Z",
+        issuedAt: null,
+    });
+
+    const defaultClock = await call(client, "jwt_inspect", {
+        header,
+        claims: { sub: "u" },
+    });
+    assert.match(defaultClock.timing.asOf, /^\d{4}-\d{2}-\d{2}T/);
+});
+
+test("jwt_inspect rejects raw tokens and malformed decoded input", async (t) => {
+    const client = await clientFor(t);
+    const header = { alg: "none" };
+    const claims = { sub: "x" };
+    const rawToken = `${b64urlJson(header)}.${b64urlJson(claims)}.`;
+    for (const args of [
+        { token: rawToken },
+        { header: rawToken, claims },
+        { header: b64urlJson(header), claims },
+        { header, claims: rawToken },
+        { header, claims: b64urlJson(claims) },
+        { header },
+        { header, claims: [] },
+        { header: {}, claims },
+        { header: { alg: 123 }, claims },
+        { header, claims, at: "yesterday" },
+    ]) {
+        const result = await client.callTool({
+            name: "jwt_inspect",
+            arguments: args,
+        });
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
 });

@@ -528,6 +528,47 @@ describe("catalog-driven audio requests", () => {
         ).toContain("Add text");
     });
 
+    it("asks for a voice description and sends it as instructions", async () => {
+        const design = {
+            ...model("/v1/audio/speech", ["text"]),
+            id: "elevenlabs/voice-design-v4",
+        };
+        // An emoji is one character, as in the API.
+        const text = `😀${"a".repeat(99)}`;
+        const voice = `😀${"b".repeat(19)}`;
+        const check = (prompt: string, instructions: string) =>
+            audioInputError(design, prompt, undefined, instructions);
+        expect(check(text, " ")).toBe("Describe the voice first.");
+        for (const [prompt, count] of [
+            [` ${text.slice(0, -1)} `, "99"],
+            ["a".repeat(1001), "1,001"],
+        ])
+            expect(check(prompt, voice)).toBe(
+                `Text must be 100 to 1,000 characters. You have ${count}.`,
+            );
+        for (const [instructions, count] of [
+            [` ${voice.slice(0, -1)} `, "19"],
+            ["b".repeat(1001), "1,001"],
+        ])
+            expect(check(text, instructions)).toBe(
+                `Voice description must be 20 to 1,000 characters. You have ${count}.`,
+            );
+        expect(check(text, voice)).toBeNull();
+        expect(check("a".repeat(1000), "b".repeat(1000))).toBeNull();
+
+        const fetchRequest = vi.fn().mockResolvedValue(new Response("audio"));
+        vi.stubGlobal("fetch", fetchRequest);
+        await generatePlaygroundAudio(client, design, {
+            prompt: text,
+            instructions: ` ${voice} `,
+        });
+        expect(JSON.parse(fetchRequest.mock.calls[0][1].body)).toEqual({
+            input: text,
+            model: "elevenlabs/voice-design-v4",
+            instructions: voice,
+        });
+    });
+
     it("accepts a video only where the catalog lists video input", () => {
         const sfx = model("/v1/audio/speech", ["text", "video"]);
         expect(audioInputError(sfx, "footsteps", video)).toBeNull();

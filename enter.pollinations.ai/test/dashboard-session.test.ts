@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, vi } from "vitest";
 import economicsApp from "../../operations/dashboards/economics/web/worker/index";
 import kpiApp from "../../operations/dashboards/kpi/worker/index";
+import { createTinybirdQueue } from "../../operations/dashboards/kpi/worker/tinybird-queue.ts";
 import { createObservabilityApp } from "../../operations/dashboards/observability/src/app";
 import { createPollinationsAuth } from "../../packages/auth/src/server";
 import { confirmDashboardAccount, test } from "./fixtures.ts";
@@ -55,7 +56,7 @@ const apps = [
     },
 }));
 function bindings(app: (typeof apps)[number]) {
-    return {
+    const env = {
         POLLINATIONS_AUTH_BASE_URL: ENTER,
         POLLINATIONS_OAUTH_CLIENT_ID: app.clientId,
         POLLINATIONS_AUTH_SESSION_SECRET: app.config.sessionSecret,
@@ -65,6 +66,8 @@ function bindings(app: (typeof apps)[number]) {
         TINYBIRD_POLLEN_PIPE: "economics_pollen_usage_snapshot_api",
         ASSETS: { fetch },
     };
+    const queue = createTinybirdQueue(env);
+    return { ...env, KPI_TINYBIRD_QUEUE: { getByName: () => queue } };
 }
 function cookie(response: Response, name: string) {
     const value = response.headers

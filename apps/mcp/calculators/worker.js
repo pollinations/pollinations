@@ -18,6 +18,7 @@ import { geohashTools } from "./tools/geohash.js";
 import { hashTools } from "./tools/hash.js";
 import { identityTools } from "./tools/identity.js";
 import { integerTools } from "./tools/integer.js";
+import { jwtTools } from "./tools/jwt.js";
 import { levenshteinTools } from "./tools/levenshtein.js";
 import { loanTools } from "./tools/loan.js";
 import { modularTools } from "./tools/modular.js";
@@ -66,6 +67,7 @@ const handler = createMcpHandler(
             ...combinatoricsTools,
             ...checksumTools,
             ...identityTools,
+            ...jwtTools,
             ...urlTools,
             ...levenshteinTools,
             ...encodingTools,

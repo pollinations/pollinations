@@ -34,6 +34,7 @@ export class ReplicateError extends Error {
         readonly status?: number,
         readonly url?: string,
         readonly responseBody?: string,
+        readonly retryAfter?: string,
     ) {
         super(message);
         this.name = "ReplicateError";
@@ -56,13 +57,21 @@ export function toReplicateUpstreamError(
     error: unknown,
     messagePrefix: string,
 ): unknown {
-    return error instanceof ReplicateError
-        ? UpstreamError.fromProvider(error.status ?? 500, {
-              message: `${messagePrefix}: ${explainReplicateError(error.message)}`,
-              responseBody: error.responseBody,
-              requestUrl: error.url ? new URL(error.url) : undefined,
-          })
-        : error;
+    if (!(error instanceof ReplicateError)) return error;
+    const options = {
+        message: `${messagePrefix}: ${explainReplicateError(error.message)}`,
+        responseBody: error.responseBody,
+        requestUrl: error.url ? new URL(error.url) : undefined,
+    };
+    if (error.status === 429 && error.retryAfter) {
+        return new UpstreamError(503, {
+            ...options,
+            upstreamStatus: 429,
+            errorCode: "provider_rate_limit",
+            upstreamHeaders: { "retry-after": error.retryAfter },
+        });
+    }
+    return UpstreamError.fromProvider(error.status ?? 500, options);
 }
 
 interface ReplicatePrediction<TOutput> {
@@ -165,7 +174,7 @@ export async function runReplicatePrediction<TInput, TOutput>(
         prediction.urls?.cancel ||
         `${API_BASE}/predictions/${prediction.id}/cancel`;
 
-    let pollImmediately = Boolean(job?.id);
+    let pollDelay = job?.id ? 0 : POLL_INTERVAL_MS;
     while (
         prediction.status === "starting" ||
         prediction.status === "processing"
@@ -178,15 +187,33 @@ export async function runReplicatePrediction<TInput, TOutput>(
                 504,
             );
         }
-        if (!pollImmediately)
-            await sleep(Math.min(POLL_INTERVAL_MS, remainingMs));
-        pollImmediately = false;
+        if (pollDelay) await sleep(Math.min(pollDelay, remainingMs));
         if (Date.now() >= deadlineAt) continue;
-        prediction = await replicateFetch<ReplicatePrediction<TOutput>>(token, {
-            method: "GET",
-            url: pollUrl,
-            signal,
-        });
+        pollDelay = POLL_INTERVAL_MS;
+        try {
+            prediction = await replicateFetch<ReplicatePrediction<TOutput>>(
+                token,
+                {
+                    method: "GET",
+                    url: pollUrl,
+                    signal,
+                },
+            );
+        } catch (error) {
+            // A poll throttle leaves the submitted prediction running. Wait for
+            // that same ID within its deadline and never repeat the create POST.
+            if (
+                !(error instanceof ReplicateError) ||
+                error.status !== 429 ||
+                !error.retryAfter
+            )
+                throw error;
+            const seconds = Number(error.retryAfter);
+            const delay = Number.isNaN(seconds)
+                ? Date.parse(error.retryAfter) - Date.now()
+                : seconds * 1000;
+            pollDelay = Math.max(POLL_INTERVAL_MS, delay);
+        }
     }
 
     if (
@@ -249,6 +276,30 @@ async function cancelReplicatePrediction(
     }
 }
 
+// Replicate also reports the reset in the JSON detail when no header is sent.
+// https://replicate.com/docs/topics/predictions/rate-limits
+function replicateRetryAfter(
+    header: string | null,
+    body: string,
+): string | undefined {
+    if (header && /^\d+$/.test(header)) return header;
+    if (header) {
+        const date = new Date(header);
+        if (Number.isFinite(date.getTime()) && date.toUTCString() === header)
+            return header;
+    }
+    try {
+        const { detail } = JSON.parse(body);
+        if (typeof detail === "string")
+            return /^Request was throttled\. Your rate limit resets in ~(\d+)s\.$/.exec(
+                detail,
+            )?.[1];
+    } catch {
+        // An unrecognized 429 may be a quota failure.
+    }
+    return undefined;
+}
+
 async function replicateFetch<T>(
     token: string,
     args: {
@@ -286,14 +337,15 @@ async function replicateFetch<T>(
 
     if (!response.ok) {
         const text = await response.text().catch(() => "<no body>");
-        // 429 passes through so clients can back off. Everything else upstream
-        // (auth, validation of our request, Replicate outages) maps to 502 —
-        // the failure is on our side of the boundary, not the user's input.
+        // Keep the provider delay so the gateway can identify temporary throttling.
         throw new ReplicateError(
             `Replicate ${args.method} ${args.url} failed (HTTP ${response.status}): ${text}`,
             classifyReplicateHttpStatus(response.status),
             args.url,
             text,
+            response.status === 429
+                ? replicateRetryAfter(response.headers.get("retry-after"), text)
+                : undefined,
         );
     }
     try {
@@ -309,7 +361,7 @@ async function replicateFetch<T>(
 }
 
 export function classifyReplicateHttpStatus(httpStatus: number): number {
-    // 429 → 429 so clients can back off.
+    // Preserve 429 for toReplicateUpstreamError.
     // 400/422 → pass through; Replicate uses these for input validation
     // (bad model params, invalid image url, etc.) — surfacing them lets
     // the user fix their request instead of seeing a generic 502.

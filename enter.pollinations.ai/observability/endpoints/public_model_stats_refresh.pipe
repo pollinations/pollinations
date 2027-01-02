@@ -43,8 +43,10 @@ SQL >
     AND calls.event_type != 'safety.scan'
     AND calls.is_final  -- one row per request; attempts counted separately
     AND calls.resolved_model_requested != 'undefined'
-    -- Calls made while a model is private never count, so private use can't
-    -- keep a formerly public model listed or change its public numbers.
+    -- Calls made while a model is private or unlisted never count, so they
+    -- can't keep a formerly public model listed or change its public numbers.
+    -- Unlisted models can reach two callers, so this filter is what keeps them
+    -- off this endpoint.
     AND NOT calls.private_model
 
 NODE public_model_stats_node
@@ -60,11 +62,9 @@ SQL >
         countIf(response_status >= 400) as error_count
     FROM priced_calls
     GROUP BY model
-    -- Two callers, not just three calls: a private community model is owner-only callable
-    -- (gen middleware/model.ts), so it can never reach two. That keeps a
-    -- model nobody published off a public endpoint without this table having
-    -- to carry a visibility column. It does not retract a model that was
-    -- public and went private: its earlier callers stay in the 7-day window.
+    -- Two callers, not just three calls, so one account's own traffic never
+    -- lists a model. It does not retract a model that was public and went
+    -- private: its earlier callers stay in the 7-day window.
     -- uniqIf, because user_id DEFAULTs to 'undefined' and that sentinel would
     -- otherwise count as the second caller.
     HAVING success_count >= 3

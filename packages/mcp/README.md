@@ -11,7 +11,11 @@ Connect a Streamable HTTP client to:
 https://gen.pollinations.ai/mcp/pollinations
 ```
 
-Send a Pollinations API key with every request:
+Clients that support MCP sign-in, such as
+[Claude](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Pollinations&connectorUrl=https%3A%2F%2Fgen.pollinations.ai%2Fmcp%2Fpollinations)
+and Claude Code, need only this address: sign in to Pollinations when asked.
+
+Other clients send a Pollinations API key with every request:
 
 ```http
 Authorization: Bearer YOUR_KEY

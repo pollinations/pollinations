@@ -1025,6 +1025,7 @@ const AUDIO_BASE_SERVICES = {
             // xAI REST text-to-speech: $15 per 1M input characters.
             completionAudioTokens: 15 / 1_000_000,
         },
+        billsUnicodeCharacters: true,
         title: "Grok TTS",
         description:
             "Read text in one of 28 voices, with cues in the script for how each line should sound.",
@@ -1043,6 +1044,7 @@ const AUDIO_BASE_SERVICES = {
         paidOnly: false,
         priceMultiplier: 0.75,
         cost: { completionAudioTokens: 15 / 1_000_000 },
+        billsUnicodeCharacters: true,
         title: "TTS-1",
         description: "Turn text into speech quickly using one of six voices.",
         inputModalities: ["text"],
@@ -1059,6 +1061,7 @@ const AUDIO_BASE_SERVICES = {
         paidOnly: false,
         priceMultiplier: 0.75,
         cost: { completionAudioTokens: 36.3 / 1_000_000 },
+        billsUnicodeCharacters: true,
         title: "TTS-1 HD",
         description: "Generate high-quality narration in one of six voices.",
         inputModalities: ["text"],
@@ -1484,6 +1487,7 @@ const AUDIO_BASE_SERVICES = {
             // DeepInfra bills CSM by input character: $7 per 1M characters.
             completionAudioTokens: 7 / 1_000_000,
         },
+        billsUnicodeCharacters: true,
         title: "CSM 1B",
         description:
             "Read English dialogue or narration in one of six conversational voices.",
@@ -1503,6 +1507,7 @@ const AUDIO_BASE_SERVICES = {
             // DeepInfra bills hexgrad/Kokoro-82M at $0.99 per 1M input characters.
             completionAudioTokens: 0.99 / 1_000_000,
         },
+        billsUnicodeCharacters: true,
         title: "Kokoro 82M",
         description:
             "Read text aloud with a choice of 54 voices across eight languages.",

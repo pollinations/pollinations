@@ -35,7 +35,6 @@ interface StripeEventData {
     cardNetwork?: string;
     riskLevel?: string;
     riskScore?: number;
-    customerEmail: string;
     livemode: boolean;
     payload: Stripe.Event;
 }
@@ -264,6 +263,27 @@ async function creditCheckoutSessionOnce({
     }
 }
 
+/** The identifiers the Economics and Infra Watch pipes read; the rest of the event stays at Stripe. */
+function storedPayload({ data }: Stripe.Event) {
+    const object = data.object as unknown as Record<string, unknown> & {
+        metadata?: Stripe.Metadata | null;
+        payment_details?: { order_reference?: string | null } | null;
+    };
+    return {
+        data: {
+            object: {
+                id: object.id,
+                latest_charge: object.latest_charge,
+                payment_intent: object.payment_intent,
+                metadata: { packKey: object.metadata?.packKey },
+                payment_details: {
+                    order_reference: object.payment_details?.order_reference,
+                },
+            },
+        },
+    };
+}
+
 async function sendStripeEventToTinybird(
     env: CloudflareBindings,
     data: StripeEventData,
@@ -297,9 +317,8 @@ async function sendStripeEventToTinybird(
         card_network: data.cardNetwork ?? "",
         risk_level: data.riskLevel ?? "",
         risk_score: data.riskScore ?? 0,
-        customer_email: data.customerEmail,
         livemode: data.livemode ? 1 : 0,
-        payload: JSON.stringify(data.payload),
+        payload: JSON.stringify(storedPayload(data.payload)),
     };
 
     try {
@@ -349,7 +368,6 @@ function checkoutSessionEventData(
         paymentMethodsOffered,
         presentmentCurrency: presentment?.currency ?? "",
         presentmentAmount: presentment?.amount ?? 0,
-        customerEmail: session.customer_email || "",
         livemode: event.livemode,
         payload: event,
     };
@@ -408,11 +426,9 @@ function emitPaymentIntentAnalytics(
     paymentIntent: Stripe.PaymentIntent,
     {
         paymentStatus,
-        customerEmail,
         recordFailedCardFingerprint = false,
     }: {
         paymentStatus: string;
-        customerEmail: string;
         recordFailedCardFingerprint?: boolean;
     },
 ): void {
@@ -451,7 +467,6 @@ function emitPaymentIntentAnalytics(
                 cardNetwork: snapshot.cardNetwork,
                 riskLevel: snapshot.riskLevel,
                 riskScore: snapshot.riskScore,
-                customerEmail,
                 livemode: event.livemode,
                 payload: event,
             });
@@ -640,10 +655,6 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                         cardNetwork: snapshot.cardNetwork,
                         riskLevel: snapshot.riskLevel,
                         riskScore: snapshot.riskScore,
-                        customerEmail:
-                            charge.billing_details?.email ||
-                            charge.receipt_email ||
-                            "",
                         livemode: event.livemode,
                         payload: event,
                     }).catch(logStripeIngestFailure),
@@ -751,14 +762,6 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                 // this fetch.
                 emitPaymentIntentAnalytics(c, stripe, event, paymentIntent, {
                     paymentStatus: paymentIntent.status || "succeeded",
-                    customerEmail:
-                        paymentIntent.receipt_email ||
-                        (
-                            paymentIntent as unknown as {
-                                customer_email?: string;
-                            }
-                        ).customer_email ||
-                        "",
                 });
                 break;
             }
@@ -786,7 +789,6 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                             ? "credited"
                             : result.reason,
                         paymentMethod: "unknown",
-                        customerEmail: invoice.customer_email || "",
                         livemode: event.livemode,
                         payload: event,
                     }),
@@ -826,7 +828,6 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                 // waitUntil so the webhook ACK isn't blocked.
                 emitPaymentIntentAnalytics(c, stripe, event, paymentIntent, {
                     paymentStatus: "failed",
-                    customerEmail: paymentIntent.receipt_email || "",
                     recordFailedCardFingerprint: true,
                 });
                 break;
@@ -848,7 +849,6 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                         currency: refund.currency || "usd",
                         paymentStatus: refund.status || "unknown",
                         paymentMethod: "refund",
-                        customerEmail: "",
                         livemode: event.livemode,
                         payload: event,
                     }).catch(logStripeIngestFailure),

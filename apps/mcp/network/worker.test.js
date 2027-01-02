@@ -11,6 +11,7 @@ import { inspectEmailDomain } from "./tools/email.js";
 import { probe, publicUrl } from "./tools/http.js";
 import { reverseName } from "./tools/reverse-dns.js";
 import { subnetOps } from "./tools/subnet.js";
+import { parseUserAgent } from "./tools/user-agent.js";
 import worker from "./worker.js";
 
 async function clientFor(t, modern = false) {
@@ -65,6 +66,7 @@ for (const modern of [false, true])
             "inspect_cidr",
             "inspect_mac",
             "ip_whois",
+            "parse_user_agent",
             "reverse_dns",
             "subnet_ops",
             "tor_relays",
@@ -1357,4 +1359,115 @@ test("Tor relays reject bad inputs before I/O and expose upstream errors without
     });
     assert.equal(malformed.isError, true);
     assert.match(malformed.content[0].text, /unexpected response/);
+});
+
+test("parse_user_agent identifies desktop, mobile and tablet browsers locally", async (t) => {
+    assert.deepEqual(
+        parseUserAgent(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        ),
+        {
+            browser: { name: "Chrome", version: "131.0.0.0", major: 131 },
+            engine: "Blink",
+            os: { name: "Windows", version: "10 or 11" },
+            device: { type: "desktop", vendor: null, model: null },
+            automation: null,
+            isBot: false,
+        },
+    );
+    assert.deepEqual(
+        parseUserAgent(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+        ),
+        {
+            browser: { name: "Safari", version: "17.5", major: 17 },
+            engine: "WebKit",
+            os: { name: "iOS", version: "17.5" },
+            device: { type: "mobile", vendor: "Apple", model: "iPhone" },
+            automation: null,
+            isBot: false,
+        },
+    );
+    const android = parseUserAgent(
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240805.005) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.6613.88 Mobile Safari/537.36",
+    );
+    assert.deepEqual(android.browser, {
+        name: "Chrome",
+        version: "128.0.6613.88",
+        major: 128,
+    });
+    assert.equal(android.engine, "Blink");
+    assert.deepEqual(android.os, { name: "Android", version: "14" });
+    assert.deepEqual(android.device, {
+        type: "mobile",
+        vendor: "Google",
+        model: "Pixel 8",
+    });
+    const tablet = parseUserAgent(
+        "Mozilla/5.0 (Linux; Android 13; SM-X710 Build/TP1A.220624.014) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    );
+    assert.equal(tablet.device.type, "tablet");
+    assert.equal(tablet.device.vendor, "Samsung");
+    assert.equal(tablet.device.model, "SM-X710");
+    const cubot = parseUserAgent(
+        "Mozilla/5.0 (Linux; Android 13; CUBOT X30 Build/SP1A.210812.016) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+    );
+    assert.equal(cubot.isBot, false);
+    assert.equal(cubot.device.model, "CUBOT X30");
+
+    t.mock.method(globalThis, "fetch", () =>
+        assert.fail("parse_user_agent must not touch the network"),
+    );
+    const c = await clientFor(t);
+    const response = await c.callTool({
+        name: "parse_user_agent",
+        arguments: {
+            user_agent:
+                "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0",
+        },
+    });
+    assert.notEqual(response.isError, true);
+    assert.deepEqual(JSON.parse(response.content[0].text), {
+        browser: { name: "Firefox", version: "130.0", major: 130 },
+        engine: "Gecko",
+        os: { name: "Linux", version: null },
+        device: { type: "desktop", vendor: null, model: null },
+        automation: null,
+        isBot: false,
+    });
+    const invalid = await c.callTool({
+        name: "parse_user_agent",
+        arguments: { user_agent: "a\nb" },
+    });
+    assert.equal(invalid.isError, true);
+});
+
+test("parse_user_agent separates crawlers from command-line clients", () => {
+    const googlebot = parseUserAgent(
+        "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    );
+    assert.equal(googlebot.isBot, true);
+    assert.equal(googlebot.browser, null);
+    assert.deepEqual(googlebot.automation, {
+        name: "Googlebot",
+        version: "2.1",
+        kind: "crawler",
+    });
+    assert.equal(googlebot.device.type, "crawler");
+
+    const curl = parseUserAgent("curl/8.7.1");
+    assert.equal(curl.isBot, false);
+    assert.deepEqual(curl.automation, {
+        name: "curl",
+        version: "8.7.1",
+        kind: "cli",
+    });
+    assert.equal(curl.device.type, "cli");
+
+    const generic = parseUserAgent(
+        "ExampleCrawler/3.0 (+https://example.test)",
+    );
+    assert.equal(generic.isBot, true);
+    assert.equal(generic.automation.name, "ExampleCrawler");
+    assert.equal(generic.automation.version, "3.0");
 });

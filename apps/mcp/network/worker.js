@@ -9,6 +9,7 @@ import { rdapTools } from "./tools/rdap.js";
 import { reverseDnsTools } from "./tools/reverse-dns.js";
 import { subnetTools } from "./tools/subnet.js";
 import { torTools } from "./tools/tor.js";
+import { userAgentTools } from "./tools/user-agent.js";
 
 const handler = createMcpHandler(
     () => {
@@ -26,6 +27,7 @@ const handler = createMcpHandler(
             ...reverseDnsTools,
             ...subnetTools,
             ...torTools,
+            ...userAgentTools,
         ]) {
             server.registerTool(
                 name,
@@ -37,6 +39,7 @@ const handler = createMcpHandler(
                         openWorldHint: ![
                             "inspect_cidr",
                             "inspect_mac",
+                            "parse_user_agent",
                             "subnet_ops",
                         ].includes(name),
                     },

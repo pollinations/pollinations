@@ -22,7 +22,12 @@ import {
     resetClient,
     transcribe,
 } from "./helpers.js";
-import type { DailyUsageRecord, EmbeddingInput, UsageRecord } from "./index.js";
+import type {
+    ChatResponse,
+    DailyUsageRecord,
+    EmbeddingInput,
+    UsageRecord,
+} from "./index.js";
 import { PollinationsError } from "./types.js";
 
 // Build a minimal Response-like object good enough for the client paths.
@@ -134,11 +139,12 @@ describe("Convenience helpers", () => {
     it.each([true, false])(
         "preserves text options and response metadata in raw mode (json: %s)",
         async (json) => {
-            const response = {
+            const response: ChatResponse = {
                 id: "chatcmpl-test",
                 object: "chat.completion",
                 created: 1,
                 model: "actual-model",
+                system_fingerprint: null,
                 choices: [
                     {
                         index: 0,

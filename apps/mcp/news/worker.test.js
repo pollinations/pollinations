@@ -861,6 +861,38 @@ test("a self-closing Atom XHTML content does not swallow the next entry", () => 
     assert.equal(atom.entries[1].summary, "<div><p>Hello</p></div>");
 });
 
+test("feed XML keeps nested inline Atom XHTML and skips quoted or CDATA markup", () => {
+    const entry = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title type="xhtml"><div>Title <svg><title>Icon</title></svg></div></title><content type="xhtml"><div><content>Inner</content><p>After</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    ).entries[0];
+    assert.equal(
+        entry.title,
+        "<div>Title <svg><title>Icon</title></svg></div>",
+    );
+    assert.equal(
+        entry.summary,
+        "<div><content>Inner</content><p>After</p></div>",
+    );
+    const quoted = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><summary type="xhtml" data-note="a > b"><div><p>Kept</p></div></summary><title data-note=\'type="xhtml"\' type="text">A &amp; B</title></entry></feed>',
+        "https://example.com/feed",
+        10,
+    ).entries[0];
+    assert.equal(quoted.title, "A & B");
+    assert.equal(quoted.summary, "<div><p>Kept</p></div>");
+    const cdata = parseFeed(
+        '<rss version="2.0"><channel><title>T</title><item><title>E</title><description><![CDATA[Use <content type="xhtml"><div>x</div></content> here]]></description></item></channel></rss>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(
+        cdata.entries[0].summary,
+        'Use <content type="xhtml"><div>x</div></content> here',
+    );
+});
+
 test("feed_discover reads a page built to make its patterns backtrack", async (t) => {
     const pages = {
         // Small enough that the old pattern finishes, but takes over 10 seconds.

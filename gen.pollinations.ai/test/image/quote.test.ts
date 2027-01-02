@@ -42,7 +42,7 @@ describe("holds against production charges", () => {
         image: referenceImage,
         reference_audios: ["https://example.com/speech.mp3"],
     };
-    // What the provider billed, before any app markup.
+    // Production charges at current rates, before any app markup.
     it.each<
         [ImageModelName, Record<string, unknown>, SourceSeconds, number, number]
     >([
@@ -54,13 +54,13 @@ describe("holds against production charges", () => {
             6.24672,
             6.5,
         ],
-        // 45 s edited in place: 45 + 0.6 * 45 billed seconds.
+        // 39.5 s edited in place billed 63.2: the output plus 0.6 of the source.
         [
             "alibaba/happywan-prime",
             { task_type: "edit", reference_videos, resolution: "1080p" },
-            { video: 45 },
-            10.07,
-            10.1,
+            { video: 39.5 },
+            8.848,
+            8.85,
         ],
         [
             "minimax/minimax-h3-max",

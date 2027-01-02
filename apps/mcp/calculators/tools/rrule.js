@@ -598,11 +598,21 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
                       .toZonedDateTime(timezone, {
                           disambiguation: "compatible",
                       });
+            // A whole local day the zone skipped (Samoa dropped 2011-12-30) starts on
+            // another date and never yields an occurrence, even when after did not
+            // populate skippedDays. A gap that only crosses midnight still does.
+            if (
+                !zdt.toPlainDate().equals(candidateDate) &&
+                !candidateDate
+                    .toZonedDateTime(timezone)
+                    .toPlainDate()
+                    .equals(candidateDate)
+            )
+                continue;
             const inst = zdt.toInstant();
 
             if (inst.epochNanoseconds < startInstant.epochNanoseconds) continue;
-            // A skipped local day (Samoa dropped 2011-12-30) resolves to the next day's
-            // instant; one instant is one occurrence.
+            // One instant is one occurrence.
             if (inst.epochNanoseconds === lastInstant) continue;
             lastInstant = inst.epochNanoseconds;
             if (

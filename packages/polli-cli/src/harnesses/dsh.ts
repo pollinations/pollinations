@@ -226,16 +226,15 @@ const writeConfig = (ctx: HarnessContext, settings: DshSettings) => {
 const stripConfig = (ctx: HarnessContext) => {
     const doc = loadYaml(settingsPath(ctx));
     let changed = false;
-    if (doc.hasIn(PROVIDER_PATH)) {
+    // A manually configured provider can use the same name with its own key.
+    if (doc.getIn([...PROVIDER_PATH, "apiKeyEnv"]) === KEY_ENV) {
         doc.deleteIn(PROVIDER_PATH);
-        changed = true;
-    }
-    if (doc.getIn([...DEFAULT_MODEL_PATH, "provider"]) === PROVIDER) {
-        doc.deleteIn(DEFAULT_MODEL_PATH);
-        changed = true;
-    }
-    if (changed)
+        if (doc.getIn([...DEFAULT_MODEL_PATH, "provider"]) === PROVIDER) {
+            doc.deleteIn(DEFAULT_MODEL_PATH);
+        }
         writeTextAtomic(settingsPath(ctx), doc.toString(YAML_OUT), 0o600);
+        changed = true;
+    }
 
     changed = deleteEnvKey(ctx) || changed;
     changed = removeMcpEntry(ctx) || changed;

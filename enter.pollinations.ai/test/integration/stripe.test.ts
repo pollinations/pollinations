@@ -3919,6 +3919,7 @@ test("POST /api/webhooks/stripe emits paid checkout.session.completed to Tinybir
             object: {
                 id: "cs_test_checkout_paid_emit",
                 object: "checkout.session",
+                payment_intent: "pi_test_checkout_paid_emit",
                 metadata: { userId: user.id, packKey: pack.packKey },
                 payment_status: "paid",
                 amount_subtotal: pack.amountUsd * 100,
@@ -3959,9 +3960,24 @@ test("POST /api/webhooks/stripe emits paid checkout.session.completed to Tinybir
         payment_status: "paid",
         payment_method: "unknown",
         payment_methods_offered: "card,link",
-        customer_email: "buyer@example.com",
         livemode: 0,
     });
+    // Only identifiers are stored, never the buyer's details.
+    expect(
+        JSON.parse(mocks.tinybird.state.stripeEvents[0].payload as string),
+    ).toEqual({
+        data: {
+            object: {
+                id: "cs_test_checkout_paid_emit",
+                payment_intent: "pi_test_checkout_paid_emit",
+                metadata: { packKey: pack.packKey },
+                payment_details: {},
+            },
+        },
+    });
+    expect(mocks.tinybird.state.stripeEvents[0]).not.toHaveProperty(
+        "customer_email",
+    );
 });
 
 /** Post a paid p10 checkout whose card has the given save state. */
@@ -4357,7 +4373,6 @@ test("POST /api/webhooks/stripe emits checkout.session.async_payment_failed to T
         payment_status: "unpaid",
         payment_method: "unknown",
         payment_methods_offered: "sepa_debit",
-        customer_email: "buyer@example.com",
         livemode: 0,
     });
 });
@@ -4401,7 +4416,6 @@ test("POST /api/webhooks/stripe emits checkout.session.expired to Tinybird witho
         currency: "eur",
         payment_status: "expired",
         payment_method: "unknown",
-        customer_email: "buyer@example.com",
         livemode: 0,
     });
     // Exact serialization: the expired handler does not emit the offered

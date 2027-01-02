@@ -136,7 +136,10 @@ test("generateVideo forwards task_type", async (t) => {
         if (url.pathname === "/video/models")
             return Response.json([{ name: "veo" }]);
         requestUrl = url;
-        return Response.json({ id: "job_1" }, { status: 202 });
+        return Response.json(
+            { id: "job_1", status: "pending", status_url: "u" },
+            { status: 202 },
+        );
     };
     const [, , , run] = imageTools.find(([name]) => name === "generateVideo");
     await run(
@@ -166,7 +169,10 @@ test("generateVideo accepts Gen width and height and forwards them", async (t) =
         if (url.pathname === "/video/models")
             return Response.json([{ name: "veo" }]);
         requestUrl = url;
-        return Response.json({ id: "job_1" }, { status: 202 });
+        return Response.json(
+            { id: "job_1", status: "pending", status_url: "u" },
+            { status: 202 },
+        );
     };
 
     const omitted = videoSchema.safeParse({ prompt: "a bee" });

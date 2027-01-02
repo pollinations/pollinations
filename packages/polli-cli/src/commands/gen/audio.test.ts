@@ -495,4 +495,57 @@ describe("gen audio output", () => {
         ).rejects.toMatchObject({ code: "commander.invalidArgument" });
         expect(fetchMock).not.toHaveBeenCalled();
     });
+
+    it("rejects --timestamps combined with --reference-video", async () => {
+        const fetchMock = vi.fn();
+        vi.stubGlobal("fetch", fetchMock);
+        const stderr: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((str) => {
+            stderr.push(String(str));
+            return true;
+        });
+
+        await expect(
+            createAudioCommand().parseAsync(
+                [
+                    "hi",
+                    "--timestamps",
+                    "--reference-video",
+                    "https://example.com/clip.mp4",
+                ],
+                { from: "user" },
+            ),
+        ).rejects.toThrow(ExitSignal);
+
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(stderr.join("")).toContain(
+            "--timestamps cannot be combined with --reference-video",
+        );
+    });
+
+    it("sends --safe and --reference-video", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-audio-safe-"));
+        try {
+            process.chdir(folder);
+            setKeyOverride("sk_test");
+            vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+            const requests: string[] = [];
+            vi.stubGlobal("fetch", async (url: string) => {
+                requests.push(url);
+                return new Response(new Uint8Array([1]));
+            });
+            const video = "https://example.com/clip.mp4";
+            await createAudioCommand().parseAsync(
+                ["steps", "--safe", "--reference-video", video],
+                { from: "user" },
+            );
+            const query = new URLSearchParams(requests[0].split("?")[1]);
+            expect(query.get("safe")).toBe("true");
+            expect(query.get("reference_video")).toBe(video);
+            expect(query.get("steps")).toBeNull();
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
 });

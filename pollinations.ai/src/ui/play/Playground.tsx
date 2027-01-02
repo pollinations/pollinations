@@ -1457,10 +1457,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                 )
                 .map(playgroundModel)
                 .filter((model): model is PlaygroundModel => model !== null)
-                // Audio endpoints Play cannot call yet stay off the menu.
+                // Audio endpoints and models Play cannot call yet stay off the menu.
                 .filter(
                     (model) =>
-                        model.category !== "audio" || !!audioEndpoint(model),
+                        (model.category !== "audio" ||
+                            !!audioEndpoint(model)) &&
+                        !playgroundModelOverride(model.id)?.hidden,
                 ),
         [catalog.models],
     );

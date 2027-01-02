@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "The Human Gallery",
+    "url": "https://suraj7450.github.io/human-gallery",
+    "description": "Curate three labels for an AI museum and get the director’s review. Play offline for free, use Quest-only mode, or consent to live AI spending from your own balance (including Paid Pollen).",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "Suraj7450",
+    "githubUserId": "110301452",
+    "repositoryUrl": "https://github.com/Suraj7450/human-gallery",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24028",
+    "approvedDate": "2027-01-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/9d88c6d9-3d6f-4ce5-afc3-0b13712594b7"
+  },
+  {
     "emoji": "📚",
     "name": "Zip Lab",
     "url": "https://suraj7450.github.io/zip-lab",

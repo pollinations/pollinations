@@ -2,6 +2,54 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.75] - 2027-01-02
+
+### Fixed
+
+- `NoulQuestion` criteria accept `null` for `true` and `false` (#23045 by @Suraj7450).
+
+## [5.1.0-alpha.74] - 2027-01-02
+
+### Added
+
+- `useEmbeddings()` creates embeddings with the signed-in user's key (#23058 by @Suraj7450).
+
+## [5.1.0-alpha.73] - 2027-01-02
+
+### Added
+
+- `authorizeDevice()` accepts `authBaseUrl` for its device code and token requests (#23418 by @kreggscode).
+
+## [5.1.0-alpha.72] - 2027-01-02
+
+### Fixed
+
+- `authorizeUrl()` accepts an `authBaseUrl` with a trailing slash (#24444 by @aboabainc-stack).
+
+## [5.1.0-alpha.71] - 2027-01-02
+
+### Fixed
+
+- `imageAsync()`, `videoAsync()` and `model3dAsync()` use the image or video timeout instead of the text timeout (#23389 by @kreggscode).
+
+## [5.1.0-alpha.70] - 2027-01-02
+
+### Fixed
+
+- `responses()` and `responsesStream()` send the `safe` option (#23257 by @patbing).
+
+## [5.1.0-alpha.69] - 2027-01-02
+
+### Fixed
+
+- Apps on one origin without an App Key keep separate connections when their `models` differ. People using such an app sign in once more, also when it changes `models` (#24736 by @ayamazohor-ux).
+
+## [5.1.0-alpha.68] - 2027-01-02
+
+### Fixed
+
+- `ChatChoice.finish_reason` accepts provider-specific reasons such as `"max_tokens"`, `null` and a missing value (#24732 by @khushiiii24).
+
 ## [5.1.0-alpha.67] - 2026-12-30
 
 ### Added

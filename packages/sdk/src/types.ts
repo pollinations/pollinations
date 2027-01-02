@@ -448,7 +448,8 @@ export interface ChatChoice {
         } | null;
         reasoning_content?: string | null;
     };
-    finish_reason: "stop" | "length" | "tool_calls" | "content_filter" | null;
+    /** Providers may omit this field or return their own reason, e.g. "max_tokens". */
+    finish_reason?: string | null;
     logprobs?: {
         content?: Array<{
             token: string;
@@ -900,6 +901,8 @@ export interface ResponsesOptions extends RequestOptions {
     maxOutputTokens?: number;
     temperature?: number;
     topP?: number;
+    /** Safety filters (default: off). `true` turns on `privacy,secrets`; a comma-separated feature list such as `"privacy,sexual"` picks them. */
+    safe?: boolean | string;
 }
 
 export interface ResponsesUsage {
@@ -999,8 +1002,8 @@ export interface NoulQuestion {
     instructions: DecisionContent;
     /** Optional descriptions of what true and false mean */
     criteria?: {
-        true?: DecisionContent;
-        false?: DecisionContent;
+        true?: DecisionContent | null;
+        false?: DecisionContent | null;
     };
 }
 
@@ -1611,6 +1614,8 @@ export interface AuthorizeDeviceOptions extends RequestOptions {
     clientId?: string;
     /** Space-separated scope string (default: "generate keys usage") */
     scope?: string;
+    /** Authorization host (defaults to https://enter.pollinations.ai) */
+    authBaseUrl?: string;
 }
 
 /**

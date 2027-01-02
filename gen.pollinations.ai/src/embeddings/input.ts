@@ -69,6 +69,8 @@ function parseDataUrl(dataUrl: string): { mimeType: string; data: string } {
     };
 }
 
+const EMBEDDING_VIDEO_TYPES = ["video/mp4", "video/mpeg"];
+
 async function urlToInlineData(
     url: string,
     mimeOverride?: string,
@@ -129,12 +131,20 @@ export async function inputToGeminiParts(
                 },
             });
         } else if (part.type === "video_url") {
-            parts.push(
-                await urlToInlineData(
-                    part.video_url.url,
-                    part.video_url.mime_type,
-                ),
+            const video = await urlToInlineData(
+                part.video_url.url,
+                part.video_url.mime_type,
             );
+            const mimeType = video.inlineData?.mimeType
+                .split(";")[0]
+                .trim()
+                .toLowerCase();
+            if (!mimeType || !EMBEDDING_VIDEO_TYPES.includes(mimeType)) {
+                badRequest(
+                    `Unsupported video type. Send mp4 or mpeg, or set video_url.mime_type to one of: ${EMBEDDING_VIDEO_TYPES.join(", ")}`,
+                );
+            }
+            parts.push(video);
         }
     }
     return parts;

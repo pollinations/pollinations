@@ -1,3 +1,5 @@
+import { HOLD_TTL_SECONDS } from "@shared/billing/wallet-holds.ts";
+
 test("eight failed cards are recorded without a webhook account ban", async ({
     sessionToken,
     mocks,
@@ -117,6 +119,8 @@ import { drizzle } from "drizzle-orm/d1";
 import type Stripe from "stripe";
 import { expect, vi } from "vitest";
 import worker from "../../src/index.ts";
+import { checkQuestsForUser } from "../../src/services/quest-checker.ts";
+import { ACCOUNT_SETUP_QUEST_GROUP } from "../../src/services/quests/index.ts";
 import { creditAutoTopUpInvoice } from "../../src/utils/stripe-billing/index.ts";
 import { STRIPE_NEW_CARD_GATE_METADATA } from "../../src/utils/stripe-card-gate.ts";
 import { test } from "../fixtures.ts";
@@ -3915,6 +3919,7 @@ test("POST /api/webhooks/stripe emits paid checkout.session.completed to Tinybir
             object: {
                 id: "cs_test_checkout_paid_emit",
                 object: "checkout.session",
+                payment_intent: "pi_test_checkout_paid_emit",
                 metadata: { userId: user.id, packKey: pack.packKey },
                 payment_status: "paid",
                 amount_subtotal: pack.amountUsd * 100,
@@ -3955,9 +3960,24 @@ test("POST /api/webhooks/stripe emits paid checkout.session.completed to Tinybir
         payment_status: "paid",
         payment_method: "unknown",
         payment_methods_offered: "card,link",
-        customer_email: "buyer@example.com",
         livemode: 0,
     });
+    // Only identifiers are stored, never the buyer's details.
+    expect(
+        JSON.parse(mocks.tinybird.state.stripeEvents[0].payload as string),
+    ).toEqual({
+        data: {
+            object: {
+                id: "cs_test_checkout_paid_emit",
+                payment_intent: "pi_test_checkout_paid_emit",
+                metadata: { packKey: pack.packKey },
+                payment_details: {},
+            },
+        },
+    });
+    expect(mocks.tinybird.state.stripeEvents[0]).not.toHaveProperty(
+        "customer_email",
+    );
 });
 
 /** Post a paid p10 checkout whose card has the given save state. */
@@ -4353,7 +4373,6 @@ test("POST /api/webhooks/stripe emits checkout.session.async_payment_failed to T
         payment_status: "unpaid",
         payment_method: "unknown",
         payment_methods_offered: "sepa_debit",
-        customer_email: "buyer@example.com",
         livemode: 0,
     });
 });
@@ -4397,7 +4416,6 @@ test("POST /api/webhooks/stripe emits checkout.session.expired to Tinybird witho
         currency: "eur",
         payment_status: "expired",
         payment_method: "unknown",
-        customer_email: "buyer@example.com",
         livemode: 0,
     });
     // Exact serialization: the expired handler does not emit the offered
@@ -4473,14 +4491,27 @@ test("GET /api/stripe/checkout skips 3DS for a returning buyer on a pack of $10 
 }) => {
     await mocks.enable("stripe", "tinybird");
     const userId = await getSeededUserId();
-    await drizzle(env.DB).insert(stripeCheckoutCreditsTable).values({
+    const purchase = {
         sessionId: "cs_prior_purchase",
         eventId: "evt_prior_purchase",
         eventType: "checkout.session.completed",
         userId,
         pollenCredited: 10,
         createdAt: new Date(),
-    });
+    };
+    await drizzle(env.DB)
+        .insert(stripeCheckoutCreditsTable)
+        .values([
+            purchase,
+            // A refunded automatic top-up does not undo the checkout.
+            {
+                ...purchase,
+                sessionId: "reversal:auto:in_prior:re_prior",
+                eventId: "evt_prior_refund",
+                eventType: "refund.created",
+                pollenCredited: -10,
+            },
+        ]);
 
     for (const [packKey, expected] of [
         ["p10", undefined],
@@ -4808,3 +4839,866 @@ test("GET /api/stripe/billing lists saved payment methods and the customer's bil
         country: "EE",
     });
 });
+
+const REFUNDED_PACK_BOUGHT_AT = Date.UTC(2026, 0, 15);
+// How Stripe finds the checkout session of a refunded payment.
+const REFUNDED_SESSION = {
+    id: "cs_refunded",
+    object: "checkout.session",
+    mode: "payment",
+    customer: "cus_refunded",
+    url: null,
+    status: "complete",
+    payment_intent: "pi_refunded",
+    amount_subtotal: 1000,
+};
+
+/** A paid p10 checkout from January, credited through the webhook, that Stripe can find by its payment. Auto top-up is on. */
+async function buyRefundablePack(stripeState: MockStripeState) {
+    const userId = await getSeededUserId();
+    const balanceBefore = (await readRefundState(userId)).packBalance;
+    const { event: purchase } = await completeCheckoutWithCard(stripeState, {
+        id: "refunded",
+        allowRedisplay: "always",
+    });
+    stripeState.checkoutSessions.push(REFUNDED_SESSION);
+    await env.DB.batch([
+        env.DB.prepare(
+            "UPDATE stripe_checkout_credits SET created_at = ? WHERE user_id = ?",
+        ).bind(REFUNDED_PACK_BOUGHT_AT, userId),
+        env.DB.prepare(
+            "UPDATE user SET auto_top_up_enabled = 1 WHERE id = ?",
+        ).bind(userId),
+    ]);
+    return { userId, balanceBefore, purchase };
+}
+
+// The pack's $10 of credits cost $11 with the service fee.
+const REFUNDED_CHARGE = {
+    id: "ch_refunded",
+    object: "charge",
+    payment_intent: "pi_refunded",
+    amount_captured: 1100,
+    currency: "usd",
+};
+
+/** Gives the refund this state at Stripe and delivers its event. */
+async function sendRefund(
+    stripeState: MockStripeState,
+    {
+        id = "re_full",
+        amount = 1100,
+        status = "succeeded",
+        type = "refund.created",
+        charge = REFUNDED_CHARGE,
+        previousAttributes,
+        eventStatus = status,
+    }: {
+        id?: string;
+        amount?: number;
+        status?: string;
+        /** Status in the event when it was sent before the current one. */
+        eventStatus?: string;
+        type?: string;
+        charge?: Record<string, unknown>;
+        previousAttributes?: Record<string, unknown>;
+    } = {},
+): Promise<number> {
+    const refund = {
+        id,
+        object: "refund",
+        amount,
+        currency: "usd",
+        status,
+        charge,
+        payment_intent: charge.payment_intent,
+    };
+    stripeState.refunds = [
+        ...stripeState.refunds.filter((entry) => entry.id !== id),
+        refund,
+    ];
+    const response = await postSignedStripeWebhook({
+        id: `evt_${crypto.randomUUID()}`,
+        type,
+        livemode: false,
+        data: {
+            object: { ...refund, status: eventStatus },
+            previous_attributes: previousAttributes,
+        },
+    });
+    return response.status;
+}
+
+/** Gives the dispute this state at Stripe and delivers its event. */
+async function sendDispute(
+    stripeState: MockStripeState,
+    type: "funds_withdrawn" | "funds_reinstated",
+    status: string,
+    amount = 1100,
+): Promise<number> {
+    const dispute = {
+        id: "du_refunded",
+        object: "dispute",
+        amount,
+        currency: "usd",
+        status,
+        charge: REFUNDED_CHARGE,
+    };
+    stripeState.fraudDisputes = [dispute];
+    const response = await postSignedStripeWebhook({
+        id: `evt_${crypto.randomUUID()}`,
+        type: `charge.dispute.${type}`,
+        livemode: false,
+        data: { object: dispute },
+    });
+    return response.status;
+}
+
+async function setPaidBalance(userId: string, balance: number) {
+    await env.DB.prepare("UPDATE user SET pack_balance = ? WHERE id = ?")
+        .bind(balance, userId)
+        .run();
+}
+
+async function readRefundState(userId: string) {
+    const state = await env.DB.prepare(
+        `SELECT COALESCE(pack_balance, 0) AS packBalance,
+            COALESCE(tier_balance, 0) AS questBalance,
+            auto_top_up_enabled AS autoTopUp,
+            (SELECT COALESCE(SUM(pollen_credited), 0) FROM stripe_checkout_credits
+             WHERE user_id = user.id) AS netCredited
+        FROM user WHERE id = ?`,
+    )
+        .bind(userId)
+        .first<{
+            packBalance: number;
+            questBalance: number;
+            autoTopUp: number;
+            netCredited: number;
+        }>();
+    if (!state) throw new Error("Expected seeded test user");
+    return state;
+}
+
+test("a full refund takes the pack back once, and the next purchase asks for 3DS again", async ({
+    sessionToken,
+    mocks,
+}) => {
+    await mocks.enable("stripe", "tinybird");
+    const { userId, balanceBefore, purchase } = await buyRefundablePack(
+        mocks.stripe.state,
+    );
+    const { questBalance } = await readRefundState(userId);
+    expect(await readRefundState(userId)).toMatchObject({
+        packBalance: balanceBefore + 10,
+        autoTopUp: 1,
+        netCredited: 10,
+    });
+
+    // Stripe delivers an event again when it gets no answer in time.
+    expect(await sendRefund(mocks.stripe.state)).toBe(200);
+    expect(await sendRefund(mocks.stripe.state)).toBe(200);
+    // That holds for the purchase too: it must not give the pack back.
+    expect((await postSignedStripeWebhook(purchase)).status).toBe(200);
+    // Auto top-up goes off: the lower balance must not charge the card again.
+    expect(await readRefundState(userId)).toEqual({
+        packBalance: balanceBefore,
+        questBalance,
+        autoTopUp: 0,
+        netCredited: 0,
+    });
+    // Quests count the credits since a launch date, so the reversal carries
+    // its purchase's date and cancels it in the same window.
+    const { results: creditTimes } = await env.DB.prepare(
+        "SELECT DISTINCT created_at AS createdAt FROM stripe_checkout_credits WHERE user_id = ?",
+    )
+        .bind(userId)
+        .all();
+    expect(creditTimes).toEqual([{ createdAt: REFUNDED_PACK_BOUGHT_AT }]);
+
+    mocks.stripe.state.requests.length = 0;
+    await SELF.fetch(`${base}/checkout/p10`, {
+        headers: { cookie: `better-auth.session_token=${sessionToken}` },
+        redirect: "manual",
+    });
+    const body = mocks.stripe.state.requests.find(
+        (request) => request.path === "/v1/checkout/sessions",
+    )?.body;
+    expect(body?.["payment_method_options[card][request_three_d_secure]"]).toBe(
+        "any",
+    );
+});
+
+test("a partial refund takes its share, and a later refund of the rest takes only the rest", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const { userId, balanceBefore } = await buyRefundablePack(
+        mocks.stripe.state,
+    );
+    // Credits from elsewhere show that the refunds stop at their purchase.
+    await setPaidBalance(userId, balanceBefore + 110);
+
+    const first = { id: "re_first", amount: 275 };
+    expect(await sendRefund(mocks.stripe.state, first)).toBe(200);
+    expect(await sendRefund(mocks.stripe.state, first)).toBe(200);
+    expect(await readRefundState(userId)).toMatchObject({
+        packBalance: balanceBefore + 107.5,
+        netCredited: 7.5,
+    });
+
+    const rest = { id: "re_rest", amount: 825 };
+    expect(await sendRefund(mocks.stripe.state, rest)).toBe(200);
+    expect(await readRefundState(userId)).toMatchObject({
+        packBalance: balanceBefore + 100,
+        netCredited: 0,
+    });
+});
+
+test.for([
+    ["part of the pack is spent", 4, 0, 6],
+    ["the whole pack is spent", 0, 0, 10],
+    ["the balance is overdrawn", -0.5, -0.5, 10],
+] as const)(
+    "a full refund takes only unspent credits when %s",
+    async ([, balance, expected, netCredited], { sessionToken, mocks }) => {
+        void sessionToken;
+        await mocks.enable("stripe", "tinybird");
+        const { userId } = await buyRefundablePack(mocks.stripe.state);
+        await setPaidBalance(userId, balance);
+        const { questBalance } = await readRefundState(userId);
+
+        expect(await sendRefund(mocks.stripe.state)).toBe(200);
+        const refunded = {
+            packBalance: expected,
+            questBalance,
+            autoTopUp: 0,
+            netCredited,
+        };
+        expect(await readRefundState(userId)).toEqual(refunded);
+
+        // Credits bought later are not taken by a repeated event.
+        await setPaidBalance(userId, 20);
+        expect(await sendRefund(mocks.stripe.state)).toBe(200);
+        expect(await readRefundState(userId)).toEqual({
+            ...refunded,
+            packBalance: 20,
+        });
+    },
+);
+
+test("a pending refund takes credits once it succeeds and gives them back if it fails", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const { userId, balanceBefore } = await buyRefundablePack(
+        mocks.stripe.state,
+    );
+    const stripeState = mocks.stripe.state;
+    const expectBalance = async (packBalance: number, netCredited: number) =>
+        expect(await readRefundState(userId)).toMatchObject({
+            packBalance,
+            netCredited,
+        });
+
+    expect(await sendRefund(stripeState, { status: "pending" })).toBe(200);
+    // An update that changes no status, such as a new receipt reference.
+    const update = { type: "refund.updated" };
+    expect(
+        await sendRefund(stripeState, {
+            ...update,
+            previousAttributes: { destination_details: {} },
+        }),
+    ).toBe(200);
+    await expectBalance(balanceBefore + 10, 10);
+
+    expect(
+        await sendRefund(stripeState, {
+            ...update,
+            previousAttributes: { status: "pending" },
+        }),
+    ).toBe(200);
+    await expectBalance(balanceBefore, 0);
+
+    const failure = { type: "refund.failed", status: "failed" };
+    expect(await sendRefund(stripeState, failure)).toBe(200);
+    expect(await sendRefund(stripeState, failure)).toBe(200);
+    await expectBalance(balanceBefore + 10, 10);
+});
+
+test("a dispute takes the credits, and only winning it gives them back", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const { userId } = await buyRefundablePack(mocks.stripe.state);
+    const stripeState = mocks.stripe.state;
+    // $3 are spent: the dispute takes 7, and winning it returns those 7.
+    await setPaidBalance(userId, 7);
+    const lost = { packBalance: 0, autoTopUp: 0, netCredited: 3 };
+    for (const status of ["needs_response", "lost"]) {
+        expect(await sendDispute(stripeState, "funds_withdrawn", status)).toBe(
+            200,
+        );
+        expect(await readRefundState(userId)).toMatchObject(lost);
+    }
+
+    // A late repeat of the withdrawal must not take the credits again.
+    for (const type of [
+        "funds_reinstated",
+        "funds_reinstated",
+        "funds_withdrawn",
+    ] as const) {
+        expect(await sendDispute(stripeState, type, "won")).toBe(200);
+        expect(await readRefundState(userId)).toMatchObject({
+            packBalance: 7,
+            netCredited: 10,
+        });
+    }
+});
+
+function addRefundedInvoicePayment(stripeState: MockStripeState) {
+    stripeState.invoicePayments.push({
+        id: "inpay_refunded",
+        object: "invoice_payment",
+        invoice: "in_refunded",
+        amount_paid: 1100,
+        amount_requested: 1100,
+        currency: "usd",
+        is_default: true,
+        livemode: false,
+        payment: { type: "payment_intent", payment_intent: "pi_refunded" },
+        status: "paid",
+    });
+}
+
+test("a refunded automatic top-up takes its credits and leaves checkout quests alone", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const userId = await getSeededUserId();
+    await completeCheckoutWithCard(mocks.stripe.state, {
+        id: "own_checkout",
+        allowRedisplay: "always",
+    });
+    await insertAutoTopUpAttempt({
+        userId,
+        invoiceId: "in_refunded",
+        status: "paid",
+        completedAt: Date.now(),
+    });
+    addRefundedInvoicePayment(mocks.stripe.state);
+    await setPaidBalance(userId, 15);
+
+    expect(await sendRefund(mocks.stripe.state, { amount: 550 })).toBe(200);
+    expect(await sendRefund(mocks.stripe.state, { amount: 550 })).toBe(200);
+    expect(await readRefundState(userId)).toMatchObject({
+        packBalance: 10,
+        netCredited: 5,
+    });
+
+    const { progress } = await checkQuestsForUser(env, userId, [
+        ACCOUNT_SETUP_QUEST_GROUP,
+    ]);
+    expect(progress).toContainEqual(
+        expect.objectContaining({
+            questId: "top_up_100_since_launch",
+            current: 10,
+        }),
+    );
+});
+
+test("a refund of a payment that bought no credits changes nothing", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const { userId } = await buyRefundablePack(mocks.stripe.state);
+    const before = await readRefundState(userId);
+
+    const charge = { ...REFUNDED_CHARGE, payment_intent: "pi_other" };
+    expect(await sendRefund(mocks.stripe.state, { charge })).toBe(200);
+
+    expect(await readRefundState(userId)).toEqual(before);
+});
+
+test("the parts of a full refund add up to the whole pack", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const { userId, balanceBefore } = await buyRefundablePack(
+        mocks.stripe.state,
+    );
+    const charge = { ...REFUNDED_CHARGE, amount_captured: 1065 };
+    for (const id of ["re_1", "re_2", "re_3"]) {
+        expect(
+            await sendRefund(mocks.stripe.state, { id, amount: 355, charge }),
+        ).toBe(200);
+    }
+    const { packBalance, netCredited } = await readRefundState(userId);
+    expect(packBalance).toBe(balanceBefore);
+    expect(netCredited).toBeCloseTo(0, 8);
+});
+
+test("winning a dispute keeps the credits of a refund that stands", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const { userId, balanceBefore } = await buyRefundablePack(
+        mocks.stripe.state,
+    );
+    const stripeState = mocks.stripe.state;
+    const refund = { id: "re_part", amount: 275 };
+
+    expect(await sendDispute(stripeState, "funds_withdrawn", "lost")).toBe(200);
+    expect(await sendRefund(stripeState, refund)).toBe(200);
+    expect(await readRefundState(userId)).toMatchObject({
+        packBalance: balanceBefore,
+        netCredited: 0,
+    });
+
+    for (let delivery = 0; delivery < 2; delivery++) {
+        expect(await sendDispute(stripeState, "funds_reinstated", "won")).toBe(
+            200,
+        );
+        expect(await sendRefund(stripeState, refund)).toBe(200);
+        expect(await readRefundState(userId)).toMatchObject({
+            packBalance: balanceBefore + 7.5,
+            netCredited: 7.5,
+        });
+    }
+
+    expect(
+        await sendRefund(stripeState, {
+            ...refund,
+            type: "refund.failed",
+            status: "failed",
+        }),
+    ).toBe(200);
+    expect(await readRefundState(userId)).toMatchObject({
+        packBalance: balanceBefore + 10,
+        netCredited: 10,
+    });
+});
+
+test("a failed refund gives nothing back while its replacement stands", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const { userId, balanceBefore } = await buyRefundablePack(
+        mocks.stripe.state,
+    );
+    const stripeState = mocks.stripe.state;
+    const taken = { packBalance: balanceBefore, netCredited: 0 };
+    const fail = (id: string) =>
+        sendRefund(stripeState, {
+            id,
+            type: "refund.failed",
+            status: "failed",
+        });
+
+    expect(await sendRefund(stripeState, { id: "re_a" })).toBe(200);
+    expect(await sendRefund(stripeState, { id: "re_b" })).toBe(200);
+    expect(await fail("re_a")).toBe(200);
+    expect(await readRefundState(userId)).toMatchObject(taken);
+
+    for (const id of ["re_b", "re_b", "re_a"]) {
+        expect(await fail(id)).toBe(200);
+        expect(await readRefundState(userId)).toMatchObject({
+            packBalance: balanceBefore + 10,
+            netCredited: 10,
+        });
+    }
+
+    // A third one takes its own share, and old failures do not return it.
+    expect(await sendRefund(stripeState, { id: "re_c", amount: 550 })).toBe(
+        200,
+    );
+    expect(await fail("re_a")).toBe(200);
+    expect(await readRefundState(userId)).toMatchObject({
+        packBalance: balanceBefore + 5,
+        netCredited: 5,
+    });
+});
+
+test("what one refund found already spent is not kept from another one", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const stripeState = mocks.stripe.state;
+    const { userId } = await buyRefundablePack(stripeState);
+    const half = { amount: 550 };
+
+    // The pack is spent when half of it is refunded. Later credit pays for
+    // the other half, which is disputed and won.
+    await setPaidBalance(userId, 0);
+    expect(await sendRefund(stripeState, { ...half, id: "re_a" })).toBe(200);
+    await setPaidBalance(userId, 10);
+    expect(await sendDispute(stripeState, "funds_withdrawn", "lost", 550)).toBe(
+        200,
+    );
+    expect((await readRefundState(userId)).packBalance).toBe(5);
+    for (let delivery = 0; delivery < 2; delivery++) {
+        expect(
+            await sendDispute(stripeState, "funds_reinstated", "won", 550),
+        ).toBe(200);
+        expect((await readRefundState(userId)).packBalance).toBe(10);
+    }
+});
+
+test("a failed refund gives back what it took when a later one found nothing left", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const stripeState = mocks.stripe.state;
+    const { userId } = await buyRefundablePack(stripeState);
+    const first = { id: "re_a", amount: 550 };
+
+    await setPaidBalance(userId, 5);
+    expect(await sendRefund(stripeState, first)).toBe(200);
+    expect(await sendRefund(stripeState, { ...first, id: "re_b" })).toBe(200);
+    await setPaidBalance(userId, 10);
+    for (let delivery = 0; delivery < 2; delivery++) {
+        expect(
+            await sendRefund(stripeState, {
+                ...first,
+                status: "failed",
+                type: "refund.failed",
+            }),
+        ).toBe(200);
+        expect((await readRefundState(userId)).packBalance).toBe(15);
+    }
+});
+
+test("a failed refund does not return what another one still claims", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const stripeState = mocks.stripe.state;
+    const { userId, balanceBefore } = await buyRefundablePack(stripeState);
+    const half = { id: "re_half", amount: 550 };
+
+    // The dispute took everything, so the refund found nothing left to take.
+    expect(
+        await sendDispute(stripeState, "funds_withdrawn", "needs_response"),
+    ).toBe(200);
+    expect(await sendRefund(stripeState, half)).toBe(200);
+    expect(await sendDispute(stripeState, "funds_reinstated", "won")).toBe(200);
+    expect(
+        await sendRefund(stripeState, {
+            id: "re_other",
+            amount: 110,
+            status: "failed",
+            type: "refund.failed",
+        }),
+    ).toBe(200);
+    expect(await readRefundState(userId)).toMatchObject({
+        packBalance: balanceBefore + 5,
+        netCredited: 5,
+    });
+
+    expect(
+        await sendRefund(stripeState, {
+            ...half,
+            status: "failed",
+            type: "refund.failed",
+        }),
+    ).toBe(200);
+    expect(await readRefundState(userId)).toMatchObject({
+        packBalance: balanceBefore + 10,
+        netCredited: 10,
+    });
+});
+
+test("two failed refunds leave a standing dispute its share", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const stripeState = mocks.stripe.state;
+    const { userId, balanceBefore } = await buyRefundablePack(stripeState);
+    const refunds = ["re_a", "re_b"].map((id) => ({ id, amount: 440 }));
+
+    for (const refund of refunds) {
+        expect(await sendRefund(stripeState, refund)).toBe(200);
+    }
+    expect(
+        await sendDispute(
+            stripeState,
+            "funds_withdrawn",
+            "needs_response",
+            660,
+        ),
+    ).toBe(200);
+    for (const refund of refunds) {
+        expect(
+            await sendRefund(stripeState, {
+                ...refund,
+                status: "failed",
+                type: "refund.failed",
+            }),
+        ).toBe(200);
+    }
+    expect(await readRefundState(userId)).toMatchObject({
+        packBalance: balanceBefore + 4,
+        netCredited: 4,
+    });
+});
+
+test("a new refund takes its share before the event of a failed one arrives", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const stripeState = mocks.stripe.state;
+    const { userId, balanceBefore } = await buyRefundablePack(stripeState);
+    const first = { id: "re_a", amount: 550 };
+    const expectHalfTaken = async () =>
+        expect(await readRefundState(userId)).toMatchObject({
+            packBalance: balanceBefore + 5,
+            netCredited: 5,
+        });
+
+    expect(await sendRefund(stripeState, first)).toBe(200);
+    await expectHalfTaken();
+    const failed = stripeState.refunds.find(({ id }) => id === "re_a");
+    if (failed) failed.status = "failed";
+    expect(await sendRefund(stripeState, { ...first, id: "re_b" })).toBe(200);
+    await expectHalfTaken();
+    expect(
+        await sendRefund(stripeState, {
+            ...first,
+            status: "failed",
+            type: "refund.failed",
+        }),
+    ).toBe(200);
+    await expectHalfTaken();
+});
+
+test.for(["warning_needs_response", "warning_closed", "prevented"])(
+    "a dispute with status %s takes nothing",
+    async (status, { sessionToken, mocks }) => {
+        void sessionToken;
+        await mocks.enable("stripe", "tinybird");
+        const { userId } = await buyRefundablePack(mocks.stripe.state);
+        const before = await readRefundState(userId);
+        expect(
+            await sendDispute(mocks.stripe.state, "funds_withdrawn", status),
+        ).toBe(200);
+        expect(await readRefundState(userId)).toEqual(before);
+    },
+);
+
+test("a refund that failed before its first event takes nothing", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const { userId } = await buyRefundablePack(mocks.stripe.state);
+    const before = await readRefundState(userId);
+    for (const status of ["canceled", "failed"]) {
+        expect(await sendRefund(mocks.stripe.state, { status })).toBe(200);
+        expect(await readRefundState(userId)).toEqual(before);
+    }
+    // Its row stays, so the event of its success cannot take credits late.
+    expect(
+        await env.DB.prepare(
+            "SELECT pollen_credited AS credits FROM stripe_checkout_credits WHERE session_id = 'reversal:cs_refunded:re_full'",
+        ).first(),
+    ).toEqual({ credits: 0 });
+    expect(
+        await sendRefund(mocks.stripe.state, {
+            status: "failed",
+            eventStatus: "succeeded",
+        }),
+    ).toBe(200);
+    expect(await readRefundState(userId)).toEqual(before);
+});
+
+test("a refund leaves the paid credit that running requests set aside", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const { userId } = await buyRefundablePack(mocks.stripe.state);
+    await setPaidBalance(userId, 10);
+    const hold = env.DB.prepare(
+        "INSERT INTO wallet_hold (id, user_id, bucket, amount, created_at) VALUES (?, ?, ?, ?, unixepoch() - ?)",
+    );
+    await env.DB.batch([
+        hold.bind("hold_running", userId, "pack", 6, 0),
+        hold.bind("hold_quest", userId, "tier", 1, 0),
+        hold.bind("hold_expired", userId, "pack", 2, HOLD_TTL_SECONDS + 1),
+    ]);
+
+    expect(await sendRefund(mocks.stripe.state)).toBe(200);
+    expect(await readRefundState(userId)).toMatchObject({
+        packBalance: 6,
+        netCredited: 6,
+    });
+});
+
+test("a refund in another currency is left for a person", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const { userId } = await buyRefundablePack(mocks.stripe.state);
+    const before = await readRefundState(userId);
+    const charge = { ...REFUNDED_CHARGE, currency: "eur" };
+    expect(await sendRefund(mocks.stripe.state, { charge })).toBe(200);
+    expect(await readRefundState(userId)).toEqual(before);
+});
+
+// A failed attempt is credited when a later payment of its invoice succeeds.
+test.for([
+    ["pending", null, 500],
+    ["failed", "card_declined", 500],
+    ["failed", "verification mismatch: amount", 200],
+] as const)(
+    "a refund of a %s automatic top-up (%s) answers %i",
+    async ([status, failureReason, expected], { sessionToken, mocks }) => {
+        void sessionToken;
+        await mocks.enable("stripe", "tinybird");
+        const userId = await getSeededUserId();
+        await insertAutoTopUpAttempt({
+            userId,
+            invoiceId: "in_refunded",
+            status,
+        });
+        await env.DB.prepare(
+            "UPDATE stripe_auto_top_up_attempt SET failure_reason = ? WHERE stripe_invoice_id = 'in_refunded'",
+        )
+            .bind(failureReason)
+            .run();
+        addRefundedInvoicePayment(mocks.stripe.state);
+        const before = await readRefundState(userId);
+
+        expect(await sendRefund(mocks.stripe.state)).toBe(expected);
+        expect(await readRefundState(userId)).toEqual(before);
+    },
+);
+
+// The top-up quests count the purchases since their launch. This pack is
+// older, so its refund must not cancel a later purchase.
+test("a refund of an older pack leaves a later purchase its top-up quest", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const { userId } = await buyRefundablePack(mocks.stripe.state);
+    expect(await sendRefund(mocks.stripe.state)).toBe(200);
+    await completeCheckoutWithCard(mocks.stripe.state, {
+        id: "after_refund",
+        allowRedisplay: "always",
+    });
+
+    await checkQuestsForUser(env, userId, [ACCOUNT_SETUP_QUEST_GROUP]);
+
+    const earned = await env.DB.prepare(
+        "SELECT COUNT(*) AS count FROM rewards WHERE user_id = ? AND quest_id = 'top_up_since_launch'",
+    )
+        .bind(userId)
+        .first<{ count: number }>();
+    expect(earned?.count).toBe(1);
+});
+
+// Stripe does not order its events. Answering 200 to an early refund would
+// lose it: the purchase is credited when its own event arrives.
+test("a refund fails until its purchase is credited, then takes the pack back once", async ({
+    sessionToken,
+    mocks,
+}) => {
+    void sessionToken;
+    await mocks.enable("stripe", "tinybird");
+    const userId = await getSeededUserId();
+    const before = await readRefundState(userId);
+    mocks.stripe.state.checkoutSessions.push({
+        ...REFUNDED_SESSION,
+        metadata: { userId, packKey: "p10" },
+    });
+
+    expect(await sendRefund(mocks.stripe.state)).toBe(500);
+
+    await completeCheckoutWithCard(mocks.stripe.state, {
+        id: "refunded",
+        allowRedisplay: "always",
+    });
+    // Stripe sends the event again until it is answered, and may repeat it.
+    expect(await sendRefund(mocks.stripe.state)).toBe(200);
+    expect(await sendRefund(mocks.stripe.state)).toBe(200);
+    expect(await readRefundState(userId)).toMatchObject({
+        packBalance: before.packBalance,
+        netCredited: 0,
+    });
+});
+
+// Sent again only while the purchase can still be credited: these never are.
+test.for<
+    [
+        string,
+        (userId: string) => {
+            metadata: Record<string, string>;
+            amount_subtotal?: number;
+        },
+    ]
+>([
+    ["has no buyer", () => ({ metadata: { packKey: "p10" } })],
+    [
+        "has an unknown pack",
+        (userId) => ({ metadata: { userId, packKey: "p_gone" } }),
+    ],
+    [
+        "belongs to a deleted account",
+        () => ({ metadata: { userId: "deleted-account", packKey: "p10" } }),
+    ],
+    [
+        "paid nothing",
+        (userId) => ({
+            metadata: { userId, packKey: "p10" },
+            amount_subtotal: 0,
+        }),
+    ],
+])(
+    "a refund is acknowledged when its uncredited checkout %s",
+    async ([, session], { sessionToken, mocks }) => {
+        void sessionToken;
+        await mocks.enable("stripe", "tinybird");
+        const userId = await getSeededUserId();
+        const before = await readRefundState(userId);
+        mocks.stripe.state.checkoutSessions.push({
+            ...REFUNDED_SESSION,
+            ...session(userId),
+        });
+
+        expect(await sendRefund(mocks.stripe.state)).toBe(200);
+
+        expect(await readRefundState(userId)).toEqual(before);
+    },
+);

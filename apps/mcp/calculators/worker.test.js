@@ -98,6 +98,7 @@ for (const modern of [false, true])
                 "id_inspect",
                 "jwt_inspect",
                 "url_parse",
+                "url_build",
                 "levenshtein",
                 "transform_encoding",
                 "subtitle_shift",
@@ -3509,6 +3510,116 @@ test("url_parse ignores a base when the URL is already absolute", async (t) => {
     });
     assert.equal(withGoodBase.absolute, true);
     assert.equal(withGoodBase.host, "example.com");
+});
+
+test("url_build constructs encoded URLs, repeated query keys and IPv6 hosts", async (t) => {
+    const client = await clientFor(t);
+    const built = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        path: "/a b",
+        query: { q: ["x y", "z"], tag: "v" },
+        fragment: "top",
+    });
+    assert.equal(built.url, "https://example.com/a%20b?q=x+y&q=z&tag=v#top");
+    assert.equal(built.host, "example.com");
+    assert.equal(built.path, "/a%20b");
+    assert.deepEqual(built.query.q, ["x y", "z"]);
+    assert.equal(built.fragment, "top");
+
+    const ipv6 = await call(client, "url_build", {
+        scheme: "https",
+        host: "::1",
+        port: 8443,
+        path: "/",
+    });
+    assert.equal(ipv6.url, "https://[::1]:8443/");
+    assert.equal(ipv6.host, "::1");
+    assert.equal(ipv6.port, 8443);
+
+    const defaultPort = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        port: 443,
+    });
+    assert.equal(defaultPort.url, "https://example.com/");
+    assert.equal(defaultPort.port, 443);
+
+    for (const args of [
+        { scheme: "https", host: "example.com/path" },
+        { scheme: "https", host: "user@example.com" },
+        { scheme: "https", host: "[::1]:8443" },
+        { scheme: "https", host: "[::1]:443" },
+        { scheme: "https", host: "example.com", path: "//evil" },
+        { scheme: "https", host: "example.com", path: "\\evil" },
+        { scheme: "https", host: "example.com", path: "/a/..//evil" },
+        { scheme: "https", host: "example.com", port: 0 },
+    ]) {
+        assert.equal(
+            (await client.callTool({ name: "url_build", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+
+    const normalized = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        path: "/a/../b",
+    });
+    assert.equal(normalized.path, "/b");
+});
+
+test("url_build bounds query counts and value lengths", async (t) => {
+    const client = await clientFor(t);
+    const atLimit = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        query: {
+            q: Array.from({ length: 100 }, (_, i) => `v${i}`),
+        },
+    });
+    assert.equal(atLimit.query.q.length, 100);
+    assert.equal(atLimit.query.q[99], "v99");
+
+    const maxValue = "x".repeat(2048);
+    const longValue = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        query: { q: maxValue },
+    });
+    assert.equal(longValue.query.q[0], maxValue);
+
+    const maxKeys = Object.fromEntries(
+        Array.from({ length: 100 }, (_, i) => [`k${i}`, "v"]),
+    );
+    const atKeyLimit = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        query: maxKeys,
+    });
+    assert.equal(Object.keys(atKeyLimit.query).length, 100);
+
+    const tooManyKeys = Object.fromEntries(
+        Array.from({ length: 101 }, (_, i) => [`k${i}`, "v"]),
+    );
+    for (const [reason, query] of [
+        ["long string value", { q: "x".repeat(2049) }],
+        ["long array value", { q: ["ok", "x".repeat(2049)] }],
+        ["too many values per key", { q: Array(101).fill("v") }],
+        ["too many keys", tooManyKeys],
+        [
+            "too many values across keys",
+            { a: Array(60).fill("v"), b: Array(41).fill("v") },
+        ],
+    ]) {
+        const result = await client.callTool({
+            name: "url_build",
+            arguments: { scheme: "https", host: "example.com", query },
+        });
+        assert.equal(result.isError, true, reason);
+    }
 });
 
 test("url_parse keeps query keys that collide with object properties", async (t) => {

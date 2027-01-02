@@ -195,6 +195,7 @@ export type TrackVariables = {
         resolvedModelRequested: string;
         streamRequested: boolean;
         detachedExecutionTracked?: boolean;
+        dubbingPriceCap?: number;
         overrideResponseTracking: (
             response: Response,
             streamProtocol?: StreamProtocol,
@@ -554,6 +555,13 @@ export const track = (eventType: EventType) =>
                                   errorUpstreamRequestId(c.get("error")),
                           };
                 if (responseTracking.cacheHit) return;
+                // Record full provider cost even when a dub exceeds its measured length.
+                const priceCap = c.var.track.dubbingPriceCap;
+                if (priceCap !== undefined && responseTracking.price)
+                    responseTracking.price.totalPrice = Math.min(
+                        responseTracking.price.totalPrice,
+                        priceCap,
+                    );
                 // trackResponse consumes SSE text and the JSON bodies it reads
                 // (not timestamped TTS), so for those endTime marks actual
                 // response completion — not time-to-first-byte. Tracking never reads binary media;

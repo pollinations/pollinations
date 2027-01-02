@@ -47,11 +47,18 @@ export type GenerationRequestSnapshot = {
     headers: [string, string][];
 };
 
+// Includes queue time. A completed dub can settle after this, without polling.
+export const PROVIDER_JOB_TIMEOUT_MS = 60 * 60_000;
+
 /** Resume the admitted attempt, including its original wallet reservation. */
 export type ProviderJob = {
     id: string;
     model: string;
     hold?: WalletHold;
+    /** Both lengths when a dub must pause new purchases. */
+    overrun?: string;
+    /** Completed audio we paid for but could not yet deliver. */
+    dubSeconds?: number;
 };
 
 export type UpdateProviderJob = (

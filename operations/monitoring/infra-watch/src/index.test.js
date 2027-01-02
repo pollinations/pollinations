@@ -3083,6 +3083,48 @@ it("alerts once for confirmed backup failure, holds on missing data, then edits 
     expect(world.posts).toBe(1);
 });
 
+it("pings separately for dubbing cleanup and pause, holding each on missing data", async () => {
+    const stub = watch();
+    const check = async () => {
+        await stub.check();
+        await settle(stub);
+        return (await stored(stub, "state")).open;
+    };
+    const cleanup = (alert) =>
+        env.GEN_KV.put("dubbing-cleanup", JSON.stringify({ alert }));
+    const review = (paused) =>
+        env.GEN_KV.put("dubbing-review", JSON.stringify({ paused }));
+    await cleanup(false);
+    await review(false);
+    await check();
+    expect(world.posts).toBe(0);
+    await env.GEN_KV.delete("dubbing-review");
+    await cleanup(true);
+    const cleanupId = (await check()).dubbingCleanup.messageId;
+    await review(true);
+    const pauseId = (await check()).dubbing.messageId;
+    const posts = world.writes.filter((w) => w.ok && w.method === "POST");
+    expect(posts).toHaveLength(2);
+    expect(posts[0].text).toContain("recording cleanup failed");
+    expect(posts[1].text).toContain("new dubs: length mismatch");
+    for (const post of posts) {
+        expect(post.text).toContain("#dubbing-review");
+        expect(post.users.length).toBeGreaterThan(0);
+    }
+    await env.GEN_KV.delete("dubbing-review");
+    await env.GEN_KV.delete("dubbing-cleanup");
+    const open = await check();
+    expect(open.dubbingCleanup.messageId).toBe(cleanupId);
+    expect(open.dubbing.messageId).toBe(pauseId);
+    await cleanup(false);
+    expect((await check()).dubbingCleanup).toBeUndefined();
+    expect(edits(cleanupId).at(-1).text).toContain("RECOVERED");
+    await review(false);
+    expect((await check()).dubbing).toBeUndefined();
+    expect(edits(pauseId).at(-1).text).toContain("RECOVERED");
+    expect(world.posts).toBe(2);
+});
+
 it("distinguishes a retired backup from a successful probe", async () => {
     const stub = watch();
     const put = async (routes) => {

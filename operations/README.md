@@ -70,6 +70,40 @@ analytics card covers lockout checks. If only the lockout endpoint stays
 down, its warning opens as soon as analytics recovers. A failed read
 cannot clear an existing incident.
 
+### Dubbing review
+
+The Durable Object named `elevenlabs:dubbing` lists what waits for a maintainer
+in its table `dubbing_review`. Gen copies the state to its KV every five
+minutes. Infra Watch sends separate alerts for paused purchases and
+recording cleanup. Production access needs the superadmin account.
+
+1. In the Cloudflare dashboard, open **Durable Objects**, the
+   `GenerationCoordinatorV2` namespace of `pollinations-gen-production`, then
+   **Data Studio**. Enter the name `elevenlabs:dubbing`.
+2. Run `SELECT * FROM dubbing_review WHERE resolved = 0`.
+
+Resolve each row by its ID. A late retry can reopen a deleted row.
+
+An open row stops new dubs because ElevenLabs reported more audio than
+Gen measured. `details` has both lengths and the project ID. Find out why
+first. Then run
+`UPDATE dubbing_review SET resolved = 1 WHERE id = '<project/language ID>'`. Dubbing works
+again on the next request. Each dub pauses at most once, but another mismatched
+dub adds its own row.
+
+**Recording cleanup failed** means Gen could not list, verify or delete a
+project, or ran out of time. Infra Watch reads `dubbing-cleanup` directly
+from Gen KV. There is no guard row to resolve. Check the production key's
+list and delete permissions and review unverified projects at ElevenLabs.
+Gen scans every five minutes with a three-minute budget. It resumes a slow
+page on the next run and retries failures on the next pass. Only a full
+clean pass clears the alert.
+
+Gen only deletes projects at least 25 hours old in this scan. Their reference
+and creation time must match a production purchase attempt in Gen KV. Those
+records expire after 30 days. Check older projects and legacy references
+manually and verify ownership before deleting anything.
+
 ### Signup domain releases
 
 After approving a release, set `release:<domain>` to exactly `released` in

@@ -1,11 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 import { rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
-import type {
-    AsyncJobRecord,
-    GenerationCacheIdentity,
-    GenerationJob,
-    GenerationOutcome,
-    ProviderJob,
+import {
+    type AsyncJobRecord,
+    type GenerationCacheIdentity,
+    type GenerationJob,
+    type GenerationOutcome,
+    PROVIDER_JOB_TIMEOUT_MS,
+    type ProviderJob,
 } from "@/middleware/generation-deduplication.ts";
 import {
     executeGeneration,
@@ -13,6 +14,7 @@ import {
     GENERATION_HANDOFF_PATH,
     readHandoffResponse,
 } from "@/utils/execute-generation.ts";
+import { DUBBING_GUARD, DUBBING_MODEL, deleteDub } from "../audio/dubbing.ts";
 import { deleteSession } from "../routes/elevenRealtimeSession.ts";
 import {
     recoverElevenSession,
@@ -29,9 +31,20 @@ const REALTIME_CHECK_MS = 5 * 60_000;
 // Without a final record, a session is billed as measured after this long.
 const REALTIME_ESTIMATE_MS = 24 * 60 * 60_000;
 const REALTIME_DELETE_RETRY_MS = 60 * 60_000;
+const FOLLOW_UP_RETRY_MS = 5 * 60_000;
 const REALTIME_TTL_MS = 7 * 24 * 60 * 60_000;
+const FOLLOW_UP_PREFIX = "after:";
+const PAUSE_PREFIX = `${FOLLOW_UP_PREFIX}pause:`;
 const BODY_KEY_PREFIX = "body:";
 const BODY_CHUNK_BYTES = 1_000_000;
+
+/** Work that outlives its job: a dub to delete, or a pause. */
+type FollowUp = {
+    since: number;
+    dub: string;
+    /** Why this dub must pause new ones. */
+    overrun?: string;
+};
 
 type PersistedJob = GenerationJob & {
     bodyChunks: number;
@@ -112,6 +125,33 @@ function errorMessage(body: Uint8Array): string {
  * deleteAll() and nothing would wake them to free their storage.
  */
 export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
+    // Maintainers resolve pauses in Cloudflare Data Studio. Keeping the row
+    // prevents a late retry of the same project from reopening it.
+    private dubbingReviewTable(): SqlStorage {
+        const { sql } = this.ctx.storage;
+        sql.exec(
+            "CREATE TABLE IF NOT EXISTS dubbing_review (id TEXT PRIMARY KEY, resolved INTEGER DEFAULT 0, added_at TEXT DEFAULT CURRENT_TIMESTAMP, details TEXT)",
+        );
+        return sql;
+    }
+
+    async addDubbingReview(id: string, details: string): Promise<void> {
+        this.dubbingReviewTable().exec(
+            "INSERT OR IGNORE INTO dubbing_review (id, details) VALUES (?, ?)",
+            id,
+            details,
+        );
+    }
+
+    async dubbingReview(): Promise<{ paused: boolean }> {
+        const { paused } = this.dubbingReviewTable()
+            .exec<{ paused: number }>(
+                "SELECT count(*) AS paused FROM dubbing_review WHERE resolved = 0",
+            )
+            .one();
+        return { paused: paused > 0 };
+    }
+
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
     private step?: {
         nonce: string;
@@ -137,7 +177,8 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         await this.ctx.blockConcurrencyWhile(async () => {
             const stored = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
 
-            if (cachePresent) {
+            // An unrelated cache hit cannot replace a dub already purchased.
+            if (cachePresent && stored?.providerJob?.model !== DUBBING_MODEL) {
                 await body?.cancel();
                 if (stored) {
                     await this.clear(stored.bodyChunks, true);
@@ -190,9 +231,11 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         body?: ReadableStream<Uint8Array>,
     ): Promise<AsyncJobRecord["status"]> {
         let status: AsyncJobRecord["status"] = "pending";
-        const cachePresent = await cacheExists(this.env, job.cache);
+        const cached = await cacheExists(this.env, job.cache);
         await this.ctx.blockConcurrencyWhile(async () => {
             const stored = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
+            const cachePresent =
+                cached && stored?.providerJob?.model !== DUBBING_MODEL;
             const previous = await this.readRecord();
             const sameRun = stored && previous?.status === "pending";
             // Every account that submitted this identical request keeps
@@ -218,7 +261,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 ...(cachePresent && { completedAt: Date.now() }),
             });
             if (cachePresent) {
-                await this.ctx.storage.setAlarm(Date.now() + ASYNC_TTL_MS);
+                await this.releaseOrExpire();
                 this.resolveWaiters({ status: "cached" });
             }
         });
@@ -270,7 +313,31 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         const writes = [this.ctx.storage.put(JOB_KEY, { ...job, providerJob })];
         if (providerJob)
             writes.push(this.ctx.storage.setAlarm(this.step.endsAt));
+        // Persist cleanup with the purchase. Deletion waits until the job ends.
+        if (providerJob?.model === DUBBING_MODEL && !job.providerJob)
+            writes.push(
+                this.ctx.storage.put<FollowUp>(
+                    FOLLOW_UP_PREFIX + providerJob.id,
+                    {
+                        since: Date.now(),
+                        dub: providerJob.id,
+                    },
+                ),
+            );
+        if (providerJob?.overrun) {
+            const { id: dub, overrun } = providerJob;
+            writes.push(
+                this.ctx.storage.put<FollowUp>(PAUSE_PREFIX + dub, {
+                    since: Date.now(),
+                    dub,
+                    overrun,
+                }),
+            );
+        }
         await Promise.all(writes);
+        // Not awaited: the dub must not wait for the guard.
+        if (providerJob?.overrun)
+            this.ctx.waitUntil(this.runFollowUps(PAUSE_PREFIX));
         return true;
     }
 
@@ -345,6 +412,31 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         await this.forgetRealtime();
     }
 
+    private async runFollowUps(prefix = FOLLOW_UP_PREFIX): Promise<boolean> {
+        const saved = await this.ctx.storage.list<FollowUp>({ prefix });
+        let left = false;
+        for (const [key, { since, dub, overrun }] of saved) {
+            const done = overrun
+                ? await this.env.GENERATION_COORDINATOR.getByName(DUBBING_GUARD)
+                      .addDubbingReview(dub, overrun)
+                      .then(
+                          () => true,
+                          () => false,
+                      )
+                : await deleteDub(this.env.ELEVENLABS_API_KEY, dub);
+            if (!done && (overrun || Date.now() - since < REALTIME_TTL_MS)) {
+                left = true;
+                continue;
+            }
+            if (!done)
+                console.error(
+                    `Given up after 7 days: deletion of ElevenLabs dub=${dub}`,
+                );
+            await this.ctx.storage.delete(key);
+        }
+        return left;
+    }
+
     async alarm(): Promise<void> {
         const realtime =
             await this.ctx.storage.get<SavedElevenSession>(REALTIME_KEY);
@@ -354,10 +446,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
 
         await this.ctx.blockConcurrencyWhile(async () => {
             const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
-            if (!job) {
-                await this.releaseOrExpire(true);
-                return;
-            }
+            if (!job) return;
 
             // Only a fresh job may submit a new generation.
             stored = job;
@@ -366,12 +455,30 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             }
         });
 
-        if (!stored) return;
+        if (!stored) {
+            // Call ElevenLabs outside the gate. A new job may arrive meanwhile.
+            const pending = await this.runFollowUps();
+            await this.ctx.blockConcurrencyWhile(async () => {
+                if (await this.ctx.storage.get(JOB_KEY)) return;
+                if (pending)
+                    await this.ctx.storage.setAlarm(
+                        Date.now() + FOLLOW_UP_RETRY_MS,
+                    );
+                else await this.releaseOrExpire(true);
+            });
+            return;
+        }
         const { bodyChunks, started, ...job } = stored;
+        if (job.providerJob?.overrun)
+            this.ctx.waitUntil(this.runFollowUps(PAUSE_PREFIX));
 
+        const stepStartedAt = Date.now();
         let settlement: Promise<void> | undefined;
         try {
-            if (await cacheExists(this.env, job.cache)) {
+            if (
+                job.providerJob?.model !== DUBBING_MODEL &&
+                (await cacheExists(this.env, job.cache))
+            ) {
                 await this.finish({ status: "cached" }, bodyChunks);
                 return;
             }
@@ -410,10 +517,17 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         } catch {
             this.step = undefined;
             const pending = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
+            // If a transfer crossed the deadline, resume once to record the
+            // paid loss. An expired dub exits before polling ElevenLabs.
+            const finishDub =
+                pending?.providerJob?.dubSeconds !== undefined &&
+                job.admittedAt &&
+                stepStartedAt - job.admittedAt < PROVIDER_JOB_TIMEOUT_MS;
             if (
                 pending?.providerJob &&
                 pending.admittedAt &&
-                Date.now() - pending.admittedAt < 60 * 60_000
+                (Date.now() - pending.admittedAt < PROVIDER_JOB_TIMEOUT_MS ||
+                    finishDub)
             ) {
                 await this.ctx.storage.setAlarm(Date.now() + 2000);
                 return;
@@ -511,6 +625,15 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         outcome: GenerationOutcome,
         bodyChunks: number,
     ): Promise<void> {
+        // A transfer failure leaves the paid project saved. Use the same
+        // retry and deadline as an interrupted poll, before billing.
+        if (
+            outcome.status === "failed" &&
+            this.step?.polling &&
+            (await this.ctx.storage.get<PersistedJob>(JOB_KEY))?.providerJob
+                ?.model === DUBBING_MODEL
+        )
+            throw new Error("Resume ElevenLabs dub");
         await this.ctx.blockConcurrencyWhile(async () => {
             await this.clear(bodyChunks);
             const record = await this.readRecord();
@@ -567,7 +690,18 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
      */
     private async releaseOrExpire(reclaimNow = false): Promise<void> {
         const record = await this.readRecord();
-        if (record) {
+        // Sync jobs already schedule immediate cleanup. An async record
+        // must not delay a pending deletion or pause until its own expiry.
+        const pending =
+            record &&
+            !reclaimNow &&
+            (
+                await this.ctx.storage.list({
+                    prefix: FOLLOW_UP_PREFIX,
+                    limit: 1,
+                })
+            ).size;
+        if (record && !pending) {
             await this.ctx.storage.setAlarm(
                 (record.completedAt ?? record.createdAt) + ASYNC_TTL_MS,
             );

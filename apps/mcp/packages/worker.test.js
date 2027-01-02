@@ -2334,6 +2334,16 @@ test("osv_query_batch shares detail reads and puts malware reports first", async
     assert.equal(data.packages[1].vulnerabilities[0].id, "MAL-1");
 });
 
+test("osv_query_batch reads a malware report behind 30 other packages", async (t) => {
+    const others = Array.from({ length: 30 }, (_, i) => ids(`GHSA-${i}`));
+    const seen = mockOsv(t, [[...others, ids("MAL-1")]]);
+    await call(await clientFor(t), "osv_query_batch", {
+        packages: [...others.map((_, i) => pypi(`p${i}`)), pypi("bad")],
+    });
+    assert.equal(seen.reads.length, 30);
+    assert.equal(seen.reads[0], "MAL-1");
+});
+
 test("osv_query_batch refuses oversized input and mismatched results", async (t) => {
     const seen = mockOsv(t, [[{}]]);
     const client = await clientFor(t);

@@ -70,16 +70,15 @@ export async function queryBatch({ packages }) {
     }
     const unfinished = new Set(pending.map((x) => x.result));
 
-    // Malicious-package reports first, then one advisory per package in turn,
+    // All malicious-package reports first, then one advisory per package in turn,
     // so a package with a long history cannot use up every detail read.
-    for (const { ids } of results)
-        ids.sort((a, b) => b.startsWith("MAL-") - a.startsWith("MAL-"));
+    const malwareFirst = (a, b) => b.startsWith("MAL-") - a.startsWith("MAL-");
+    for (const { ids } of results) ids.sort(malwareFirst);
     const total = new Set(results.flatMap((x) => x.ids)).size;
-    const chosen = new Set();
-    for (let i = 0; chosen.size < Math.min(total, MAX_ADVISORIES); i++)
-        for (const { ids } of results)
-            if (ids[i] && chosen.size < MAX_ADVISORIES) chosen.add(ids[i]);
-    const wanted = [...chosen];
+    const ordered = new Set();
+    for (let i = 0; ordered.size < total; i++)
+        for (const { ids } of results) if (ids[i]) ordered.add(ids[i]);
+    const wanted = [...ordered].sort(malwareFirst).slice(0, MAX_ADVISORIES);
     // One unreadable advisory must not hide the rest of the audit.
     const read = await Promise.allSettled(wanted.map(readAdvisory));
     const advisories = new Map(

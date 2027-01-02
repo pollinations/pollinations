@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ Polli Try-On](https://robloxscripter23.github.io/try-on-extension) | Browser extension and web fitting room to try on clothes from any product image using MAI Image 2.7 Flash (quest credit, multi-image) and Pollinations Pay. | [@RobloxScripter23](https://github.com/RobloxScripter23) |
 | [🖼️ Paint Along](https://paintalong-mmbm.surge.sh) | Give it a subject and watch an AI paint it stroke by stroke. After each round it looks at its own canvas and decides what to add or fix. Sign in with Pollinations; runs on a free model. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
 | [🎬 Claim Check](https://koustavx08.github.io/claim-check) | Fact-checks claims in a video, podcast or transcript and shows each verdict with sources, using Pollinations speech, text and web search. You sign in and pay with your own credits. | [@koustavx08](https://github.com/koustavx08) |
 | [🖼️ Quiet Canvas](https://30behesht.github.io/quiet-canvas) | Watch Pollinations models draw a scene one mark at a time; pause, inspect or remove marks and export a PNG. Users connect their own balance; Quest credit works. | [@30behesht](https://github.com/30behesht) |
@@ -31,7 +32,6 @@
 | [📚 The Question Garden](https://the-question-garden.vercel.app) | A tutor that only asks questions. Quill turns your topic into one question at a time and helps you harvest a takeaway, using Pollinations text models on your credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🎮 The Rarity Room](https://the-rarity-room.vercel.app) | A midnight trivia game where the most ordinary right answer scores least. Pollinations text models check answers and simulate the 24-person panel; paid in credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🎮 Bramble's Parlour](https://brambles-parlour.vercel.app) | Type a one-line answer or draw a doodle; Headmaster Bramble marks it out of ten and says why using Pollinations vision and text models, paid in credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
-| [🎮 Between Two Words](https://between-two-words.vercel.app) | A daily word game played with embeddings: find the word between two anchors, then dig for a buried word. Pollinations embeddings score every guess; paid in credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

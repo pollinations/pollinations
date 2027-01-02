@@ -352,6 +352,7 @@ for (const modern of [false, true])
                 "hf_space_info",
                 "nuget_package",
                 "osv_query",
+                "osv_query_batch",
                 "osv_vulnerability",
                 "package_downloads",
                 "package_lookup",
@@ -1019,6 +1020,7 @@ test("PyPI licence comes from the classifiers when the fields hold no name", asy
         [{ license: "UNKNOWN", classifiers }, "BSD License"],
         [{ license: "MIT", classifiers }, "MIT"],
         [{ license: text, classifiers: [] }, text],
+        [{ license: "UNKNOWN", classifiers: [] }, undefined],
     ]) {
         info = { name: "example", version: "1.0", ...fields };
         const data = await lookup({ ecosystem: "pypi", name: "example" });
@@ -1118,6 +1120,17 @@ test("Packagist expands the minified list, ranks non-semver and patch tags and m
     assert.equal(pinned.version, "v3.1.0");
     assert.deepEqual(pinned.dependencies, { php: ">=8.1" });
     assert.equal(pinned.suggest, undefined);
+    for (const [version, tag] of [
+        ["3.10.0", "3.10"],
+        ["3.2", "v3.2.0"],
+    ]) {
+        const found = await call(client, "package_lookup", {
+            ecosystem: "packagist",
+            name: "monolog/monolog",
+            version,
+        });
+        assert.equal(found.version, tag);
+    }
 });
 
 test("Go lookup uses @latest without a version and escapes capitals in path and version", async (t) => {
@@ -2339,4 +2352,166 @@ test("wordpress_plugin reports missing plugins and malformed responses", async (
         wordpressPlugin({ slug: "Akismet" }),
         /WordPress\.org plugin slug/,
     );
+});
+
+// Answers querybatch from `batches` in order and advisory reads from `records`.
+function mockOsv(t, batches, records = {}) {
+    const seen = { queries: [], reads: [] };
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(String(input));
+        assert.equal(url.hostname, "api.osv.dev");
+        if (url.pathname === "/v1/querybatch") {
+            assert.equal(init.method, "POST");
+            seen.queries.push(JSON.parse(init.body).queries);
+            return Response.json({ results: batches.shift() });
+        }
+        const id = url.pathname.replace("/v1/vulns/", "");
+        seen.reads.push(id);
+        return records[id]
+            ? Response.json(records[id])
+            : new Response("nope", { status: 500 });
+    });
+    return seen;
+}
+const pypi = (name, version = "1.0") => ({ ecosystem: "PyPI", name, version });
+const ids = (...list) => ({ vulns: list.map((id) => ({ id })) });
+
+test("osv_query_batch keeps input order and names fixes for that package only", async (t) => {
+    const seen = mockOsv(t, [[{}, ids("GHSA-a")]], {
+        "GHSA-a": {
+            id: "GHSA-a",
+            aliases: ["CVE-1"],
+            details: "Only details, no summary",
+            database_specific: { severity: "HIGH" },
+            affected: [
+                {
+                    package: { ecosystem: "PyPI", name: "my-pkg" },
+                    ranges: [
+                        {
+                            type: "ECOSYSTEM",
+                            events: [{ introduced: "0" }, { fixed: "1.2" }],
+                        },
+                        { type: "GIT", events: [{ fixed: "abc123" }] },
+                    ],
+                },
+                {
+                    package: { ecosystem: "PyPI", name: "other" },
+                    ranges: [{ type: "ECOSYSTEM", events: [{ fixed: "9.9" }] }],
+                },
+            ],
+        },
+    });
+    const data = await call(await clientFor(t), "osv_query_batch", {
+        packages: [pypi("clean"), pypi("My_Pkg")],
+    });
+    assert.deepEqual(seen.queries[0][1], {
+        package: { ecosystem: "PyPI", name: "My_Pkg" },
+        version: "1.0",
+    });
+    assert.equal(data.vulnerablePackages, 1);
+    assert.equal(data.incompletePackages, 0);
+    assert.equal(data.advisoriesWithoutDetails, 0);
+    assert.deepEqual(data.packages[0], {
+        ...pypi("clean"),
+        complete: true,
+        vulnerabilities: [],
+    });
+    assert.deepEqual(data.packages[1].vulnerabilities, [
+        {
+            id: "GHSA-a",
+            aliases: ["CVE-1"],
+            summary: "Only details, no summary",
+            severity: "HIGH",
+            fixedVersions: ["1.2"],
+        },
+    ]);
+});
+
+test("osv_query_batch names the fix for a crate written with an underscore", async (t) => {
+    const ecosystem = "crates.io";
+    mockOsv(t, [[ids("RUSTSEC-1")]], {
+        "RUSTSEC-1": {
+            id: "RUSTSEC-1",
+            affected: [
+                {
+                    package: { ecosystem, name: "crossbeam-channel" },
+                    ranges: [{ type: "SEMVER", events: [{ fixed: "0.5.15" }] }],
+                },
+            ],
+        },
+    });
+    const data = await call(await clientFor(t), "osv_query_batch", {
+        packages: [{ ecosystem, name: "crossbeam_channel", version: "0.5.14" }],
+    });
+    assert.deepEqual(data.packages[0].vulnerabilities[0].fixedVersions, [
+        "0.5.15",
+    ]);
+});
+
+test("osv_query_batch pages only unfinished queries and flags what remains", async (t) => {
+    const more = { next_page_token: "more" };
+    const seen = mockOsv(t, [
+        [{}, { ...ids("A"), ...more }],
+        [{ ...ids("B"), ...more }],
+        [more],
+        [more],
+        [more],
+    ]);
+    const data = await call(await clientFor(t), "osv_query_batch", {
+        packages: [pypi("one"), pypi("two")],
+    });
+    assert.equal(seen.queries.length, 5);
+    assert.equal(seen.queries[1].length, 1);
+    assert.equal(seen.queries[1][0].package.name, "two");
+    assert.equal(seen.queries[1][0].page_token, "more");
+    assert.equal(data.incompletePackages, 1);
+    assert.equal(data.packages[0].complete, true);
+    assert.equal(data.packages[1].complete, false);
+    // Both ids survive although their details could not be read.
+    assert.deepEqual(data.packages[1].vulnerabilities, [
+        { id: "A" },
+        { id: "B" },
+    ]);
+    assert.equal(data.advisoriesWithoutDetails, 2);
+});
+
+test("osv_query_batch shares detail reads and puts malware reports first", async (t) => {
+    const noisy = Array.from({ length: 50 }, (_, i) => `GHSA-${i}`);
+    const seen = mockOsv(t, [[ids(...noisy), ids("GHSA-x", "MAL-1")]]);
+    const data = await call(await clientFor(t), "osv_query_batch", {
+        packages: [pypi("noisy"), pypi("bad")],
+    });
+    assert.equal(seen.reads.length, 30);
+    assert.ok(seen.reads.includes("MAL-1"));
+    assert.ok(seen.reads.includes("GHSA-x"));
+    assert.equal(data.packages[0].vulnerabilities.length, 50);
+    assert.equal(data.packages[1].vulnerabilities[0].id, "MAL-1");
+});
+
+test("osv_query_batch reads a malware report behind 30 other packages", async (t) => {
+    const others = Array.from({ length: 30 }, (_, i) => ids(`GHSA-${i}`));
+    const seen = mockOsv(t, [[...others, ids("MAL-1")]]);
+    await call(await clientFor(t), "osv_query_batch", {
+        packages: [...others.map((_, i) => pypi(`p${i}`)), pypi("bad")],
+    });
+    assert.equal(seen.reads.length, 30);
+    assert.equal(seen.reads[0], "MAL-1");
+});
+
+test("osv_query_batch refuses oversized input and mismatched results", async (t) => {
+    const seen = mockOsv(t, [[{}]]);
+    const client = await clientFor(t);
+    for (const packages of [[], Array(101).fill(pypi("a"))]) {
+        const result = await client
+            .callTool({ name: "osv_query_batch", arguments: { packages } })
+            .catch(() => ({ isError: true }));
+        assert.equal(result.isError, true);
+    }
+    assert.equal(seen.queries.length, 0);
+    const result = await client.callTool({
+        name: "osv_query_batch",
+        arguments: { packages: [pypi("a"), pypi("b")] },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /unexpected number of results/);
 });

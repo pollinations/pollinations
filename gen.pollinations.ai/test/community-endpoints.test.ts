@@ -2263,9 +2263,11 @@ describe("community endpoint helpers", () => {
             };
         }
 
-        const audioFile = new File([new Uint8Array([1, 2, 3])], "sample.wav", {
-            type: "audio/wav",
-        });
+        const audioFile = new File(
+            [pcmToWav(new Uint8Array(32_000), 16_000)],
+            "sample.wav",
+            { type: "audio/wav" },
+        );
         const transcriptionOptions = {
             file: audioFile,
             language: "en",
@@ -2378,19 +2380,24 @@ describe("community endpoint helpers", () => {
         });
 
         // Each upload may report its measured audio plus a 30-second window,
-        // at most 24 hours; unreadable bytes may report what they hold at
-        // 2 kbit/s (4,000 bytes: 16 seconds).
+        // at most 24 hours.
         const uploads = {
-            "4,000 unreadable bytes": new Uint8Array(4_000),
             "1-second WAV": pcmToWav(new Uint8Array(32_000), 16_000),
             "quiet 200-second WAV": pcmToWav(new Uint8Array(20_000), 50),
             "100,000-second WAV": pcmToWav(new Uint8Array(200_000), 1),
+            // One second of Opus whose timestamps start at one hour.
+            "1-second clip of a stream": Uint8Array.from(
+                atob(
+                    "T2dnUwACAAAAAAAAAACnwdhfAAAAANq4X8ABE09wdXNIZWFkAQE4AUAfAAAAAABPZ2dTAAAAAAAAAAAAAKfB2F8BAAAA+/X/eQEuT3B1c1RhZ3MGAAAAZmZtcGVnAQAAABQAAABlbmNvZGVyPUxhdmMgbGlib3B1c09nZ1MABLh0TQoAAAAAp8HYXwIAAADXjAE+EQ8ODg4ODg4ODg4ODg4ODg4OGAL5jsjhz5S+lx76gm6wGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENI=",
+                ),
+                (char) => char.charCodeAt(0),
+            ),
         };
         it.each([
-            ["4,000 unreadable bytes", 46, "bills"],
-            ["4,000 unreadable bytes", 46.5, "rejects"],
             ["1-second WAV", 31, "bills"],
             ["1-second WAV", 31.5, "rejects"],
+            ["1-second clip of a stream", 30, "bills"],
+            ["1-second clip of a stream", 40, "rejects"],
             ["quiet 200-second WAV", 230, "bills"],
             ["quiet 200-second WAV", 230.5, "rejects"],
             ["100,000-second WAV", 86_430, "bills"],
@@ -2426,6 +2433,23 @@ describe("community endpoint helpers", () => {
                 }
             },
         );
+
+        it.each([
+            ["unreadable bytes", new Uint8Array(4_000)],
+            ["a WAV without samples", pcmToWav(new Uint8Array(0), 16_000)],
+        ])("refuses %s before calling the endpoint", async (_, bytes) => {
+            const fetchMock = vi.fn();
+            vi.stubGlobal("fetch", fetchMock);
+
+            await expect(
+                callCommunityTranscriptionEndpoint(
+                    await transcriptionEndpoint(),
+                    { file: new File([bytes], "sample.wav") },
+                    secret,
+                ),
+            ).rejects.toMatchObject({ status: 400 });
+            expect(fetchMock).not.toHaveBeenCalled();
+        });
 
         it("fails rather than billing zero when the upstream reports no duration", async () => {
             vi.stubGlobal(
@@ -8384,7 +8408,9 @@ fixtureTest(
         transcriptionFormData.append("response_format", "json");
         transcriptionFormData.append(
             "file",
-            new Blob([new Uint8Array([1, 2, 3])], { type: "audio/wav" }),
+            new Blob([pcmToWav(new Uint8Array(32_000), 16_000)], {
+                type: "audio/wav",
+            }),
             "sample.wav",
         );
         const transcriptionResponse = await fetchGen(

@@ -8,6 +8,7 @@ import {
 /** Attributes `<polli-connect>` reads; changing one re-renders it. */
 export const CONNECT_ATTRIBUTES = [
     "app-key",
+    "name",
     "budget",
     "expiry",
     "models",
@@ -40,6 +41,7 @@ export function connectOptions(
     };
     return {
         appKey: text("app-key"),
+        name: text("name") || undefined,
         budget: number("budget"),
         expiry: number("expiry"),
         models: list("models"),

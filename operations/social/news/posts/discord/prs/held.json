@@ -574,8 +574,16 @@
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch"
       ]
+    },
+    "24790": {
+      "merge_sha": "de7cc5033ae43937e75bf6881b29b09d0c91c28b",
+      "merged_at": "2027-01-02T16:35:58Z",
+      "required": [
+        "deploy-legacy-caches.yml:deploy (image)",
+        "deploy-legacy-caches.yml:deploy (text)"
+      ]
     }
   },
   "production": "3f721bc78c1f0d43daa507ea62e9ce9b8e5a9d60",
-  "master": "00e3f2cae23dd85468c32d70da30db129b938774"
+  "master": "de7cc5033ae43937e75bf6881b29b09d0c91c28b"
 }

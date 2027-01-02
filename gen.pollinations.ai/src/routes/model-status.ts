@@ -1,8 +1,4 @@
-import {
-    clientBucket,
-    rateLimitAddress,
-    stripIPv4MappedPrefix,
-} from "@shared/client-ip.ts";
+import { clientBucket } from "@shared/client-ip.ts";
 import { COMMUNITY_MODEL_PREFIX } from "@shared/community-endpoints.ts";
 import type { ModelHealthRow } from "@shared/model-health.ts";
 import { limit } from "@shared/rate-limit.ts";
@@ -16,8 +12,7 @@ import {
 } from "../model-registry.ts";
 
 function limitHealth(c: Context<Env>) {
-    const client = clientBucket(c.req.raw.headers) ?? "unknown";
-    const key = rateLimitAddress(stripIPv4MappedPrefix(client));
+    const key = clientBucket(c.req.raw.headers) ?? "unknown";
     return limit(c, "HEALTH_RATE_LIMITER", key, 60);
 }
 

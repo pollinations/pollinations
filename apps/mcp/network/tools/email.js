@@ -160,7 +160,7 @@ export async function inspectEmailDomain(input) {
         /^v=spf1(?:\s|$)/i.test(record),
     );
     const dmarcRecords = txtRecords(dmarcQuery.response).filter((record) =>
-        /^v=dmarc1(?:\s*;|$)/i.test(record),
+        /^v\s*=\s*dmarc1(?:\s*;|$)/i.test(record),
     );
     const dmarc =
         dmarcRecords.length === 1 ? parseDmarc(dmarcRecords[0]) : null;

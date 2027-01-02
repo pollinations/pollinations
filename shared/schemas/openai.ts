@@ -336,7 +336,7 @@ const ChatOutputTokenLimitSchema = z
     .min(0)
     .nullish()
     .describe(
-        "Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort.",
+        "Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. Some Astra and Sol routes raise positive limits below 16 to 16. Usage up to that limit is billable. Other routes may reject limits below their minimum with 400 output_token_limit_exceeded without charge.",
     );
 
 export const CreateChatCompletionRequestSchema = z
@@ -492,7 +492,7 @@ export const CreateResponseRequestSchema = z
             .positive()
             .nullish()
             .describe(
-                "Maximum generated tokens, including reasoning. Grok models and Qwen 3.7 Flash apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. For models served through Chat Completions, non-streaming requests that exhaust an explicit limit without an answer return 400 output_token_limit_exceeded; reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. Native Responses models can instead return status incomplete with reason max_output_tokens.",
+                "Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. A response that reaches the limit returns status incomplete with reason max_output_tokens, even with no text, and is billed from reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. Some Astra and Sol routes raise positive limits below 16 to 16. Usage up to that limit is billable. Other routes may reject limits below their minimum with 400 output_token_limit_exceeded without charge.",
             ),
         max_tool_calls: z.number().int().positive().nullish(),
         stream: z.boolean().optional().default(false),
@@ -901,6 +901,9 @@ export const OpenAIModelSchema = z
         allowed_durations: ModelInfoSchema.shape.allowed_durations.describe(
             "Exact `duration` values in seconds when the model accepts a fixed set instead of a range.",
         ),
+        flat_rate: ModelInfoSchema.shape.flat_rate.describe(
+            "True when `pricing` rates are charged per generation, false when they are metered per usage unit. A `pricing_units` entry overrides the unit for its field. Omitted when undeclared, as on text models.",
+        ),
         resolutions: ModelInfoSchema.shape.resolutions.describe(
             "Output resolutions the model accepts for the `resolution` parameter, such as `1k`, `2k` or `1080p`. The first entry is the default. Omitted when the model declares none.",
         ),
@@ -998,7 +1001,7 @@ const imageSeedField = z
     .optional()
     .meta({
         description:
-            "Seed for reproducible results. -1 maps to the stable compatibility seed.",
+            "Seed for reproducible results. Identical requests return the cached result; -1 maps to a fixed seed, not a random one, so pass a new seed for a new result.",
     });
 const imageQualityField = z
     .enum(["standard", "hd", "low", "medium", "high", "auto"])
@@ -1072,6 +1075,7 @@ export const CreateImageRequestSchema = z
         reference_images: z.never().optional(),
         reference_videos: z.never().optional(),
         reference_audios: z.never().optional(),
+        task_type: z.never().optional(),
         resolution: imageResolutionField,
         safe: SafeSchema,
     })

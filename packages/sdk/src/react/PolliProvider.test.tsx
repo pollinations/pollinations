@@ -255,6 +255,35 @@ describe("PolliProvider", () => {
         expect(auth?.error?.message).toBe("Storage unavailable");
     });
 
+    it("keeps apps without an App Key apart when they share an origin", async () => {
+        stubWindow("https://user.github.io/game/");
+        const storage = memoryStorage({
+            "polli:models:openai/gpt-5.4-nano:token": "sk_chat_app",
+        });
+        let apiKey: string | null = null;
+        function Probe() {
+            apiKey = useAuth().apiKey;
+            return null;
+        }
+        const render = (models: string[]) => (
+            <PolliProvider models={models} storage={storage}>
+                <Probe />
+            </PolliProvider>
+        );
+        let renderer: ReturnType<typeof create>;
+        await act(async () => {
+            renderer = create(render(["openai/text-embedding-3-small"]));
+        });
+        expect(apiKey).toBeNull();
+        await act(async () => {
+            renderer.update(render(["openai/gpt-5.4-nano"]));
+        });
+        expect(apiKey).toBe("sk_chat_app");
+        await act(async () => {
+            renderer.unmount();
+        });
+    });
+
     it("disconnects in memory even when browser storage cannot be cleared", async () => {
         stubWindow("https://app.example/");
         const storage = memoryStorage({ "polli:pk_test:token": "sk_stored" });
@@ -548,5 +577,73 @@ describe("PolliProvider", () => {
         expect(auth?.apiKey).toBeNull();
         expect(auth?.isLoggedIn).toBe(false);
         await act(async () => renderer.unmount());
+    });
+
+    it("strips trailing slashes from enterUrl across auth, token exchange, and apiBaseUrl", async () => {
+        const win = stubWindow("https://app.example/");
+        let auth: ReturnType<typeof useAuth> | undefined;
+        let login: (() => void) | null = null;
+        function Probe() {
+            auth = useAuth();
+            login = useAuthActions().login;
+            return null;
+        }
+
+        await act(async () => {
+            create(
+                <PolliProvider
+                    appKey="pk_test"
+                    enterUrl="https://enter.example///"
+                    storage={memoryStorage()}
+                >
+                    <Probe />
+                </PolliProvider>,
+            );
+        });
+        expect(auth?.enterUrl).toBe("https://enter.example");
+        expect(auth?.apiBaseUrl).toBe("https://enter.example/api");
+
+        await act(async () => {
+            login?.();
+            await vi.waitFor(() => {
+                expect(
+                    new URL((win.location as { href: string }).href).origin,
+                ).toBe("https://enter.example");
+            });
+        });
+        expect(new URL((win.location as { href: string }).href).pathname).toBe(
+            "/authorize",
+        );
+
+        stubWindow("https://app.example/?code=auth_code&state=s1");
+        const fetchMock = vi.fn().mockResolvedValue(
+            new Response(JSON.stringify({ access_token: "sk_exchanged" }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+            }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+        const callbackStorage = memoryStorage({
+            "polli:pk_test:oauth_state": "s1",
+            "polli:pk_test:oauth_verifier": "verifier_123",
+        });
+
+        await act(async () => {
+            create(
+                <PolliProvider
+                    appKey="pk_test"
+                    enterUrl="https://enter.example///"
+                    storage={callbackStorage}
+                >
+                    <div />
+                </PolliProvider>,
+            );
+        });
+        await vi.waitFor(() => {
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        });
+        expect(fetchMock.mock.calls[0][0]).toBe(
+            "https://enter.example/api/oauth/token",
+        );
     });
 });

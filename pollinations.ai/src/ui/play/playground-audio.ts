@@ -55,11 +55,14 @@ export function supportsAudioLength(model: {
     return !mediaInputs(model.id)?.duration;
 }
 
+export const needsVoiceDescription = (model: { id: string }) =>
+    !!playgroundModelOverride(model.id)?.voiceDescription;
+
 export const VIDEO_EXTENSIONS = [".mp4", ".mov", ".webm", ".mkv"];
 
-// Some browsers leave `type` empty (e.g. .mkv), so fall back to the extension.
+// Fall back to the extension when the browser has no specific MIME type.
 export const isVideo = (file: File) =>
-    file.type
+    file.type && file.type !== "application/octet-stream"
         ? file.type.startsWith("video/")
         : VIDEO_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext));
 
@@ -75,10 +78,19 @@ export function audioFilesForModelSwitch(
         : [];
 }
 
+/** Counts characters the way the API does: trimmed, an emoji as one. */
+function lengthError(label: string, text: string, min: number) {
+    const { length } = [...text.trim()];
+    return length < min || length > 1000
+        ? `${label} must be ${min} to 1,000 characters. You have ${length.toLocaleString("en-US")}.`
+        : null;
+}
+
 export function audioInputError(
     model: AudioModel,
     prompt: string,
     file?: File,
+    instructions?: string,
 ): string | null {
     const endpoint = audioEndpoint(model);
     if (!endpoint) return "This audio endpoint is not supported in Play yet.";
@@ -90,6 +102,13 @@ export function audioInputError(
             : "Upload an audio file first.";
     if (generatesAudio && !prompt.trim())
         return "Add text or a description first.";
+    if (needsVoiceDescription(model)) {
+        if (!instructions?.trim()) return "Describe the voice first.";
+        const error =
+            lengthError("Text", prompt, 100) ??
+            lengthError("Voice description", instructions, 20);
+        if (error) return error;
+    }
     if (
         generatesAudio &&
         !file &&
@@ -144,6 +163,7 @@ export async function generatePlaygroundAudio(
         duration,
         language,
         stemVariationId,
+        instructions,
     }: {
         prompt: string;
         file?: File;
@@ -152,6 +172,7 @@ export async function generatePlaygroundAudio(
         duration?: number;
         language?: string;
         stemVariationId?: StemSeparationOptions["stemVariationId"];
+        instructions?: string;
     },
 ): Promise<
     | { type: "text"; text: string }
@@ -198,6 +219,7 @@ export async function generatePlaygroundAudio(
         model: model.id,
         voice,
         duration,
+        instructions: instructions?.trim() || undefined,
         [file && isVideo(file) ? "referenceVideo" : "referenceAudio"]: file
             ? await uploadReference(client, file, referenceUrls)
             : undefined,
@@ -216,9 +238,10 @@ export function audioConstraintError(
     files: File[],
     durations: ReadonlyMap<File, number | null>,
     hasVisual: boolean,
+    hasFirstFrame = false,
 ) {
     if (!rules || !files.length) return null;
-    if (rules.requires_reference_visual && !hasVisual)
+    if (rules.requires_reference_visual && !hasVisual && !hasFirstFrame)
         return "Add a reference image or video with the audio.";
     if (!rules.min_seconds && !rules.max_seconds && !rules.max_total_seconds)
         return null;

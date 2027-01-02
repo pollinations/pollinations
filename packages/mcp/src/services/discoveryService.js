@@ -9,10 +9,16 @@ import { getModels } from "../utils/models.js";
 
 async function listModels(params, context) {
     const { type, capabilities, ...filters } = params;
-    const models = await getModels(type || "all", context, {
-        ...filters,
-        capabilities: capabilities?.join(","),
-    });
+    const catalogCategory = ["realtime", "decision", "safety"].includes(type);
+    const models = await getModels(
+        catalogCategory ? "all" : type || "all",
+        context,
+        {
+            ...filters,
+            ...(catalogCategory ? { category: type } : {}),
+            capabilities: capabilities?.join(","),
+        },
+    );
     return createMCPResponse([createTextContent(models, true)]);
 }
 
@@ -51,6 +57,9 @@ export const discoveryTools = [
                     "audio",
                     "embedding",
                     "3d",
+                    "realtime",
+                    "decision",
+                    "safety",
                 ])
                 .optional()
                 .describe("Model type (default: all)"),

@@ -1,6 +1,6 @@
 import { defaultKeyHasher } from "@better-auth/api-key";
 import { hasAccountPermission } from "@shared/auth/account-permissions.ts";
-import { findUsableApiKey } from "@shared/auth/api-key.ts";
+import { findClientKey, findUsableApiKey } from "@shared/auth/api-key.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
 import { parseMetadata } from "@shared/auth/api-key-metadata.ts";
 import {
@@ -8,9 +8,8 @@ import {
     getGrantedOAuthScope,
     parseScopeList,
 } from "@shared/auth/authorize-config.ts";
-import { isUserBanned } from "@shared/auth/ban.ts";
 import { USER_CODE_LENGTH } from "@shared/auth/device-code.ts";
-import { getRealClientIp } from "@shared/client-ip.ts";
+import { clientBucket } from "@shared/client-ip.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
@@ -128,14 +127,7 @@ async function isKnownDeviceClient(
     if (cached) return (await cached.text()) === "known";
 
     // Better Auth's verifyApiKey would add two writes and a sweep per call.
-    const key = await findUsableApiKey(c.env, clientId);
-    const owner =
-        key?.prefix === "pk"
-            ? await drizzle(c.env.DB, { schema }).query.user.findFirst({
-                  where: eq(schema.user.id, key.referenceId),
-              })
-            : undefined;
-    const known = Boolean(owner && !isUserBanned(owner));
+    const known = Boolean(await findClientKey(c.env, clientId));
     c.executionCtx.waitUntil(
         cache.put(
             cacheKey,
@@ -292,7 +284,7 @@ export const deviceRoutes = new Hono<Env>()
         await limit(
             c,
             "ACTION_RATE_LIMITER",
-            `device-code:ip:${getRealClientIp(c)}`,
+            `device-code:ip:${clientBucket(c.req.raw.headers)}`,
             60,
         );
         const body = await parseFormOrJsonBody(c, [
@@ -555,7 +547,7 @@ export async function exchangeDeviceCode(
         });
     };
     const ipBudget = await c.env.DEVICE_POLL_IP_RATE_LIMITER?.limit({
-        key: `ip:${getRealClientIp(c)}`,
+        key: `ip:${clientBucket(c.req.raw.headers)}`,
     });
     if (ipBudget?.success === false)
         return slowDown("DEVICE_POLL_IP_RATE_LIMITER");

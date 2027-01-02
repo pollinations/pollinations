@@ -88,7 +88,12 @@ export const worldBankTools = [
             }).toString();
 
             const payload = await fetchJson(url, "World Bank data");
-            const rows = payload?.[1];
+            const rows =
+                payload?.[1] === null &&
+                payload[0]?.total === 0 &&
+                !payload[0]?.message
+                    ? []
+                    : payload?.[1];
             if (!Array.isArray(rows)) {
                 throw worldBankError(
                     payload,

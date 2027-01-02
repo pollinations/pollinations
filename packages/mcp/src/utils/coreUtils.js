@@ -191,7 +191,18 @@ export async function requestMedia(url, options, context, preferAsync) {
         context,
     );
     if (response.status !== 202) return { response };
-    return { job: await response.json() };
+    const job = await response.json().catch(() => null);
+    if (
+        !job ||
+        typeof job.id !== "string" ||
+        !job.id ||
+        !["pending", "succeeded"].includes(job.status) ||
+        typeof job.status_url !== "string" ||
+        !job.status_url
+    ) {
+        throw new Error("Invalid media job response");
+    }
+    return { job };
 }
 
 /**
@@ -246,6 +257,10 @@ export function parseApiError(status, errorText) {
                 jsonMessage ??
                 "Resource not found. The requested endpoint or model may not exist."
             );
+        case 422:
+            return parsed?.error?.code === "content_policy_violation"
+                ? `Content blocked by the model provider's safety filters. Try rephrasing your prompt or changing the input. ${errorMessage}`
+                : `Request failed (422): ${errorMessage}`;
         case 429:
             return (
                 errorMessage || "Rate limited. You're making too many requests."

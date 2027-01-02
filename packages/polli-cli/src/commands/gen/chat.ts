@@ -32,6 +32,7 @@ export function createChatCommand() {
         .option("--system <msg>", "System message")
         .option("--temperature <n>", "Randomness (0-2)")
         .option("--max-tokens <n>", "Maximum output tokens")
+        .option("--safe", "Enable safety filters")
         .option("--save <path>", "Save conversation transcript on exit")
         .action(async (opts) => {
             const temperature =
@@ -91,6 +92,7 @@ export function createChatCommand() {
                 if (opts.model) body.model = opts.model;
                 if (temperature !== undefined) body.temperature = temperature;
                 if (maxTokens !== undefined) body.max_tokens = maxTokens;
+                if (opts.safe) body.safe = true;
 
                 try {
                     const res = await fetch(`${BASE_URL}/v1/chat/completions`, {

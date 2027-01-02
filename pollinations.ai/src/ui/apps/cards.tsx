@@ -26,31 +26,20 @@ import {
  * and link behavior here so the two views cannot drift apart.
  */
 
+/** Why a row stands out, in words: touch screens never show an icon's tooltip. */
 function AppSignals({ app }: { app: DirectoryApp }) {
-    if (!isBuzz(app) && !isPollen(app) && !isFresh(app)) return null;
-
-    return (
-        <span className="flex shrink-0 items-center gap-1.5 text-theme-text-muted">
-            {isFresh(app) ? (
-                <span role="img" title="New" aria-label="New">
-                    <ClockIcon className="size-4" />
+    return [
+        { shown: isFresh(app), label: "New", Icon: ClockIcon },
+        { shown: isBuzz(app), label: "Popular", Icon: TrendUpIcon },
+        { shown: isPollen(app), label: "Pollinations Pay", Icon: WalletIcon },
+    ].map(
+        ({ shown, label, Icon }) =>
+            shown && (
+                <span key={label} className="inline-flex items-center gap-1">
+                    <Icon className="size-3.5 shrink-0" />
+                    {label}
                 </span>
-            ) : null}
-            {isBuzz(app) ? (
-                <span role="img" title="Popular" aria-label="Popular">
-                    <TrendUpIcon className="size-4" />
-                </span>
-            ) : null}
-            {isPollen(app) ? (
-                <span
-                    role="img"
-                    title="Pollinations Pay"
-                    aria-label="Pollinations Pay"
-                >
-                    <WalletIcon className="size-4" />
-                </span>
-            ) : null}
-        </span>
+            ),
     );
 }
 
@@ -158,11 +147,11 @@ export function SpotlightTile({
             ) : (
                 image
             )}
-            <div className="flex h-[8.5rem] items-start justify-between gap-3 px-5 py-4">
+            <div className="flex min-h-[8.5rem] items-start justify-between gap-3 px-5 py-4">
                 <div
                     key={`${appIdentity(app)}-copy`}
                     className={cn(
-                        "flex min-w-0 flex-1 flex-col gap-1.5",
+                        "flex min-w-0 flex-1 flex-col gap-1 sm:gap-1.5",
                         slideClassName,
                     )}
                 >
@@ -171,16 +160,16 @@ export function SpotlightTile({
                             href={href}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="truncate rounded-sm font-body text-lg font-semibold text-theme-text-strong hover:text-theme-text-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-border"
+                            className="line-clamp-2 wrap-anywhere rounded-sm font-body text-lg font-semibold leading-tight text-theme-text-strong hover:text-theme-text-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-border sm:line-clamp-1"
                         >
                             {app.name}
                         </a>
                     ) : (
-                        <span className="truncate font-body text-lg font-semibold text-theme-text-strong">
+                        <span className="line-clamp-2 wrap-anywhere font-body text-lg font-semibold leading-tight text-theme-text-strong sm:line-clamp-1">
                             {app.name}
                         </span>
                     )}
-                    <p className="line-clamp-3 text-sm leading-relaxed text-theme-text-base">
+                    <p className="line-clamp-3 text-sm leading-[1.3] text-theme-text-base sm:leading-relaxed">
                         {app.description}
                     </p>
                 </div>
@@ -217,33 +206,32 @@ export function AppRow({ app }: { app: DirectoryApp }) {
                 </a>
             )}
             <div className="flex min-h-full min-w-0 flex-col gap-1.5">
-                <div className="flex items-start justify-between gap-3">
-                    {href ? (
-                        <a
-                            href={href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="rounded-sm font-body text-base font-semibold text-theme-text-strong hover:text-theme-text-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-border sm:text-lg"
-                        >
-                            {app.name}
-                        </a>
-                    ) : (
-                        <h3 className="font-body text-base font-semibold text-theme-text-strong sm:text-lg">
-                            {app.name}
-                        </h3>
-                    )}
-                    <AppSignals app={app} />
-                </div>
+                {href ? (
+                    <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="self-start rounded-sm font-body text-base font-semibold text-theme-text-strong hover:text-theme-text-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-border sm:text-lg"
+                    >
+                        {app.name}
+                    </a>
+                ) : (
+                    <h3 className="font-body text-base font-semibold text-theme-text-strong sm:text-lg">
+                        {app.name}
+                    </h3>
+                )}
                 <p className="line-clamp-2 text-sm text-theme-text-base">
                     {app.description}
                 </p>
                 <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-theme-text-muted">
+                    <AppSignals app={app} />
                     {profile && (
                         <a
                             href={profile}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 hover:text-theme-text-strong"
+                            aria-label={`${app.github_username} on GitHub (opens in new tab)`}
+                            className="inline-flex min-h-6 items-center gap-1 rounded-sm hover:text-theme-text-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-border"
                         >
                             <GitHubIcon className="size-3.5 shrink-0" />
                             {app.github_username}

@@ -6,9 +6,9 @@ import { Hono } from "hono";
 import { every } from "hono/combine";
 import { describeRoute } from "hono-openapi";
 import {
+    audioUploadCost,
     handleStemSeparation,
     STEM_VARIATIONS,
-    stemRequestCost,
 } from "../audio/stem-separation.ts";
 import type { Env } from "../env.ts";
 import { auth } from "../middleware/auth.ts";
@@ -89,7 +89,7 @@ export const stemSeparationRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         audioCache,
-        every(stemRequestCost, generationAccess),
+        every(audioUploadCost, generationAccess),
         deduplicateGeneration,
         handleStemSeparation,
     );

@@ -196,6 +196,9 @@ function parseRRule(input, timezone) {
             days.add(d);
         }
         byMonthDay = [...days];
+        // RFC 5545 marks BYMONTHDAY as not applicable to WEEKLY rules.
+        if (freq === "WEEKLY")
+            throw new Error("BYMONTHDAY is not supported with FREQ=WEEKLY");
     }
 
     let byDay = null;
@@ -550,14 +553,16 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
             week0Start,
             startYm,
         );
-        if (anchorDate.year > maxYear) {
-            truncated = true;
-            break;
-        }
+        // UNTIL can end the series before the safety horizon, which is not
+        // a truncation: no later occurrence is allowed anyway.
         if (
             untilCutoffDate &&
             Temporal.PlainDate.compare(anchorDate, untilCutoffDate) > 0
         ) {
+            break;
+        }
+        if (anchorDate.year > maxYear) {
+            truncated = true;
             break;
         }
 
@@ -593,11 +598,21 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
                       .toZonedDateTime(timezone, {
                           disambiguation: "compatible",
                       });
+            // A whole local day the zone skipped (Samoa dropped 2011-12-30) starts on
+            // another date and never yields an occurrence, even when after did not
+            // populate skippedDays. A gap that only crosses midnight still does.
+            if (
+                !zdt.toPlainDate().equals(candidateDate) &&
+                !candidateDate
+                    .toZonedDateTime(timezone)
+                    .toPlainDate()
+                    .equals(candidateDate)
+            )
+                continue;
             const inst = zdt.toInstant();
 
             if (inst.epochNanoseconds < startInstant.epochNanoseconds) continue;
-            // A skipped local day (Samoa dropped 2011-12-30) resolves to the next day's
-            // instant; one instant is one occurrence.
+            // One instant is one occurrence.
             if (inst.epochNanoseconds === lastInstant) continue;
             lastInstant = inst.epochNanoseconds;
             if (
@@ -649,7 +664,7 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
 export const rruleTools = [
     [
         "next_rrule_runs",
-        "Evaluate an RFC 5545 RRULE recurrence schedule in an IANA time zone using local wall-clock DST rules (compatible disambiguation). Supports FREQ (DAILY, WEEKLY, MONTHLY, YEARLY), INTERVAL, COUNT, UNTIL, BYDAY (with ordinals for MONTHLY/YEARLY), BYMONTHDAY, BYMONTH, and WKST. When after is provided, returns occurrences strictly after after (exclusive); otherwise starts at dtstart (inclusive). truncated is true if the search horizon was reached before collecting count runs or exhausting COUNT/UNTIL.",
+        "Evaluate an RFC 5545 RRULE recurrence schedule in an IANA time zone using local wall-clock DST rules (compatible disambiguation). Supports FREQ (DAILY, WEEKLY, MONTHLY, YEARLY), INTERVAL, COUNT, UNTIL, BYDAY (with ordinals for MONTHLY/YEARLY), BYMONTHDAY (not with WEEKLY), BYMONTH, and WKST. When after is provided, returns occurrences strictly after after (exclusive); otherwise starts at dtstart (inclusive). truncated is true if the search horizon was reached before collecting count runs or exhausting COUNT/UNTIL.",
         {
             rrule: z
                 .string()

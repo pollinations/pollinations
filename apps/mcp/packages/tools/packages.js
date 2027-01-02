@@ -9,8 +9,11 @@ function pypiLicense({ license_expression, license, classifiers }) {
         ?.filter((c) => c.startsWith("License :: "))
         .map((c) => c.split(" :: ").at(-1))
         .join(", ");
-    const short = license?.length <= 100 && license;
-    return license_expression || short || named || license;
+    // setuptools wrote UNKNOWN when the package declared no license.
+    const declared =
+        license?.trim().toUpperCase() === "UNKNOWN" ? undefined : license;
+    const short = declared?.length <= 100 && declared;
+    return license_expression || short || named || declared;
 }
 
 // Registry metadata selection from xiaotian1171 (#17699).
@@ -22,6 +25,8 @@ export async function lookup({ ecosystem, name, version }) {
         rubygems: /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/,
         // Go path elements allow letters, digits and -._~ but cannot start with a dot.
         golang: /^[A-Za-z0-9][-A-Za-z0-9_.]*(?:\/[-A-Za-z0-9_~][-A-Za-z0-9_.~]*)*$/,
+        // groupId:artifactId, with no empty or traversal segment in the group path.
+        maven: /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*)*:[A-Za-z0-9][A-Za-z0-9._-]*$/,
         packagist:
             /^[a-z0-9]+(?:[_.-][a-z0-9]+)*\/[a-z0-9]+(?:[_.-][a-z0-9]+)*$/,
         pubdev: /^[a-z_][a-z0-9_]{0,63}$/,
@@ -140,8 +145,14 @@ export async function lookup({ ecosystem, name, version }) {
                 if (x[k] !== y[k]) return (y[k] ?? 0) - (x[k] ?? 0);
             return 0;
         };
+        // Composer treats 6.7 and 6.7.0 as one version, so a numeric version
+        // also matches the tag whose four normalized numbers are the same.
+        const padded = /^\d+(\.\d+){0,3}$/.test(bare(version ?? ""))
+            ? [...bare(version).split("."), "0", "0", "0"].slice(0, 4).join(".")
+            : null;
         const selected = version
-            ? versions.find((v) => bare(v.version) === bare(version))
+            ? versions.find((v) => bare(v.version) === bare(version)) ||
+              versions.find((v) => padded && v.version_normalized === padded)
             : versions
                   .filter((v) =>
                       /^\d+(\.\d+){3}(-patch\d*)?$/.test(v.version_normalized),
@@ -311,6 +322,58 @@ export async function lookup({ ecosystem, name, version }) {
             registryUrl: data.html_url ?? `https://hex.pm/packages/${encoded}`,
         };
     }
+    if (ecosystem === "maven") {
+        const [group, artifact] = name.split(":");
+        // Maven Central's search index lags behind the repository (for guava it still
+        // reported 33.4.8-jre when 33.8.0-jre was out), so read the version list the
+        // repository itself publishes next to the artifact.
+        const path = `${group
+            .split(".")
+            .map((part) => encodeURIComponent(part))
+            .join("/")}/${encodeURIComponent(artifact)}`;
+        let xml;
+        try {
+            xml = await fetchText(
+                `https://repo1.maven.org/maven2/${path}/maven-metadata.xml`,
+            );
+        } catch (error) {
+            if (/HTTP 404/.test(String(error?.message)))
+                throw new Error(
+                    `Maven Central has no artifact ${group}:${artifact}.`,
+                );
+            throw error;
+        }
+        const field = (tag) =>
+            xml.match(new RegExp(`<${tag}>([^<]+)</${tag}>`))?.[1] ?? null;
+        const versions = [...xml.matchAll(/<version>([^<]+)<\/version>/g)].map(
+            (match) => match[1],
+        );
+        const latest = field("latest");
+        const release = field("release");
+        const resolved = version ?? release ?? latest;
+        if (!resolved)
+            throw new Error(
+                `Maven Central lists no version for ${group}:${artifact}.`,
+            );
+        if (!versions.includes(resolved))
+            throw new Error(
+                `Maven Central lists ${versions.length} versions of ${group}:${artifact} and none is ${resolved}.`,
+            );
+        return {
+            ecosystem,
+            name: `${group}:${artifact}`,
+            groupId: group,
+            artifactId: artifact,
+            version: resolved,
+            latestVersion: latest,
+            releaseVersion: release,
+            isSnapshot: resolved.endsWith("-SNAPSHOT"),
+            versionCount: versions.length,
+            recentVersions: versions.slice(-20).reverse(),
+            lastUpdated: field("lastUpdated"),
+            registryUrl: `https://central.sonatype.com/artifact/${encodeURIComponent(group)}/${encodeURIComponent(artifact)}/${encodeURIComponent(resolved)}`,
+        };
+    }
     // crates.io asks clients to prefer its unlimited sparse index to the 1 rps API.
     const lower = name.toLowerCase();
     const index = (crate) => {
@@ -362,7 +425,7 @@ export async function lookup({ ecosystem, name, version }) {
 export const packageTools = [
     [
         "package_lookup",
-        "Read live npm/PyPI/RubyGems/Packagist (PHP)/pub.dev (Dart)/Homebrew formula/Clojars (Clojure)/CRAN (R)/Hex.pm (Elixir/Erlang) metadata, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Go latest, Rust highest non-yanked stable version, PHP highest stable version, pub.dev latest, Homebrew current formula version (version parameter not supported for homebrew), Clojars latest release and recent versions (omit version), CRAN latest version, Hex latest stable version. Rust descriptive metadata (license/homepage) is at registryUrl. Does not install or execute packages.",
+        "Read live npm/PyPI/RubyGems/Packagist (PHP)/pub.dev (Dart)/Homebrew formula/Clojars (Clojure)/CRAN (R)/Hex.pm (Elixir/Erlang) metadata, Maven Central versions for Java/Kotlin/Java artifacts, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Maven Central release version, Go latest, Rust highest non-yanked stable version, PHP highest stable version, pub.dev latest, Homebrew current formula version (version parameter not supported for homebrew), Clojars latest release and recent versions (omit version), CRAN latest version, Hex latest stable version. Rust descriptive metadata (license/homepage) is at registryUrl. Maven artifacts are named groupId:artifactId. Does not install or execute packages.",
         {
             ecosystem: z
                 .enum([
@@ -370,6 +433,7 @@ export const packageTools = [
                     "pypi",
                     "crates",
                     "rubygems",
+                    "maven",
                     "golang",
                     "packagist",
                     "pubdev",
@@ -387,7 +451,9 @@ export const packageTools = [
                 .max(100)
                 .regex(/^[A-Za-z0-9][A-Za-z0-9.+!_-]*$/)
                 .optional()
-                .describe("Exact version, or an npm dist-tag"),
+                .describe(
+                    "Exact version, or an npm dist-tag; Maven versions are exact, for example 33.4.8-jre",
+                ),
         },
         lookup,
     ],

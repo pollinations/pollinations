@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateTextModel, validateVideoModel } from "../src/utils/models.js";
+import {
+    getModels,
+    validateTextModel,
+    validateVideoModel,
+} from "../src/utils/models.js";
 
 const CONTEXT = { http: { authInfo: { token: "sk_test" } } };
 const PAID_VIDEO = {
@@ -61,4 +65,23 @@ test("a comma-separated model list is checked name by name", async (t) => {
     const typo = await validateTextModel("openai,deepsek", CONTEXT);
     assert.equal(typo.valid, false);
     assert.equal(typo.error, 'Unknown text model "deepsek".');
+});
+
+test("explicit model validation includes models hidden by reliability", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const model = { name: "community/example/hidden", aliases: ["hidden"] };
+    globalThis.fetch = async (_input, init = {}) =>
+        Response.json(
+            init.headers?.["Pollinations-Model-Reliability"] === "all"
+                ? [model]
+                : [],
+        );
+
+    assert.deepEqual(await getModels("text", CONTEXT), []);
+    const result = await validateTextModel("hidden", CONTEXT);
+    assert.equal(result.valid, true);
+    assert.deepEqual(result.model, model);
 });

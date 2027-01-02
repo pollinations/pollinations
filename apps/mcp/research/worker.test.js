@@ -1515,6 +1515,7 @@ test("GBIF occurrence search filters, maps fields and requires a filter", async 
                     collectionCode: "Observations",
                     catalogNumber: "333239671",
                     occurrenceStatus: "PRESENT",
+                    license: "CC_BY_NC_4_0",
                     recordedBy: "private-user",
                 },
                 { key: 777, species: "Puma concolor" },
@@ -1567,6 +1568,7 @@ test("GBIF occurrence search filters, maps fields and requires a filter", async 
             collectionCode: "Observations",
             catalogNumber: "333239671",
             occurrenceStatus: "PRESENT",
+            license: "CC_BY_NC_4_0",
             url: "https://www.gbif.org/occurrence/5938145577",
         },
         {
@@ -1588,6 +1590,7 @@ test("GBIF occurrence search filters, maps fields and requires a filter", async 
             collectionCode: null,
             catalogNumber: null,
             occurrenceStatus: null,
+            license: null,
             url: "https://www.gbif.org/occurrence/777",
         },
     ]);
@@ -1620,6 +1623,46 @@ test("GBIF occurrence search filters, maps fields and requires a filter", async 
     const badCountry = await call(c, "gbif_occurrences", { country: "USA" });
     assert.equal(badCountry.isError, true);
     assert.equal(urls.length, 1);
+});
+
+test("GBIF occurrence search rejects an offset + limit past the last page", async (t) => {
+    const urls = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        urls.push(new URL(input));
+        return Response.json({
+            count: 1,
+            offset: 100000,
+            limit: 1,
+            endOfRecords: true,
+            results: [{ key: 1, license: "CC0_1_0" }],
+        });
+    });
+    const c = await client(t);
+    // GBIF refuses offset=100000&limit=25, so fail before spending a request.
+    const over = await call(c, "gbif_occurrences", {
+        species_key: 2435099,
+        offset: 100000,
+        limit: 25,
+    });
+    assert.equal(over.isError, true);
+    assert.match(over.content[0].text, /offset \+ limit at 100001/);
+    assert.match(over.content[0].text, /100025/);
+    assert.equal(urls.length, 0);
+
+    // The last page itself is allowed: offset 100000 + limit 1 == 100001.
+    const last = await call(c, "gbif_occurrences", {
+        species_key: 2435099,
+        offset: 100000,
+        limit: 1,
+    });
+    assert.notEqual(last.isError, true, JSON.stringify(last));
+    assert.equal(urls.length, 1);
+    assert.deepEqual(Object.fromEntries(urls[0].searchParams), {
+        limit: "1",
+        offset: "100000",
+        taxonKey: "2435099",
+        hasCoordinate: "true",
+    });
 });
 
 test("UniProt search scopes organism and review status and keeps curated function text", async (t) => {

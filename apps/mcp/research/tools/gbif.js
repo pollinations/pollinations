@@ -68,7 +68,7 @@ export const gbifTools = [
     ],
     [
         "gbif_occurrences",
-        "Search GBIF occurrence records for a taxon, country or year. Returns the total matching count plus mapped observations with country, coordinates, date, basis and dataset. Use `gbif_species` first to confirm a scientific name or get its GBIF species key.",
+        "Search GBIF occurrence records for a taxon, country or year. Returns the total matching count plus mapped observations with country, coordinates, date, basis, dataset and each record's license (some licenses restrict commercial reuse). GBIF caps offset + limit at 100001. Use `gbif_species` first to confirm a scientific name or get its GBIF species key.",
         {
             scientific_name: z
                 .string()
@@ -132,6 +132,13 @@ export const gbifTools = [
                 throw new Error(
                     "Provide at least one of scientific_name, species_key, or country",
                 );
+            // GBIF rejects any request whose offset + limit exceeds 100001,
+            // e.g. the last page offset=100000 with limit=25.
+            if (offset + limit > 100001)
+                throw new Error(
+                    `GBIF caps offset + limit at 100001; offset ${offset} with limit ${limit} is ` +
+                        `${offset + limit} (use a lower offset or limit)`,
+                );
             const params = new URLSearchParams({
                 limit: String(limit),
                 offset: String(offset),
@@ -171,6 +178,7 @@ export const gbifTools = [
                     collectionCode: record.collectionCode ?? null,
                     catalogNumber: record.catalogNumber ?? null,
                     occurrenceStatus: record.occurrenceStatus ?? null,
+                    license: record.license ?? null,
                     url: `https://www.gbif.org/occurrence/${record.key}`,
                 })),
             };

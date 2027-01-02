@@ -2579,6 +2579,33 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
     assert.equal(value(detail).work.published, null);
 });
 
+test("CrossRef partial null date-parts do not render as 'null'", async (t) => {
+    const items = [
+        {
+            DOI: "10.1000/partial-month",
+            published: { "date-parts": [[2020, null, 2]] },
+        },
+        {
+            DOI: "10.1000/partial-year-only",
+            published: { "date-parts": [[2020, null]] },
+        },
+    ];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/works") {
+            return Response.json({ message: { items } });
+        }
+        return Response.json({ message: items[0] });
+    });
+    const c = await client(t);
+    const search = await call(c, "crossref_search", { query: "dates" });
+    assert.notEqual(search.isError, true, JSON.stringify(search));
+    assert.deepEqual(
+        value(search).works.map((work) => work.published),
+        ["2020", "2020"],
+    );
+});
+
 test("World Bank keeps countries separate when ISO3 codes are empty", async (t) => {
     mock.method(globalThis, "fetch", async () =>
         Response.json([

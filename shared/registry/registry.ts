@@ -295,7 +295,7 @@ export type ModelDefinition = {
     videoTasks?: VideoTaskType[]; // Video-only: `task_type` values the model accepts
     minDuration?: number; // Video and audio: minimum accepted duration in seconds
     maxDuration?: number; // Video and audio: maximum accepted duration in seconds
-    defaultDuration?: number; // Video-only: duration when caller omits the param
+    defaultDuration?: number; // Video and audio: duration requested by default in seconds
     minBilledSeconds?: number; // Video-only: seconds the provider bills at least per clip
     billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks, up to maxPickedSeconds, else the requested duration, else maxDuration
     maxPickedSeconds?: number; // Video-only: longest output the provider picks from a reference video when it ignores the requested duration

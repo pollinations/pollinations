@@ -151,7 +151,8 @@ On `GET /models`, `GET /image/models`, `GET /text/models`, and related lists:
 
 | Field | Meaning |
 | --- | --- |
-| `max_duration` / `min_duration` / `allowed_durations` | Video length caps in seconds |
+| `max_duration` / `min_duration` / `allowed_durations` | Accepted video or audio durations in seconds |
+| `default_duration` | Duration in seconds requested by default for video or audio. Omission means unspecified. Actual output length can vary. |
 | `resolutions` | Allowed output resolutions when Pollinations restricts them |
 | `aspect_ratios` | Selectable shapes. An empty list means the source determines the shape. Omission means unspecified. Some models also accept `adaptive` or map other inputs to a supported shape. |
 | `per_user_rpm` | Maximum requests per minute per account for this model, including the shared ceiling for free models |

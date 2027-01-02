@@ -1258,6 +1258,7 @@ const AUDIO_BASE_SERVICES = {
         outputModalities: ["audio"],
         minDuration: 1,
         maxDuration: 380,
+        defaultDuration: 30,
     },
     "stability-ai/stable-audio-3": {
         // Distinct from stable-audio-3-medium (fal): this is the larger
@@ -1292,6 +1293,7 @@ const AUDIO_BASE_SERVICES = {
         outputModalities: ["audio"],
         minDuration: 1,
         maxDuration: 380,
+        defaultDuration: 190,
     },
     "zyphra/zonos3-mini": {
         aliases: [],

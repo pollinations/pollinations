@@ -113,7 +113,8 @@ export type McpBindingName =
     | "NEWS_MCP"
     | "RESEARCH_MCP"
     | "REPO_MCP"
-    | "VISUALS_MCP";
+    | "VISUALS_MCP"
+    | "GEO_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -526,6 +527,21 @@ export const MCP_SERVERS = [
                     },
                 },
             ],
+        },
+    },
+    {
+        id: "geo",
+        alpha: true,
+        name: "Geo",
+        description:
+            "Geocoding, postal codes, terrain elevation, air quality and solar times.",
+        binding: "GEO_MCP",
+        priceMultiplier: 1,
+        billing: "downstream",
+        pricing: {
+            description:
+                "Open-Meteo, Zippopotam.us and local solar math. Free.",
+            rates: [],
         },
     },
 ] as const satisfies readonly McpServerDefinition[];

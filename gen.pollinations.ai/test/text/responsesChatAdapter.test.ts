@@ -1174,6 +1174,26 @@ describe("Chat Completions over Responses", () => {
         },
     );
 
+    it.each([true, false])(
+        "only trusts an opening agent payment refusal on managed streams (managed=%s)",
+        async (managed) => {
+            mockStream([
+                'event: error\ndata: {"type":"error","code":"agent_error","message":"Payment required","status":402}\n\n',
+            ]);
+            await expect(
+                callChatViaResponses([{ role: "user", content: "Hi" }], {
+                    model: "provider-model",
+                    modelConfig,
+                    stream: true,
+                    responsesFetcher: managed ? fetch : undefined,
+                }),
+            ).rejects.toMatchObject({
+                status: managed ? 402 : 502,
+                upstreamStatus: 402,
+            });
+        },
+    );
+
     it("preserves a provider's top-level error after output and omits success markers", async () => {
         mockStream([
             'data: {"type":"response.output_text.delta","delta":"partial"}\n\n',

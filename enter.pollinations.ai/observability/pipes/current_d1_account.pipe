@@ -1,3 +1,4 @@
+TOKEN tinybird_support_read READ
 
 DESCRIPTION >
     Latest complete d1_account snapshot. Ignore partial uploads and expired rows awaiting cleanup.

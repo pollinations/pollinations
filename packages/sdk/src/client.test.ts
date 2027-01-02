@@ -2211,6 +2211,22 @@ describe("Pollinations model discovery", () => {
     });
 });
 
+describe("Pollinations.authorizeUrl", () => {
+    it.each(["https://enter.example", "https://enter.example/"])(
+        "builds one slash before authorize from %s",
+        (authBaseUrl) => {
+            const url = Pollinations.authorizeUrl({
+                appKey: "pk_test",
+                redirectUrl: "https://app.example/callback",
+                authBaseUrl,
+            });
+            expect(url.startsWith("https://enter.example/authorize?")).toBe(
+                true,
+            );
+        },
+    );
+});
+
 describe("Pollinations.authorizeDevice", () => {
     const deviceCode = {
         device_code: "dev",
@@ -2944,6 +2960,45 @@ describe("async media jobs", () => {
         });
         expect(fetchMock).toHaveBeenCalledTimes(3);
     });
+
+    it.each([
+        ["image", 50, (client: Pollinations) => client.imageAsync("test")],
+        ["video", 40, (client: Pollinations) => client.videoAsync("test")],
+        ["audio", 20, (client: Pollinations) => client.audioAsync("test")],
+        ["model3d", 40, (client: Pollinations) => client.model3dAsync("test")],
+    ] as const)(
+        "uses the media-specific timeout for async %s",
+        async (_kind, timeout, call) => {
+            vi.useFakeTimers();
+            fetchMock.mockImplementation(
+                (_url: string, init: RequestInit) =>
+                    new Promise<Response>((_resolve, reject) => {
+                        init.signal?.addEventListener("abort", () =>
+                            reject(new DOMException("Aborted", "AbortError")),
+                        );
+                    }),
+            );
+            const client = new Pollinations({
+                apiKey: "test",
+                baseUrl: "https://example.test",
+                textTimeout: 20,
+                imageTimeout: 50,
+                videoTimeout: 40,
+            });
+            let settled = false;
+            const result = call(client).catch((err) => {
+                settled = true;
+                return err;
+            });
+            await vi.advanceTimersByTimeAsync(timeout - 1);
+            expect(settled).toBe(false);
+            await vi.advanceTimersByTimeAsync(1);
+            await expect(result).resolves.toMatchObject({
+                code: "TIMEOUT",
+                status: 408,
+            });
+        },
+    );
 });
 
 describe("stored media URL response cleanup", () => {
@@ -3166,7 +3221,24 @@ describe("refusal-only completions", () => {
     });
 });
 
-describe("buffered chat completion errors", () => {
+describe("buffered chat completions", () => {
+    it("chat() preserves provider-specific, null and omitted finish reasons", async () => {
+        const message = { role: "assistant", content: "hello" };
+        const choices = [
+            { index: 0, message, finish_reason: "max_tokens" },
+            { index: 1, message, finish_reason: null },
+            { index: 2, message },
+        ];
+        fetchMock.mockResolvedValueOnce(makeResponse({ choices }));
+        const response = await newClient().chat([
+            { role: "user", content: "hi" },
+        ]);
+        expect(response.choices).toStrictEqual(choices);
+        expectTypeOf(response.choices[0].finish_reason).toEqualTypeOf<
+            string | null | undefined
+        >();
+    });
+
     it("rejects partial completions with finish_reason=error", async () => {
         fetchMock.mockResolvedValue(
             makeResponse({
@@ -3423,4 +3495,134 @@ it("forwards the video reference on synchronous and asynchronous audio GETs", as
             referenceVideo,
         );
     }
+});
+
+describe("reasoning budget warnings", () => {
+    const usage = {
+        prompt_tokens: 2,
+        completion_tokens: 16,
+        total_tokens: 18,
+        completion_tokens_details: { reasoning_tokens: 16 },
+    };
+    const messages = [{ role: "user" as const, content: "test" }];
+    const options = { model: "deepseek", maxTokens: 16 };
+    const answer = {
+        model: "DeepSeek-V4.1-Flash-1017",
+        choices: [
+            {
+                index: 0,
+                message: { content: null, reasoning_content: "private" },
+                finish_reason: "length",
+            },
+        ],
+        usage,
+    };
+
+    it("preserves replies, sends no retries and warns once per client by default", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        fetchMock.mockImplementation(async () => Response.json(answer));
+        const client = newClient();
+        expect(await client.chat(messages, options)).toEqual(answer);
+        await client.chat(messages, options);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining("maxTokens"));
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty(
+            "reasoning_effort",
+        );
+    });
+    it.each([
+        { delta: { reasoning_content: "private" }, done: true, expected: 1 },
+        { delta: { reasoning_content: "private" }, done: false, expected: 0 },
+        { delta: { content: "answer" }, done: true, expected: 0 },
+        { delta: { tool_calls: [{ index: 0 }] }, done: true, expected: 0 },
+        { delta: { refusal: "no" }, done: true, expected: 0 },
+    ])(
+        "waits for terminal usage and DONE ($delta, $done)",
+        async ({ delta, done, expected }) => {
+            const onWarning = vi.fn();
+            const client = new Pollinations({ apiKey: "sk_test", onWarning });
+            const events = [
+                { choices: [{ index: 0, delta, finish_reason: null }] },
+                { choices: [{ index: 0, delta: {}, finish_reason: "length" }] },
+                { choices: [], usage },
+            ];
+            const packets = events.map((chunk) => JSON.stringify(chunk));
+            if (done) packets.push("[DONE]");
+            const wire = packets.map((data) => `data: ${data}\n\n`).join("");
+            fetchMock.mockResolvedValue(new Response(wire));
+            const received = [];
+            for await (const chunk of client.chatStream(messages, {
+                ...options,
+                model: "deepseek/deepseek-v4.1-flash",
+            })) {
+                expect(onWarning).not.toHaveBeenCalled();
+                received.push(chunk);
+            }
+            expect(received).toEqual(events);
+            expect(onWarning).toHaveBeenCalledTimes(expected);
+            if (expected)
+                expect(onWarning).toHaveBeenCalledWith({
+                    code: "reasoning_exhausted",
+                    message: expect.not.stringContaining("private"),
+                    reasoningTokens: 16,
+                });
+        },
+    );
+    it.each([
+        { reasoning: 14, maxTokens: 16, expected: 1 },
+        { reasoning: 14, maxTokens: undefined, expected: 1 },
+        { reasoning: 14, maxTokens: 14, expected: 0 },
+        { reasoning: 0, maxTokens: 16, expected: 0 },
+        { reasoning: 17, maxTokens: 16, expected: 0 },
+    ])(
+        "checks total output for an empty answer with $reasoning reasoning tokens and limit $maxTokens",
+        async ({ reasoning, maxTokens, expected }) => {
+            const onWarning = vi.fn();
+            const client = new Pollinations({ apiKey: "sk_test", onWarning });
+            const completion = {
+                ...answer,
+                choices: [{ ...answer.choices[0], message: { content: "  " } }],
+                usage: {
+                    ...usage,
+                    completion_tokens_details: { reasoning_tokens: reasoning },
+                },
+            };
+            fetchMock.mockResolvedValueOnce(Response.json(completion));
+            expect(
+                await client.chat(messages, { model: "other", maxTokens }),
+            ).toEqual(completion);
+            expect(onWarning).toHaveBeenCalledTimes(expected);
+            if (expected)
+                expect(onWarning).toHaveBeenCalledWith(
+                    expect.objectContaining({ reasoningTokens: reasoning }),
+                );
+        },
+    );
+    it("keeps an observer failure out of the request and ignores unrelated or ambiguous completions", async () => {
+        const onWarning = vi.fn(() => {
+            throw new Error("observer");
+        });
+        const client = new Pollinations({ apiKey: "sk_test", onWarning });
+        fetchMock.mockImplementation(async () => Response.json(answer));
+        fetchMock.mockResolvedValueOnce(
+            Response.json({
+                ...answer,
+                choices: [{ ...answer.choices[0], finish_reason: "stop" }],
+            }),
+        );
+        await client.chat(messages, { model: "other" });
+        await client.chat(messages, { ...options, maxTokens: 100 });
+        await client.chat(messages, { ...options, reasoningEffort: "none" });
+        expect(onWarning).not.toHaveBeenCalled();
+        expect(
+            await client.chat(messages, { ...options, model: "new-alias" }),
+        ).toEqual(answer);
+        expect(onWarning).toHaveBeenCalledTimes(1);
+        expect(onWarning).toHaveBeenCalledWith(
+            expect.objectContaining({
+                message: expect.stringContaining('reasoningEffort: "none"'),
+            }),
+        );
+    });
 });

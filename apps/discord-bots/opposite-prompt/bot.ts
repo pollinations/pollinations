@@ -54,19 +54,13 @@ function logAxiosError(context: string, err: any) {
     logError(`${context}: ${err.message}`);
     if (err.response) {
         logError(`  Status: ${err.response.status}`);
-        logError(`  Headers:`, JSON.stringify(err.response.headers, null, 2));
-        const body =
-            err.response.data instanceof Buffer
-                ? err.response.data.toString("utf-8").slice(0, 2000)
-                : JSON.stringify(err.response.data, null, 2)?.slice(0, 2000);
-        logError(`  Body:`, body);
     } else if (err.code) {
         logError(`  Code: ${err.code}`);
     }
 }
 
 async function generateOpposite(prompt: string): Promise<string> {
-    log(`Text API request: model=${TEXT_MODEL}, prompt="${prompt}"`);
+    const started = Date.now();
     const res = await axios.post(
         TEXT_API,
         {
@@ -81,19 +75,23 @@ async function generateOpposite(prompt: string): Promise<string> {
         { headers: AUTH, timeout: 60_000 },
     );
     const opposite = res.data.choices[0].message.content.trim();
-    log(`Text API response: "${opposite}"`);
+    log(
+        `Text API response: model=${TEXT_MODEL}, ${res.status}, ${Date.now() - started}ms, ${opposite.length} characters`,
+    );
     return opposite;
 }
 
 async function fetchImage(prompt: string): Promise<Buffer> {
     const url = `${IMAGE_API}/${encodeURIComponent(prompt)}?model=${IMAGE_MODEL}&nologo=true`;
-    log(`Image API request: ${url}`);
+    const started = Date.now();
     const res = await axios.get(url, {
         headers: AUTH,
         responseType: "arraybuffer",
         timeout: 120_000,
     });
-    log(`Image API response: ${res.status}, ${res.data.length} bytes`);
+    log(
+        `Image API response: model=${IMAGE_MODEL}, ${res.status}, ${Date.now() - started}ms, ${res.data.length} bytes`,
+    );
     return Buffer.from(res.data);
 }
 
@@ -149,8 +147,6 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
         return;
     }
 
-    log(`Prompt from ${msg.author.username} in ${msg.channelId}: "${prompt}"`);
-
     try {
         if ("sendTyping" in msg.channel)
             await (msg.channel as any).sendTyping();
@@ -173,13 +169,10 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
 
             await msg.reply({ files: [attachment] });
             await publishImage(imageBuffer);
-            log(`Reply sent successfully for "${prompt}" → "${opposite}"`);
+            log("Reply sent");
             return;
         } catch (err: any) {
-            logAxiosError(
-                `Attempt ${attempt + 1}/${maxRetries + 1} for "${prompt}"`,
-                err,
-            );
+            logAxiosError(`Attempt ${attempt + 1}/${maxRetries + 1}`, err);
             if (attempt < maxRetries) {
                 const wait = 2000 * (attempt + 1);
                 log(`Retrying in ${wait}ms...`);
@@ -210,7 +203,10 @@ process.on("uncaughtException", (err) => {
     process.exit(1);
 });
 process.on("unhandledRejection", (reason) => {
-    logError("UNHANDLED REJECTION:", reason);
+    logError(
+        "UNHANDLED REJECTION:",
+        reason instanceof Error ? reason.stack : typeof reason,
+    );
 });
 process.on("SIGTERM", () => {
     log("Received SIGTERM");

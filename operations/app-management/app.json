@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Night Shift SOC",
+    "url": "https://tahmidnil.github.io/night-shift-soc",
+    "description": "An AI runs the security team and you are its junior analyst. Judge five alerts, defend each call and get marked by a Pollinations text model. Play from your own balance; quest credit works.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "TahmidNil",
+    "githubUserId": "69767009",
+    "repositoryUrl": "https://github.com/TahmidNil/night-shift-soc",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-29",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24608",
+    "approvedDate": "2027-01-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/cf08545f-8cd1-49a2-9ac3-6246a837401e"
+  },
+  {
     "emoji": "📚",
     "name": "BENCHMAT",
     "url": "https://armin-git.github.io/benchmat",

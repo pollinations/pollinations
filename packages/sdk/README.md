@@ -232,8 +232,8 @@ inside a `"use client"` component:
 ### React generation hooks
 
 `useImageGeneration`, `useTextGeneration`, `useAudioGeneration`,
-`useVideoGeneration`, and `useTranscription` run one request with the signed-in
-user's key and render nothing. Each returns `{ data, isLoading, error, run, rerun, cancel }`.
+`useVideoGeneration`, `useTranscription`, and `useEmbeddings` run one request
+with the signed-in user's key and render nothing. Each returns `{ data, isLoading, error, run, rerun, cancel }`.
 Nothing is sent until `run(...)`; calling `run` again cancels the request in
 flight. A logout, a key change, or unmounting cancels it too, so a late response
 never reaches the next user. `cancel()` keeps the last result.
@@ -533,6 +533,10 @@ console.log(result.actualModel); // actual model used
 | `raw` | boolean | `false` | Return full response |
 
 ## Chat
+
+The SDK warns once per client if a model uses reasoning tokens and reaches the output limit before an answer or tool call. This applies to text, Chat and Responses, including streams read to completion. The SDK preserves the response and makes no automatic retry.
+
+To handle each warning yourself, pass `onWarning` to `new Pollinations()`. The callback receives `{ code: "reasoning_exhausted", message, reasoningTokens }`. Raise `maxTokens` (or `maxOutputTokens` for Responses) only if the extra cost fits your budget. For simple tasks, try `reasoningEffort: "none"` in Chat or `reasoning: { effort: "none" }` in Responses where supported. Skipping reasoning can save tokens and reduce accuracy.
 
 `chat()` and `client.chat()` wait for the whole response. Use `chatStream()`
 or `client.chatStream()` to iterate over completion chunks.

@@ -3,6 +3,7 @@ import {
     createMcpHandler,
     readRequestBody,
 } from "../../../packages/mcp/src/server.js";
+import { clientBucket } from "../../../shared/client-ip.ts";
 import { readMcpRequestBody } from "../../../shared/mcp-request.ts";
 import { writeRateLimitRefusal } from "../../../shared/rate-limit-metrics.ts";
 
@@ -55,9 +56,12 @@ export default {
         }
 
         // Tool calls carry the caller's key to Gen, and so to Enter's D1, from
-        // Cloudflare's shared Workers IP, so cap each client IP here.
-        const ip = request.headers.get("cf-connecting-ip");
-        if (ip && !(await env.IP_RATE_LIMITER.limit({ key: ip })).success) {
+        // Cloudflare's shared Workers IP, so cap each client here.
+        const client = clientBucket(request.headers);
+        if (
+            client &&
+            !(await env.IP_RATE_LIMITER.limit({ key: client })).success
+        ) {
             writeRateLimitRefusal(env, request, "/", "IP_RATE_LIMITER");
             return Response.json(
                 {

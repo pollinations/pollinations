@@ -326,6 +326,22 @@ describe("polli gen chat session lifecycle", () => {
         await line("/exit");
     });
 
+    it("sends safe=true on every turn when --safe is passed", async () => {
+        prepare(async () => new Response(STREAM_OK));
+
+        const line = await startSession(["--safe"]);
+        await line("hello");
+        await line("again");
+
+        const calls = vi.mocked(globalThis.fetch).mock.calls;
+        expect(calls).toHaveLength(2);
+        for (const call of calls) {
+            const body = JSON.parse(call[1]?.body as string);
+            expect(body.safe).toBe(true);
+        }
+        await line("/exit");
+    });
+
     it("labels an omitted model as the API default without sending a model", async () => {
         prepare(async () => new Response(STREAM_OK));
 

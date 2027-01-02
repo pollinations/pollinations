@@ -29,6 +29,7 @@ import {
     type NormalizedWord,
     UNDIARIZED_TRANSCRIPTION_RESPONSE_FORMATS,
 } from "../routes/transcription-response.ts";
+import { streamForm } from "../utils/stream-form.ts";
 
 export type CommunitySpeechOptions = {
     input: string;
@@ -118,7 +119,6 @@ export async function callCommunitySpeechEndpoint(
     });
 }
 
-const MIN_AUDIO_BYTES_PER_SECOND = 250;
 const MAX_TRANSCRIPTION_SECONDS = 86_400;
 
 async function audioSeconds(file: Blob): Promise<number> {
@@ -127,12 +127,22 @@ async function audioSeconds(file: Blob): Promise<number> {
         source: new BlobSource(file),
     });
     try {
-        return await input.computeDuration();
+        const track = await input.getPrimaryAudioTrack();
+        // The end time alone is too long for a clip whose timestamps start late.
+        const seconds = track
+            ? (await track.computeDuration()) -
+              (await track.getFirstTimestamp())
+            : 0;
+        if (seconds > 0) return seconds;
     } catch {
-        return Number.NaN;
+        // Refused below, like a file without a length.
     } finally {
         input.dispose();
     }
+    throw new UpstreamError(400 as ContentfulStatusCode, {
+        message:
+            "Upload a valid audio file with a readable duration, for example MP3, PCM WAV, M4A, OGG, WebM or FLAC.",
+    });
 }
 
 export type CommunityTranscriptionOptions = {
@@ -162,6 +172,9 @@ export async function callCommunityTranscriptionEndpoint(
         endpoint.modelId,
         UNDIARIZED_TRANSCRIPTION_RESPONSE_FORMATS,
     );
+    // The reported duration is billed, so it needs a measured length to be
+    // checked against before the endpoint does any work.
+    const uploadSeconds = await audioSeconds(options.file);
 
     const bearerToken = await decryptSecret(
         endpoint.bearerTokenCiphertext,
@@ -190,6 +203,7 @@ export async function callCommunityTranscriptionEndpoint(
         upstreamFormData.append("temperature", String(options.temperature));
     }
 
+    const upload = streamForm(upstreamFormData);
     let response: Response;
     try {
         response = await fetch(upstreamUrl, {
@@ -198,8 +212,9 @@ export async function callCommunityTranscriptionEndpoint(
                 Authorization: `Bearer ${normalizeCommunityEndpointBearerToken(
                     bearerToken,
                 )}`,
+                "Content-Type": upload.contentType,
             },
-            body: upstreamFormData,
+            body: upload.body,
             redirect: "manual",
             signal: AbortSignal.timeout(COMMUNITY_ENDPOINT_TIMEOUT_MS),
         });
@@ -232,12 +247,8 @@ export async function callCommunityTranscriptionEndpoint(
             }),
     );
     const transcript = parseCommunityTranscription(text);
-    // Never bill more than the upload's measured duration (or, when it cannot
-    // be read, what its size holds at 2 kbit/s), at most 24 hours, plus one
-    // 30-second whisper window.
-    const uploadSeconds =
-        (await audioSeconds(options.file)) ||
-        options.file.size / MIN_AUDIO_BYTES_PER_SECOND;
+    // Never bill more than the upload's measured duration, at most 24 hours,
+    // plus one 30-second whisper window.
     if (
         transcript.duration >
         Math.min(uploadSeconds, MAX_TRANSCRIPTION_SECONDS) + 30

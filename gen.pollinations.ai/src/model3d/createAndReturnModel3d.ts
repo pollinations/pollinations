@@ -2,6 +2,7 @@ import type { PricingInput, Usage } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 import { callAssetHarvester } from "./models/assetHarvesterModel.ts";
+import { callIp3d } from "./models/ip3dModel.ts";
 import { callMeshy75 } from "./models/meshy75Model.ts";
 import { callRodinFalAPI } from "./models/rodinModel.ts";
 import { callSandflow } from "./models/sandflowModel.ts";
@@ -34,6 +35,8 @@ export async function createAndReturnModel3d(
         case "sandflow/sand3d-object-v1":
             if (!c) throw new Error("Missing generation context");
             return callSandflow(c, prompt, safeParams);
+        case "inferenceport-ai/ip3d-v1.0":
+            return await callIp3d(prompt, safeParams, "ip3d-v1.0");
         case "microsoft/trellis-2":
             return await callTrellis2(safeParams);
         case "microsoft/trellis-2:fal":

@@ -56,7 +56,7 @@ Keep an existing Markdown checklist up to date as cases are resolved.
 | Question | Check when relevant |
 | --- | --- |
 | Product behavior or fix availability | Current code, schemas and related issues/PRs against fresh `origin/production`. Confirm deployed revision and successful production jobs before saying a fix is available. |
-| Identity, balance or key restrictions | Match the reporter before disclosing private data. Check [Tinybird snapshots](../../../AGENTS.md#production-d1-query-safety-critical) for linked accounts, wallet buckets and non-secret key permissions. Include snapshot times. |
+| Identity, balance or key restrictions | Match the reporter before disclosing private data. Use the [support reader](references/local-access.md#support-reader) for linked accounts, wallet buckets and non-secret key permissions. Include snapshot times. |
 | Failed requests or spending | Scope Tinybird events to the user, time and production environment. Use `model-debugging` or `spending-analysis` when needed. |
 | Payments, refunds or disputes | Verify payments and refunds in live Stripe records. A wallet snapshot alone cannot prove a particular credit. Escalate unverified credits or live balance questions to a maintainer. |
 | Abuse or duplicate accounts | `abuse-detection`, read-only unless separately authorized. Require corroborating signals; a missing payment is not proof of fraud. |

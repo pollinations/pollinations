@@ -412,6 +412,7 @@ export function responsesToChatStream(
         status?: number,
         reportedUsage: unknown = terminalUsage,
         errorType?: string,
+        retryAfter?: string,
     ) => {
         if (terminal) return;
         // An output item can fail before the provider reports its usage.
@@ -434,6 +435,7 @@ export function responsesToChatStream(
                     code,
                     status,
                     error_type: errorType,
+                    retry_after: retryAfter,
                 },
                 ...(usage.success && { unbilledUsage: chatUsage(usage.data) }),
             }),
@@ -710,6 +712,10 @@ export function responsesToChatStream(
                                 : undefined,
                             failureUsage(payload),
                             error_type,
+                            typeof payload.retry_after === "string" &&
+                                /^\d+$/.test(payload.retry_after)
+                                ? payload.retry_after
+                                : undefined,
                         );
                         return;
                     }

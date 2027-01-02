@@ -82,6 +82,7 @@ import {
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
+import { streamForm } from "../utils/stream-form.ts";
 import { audioAttemptCost } from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
 import {
@@ -1023,13 +1024,17 @@ export async function transcribeWithGpt(opts: {
     const endpoint = direct
         ? "https://api.openai.com/v1/audio/transcriptions"
         : AZURE_GPT_TRANSCRIBE_ENDPOINT;
+    const upload = streamForm(formData);
     const response = await ensureUpstreamOk(
         await fetch(endpoint, {
             method: "POST",
-            headers: direct
-                ? { Authorization: `Bearer ${apiKey}` }
-                : { "api-key": apiKey },
-            body: formData,
+            headers: {
+                ...(direct
+                    ? { Authorization: `Bearer ${apiKey}` }
+                    : { "api-key": apiKey }),
+                "Content-Type": upload.contentType,
+            },
+            body: upload.body,
         }),
         endpoint,
     );
@@ -1072,7 +1077,6 @@ export async function transcribeWithGpt(opts: {
 const ELEVENLABS_SCRIBE_SECONDS_PER_CREDIT = 2.5;
 const ELEVENLABS_SCRIBE_MODELS = {
     "elevenlabs/scribe-v2": "scribe_v2",
-    "elevenlabs/scribe-v2-medical": "scribe_v2_medical",
     "elevenlabs/scribe-v3": "scribe_v3",
 } as const;
 
@@ -1154,11 +1158,15 @@ export async function transcribeWithXai(opts: {
     formData.append("file", file, file.name || "audio");
 
     const xaiUrl = "https://api.x.ai/v1/stt";
+    const upload = streamForm(formData);
     const response = await ensureUpstreamOk(
         await fetch(xaiUrl, {
             method: "POST",
-            headers: { Authorization: `Bearer ${apiKey}` },
-            body: formData,
+            headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Content-Type": upload.contentType,
+            },
+            body: upload.body,
         }),
         xaiUrl,
     );
@@ -1632,12 +1640,14 @@ export async function transcribeWithElevenLabs(opts: {
     }
 
     const elevenLabsUrl = "https://api.elevenlabs.io/v1/speech-to-text";
+    const upload = streamForm(formData);
     const rawResponse = await fetch(elevenLabsUrl, {
         method: "POST",
         headers: {
             "xi-api-key": apiKey,
+            "Content-Type": upload.contentType,
         },
-        body: formData,
+        body: upload.body,
     });
     const response = await ensureUpstreamOk(rawResponse, elevenLabsUrl);
 
@@ -1833,6 +1843,9 @@ async function uploadMusicReference(opts: {
     song_id?: string;
     composition_plan?: { chunks?: { duration_ms?: unknown }[] };
 }> {
+    // A copyright rejection is charged but reports no duration, so the length
+    // must be readable before the upload.
+    const seconds = await stemInputSeconds(opts.file);
     const uploadUrl = "https://api.elevenlabs.io/v1/music/upload";
     const formData = new FormData();
     const filename =
@@ -1858,17 +1871,13 @@ async function uploadMusicReference(opts: {
     const response = await ensureUpstreamOk(rawResponse, uploadUrl).catch(
         async (error: UpstreamError) => {
             if (!isCopyrightRejection(error)) throw error;
-            // ElevenLabs keeps half the upload price for a copyright rejection,
-            // which reports no duration. An unreadable file bills nothing.
-            const seconds = await stemInputSeconds(opts.file).catch(() => 0);
+            // ElevenLabs keeps half the upload price for a copyright rejection.
             throw UpstreamError.fromProvider(error.upstreamStatus ?? 400, {
                 message: error.message,
                 requestUrl: error.requestUrl,
                 responseBody: error.responseBody,
                 upstreamHeaders: error.upstreamHeaders,
-                billedUsage: seconds
-                    ? createAudioSecondsUsage(seconds / 2)
-                    : undefined,
+                billedUsage: createAudioSecondsUsage(seconds / 2),
             });
         },
     );
@@ -4798,18 +4807,8 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
         }
         if (
             candidate.id === "elevenlabs/scribe-v2" ||
-            candidate.id === "elevenlabs/scribe-v2-medical" ||
             candidate.id === "elevenlabs/scribe-v3"
         ) {
-            // temperature=0 is the OpenAI default, so it asks for nothing.
-            if (
-                candidate.id === "elevenlabs/scribe-v2-medical" &&
-                (prompt || temperature)
-            ) {
-                throw new UpstreamError(400 as ContentfulStatusCode, {
-                    message: `${candidate.id} does not support prompt or temperature.`,
-                });
-            }
             return transcribeWithElevenLabs({
                 modelName: candidate.id,
                 file,
@@ -4860,13 +4859,15 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
             "vtt",
         ]);
 
-        const whisperFormData = buildWhisperForm({
-            file,
-            language,
-            prompt,
-            temperature,
-            ...upstream,
-        });
+        const upload = streamForm(
+            buildWhisperForm({
+                file,
+                language,
+                prompt,
+                temperature,
+                ...upstream,
+            }),
+        );
 
         const whisperUrl = isDeepInfra
             ? "https://api.deepinfra.com/v1/audio/transcriptions"
@@ -4874,8 +4875,11 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
         const response = await ensureUpstreamOk(
             await fetch(whisperUrl, {
                 method: "POST",
-                headers: { Authorization: `Bearer ${providerApiKey}` },
-                body: whisperFormData,
+                headers: {
+                    Authorization: `Bearer ${providerApiKey}`,
+                    "Content-Type": upload.contentType,
+                },
+                body: upload.body,
             }),
             whisperUrl,
         );

@@ -216,7 +216,7 @@ export async function requireModelAttemptAccess(
     c: Context<Env>,
     candidate: FallbackCandidate,
     beforeHold?: () => Promise<void>,
-): Promise<void> {
+) {
     // Nobody is left to answer: a provider attempt would only spend
     // money, and a hold it reserved after the disconnect deadline would stay
     // until it expires.
@@ -234,14 +234,20 @@ export async function requireModelAttemptAccess(
     } else {
         await requirePaidFallbackAccess(c, candidate);
     }
-    await enforceModelRateLimit(c, candidate, callerList);
-    // A scan settles before the key budget or wallet sets money aside.
-    if (beforeHold) await beforeHold();
-    // A provider switch serves the same purchase. Its hold stays in place,
-    // including the concurrency slot and the key budget already reserved.
-    if (!callerList && c.var.walletHold) return;
-    const quote = callerList ? candidate : fallbackCandidates(model)[0];
-    await reserveAttemptFunds(c, quote);
+    const release = await enforceModelRateLimit(c, candidate, callerList);
+    try {
+        // A scan settles before the key budget or wallet sets money aside.
+        if (beforeHold) await beforeHold();
+        // A provider switch serves the same purchase and keeps its wallet hold.
+        if (callerList || !c.var.walletHold) {
+            const quote = callerList ? candidate : fallbackCandidates(model)[0];
+            await reserveAttemptFunds(c, quote);
+        }
+        return release;
+    } catch (error) {
+        await release?.();
+        throw error;
+    }
 }
 
 export async function requireGenerationAccess(

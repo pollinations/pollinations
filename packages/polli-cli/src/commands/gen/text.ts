@@ -41,6 +41,7 @@ export function createTextCommand() {
         .option("--frequency-penalty <n>", "Repetition penalty (-2 to 2)")
         .option("--presence-penalty <n>", "Topic penalty (-2 to 2)")
         .option("--seed <n>", "Reproducibility seed")
+        .option("--safe", "Enable safety filters")
         .option("--json-response", "Force model to return JSON object")
         .option(
             "--reasoning <effort>",
@@ -161,6 +162,7 @@ export function createTextCommand() {
                     2147483647,
                     true,
                 );
+            if (opts.safe) body.safe = true;
             if (opts.jsonResponse)
                 body.response_format = { type: "json_object" };
             if (opts.reasoning) body.reasoning_effort = opts.reasoning;

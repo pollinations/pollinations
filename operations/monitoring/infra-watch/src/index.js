@@ -930,23 +930,18 @@ export class Watch extends DurableObject {
             }
             // `>=`: a day stored by a Watch without the 01:00 shift is not built twice.
             if (daily?.day >= today || !official.size) return;
-            const card =
-                daily &&
-                dailyDigest(
-                    await pipe(
-                        "infra_watch_daily_models",
-                        {
-                            day_start:
-                                Date.parse(`${daily.day}T00:00:00Z`) / 1000,
-                        },
-                        {
-                            tinybirdToken: this.env.TINYBIRD_TOKEN,
-                            fetchImpl: fetch,
-                        },
-                    ),
-                    official,
-                    daily.day,
-                );
+            let card;
+            if (daily) {
+                const params = {
+                    day_start: Date.parse(`${daily.day}T00:00:00Z`) / 1000,
+                };
+                const [models, loops] = await Promise.all([
+                    this.tinybird("infra_watch_daily_models", params),
+                    this.tinybird("infra_watch_402_loops", params),
+                ]);
+                if (!models) return;
+                card = dailyDigest(models, official, daily.day, loops ?? []);
+            }
             await this.ctx.storage.put(
                 "daily",
                 card ? { day: today, card } : { day: today },

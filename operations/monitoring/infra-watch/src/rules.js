@@ -136,7 +136,25 @@ function dailyRows(
     ];
 }
 
-export function dailyDigest(rows, official, day) {
+function retryRows(loops) {
+    if (!loops.length) return [];
+    const shown = loops.slice(0, DAILY_MAX_ROWS);
+    return [
+        "402 CHAT LOOPS   retries     402%   days",
+        ...shown.map(
+            ({ retries, refused, requests, days }, index) =>
+                `Key #${index + 1}`.padEnd(15) +
+                Number(retries).toLocaleString("en-US").padStart(9) +
+                dailyRate(Number(refused), Number(requests)).padStart(9) +
+                `${Number(days)}/7`.padStart(7),
+        ),
+        ...(loops.length > shown.length
+            ? [`+${loops.length - shown.length} more`]
+            : []),
+    ];
+}
+
+export function dailyDigest(rows, official, day, loops = []) {
     const server = [];
     const after = [];
     const before = [];
@@ -181,6 +199,7 @@ export function dailyDigest(rows, official, day) {
         }),
         dailyRows("FINAL 4XX AFTER CALL", "count", after, { accounts: true }),
         dailyRows("FINAL 4XX BEFORE CALL", "count", before, { accounts: true }),
+        retryRows(loops),
         dailyRows("499 DISCONNECTS", "count", disconnects, { accounts: true }),
         dailyRows("FALLBACK SAVED IT", "saved", rescued, { rate: true }),
     ].filter((section) => section.length);

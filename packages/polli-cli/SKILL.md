@@ -50,6 +50,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Speech + character timings | `polli gen audio "<text>" --timestamps` (also writes `speech.mp3.json`) |
 | Transcribe audio | `polli gen transcribe path/to.mp3` |
 | Upload a local file | `polli upload path/to.png` (prints public URL) |
+| Manage media | `polli media list --json`, `polli media extend <id> --stored-at <storedAt>`, `polli media remove <generated-id>`, `polli media delete <upload-id> --yes` |
 | List all models | `polli models` |
 | Search models | `polli models <query>` (`--source official\|community`, `--reliability all`) |
 | Discover voices | `polli models --type audio --voices` (one line per model) |
@@ -91,6 +92,10 @@ URL=$(polli upload cat.png)
 polli gen image "make the cat purple" --image "$URL" --output purple.png
 ```
 `polli upload <file>` streams one raw-file request to `media.pollinations.ai` (400 MiB max; 30-day lifecycle, refreshed by GETs once the object is at least 15 days old). Each upload receives a unique id. Human mode: URL on stdout and id/size/contentType on stderr. `--json`: full upload response on stdout. The returned URL is public (no auth to fetch) and works anywhere `--image` is accepted — `gen image`, `gen video`, etc.
+
+### Manage your media library
+
+Use a user-owned secret key. `polli media list --json` returns `items` with `expiresAt`, `storedAt`, `source` and `canDelete`. Filter with `--query`, `--type`, `--source` or `--limit` (1–25). Repeat the filters with `--cursor <nextCursor>` while `hasMore` is true, even on empty pages. `--all` follows all remaining pages, but prints nothing if a request fails. For large libraries, page manually to stay within the shared 60 requests per minute. For renewal (15 days or less remaining), send the exact `storedAt` from the selected row, not `createdAt`. `remove` only hides a generation; its URL stays public. `delete` permanently deletes an upload and its tags. Confirm the exact ID with the user and check `canDelete` before using `--yes`. All four commands support `--json`.
 
 ### Generate text
 ```bash

@@ -149,8 +149,12 @@ polli agents get <id>
 polli agents create --config agent.json --name my-agent --title "My Agent"
 polli agents create --config code-agent.json
 polli agents update <id> --config agent.json
+polli agents sync <id>
+polli agents run agent.ts "Hello"          # local code-agent runner, Node.js 22.18+
 polli agents delete <id>
 ```
+
+`agents run` uses your login key against the real API and applies the production limits (16 MCP tool calls, eight steps by default, 64 outgoing requests). Add `--json` for raw Responses JSON; it works before or after the subcommand.
 
 `agent.json` contains the complete configuration:
 

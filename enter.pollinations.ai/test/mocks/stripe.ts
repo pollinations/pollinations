@@ -64,6 +64,7 @@ type StripeCheckoutSession = {
     metadata?: Record<string, string>;
     payment_status?: "paid" | "unpaid";
     payment_intent?: string | null;
+    amount_subtotal?: number | null;
 };
 
 type StripePortalSession = {
@@ -180,6 +181,7 @@ export type MockStripeState = {
     // Charges retrievable by id but outside the listed scan window.
     archivedCharges: Record<string, unknown>[];
     fraudDisputes: Record<string, unknown>[];
+    refunds: Record<string, unknown>[];
     fraudWarnings: Record<string, unknown>[];
     failFraudWarnings: boolean;
     failCustomerUpdates: boolean;
@@ -224,6 +226,15 @@ export function createMockStripe(): MockAPI<MockStripeState> {
             url: c.req.path,
         });
     }
+    function ofCharge(c: Context, rows: Record<string, unknown>[]) {
+        const chargeId = c.req.query("charge");
+        return rows.filter(
+            ({ charge }) =>
+                !chargeId ||
+                charge === chargeId ||
+                (charge as { id?: string } | null)?.id === chargeId,
+        );
+    }
     const stripeAPI = new Hono()
         .get("/v1/account", (c) =>
             c.json({ id: "acct_1SrY3q7rcjS3l7tr", object: "account" }),
@@ -247,7 +258,22 @@ export function createMockStripe(): MockAPI<MockStripeState> {
                       404,
                   );
         })
-        .get("/v1/disputes", (c) => fraudPage(c, state.fraudDisputes))
+        .get("/v1/disputes", (c) =>
+            fraudPage(c, ofCharge(c, state.fraudDisputes)),
+        )
+        .get("/v1/refunds", (c) => fraudPage(c, ofCharge(c, state.refunds)))
+        .get("/v1/disputes/:id", (c) => {
+            const dispute = state.fraudDisputes.find(
+                (entry) => entry.id === c.req.param("id"),
+            );
+            return dispute ? c.json(dispute) : stripeNotFound(c);
+        })
+        .get("/v1/refunds/:id", (c) => {
+            const refund = state.refunds.find(
+                (entry) => entry.id === c.req.param("id"),
+            );
+            return refund ? c.json(refund) : stripeNotFound(c);
+        })
         .get("/v1/radar/early_fraud_warnings", (c) =>
             state.failFraudWarnings
                 ? c.json(
@@ -394,10 +420,13 @@ export function createMockStripe(): MockAPI<MockStripeState> {
             recordRequest(c, state);
             const customer = c.req.query("customer");
             const status = c.req.query("status");
+            const paymentIntent = c.req.query("payment_intent");
             const data = state.checkoutSessions.filter(
                 (session) =>
                     (!customer || session.customer === customer) &&
-                    (!status || session.status === status),
+                    (!status || session.status === status) &&
+                    (!paymentIntent ||
+                        session.payment_intent === paymentIntent),
             );
             return c.json({
                 object: "list",
@@ -645,8 +674,12 @@ export function createMockStripe(): MockAPI<MockStripeState> {
         .get("/v1/invoice_payments", (c) => {
             recordRequest(c, state);
             const invoiceId = c.req.query("invoice");
+            const paymentIntent = c.req.query("payment[payment_intent]");
             const data = state.invoicePayments.filter(
-                (payment) => !invoiceId || payment.invoice === invoiceId,
+                (payment) =>
+                    (!invoiceId || payment.invoice === invoiceId) &&
+                    (!paymentIntent ||
+                        payment.payment.payment_intent === paymentIntent),
             );
             return c.json({
                 object: "list",
@@ -728,6 +761,7 @@ function createInitialState(): MockStripeState {
         fraudCharges: [],
         archivedCharges: [],
         fraudDisputes: [],
+        refunds: [],
         fraudWarnings: [],
         failFraudWarnings: false,
         failCustomerUpdates: false,

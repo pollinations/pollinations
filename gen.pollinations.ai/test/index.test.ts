@@ -10,6 +10,7 @@ import type { GenerationJob } from "@/middleware/generation-deduplication.ts";
 import worker from "../src/index.ts";
 import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
+import { silentWav } from "./helpers/silent-wav.ts";
 
 const TRANSCRIPTION_MODEL_IDS = [
     "openai/whisper-large-v3",
@@ -1316,9 +1317,13 @@ describe("model status", () => {
         expect(upstream).toHaveBeenCalledTimes(6);
     });
 
-    it.each(["all", "regular"])(
-        "proxies %s traffic with a separate 60 second edge cache",
-        async (traffic) => {
+    it.each([
+        ["all", ""],
+        ["regular", "&traffic=regular"],
+        ["all", "&window_by=end"],
+    ])(
+        "proxies %s traffic with a separate 60 second edge cache for %s",
+        async (traffic, query) => {
             const upstream = vi
                 .spyOn(globalThis, "fetch")
                 .mockResolvedValueOnce(
@@ -1326,7 +1331,8 @@ describe("model status", () => {
                 );
 
             const response = await fetchWorker(
-                `/models/status?minutes=15${traffic === "regular" ? "&traffic=regular" : ""}`,
+                `/models/status?minutes=15${query}`,
+                env,
             );
             expect(response.status).toBe(200);
             expect(response.headers.get("Cache-Control")).toBe(
@@ -1343,6 +1349,9 @@ describe("model status", () => {
             expect(url.pathname).toBe("/v0/pipes/model_route_health.json");
             expect(url.searchParams.get("minutes")).toBe("15");
             expect(url.searchParams.get("traffic")).toBe(traffic);
+            expect(url.searchParams.get("window_by")).toBe(
+                new URLSearchParams(query).get("window_by"),
+            );
             expect(url.searchParams.has("token")).toBe(false);
             expect(init.cf).toEqual({
                 cacheEverything: true,
@@ -1350,6 +1359,14 @@ describe("model status", () => {
             });
         },
     );
+
+    it("rejects unsupported status windows before contacting Tinybird", async () => {
+        const upstream = vi.spyOn(globalThis, "fetch");
+        expect(
+            (await fetchWorker("/models/status?window_by=invalid", env)).status,
+        ).toBe(400);
+        expect(upstream).not.toHaveBeenCalled();
+    });
 
     it("rejects unsupported traffic groups before contacting Tinybird", async () => {
         const response = await fetchWorker("/models/status?traffic=invalid");
@@ -2336,7 +2353,7 @@ fixtureTest(
                     expect(request.headers.get("User-Agent")).toBe(
                         "Pollinations/1.0",
                     );
-                    return new Response(new Uint8Array([73, 68, 51, 4]), {
+                    return new Response(silentWav(12), {
                         headers: {
                             "Content-Type":
                                 "Application/Octet-Stream; charset=binary",
@@ -2442,7 +2459,7 @@ fixtureTest(
                 const request = new Request(input, init);
                 calls.push(request.url);
                 if (request.url === referenceAudioUrl) {
-                    return new Response(new Uint8Array([73, 68, 51, 4]), {
+                    return new Response(silentWav(12), {
                         headers: { "Content-Type": "audio/mpeg" },
                     });
                 }

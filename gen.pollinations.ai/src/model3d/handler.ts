@@ -9,7 +9,9 @@ import { withModelFallbackResponse } from "../fallback.ts";
 import { quoteMediaRequest } from "../image/quote.ts";
 import { bufferToUint8Array } from "../image/utils/imageDownload.ts";
 import { buildTrackingHeaders } from "../image/utils/trackingHeaders.ts";
+import { firstIssueMessage } from "../util.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
+import { filenameBase } from "../utils/media-response.ts";
 import {
     createAndReturnModel3d,
     type Model3dGenerationResult,
@@ -103,7 +105,7 @@ export function parseModel3dParams(
     const parseResult = Model3dParamsSchema.safeParse(mergedParams);
     if (!parseResult.success) {
         throw new UpstreamError(400, {
-            message: `Invalid parameters: ${parseResult.error.issues[0]?.message || "validation failed"}`,
+            message: `Invalid parameters: ${firstIssueMessage(parseResult.error.issues)}`,
             cause: parseResult.error.issues,
         });
     }
@@ -119,14 +121,7 @@ export function assertNonEmptyMedia(result: Model3dGenerationResult): void {
 }
 
 function contentDisposition(prompt: string, contentType: string): string {
-    const baseFilename = prompt
-        .slice(0, 100)
-        .replace(/[^a-z0-9\s-]/gi, "")
-        .replace(/\s+/g, "-")
-        .replace(/-+/g, "-")
-        .replace(/^-|-$/g, "")
-        .toLowerCase();
-    const filename = baseFilename || "generated-model";
+    const filename = filenameBase(prompt, "generated-model");
     if (contentType === "model/ply") {
         return `inline; filename="${filename}.ply"`;
     }

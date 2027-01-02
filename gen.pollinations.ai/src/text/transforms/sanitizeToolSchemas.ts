@@ -40,6 +40,10 @@ const SUPPORTED = new Set([
 // Keys whose values are maps of field-name -> sub-schema (not schema keywords)
 const PROPERTY_MAPS = new Set(["properties", "$defs"]);
 
+// Keys whose values are literal data, not sub-schemas. They pass through
+// untouched so data keys are not filtered and no `items` is injected.
+const LITERAL_KEYS = new Set(["default", "example", "enum"]);
+
 function sanitize(obj: unknown): unknown {
     if (!obj || typeof obj !== "object") return obj;
     if (Array.isArray(obj)) return obj.map(sanitize);
@@ -47,7 +51,9 @@ function sanitize(obj: unknown): unknown {
     const result: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(obj)) {
         if (!SUPPORTED.has(key)) continue;
-        if (
+        if (LITERAL_KEYS.has(key)) {
+            result[key] = structuredClone(value);
+        } else if (
             PROPERTY_MAPS.has(key) &&
             value &&
             typeof value === "object" &&

@@ -294,6 +294,50 @@ describe("POST /v1/embeddings video_url media policy", () => {
         }
     });
 
+    test("refuses a video type the provider does not take before calling it", async ({
+        paidApiKey: apiKey,
+        mocks,
+    }) => {
+        await mocks.enable("tinybird", "tinybirdStats", "vertex");
+        const { response, wait } = await fetchWorker("/v1/embeddings", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${apiKey}`,
+            },
+            body: videoUrlBody("data:video/webm;base64,AAAA"),
+        });
+        try {
+            expect(await response.text()).toContain("Unsupported video type");
+            expect(response.status).toBe(400);
+            expect(mocks.vertex.state.requests).toEqual([]);
+        } finally {
+            await wait();
+        }
+    });
+
+    test.for(["video/mp4", "Video/MPEG; codecs=mp2"])(
+        "sends a %s video to the provider",
+        async (type, { paidApiKey: apiKey, mocks }) => {
+            await mocks.enable("tinybird", "tinybirdStats", "vertex");
+            const { response, wait } = await fetchWorker("/v1/embeddings", {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${apiKey}`,
+                },
+                body: videoUrlBody(`data:${type};base64,AAAA`),
+            });
+            try {
+                await response.text();
+                expect(response.status).toBe(200);
+                expect(mocks.vertex.state.requests).toHaveLength(1);
+            } finally {
+                await wait();
+            }
+        },
+    );
+
     test("keeps refusing a literal-IP image_url (existing policy)", async ({
         paidApiKey: apiKey,
         mocks,

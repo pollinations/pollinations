@@ -122,6 +122,42 @@ describe("quests human output", () => {
     });
 });
 
+describe("quests zero-reward display", () => {
+    it("shows varies instead of $0 for a quest without a fixed amount", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("human");
+        const printed: string[] = [];
+        const capture = (value: unknown) => {
+            printed.push(String(value));
+            return true;
+        };
+        vi.spyOn(process.stdout, "write").mockImplementation(capture);
+        vi.spyOn(process.stderr, "write").mockImplementation(capture);
+        const quest = {
+            ...base,
+            id: "security_report",
+            title: "Report a security vulnerability",
+            description:
+                "You earn $2 for low severity, $7 for medium, $15 for high, or $30 for critical.",
+            state: "available",
+            rewardAmount: 0,
+        };
+        vi.stubGlobal("fetch", async (url: string) =>
+            Response.json(
+                url.endsWith("/quests/rewards")
+                    ? { rewards: [] }
+                    : { quests: [quest] },
+            ),
+        );
+
+        await questsCommand.parseAsync([], { from: "user" });
+
+        const out = printed.join("");
+        expect(out).toContain("varies");
+        expect(out).not.toContain("$0");
+    });
+});
+
 describe("quests filters", () => {
     it("--closed lists only quests completed by someone else", async () => {
         const out = await run(["--closed"], QUESTS);

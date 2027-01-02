@@ -896,7 +896,7 @@ export const OpenAIModelSchema = z
             "Longest accepted video or audio `duration` in seconds.",
         ),
         default_duration: ModelInfoSchema.shape.default_duration.describe(
-            "Video length in seconds when the request omits `duration`.",
+            "Default requested video or audio duration in seconds. Omitted when unspecified.",
         ),
         allowed_durations: ModelInfoSchema.shape.allowed_durations.describe(
             "Exact `duration` values in seconds when the model accepts a fixed set instead of a range.",

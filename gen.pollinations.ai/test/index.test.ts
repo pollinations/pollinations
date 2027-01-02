@@ -3038,6 +3038,7 @@ fixtureTest(
                         string,
                         unknown
                     >;
+                    expect(body.duration).toBe(30);
                     sentInitNoiseLevel = body.init_noise_level;
 
                     return Response.json({
@@ -3117,11 +3118,13 @@ it("lists stable-audio-3-medium in audio models", async () => {
     const models = (await response.json()) as {
         name: string;
         input_modalities?: string[];
+        default_duration?: number;
     }[];
     const model = models.find(
         (candidate) => candidate.name === "stability-ai/stable-audio-3-medium",
     );
     expect(model?.input_modalities).toEqual(["text", "audio"]);
+    expect(model?.default_duration).toBe(30);
 });
 
 fixtureTest(
@@ -3507,12 +3510,14 @@ it("lists stable-audio-3-large in audio models", async () => {
         name: string;
         aliases: string[];
         input_modalities?: string[];
+        default_duration?: number;
     }[];
     const model = models.find(
         (candidate) => candidate.name === "stability-ai/stable-audio-3",
     );
     expect(model?.aliases).toContain("stable-audio-3");
     expect(model?.input_modalities).toEqual(["text", "audio"]);
+    expect(model?.default_duration).toBe(190);
 });
 
 fixtureTest(

@@ -3644,7 +3644,9 @@ export async function generateStableAudio3Medium(opts: {
     // A reference clip switches fal from text-to-audio to audio-to-audio
     // (style transfer) — a different endpoint, body field, and flat fee.
     const isAudioToAudio = referenceAudio !== undefined;
-    const duration = seconds ?? 30;
+    const duration =
+        seconds ??
+        AUDIO_SERVICES["stability-ai/stable-audio-3-medium"].defaultDuration;
     const input: Record<string, unknown> = {
         prompt,
         duration,
@@ -3739,7 +3741,7 @@ export async function generateStableAudio3Large(opts: {
 }): Promise<Response> {
     const {
         prompt,
-        seconds = 190,
+        seconds = AUDIO_SERVICES["stability-ai/stable-audio-3"].defaultDuration,
         steps,
         seed,
         negativePrompt,

@@ -4,6 +4,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { remapUpstreamStatus } from "@shared/error.ts";
+import { detectImageMimeType } from "@shared/image-mime.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import {
     calculateCost,
@@ -32,6 +33,7 @@ import {
 import { syncImageEnv } from "../../src/image/env.ts";
 import { throwImageError } from "../../src/image/handler.ts";
 import type { ImageParams } from "../../src/image/params.ts";
+import { setImagesBinding } from "../../src/image/utils/imageTransform.ts";
 import worker from "../../src/index.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
 
@@ -700,6 +702,64 @@ describe("GPT Image direct OpenAI routing", () => {
         // The direct OpenAI call does not advance the Azure rotation.
         expect(new Set(azureHosts).size).toBe(2);
     });
+});
+
+describe("GPT Image edit inputs", () => {
+    afterEach(() => {
+        setImagesBinding(undefined);
+    });
+
+    // 2x2 RGBA PNG with opaque, half-transparent and transparent pixels.
+    const alphaPng =
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR42mP4z8AARHDwvwEAIXEDfqTnTX0AAAAASUVORK5CYII=";
+
+    it.each([
+        ["png", alphaPng, "image/png"],
+        ["webp", flareImages.webp, "image/webp"],
+        ["jpeg", legacyJpeg, "image/jpeg"],
+        ["gif", flareImages.gif, "image/jpeg"],
+        // PNG bytes with the wrong declared type.
+        ["jpeg", alphaPng, "image/png"],
+    ])(
+        "uploads a %s input as matching bytes and type",
+        async (format, base64, expectedType) => {
+            syncImageEnv(env, ["AZURE_MYCELI_PROD_API_KEY"]);
+            setImagesBinding(env.IMAGES);
+            const fetchMock = vi
+                .spyOn(globalThis, "fetch")
+                .mockImplementation(async () => successResponse());
+            const model = "openai/gpt-image-1.5:openai";
+            await callGPTImage(
+                "make it blue",
+                {
+                    ...params,
+                    model,
+                    image: [`data:image/${format};base64,${base64}`],
+                    transparent: true,
+                },
+                userInfo,
+                model,
+            );
+            const edit = fetchMock.mock.calls.find(([url]) =>
+                String(url).endsWith("/images/edits"),
+            );
+            const form = edit?.[1]?.body as unknown as FormData;
+            const file = form.get("image[]") as File;
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            expect(file.type).toBe(expectedType);
+            expect(detectImageMimeType(bytes)).toBe(expectedType);
+            // PNG color type 6 is RGBA: the alpha channel survives.
+            if (expectedType === "image/png") expect(bytes[25]).toBe(6);
+
+            const moderation = fetchMock.mock.calls.find(([url]) =>
+                String(url).includes("image:analyze"),
+            );
+            const { image } = JSON.parse(String(moderation?.[1]?.body));
+            expect(
+                detectImageMimeType(Buffer.from(image.content, "base64")),
+            ).toBe("image/jpeg");
+        },
+    );
 });
 
 describe("GPT Image 2.6 fal fallback", () => {

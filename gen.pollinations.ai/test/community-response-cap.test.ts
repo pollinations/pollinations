@@ -10,6 +10,7 @@ import {
     type ProxyCommunityEndpointRuntime,
 } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
+import { pcmToWav } from "@shared/pcm-to-wav.ts";
 import { encryptSecret } from "@shared/secret-encryption.ts";
 import { describe, expect, it, vi } from "vitest";
 import { callCommunityTranscriptionEndpoint } from "../src/audio/communityEndpoint.ts";
@@ -94,9 +95,11 @@ describe("community endpoint response caps", () => {
                 callCommunityTranscriptionEndpoint(
                     ep,
                     {
-                        file: new File([new Uint8Array(1024)], "a.mp3", {
-                            type: "audio/mpeg",
-                        }),
+                        file: new File(
+                            [pcmToWav(new Uint8Array(1024), 16_000)],
+                            "a.wav",
+                            { type: "audio/wav" },
+                        ),
                     },
                     SECRET,
                 ),
@@ -168,9 +171,11 @@ describe("community endpoint response caps", () => {
                 callCommunityTranscriptionEndpoint(
                     ep,
                     {
-                        file: new File([new Uint8Array(1024)], "a.mp3", {
-                            type: "audio/mpeg",
-                        }),
+                        file: new File(
+                            [pcmToWav(new Uint8Array(1024), 16_000)],
+                            "a.wav",
+                            { type: "audio/wav" },
+                        ),
                     },
                     SECRET,
                 ),

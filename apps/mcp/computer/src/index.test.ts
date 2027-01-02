@@ -352,6 +352,26 @@ describe("computer MCP worker", () => {
         await client.close();
     });
 
+    it("keeps /tmp until the last concurrent call finishes", async () => {
+        const firstClient = await connect("user-tmp-concurrent");
+        const secondClient = await connect("user-tmp-concurrent");
+        const first = bash(
+            firstClient,
+            "echo kept > /tmp/kept.txt && sleep 2 && cat /tmp/kept.txt",
+        );
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const second = await bash(secondClient, "ls /workspace");
+        expect(second.isError).toBe(false);
+        const firstResult = await first;
+        expect(firstResult.isError).toBe(false);
+        expect(firstResult.text.trim()).toBe("kept");
+        const after = await bash(secondClient, "ls /tmp");
+        expect(after.isError).toBe(false);
+        expect(after.text.trim()).toBe("");
+        await firstClient.close();
+        await secondClient.close();
+    });
+
     it("reports stderr and non-zero exit codes as errors", async () => {
         const client = await connect("user-errors");
         const result = await bash(client, "cat /workspace/missing.txt");
@@ -605,6 +625,24 @@ describe("computer MCP worker", () => {
             "b.txt",
             "c.txt",
         ]);
+        await client.close();
+    });
+
+    it("publishes files whose extension is an Object prototype key", async () => {
+        const client = await connect("user-publish-prototype");
+        const body = "not a function\n";
+        await bash(client, "cat > /workspace/data.constructor", body);
+        const publish = await bash(
+            client,
+            "assets publish /workspace/data.constructor",
+        );
+        expect(publish.isError, publish.text).toBe(false);
+        const [url] = publish.text.trim().split("\n");
+        const stored = await env.MEDIA.get(url.slice(url.lastIndexOf("/") + 1));
+        expect(stored?.headers.get("content-type")).toBe(
+            "application/octet-stream",
+        );
+        expect(await stored?.text()).toBe(body);
         await client.close();
     });
 });

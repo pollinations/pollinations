@@ -20,28 +20,12 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "alibaba/happywan": {
-        "alibaba/happywan:replicate": {
-            provider: "replicate",
-            paidOnly: true,
-            // Replicate has no discount. It reports billed seconds at the output
-            // resolution, including reference video.
-            cost: { completionVideoSeconds: 0.05 },
-            costVariants: {
-                "720p": { completionVideoSeconds: 0.1 },
-                "1080p": { completionVideoSeconds: 0.2 },
-            },
-        },
+        "alibaba/happywan:replicate": { provider: "replicate", paidOnly: true },
     },
     "alibaba/happywan-prime": {
         "alibaba/happywan-prime:replicate": {
             provider: "replicate",
             paidOnly: true,
-            // Reference video is weighted at 60% of the output rate.
-            cost: { completionVideoSeconds: 0.068 },
-            costVariants: {
-                "720p": { completionVideoSeconds: 0.14 },
-                "1080p": { completionVideoSeconds: 0.28 },
-            },
         },
     },
     "prunaai/p-video": {

@@ -91,6 +91,20 @@ polli gen chat --model openai/gpt-5.4-nano            # interactive multi-turn
 
 On Windows, `cmd.exe` ends a quoted argument at the first newline, so a multi-line `polli gen text "..."` prompt can lose every flag after the first line. Pipe multi-line prompts through stdin instead (`echo ... | polli gen text "question" --image <url>`), or call `polli` from a wrapper that passes an argv array without a shell.
 
+## Media library
+
+```bash
+polli upload cat.png                                # upload a local file; prints its public URL
+polli media list                                    # uploads and generated files with their expiry
+polli media list --source uploaded --type image --search cat
+polli media list --all --json                       # every page as one { items, nextCursor, hasMore } object
+polli media extend <id>                             # renew; finds storedAt itself (in the last 15 days)
+polli media extend <id> --stored-at <iso>           # pin the stored version from a listing
+polli media delete <id>                             # delete an upload, or remove a generated file from your library
+```
+
+`media list` shows each file's id, source, content type, expiry and name (the generating model for generated files). `--limit` takes 1–25 items per page (default 20); `--search` matches upload names/tags or generated model IDs; `--source` is `uploaded` or `generated`; `--type` is `image`, `video`, `audio`, or `other`. `--all` follows `nextCursor` through every page, and `--json` prints the API page shape (`items`, `nextCursor`, `hasMore`). The `extend` and `delete` commands accept a media id or its `media.pollinations.ai` URL. `extend` prints the confirmed expiry; it only renews files in their last 15 days (earlier calls return the current expiry). `delete` deletes uploads permanently (their URL stops working); generated files are shared, so it removes them from your library while their URL stays active until expiry. Media library requests share a limit of 60 per minute; the CLI waits for `Retry-After` on `429` and retries up to three times.
+
 ## Discover
 
 ```bash

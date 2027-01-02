@@ -20,7 +20,6 @@ import { fetchUserImage, MAX_IMAGE_SIZE, UserImageError } from "@/userImage.ts";
 import { arrayBufferToBase64 } from "@/util.ts";
 import {
     type FallbackCandidate,
-    fallbackCandidates,
     formatFallbackTarget,
     isRetryableFallbackError,
     withModelFallback,
@@ -39,8 +38,8 @@ import {
 import { syncTextEnvironment } from "../environment.js";
 import { textProviderRejection, throwTextError } from "../errors.js";
 import {
-    supportsTextRouteRequest,
     textCapabilityError,
+    textRouteCandidates,
 } from "../fallbackCompatibility.js";
 import { generateChatAttempt } from "../handler.ts";
 import { mapInputParts } from "../omitOldestImages.ts";
@@ -99,24 +98,12 @@ function directResponsesCandidates(
             : null;
     };
     const supported: DirectResponsesCandidate[] = [];
-    for (const [index, candidate] of fallbackCandidates(
-        c.var.model,
-    ).entries()) {
-        if (
-            !supportsTextRouteRequest(
-                candidate.definition,
-                request,
-                index === 0,
-            )
-        ) {
-            continue;
-        }
+    for (const candidate of textRouteCandidates(c.var.model, request)) {
         const target = targetFor(candidate);
         supported.push({
             ...candidate,
             ...(target ? { responsesTarget: target } : {}),
             ...(target === null ? { adapted: true as const } : {}),
-            originalIndex: index,
         });
     }
     return supported;

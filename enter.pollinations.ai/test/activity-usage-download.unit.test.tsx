@@ -155,3 +155,54 @@ it("downloads the usage CSV for the period and picks the chart shows", async () 
         });
     }
 });
+
+it("filters reasoning warnings by selected key and model without changing usage totals", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.spyOn(ACTIVITY_SOURCES.usage, "load").mockResolvedValue({
+        rows: [
+            {
+                date: "2026-10-05",
+                key: "k",
+                model: "deepseek",
+                exhaustions: 4,
+                repeatedExhaustions: 1,
+                requests: 6,
+                paidRequests: 6,
+                tierRequests: 0,
+                pollen: 1,
+                paidPollen: 1,
+                tierPollen: 0,
+            },
+        ],
+        download: async () => {},
+    });
+    let data: ReturnType<typeof useActivityData> | undefined;
+    function Usage({ picks }: { picks: Picks }) {
+        data = useActivityData({
+            tab: "usage",
+            period: { granularity: "month", period: "2026-10" },
+            metric: "requests",
+            group: "key",
+            picks,
+        });
+        return null;
+    }
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+        renderer = create(<Usage picks={{ keys: ["k"], models: [] }} />);
+    });
+    expect(data).toMatchObject({
+        exhaustions: 4,
+        repeatedExhaustions: 1,
+        totals: { requests: 6, pollen: 1 },
+        entries: [expect.objectContaining({ repeatedExhaustions: 1 })],
+    });
+    for (const picks of [
+        { keys: ["other"], models: [] },
+        { keys: [], models: ["other"] },
+    ]) {
+        await act(async () => renderer?.update(<Usage picks={picks} />));
+        expect(data).toMatchObject({ exhaustions: 0, repeatedExhaustions: 0 });
+    }
+    await act(async () => renderer?.unmount());
+});

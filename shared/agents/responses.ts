@@ -624,6 +624,12 @@ function errorMessage(error: unknown): string {
     return message?.trim() ? message : "Agent request failed";
 }
 
+function agentRetryAfter(error: unknown) {
+    if (!APICallError.isInstance(error) || error.statusCode !== 429) return;
+    const delay = error.responseHeaders?.["retry-after"];
+    return delay && /^\d+$/.test(delay) ? delay : undefined;
+}
+
 export function agentResponsesError(error: unknown): Response {
     const invalid = error instanceof AgentResponsesRequestError;
     const upstreamStatus = APICallError.isInstance(error)
@@ -634,6 +640,7 @@ export function agentResponsesError(error: unknown): Response {
         : upstreamStatus && upstreamStatus >= 400
           ? upstreamStatus
           : 502;
+    const retryAfter = agentRetryAfter(error);
     return Response.json(
         {
             error: {
@@ -643,7 +650,10 @@ export function agentResponsesError(error: unknown): Response {
                 param: invalid ? error.param : null,
             },
         },
-        { status },
+        {
+            status,
+            headers: retryAfter ? { "Retry-After": retryAfter } : undefined,
+        },
     );
 }
 
@@ -732,9 +742,10 @@ function streamResponse(
                         code: "agent_error",
                         message,
                         status:
-                            status === 400 || status === 429
+                            status === 400 || status === 402 || status === 429
                                 ? status
                                 : undefined,
+                        retry_after: agentRetryAfter(error),
                     };
                     send("error", { ...responseError, param: null });
                     send("response.failed", {

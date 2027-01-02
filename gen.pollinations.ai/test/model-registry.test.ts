@@ -454,7 +454,7 @@ describe("getGenerationModelRegistry", () => {
                     {
                         type: "response.completed",
                         response: {
-                            provider_metadata: { gateway: { cost: "0.00014" } },
+                            provider_metadata: { gateway: { cost: "0.00018" } },
                         },
                     },
                 ],
@@ -467,10 +467,10 @@ describe("getGenerationModelRegistry", () => {
             quotedBy: primary,
             output: { usage: { cost: 0.00022 } },
         });
-        expect(primaryBilling.cost.totalCost).toBeCloseTo(0.00014, 12);
+        expect(primaryBilling.cost.totalCost).toBeCloseTo(0.00018, 12);
         expect(fallbackBilling.cost.totalCost).toBeCloseTo(0.0002321, 12);
-        expect(primaryBilling.price.totalPrice).toBeCloseTo(0.00026, 12);
-        expect(fallbackBilling.price.totalPrice).toBeCloseTo(0.00026, 12);
+        expect(primaryBilling.price.totalPrice).toBeCloseTo(0.00018, 12);
+        expect(fallbackBilling.price.totalPrice).toBeCloseTo(0.00018, 12);
     });
 
     it("keeps the coder's catalog aligned with its serving route", async () => {

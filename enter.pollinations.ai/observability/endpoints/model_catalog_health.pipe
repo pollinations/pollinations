@@ -1,5 +1,4 @@
 TOKEN tinybird_gen_stats_read READ
-TOKEN tinybird_read READ
 
 DESCRIPTION >
 Discovery reliability: the latest 50 eligible final requests per model within

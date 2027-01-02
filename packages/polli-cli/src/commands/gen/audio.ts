@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import { numberOption } from "../../lib/number-option.js";
 import {
@@ -103,7 +103,16 @@ export function createAudioCommand() {
         )
         .argument("[text]", "Text to speak (or pipe via stdin)")
         .option("--voice <voice>", "Voice name (default: the model's own)")
-        .option("--format <fmt>", "mp3/opus/aac/flac/wav/pcm")
+        .addOption(
+            new Option("--format <fmt>", "Audio output format").choices([
+                "mp3",
+                "opus",
+                "aac",
+                "flac",
+                "wav",
+                "pcm",
+            ]),
+        )
         .option("--model <model>", "Audio model")
         .option("--duration <n>", "Music duration in seconds (elevenmusic)")
         .option("--instrumental", "Instrumental only (elevenmusic)")

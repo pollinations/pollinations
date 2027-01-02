@@ -18,6 +18,11 @@ The catalog’s requests-per-$1 estimate includes the safety fee of each success
 Responses are JSON: a `data` array of rows plus a `meta` array typing each
 column. `/stats/*` responses are cached for 5 minutes.
 
+`/models/status` windows longer than 24 hours (`minutes > 1440`) and all
+`/stats/weekly_health_stats` requests share a limit of **5 requests per minute**
+per IPv4 address or IPv6 /64 at each edge location. On HTTP 429, wait for the number of
+seconds in the `Retry-After` header before retrying.
+
 ```bash
 curl "https://gen.pollinations.ai/stats/app_top_weekly?limit=5"
 ```

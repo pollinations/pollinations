@@ -128,6 +128,7 @@ interface CloudflareBindings {
     FFMPEG_RATE_LIMITER?: RateLimit;
     REFUSAL_METRICS?: AnalyticsEngineDataset;
     REFUSAL_SERVICE?: string;
+    HEALTH_RATE_LIMITER?: RateLimit;
     REPO_SEARCH_RATE_LIMITER?: RateLimit;
     UNKNOWN_SANDBOX_RATE_LIMITER?: RateLimit;
 }

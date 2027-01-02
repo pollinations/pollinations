@@ -126,6 +126,23 @@ const PIPE_CONTRACTS: Record<string, PipeContract> = {
 
 export const REQUIRED_PIPES = Object.keys(PIPE_CONTRACTS);
 
+export function validateRevenueShareColumns(
+    meta: { name: string; type: string }[],
+) {
+    const pipe = "economics_revenue_share_api";
+    const { strings, numbers } = PIPE_CONTRACTS[pipe];
+    const types = new Map(meta.map((column) => [column?.name, column?.type]));
+    for (const field of [...strings, ...numbers]) {
+        const expected = strings.includes(field)
+            ? "String"
+            : field.endsWith("_requests")
+              ? "UInt64"
+              : "Float64";
+        if (types.get(field) !== expected)
+            throw new Error(`${pipe}.${field}: expected ${expected}`);
+    }
+}
+
 export function validatePipeRows<T>(pipe: string, rows: unknown[]): T[] {
     const contract = PIPE_CONTRACTS[pipe];
     if (!contract) throw new Error(`Unknown pipe contract: ${pipe}`);

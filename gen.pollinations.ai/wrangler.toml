@@ -320,6 +320,11 @@ namespace_id = "1008"
 simple = { limit = 30, period = 60 }
 
 [[env.production.ratelimits]]
+name = "HEALTH_RATE_LIMITER"
+namespace_id = "1065"
+simple = { limit = 5, period = 60 }
+
+[[env.production.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
 namespace_id = "1003"
 simple = { limit = 1000, period = 10 }
@@ -388,7 +393,7 @@ binding = "REFUSAL_METRICS"
 dataset = "rate_limit_refusals"
 
 [env.production.vars]
-GPU_BACKUP_ROUTES = { klein = "https://klein-backup-47353224.myceli.ai", "https://flux-vast-04.pollinations.ai" = "https://flux-backup-47389078.myceli.ai", "https://moss-r18.myceli.ai" = "https://moss-backup-r18.myceli.ai", "https://ds-east-r18.myceli.ai" = "https://ds-backup-east-r18.myceli.ai", "https://ds-west-r18b.myceli.ai" = "https://ds-backup-west-r18b.myceli.ai", "https://zimage-r18c.myceli.ai" = "https://zimage-backup-r18c.myceli.ai" }
+GPU_BACKUP_ROUTES = { klein = "https://klein-backup-47353224.myceli.ai", "https://flux-vast-04.pollinations.ai" = "https://flux-backup-68957006.myceli.ai", "https://moss-r18.myceli.ai" = "https://moss-backup-r18.myceli.ai", "https://ds-east-r18.myceli.ai" = "https://ds-backup-east-r18.myceli.ai", "https://ds-west-r18b.myceli.ai" = "https://ds-backup-west-r18b.myceli.ai", "https://zimage-r18c.myceli.ai" = "https://zimage-backup-r18c.myceli.ai" }
 REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "production"
 BEDROCK_SHIELD_INLINE = "on"
@@ -474,6 +479,11 @@ simple = { limit = 600, period = 10 }
 name = "REPO_SEARCH_RATE_LIMITER"
 namespace_id = "1044"
 simple = { limit = 30, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "HEALTH_RATE_LIMITER"
+namespace_id = "1066"
+simple = { limit = 5, period = 60 }
 
 [[env.staging.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
@@ -582,6 +592,11 @@ simple = { limit = 10000, period = 10 }
 name = "REPO_SEARCH_RATE_LIMITER"
 namespace_id = "1049"
 simple = { limit = 3, period = 60 }
+
+[[env.test.ratelimits]]
+name = "HEALTH_RATE_LIMITER"
+namespace_id = "1067"
+simple = { limit = 5, period = 60 }
 
 [[env.test.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"

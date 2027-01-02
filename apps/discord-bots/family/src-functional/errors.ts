@@ -46,5 +46,5 @@ export function handleDiscordError(
         throw new FatalTokenError(`${context} for ${botName}`);
     }
 
-    log("Discord API error in %s for %s: %O", context, botName, error);
+    log("Discord API error in %s for %s: %s", context, botName, error?.message);
 }

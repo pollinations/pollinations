@@ -1,13 +1,31 @@
+import { clientBucket } from "@shared/client-ip.ts";
 import { COMMUNITY_MODEL_PREFIX } from "@shared/community-endpoints.ts";
 import type { ModelHealthRow } from "@shared/model-health.ts";
+import { limit } from "@shared/rate-limit.ts";
 import { fetchStatsPipe, getModelStats } from "@shared/utils/model-stats.ts";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import type { Env } from "@/env.ts";
 import {
     type GenerationModelRegistry,
     getGenerationModelRegistry,
 } from "../model-registry.ts";
+
+function limitHealth(c: Context<Env>) {
+    const key = clientBucket(c.req.raw.headers) ?? "unknown";
+    return limit(c, "HEALTH_RATE_LIMITER", key, 60);
+}
+
+const healthRateLimit = {
+    description:
+        "Requests to /models/status with minutes > 1440 and all /stats/weekly_health_stats requests share a limit of 5 per minute per IPv4 address or IPv6 /64 at each edge location.",
+    headers: {
+        "Retry-After": {
+            description: "Seconds to wait before retrying.",
+            schema: { type: "integer" as const, example: 60 },
+        },
+    },
+};
 
 // Authenticated Tinybird requests bypass the edge cache with cacheTtl.
 // Cache successful reads only, and retry errors on the next request.
@@ -35,8 +53,8 @@ export async function fetchHealthRows(
     return body.data;
 }
 
-// Private community models are owner-only, so a public listing must not name
-// one, as the model asked for or as a fallback route that served it. Any ID or
+// Private and unlisted community models stay out of public lists, so a public
+// listing must not name one, as the model asked for or as a fallback route that served it. Any ID or
 // alias of a community model must resolve to a public one; a community ID the
 // registry cannot resolve is dropped too, so a degraded registry hides rows
 // instead of leaking them.
@@ -57,11 +75,13 @@ export const modelStatusRoutes = new Hono<Env>().get(
         security: [],
         summary: "Model Health Status",
         description: [
-            "Pollinations-specific diagnostics, not part of the OpenAI-compatible surface. Returns the response of the public Tinybird `model_route_health` pipe without private community models: a `data` array of rows plus a `meta` array typing each column.",
+            "Pollinations-specific diagnostics, not part of the OpenAI-compatible surface. Returns the response of the public Tinybird `model_route_health` pipe without private or unlisted community models: a `data` array of rows plus a `meta` array typing each column.",
             "",
             "Each model has one rollup row (`is_rollup` 1) counting the final outcome of every request, plus one row per execution route (`is_rollup` 0): the model's own primary and every fallback it fell through to, counting every attempt so a primary rescued by fallbacks cannot read as healthy. Routes that never fired have no row.",
             "",
-            "Cached for 60 seconds per window and traffic scope.",
+            "Cached for 60 seconds per window, time basis and traffic scope.",
+            "",
+            healthRateLimit.description,
         ].join("\n"),
         parameters: [
             {
@@ -74,6 +94,18 @@ export const modelStatusRoutes = new Hono<Env>().get(
                     type: "string",
                     enum: ["all", "regular"],
                     default: "all",
+                },
+            },
+            {
+                name: "window_by",
+                in: "query",
+                required: false,
+                description:
+                    "Use start or completion time for the window and last activity timestamps. Completion windows look back up to two hours before the window for requests already in progress.",
+                schema: {
+                    type: "string",
+                    enum: ["start", "end"],
+                    default: "start",
                 },
             },
             {
@@ -91,6 +123,7 @@ export const modelStatusRoutes = new Hono<Env>().get(
             },
         ],
         responses: {
+            429: healthRateLimit,
             200: {
                 description:
                     "Raw Tinybird pipe response; upstream errors pass through with their status.",
@@ -103,6 +136,10 @@ export const modelStatusRoutes = new Hono<Env>().get(
         if (traffic !== "all" && traffic !== "regular")
             return c.json({ error: "traffic must be all or regular" }, 400);
         query.set("traffic", traffic);
+        const windowBy = c.req.query("window_by") ?? "start";
+        if (windowBy !== "start" && windowBy !== "end")
+            return c.json({ error: "window_by must be start or end" }, 400);
+        if (windowBy === "end") query.set("window_by", windowBy);
         const minutes = c.req.query("minutes");
         if (minutes !== undefined) {
             const parsed = Number(minutes);
@@ -113,6 +150,7 @@ export const modelStatusRoutes = new Hono<Env>().get(
                     },
                     400,
                 );
+            if (parsed > 1440) await limitHealth(c);
             query.set("minutes", String(parsed));
         }
         const upstream = await fetchStatsPipe(
@@ -185,6 +223,8 @@ export const publicStatsRoutes = new Hono<Env>().get(
             "Pipes and their params: `weekly_health_stats` (`weeks_back` 1-12, `start_date` YYYY-MM-DD), `app_top_weekly` (`limit` 1-255), `app_directory_public` (`category`, `platform`, `limit` 1-5000). Other params are ignored; invalid values return 400.",
             "",
             "Successful responses are cached for 5 minutes.",
+            "",
+            healthRateLimit.description,
         ].join("\n"),
         security: [],
         parameters: [
@@ -205,6 +245,7 @@ export const publicStatsRoutes = new Hono<Env>().get(
             },
             400: { description: "Invalid query param value" },
             404: { description: "Unknown pipe" },
+            429: healthRateLimit,
         },
     }),
     async (c) => {
@@ -221,6 +262,7 @@ export const publicStatsRoutes = new Hono<Env>().get(
                 return c.json({ error: `${name} is invalid` }, 400);
             query.set(name, value);
         }
+        if (pipe === "weekly_health_stats") await limitHealth(c);
         const upstream = await fetchStatsPipe(
             c.env.TINYBIRD_GEN_STATS_READ_TOKEN,
             pipe,
@@ -250,7 +292,7 @@ export const modelStatsRoutes = new Hono<Env>().get(
         description: [
             "Pollinations-specific usage statistics for the last 7 days, from the public Tinybird `public_model_stats` pipe: a `data` array with one row per model.",
             "",
-            "`avg_cost_usd` is the median cost in US dollars of successful priced requests, 0 until a model has three. `user_count` counts distinct callers with a successful request. Models appear once they have three successful requests from at least two callers. Private community models are never listed.",
+            "`avg_cost_usd` is the median cost in US dollars of successful priced requests, 0 until a model has three. `user_count` counts distinct callers with a successful request. Models appear once they have three successful requests from at least two callers. Private and unlisted community models are never listed.",
             "",
             "Refreshed hourly.",
         ].join("\n"),

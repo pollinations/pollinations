@@ -10,6 +10,7 @@ import type { GenerationJob } from "@/middleware/generation-deduplication.ts";
 import worker from "../src/index.ts";
 import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
+import { silentWav } from "./helpers/silent-wav.ts";
 
 const TRANSCRIPTION_MODEL_IDS = [
     "openai/whisper-large-v3",
@@ -265,6 +266,7 @@ describe("gen worker routing", () => {
         ["/v1/audio/speech", 1024 * 1024, "polli upload"],
         ["/v1/audio/speech/with-timestamps", 1024 * 1024, "polli upload"],
         ["/alpha/audio/stem-separation", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/responses", 100 * 1024 * 1024, "100 MiB"],
         ["/v1/images/edits", 32 * 1024 * 1024, "polli upload"],
         ["/v1/images/generations", 32 * 1024 * 1024, "polli upload"],
         ["/3d/cube", 1024 * 1024, "polli upload"],
@@ -288,6 +290,16 @@ describe("gen worker routing", () => {
             expect(await refused.text()).toContain(hint);
         },
     );
+
+    it("keeps the 32 MiB Responses limit without Content-Length", async () => {
+        const response = await fetchWorker("/v1/responses", env, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: new Blob([new Uint8Array(32 * 1024 * 1024 + 1)]).stream(),
+        });
+        expect(response.status).toBe(413);
+        expect(await response.text()).toContain("32 MiB");
+    });
 
     it("refuses an oversized upload streamed without Content-Length", async () => {
         const response = await fetchWorker("/v1/images/edits", env, {
@@ -1249,9 +1261,69 @@ fixtureTest(
 );
 
 describe("model status", () => {
-    it.each(["all", "regular"])(
-        "proxies %s traffic with a separate 60 second edge cache",
-        async (traffic) => {
+    it("shares five long-window and weekly requests per minute per client", async () => {
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async () => Response.json({ data: [] }));
+        const request = (path: string, ip = "192.0.2.41") =>
+            fetchWorker(path, env, { headers: { "CF-Connecting-IP": ip } });
+        const weekly = "/stats/weekly_health_stats";
+        const status = "/models/status";
+
+        expect((await request(`${weekly}?weeks_back=13`)).status).toBe(400);
+        for (const path of [
+            `${status}?minutes=1441`,
+            weekly,
+            `${status}?minutes=10080&traffic=regular`,
+            `${weekly}?start_date=2026-12-07`,
+            `${weekly}?weeks_back=1`,
+        ]) {
+            expect((await request(path)).status).toBe(200);
+        }
+        for (const path of [
+            `${status}?minutes=2880`,
+            `${weekly}?start_date=2026-12-14`,
+        ]) {
+            const response = await request(path);
+            expect(response.status).toBe(429);
+            expect(response.headers.get("Retry-After")).toBe("60");
+        }
+        expect((await request(weekly, "::ffff:192.0.2.41")).status).toBe(429);
+        expect(upstream).toHaveBeenCalledTimes(5);
+        for (const path of [
+            status,
+            `${status}?minutes=1440`,
+            "/stats/app_top_weekly",
+        ]) {
+            expect((await request(path)).status).toBe(200);
+        }
+        expect((await request(weekly, "192.0.2.42")).status).toBe(200);
+    });
+
+    it("shares the health limit within an IPv6 /64 and keeps adjacent networks separate", async () => {
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async () => Response.json({ data: [] }));
+        const request = (ip: string) =>
+            fetchWorker("/models/status?minutes=10080", env, {
+                headers: { "CF-Connecting-IP": ip },
+            });
+
+        for (let i = 0; i < 5; i++) {
+            expect((await request("2001:db8:1:2::1")).status).toBe(200);
+        }
+        expect((await request("2001:db8:1:2::2")).status).toBe(429);
+        expect((await request("2001:db8:1:3::1")).status).toBe(200);
+        expect(upstream).toHaveBeenCalledTimes(6);
+    });
+
+    it.each([
+        ["all", ""],
+        ["regular", "&traffic=regular"],
+        ["all", "&window_by=end"],
+    ])(
+        "proxies %s traffic with a separate 60 second edge cache for %s",
+        async (traffic, query) => {
             const upstream = vi
                 .spyOn(globalThis, "fetch")
                 .mockResolvedValueOnce(
@@ -1259,7 +1331,8 @@ describe("model status", () => {
                 );
 
             const response = await fetchWorker(
-                `/models/status?minutes=15${traffic === "regular" ? "&traffic=regular" : ""}`,
+                `/models/status?minutes=15${query}`,
+                env,
             );
             expect(response.status).toBe(200);
             expect(response.headers.get("Cache-Control")).toBe(
@@ -1276,6 +1349,9 @@ describe("model status", () => {
             expect(url.pathname).toBe("/v0/pipes/model_route_health.json");
             expect(url.searchParams.get("minutes")).toBe("15");
             expect(url.searchParams.get("traffic")).toBe(traffic);
+            expect(url.searchParams.get("window_by")).toBe(
+                new URLSearchParams(query).get("window_by"),
+            );
             expect(url.searchParams.has("token")).toBe(false);
             expect(init.cf).toEqual({
                 cacheEverything: true,
@@ -1283,6 +1359,14 @@ describe("model status", () => {
             });
         },
     );
+
+    it("rejects unsupported status windows before contacting Tinybird", async () => {
+        const upstream = vi.spyOn(globalThis, "fetch");
+        expect(
+            (await fetchWorker("/models/status?window_by=invalid", env)).status,
+        ).toBe(400);
+        expect(upstream).not.toHaveBeenCalled();
+    });
 
     it("rejects unsupported traffic groups before contacting Tinybird", async () => {
         const response = await fetchWorker("/models/status?traffic=invalid");
@@ -2269,7 +2353,7 @@ fixtureTest(
                     expect(request.headers.get("User-Agent")).toBe(
                         "Pollinations/1.0",
                     );
-                    return new Response(new Uint8Array([73, 68, 51, 4]), {
+                    return new Response(silentWav(12), {
                         headers: {
                             "Content-Type":
                                 "Application/Octet-Stream; charset=binary",
@@ -2375,7 +2459,7 @@ fixtureTest(
                 const request = new Request(input, init);
                 calls.push(request.url);
                 if (request.url === referenceAudioUrl) {
-                    return new Response(new Uint8Array([73, 68, 51, 4]), {
+                    return new Response(silentWav(12), {
                         headers: { "Content-Type": "audio/mpeg" },
                     });
                 }
@@ -3231,7 +3315,7 @@ fixtureTest(
         expect(response.headers.get("x-model-used")).toBe(
             "stability-ai/stable-audio-3",
         );
-        // a2a bills the same flat fee as text-to-audio ($0.26 = 1 unit).
+        // a2a bills the same flat fee as text-to-audio ($0.08 = 1 unit).
         expect(response.headers.get("x-usage-completion-audio-tokens")).toBe(
             "1",
         );

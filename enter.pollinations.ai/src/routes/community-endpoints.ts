@@ -54,6 +54,11 @@ import {
     requireTinybirdReadToken,
 } from "../services/tinybird.ts";
 import {
+    chosenVisibility,
+    requireNoSharedAgentOnModel,
+    requireValidBaseModel,
+} from "./community-endpoints/base-model.ts";
+import {
     type FallbackPrimary,
     fallbackTargetRejection,
     resolveFallbacks,
@@ -124,8 +129,8 @@ function normalizeInputProviderUrl(value: string): string {
     }
 }
 
-// Anyone may register private endpoints for their own use and probe their own
-// upstream. Publishing requires an allowlisted account.
+// Anyone may register private or unlisted endpoints and probe their own
+// upstream. Going public requires an allowlisted account.
 async function requireCommunityEndpointPublishAccess(
     db: Db,
     userId: string,
@@ -138,7 +143,7 @@ async function requireCommunityEndpointPublishAccess(
     if (!isCommunityEndpointOwnerAllowed(user)) {
         throw new HTTPException(403, {
             message:
-                "Community model publishing requires approval. Models can stay private for your own use.",
+                "Only public models need publisher approval. Unlisted models work without it: anyone who knows the ID can call them.",
         });
     }
 }
@@ -389,7 +394,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "List My Models",
             description:
-                "List private and public community models owned by the authenticated account. API keys require `account:keys`.",
+                "List private, unlisted, and public community models owned by the authenticated account. API keys require `account:keys`.",
             responses: {
                 200: {
                     description: "Registered community models",
@@ -704,7 +709,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Create My Model",
             description:
-                "Register a private or public community text, image, video, transcription, speech, or embedding model. Private is the default. Public models require an allowlisted account and become public after 3 hours. API keys require `account:keys`. The upstream bearer token is encrypted and never returned.",
+                "Register a private, unlisted, or public community text, image, video, transcription, speech, or embedding model. Private is the default. Unlisted models are callable by anyone who knows the ID but are not listed. Public models require an allowlisted account and become public after 3 hours. API keys require `account:keys`. The upstream bearer token is encrypted and never returned.",
             responses: {
                 429: {
                     description:
@@ -1064,7 +1069,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Update My Model",
             description:
-                "Update a community model owned by the authenticated account. Code-agent names, titles, and descriptions come from GitHub; an empty description is ignored. Moving a model's endpoint to another origin requires its `bearerToken` in the same request. Changing visibility to public requires an allowlisted account and takes effect after 3 hours; public models may be free or priced. API keys require `account:keys`.",
+                "Update a community model owned by the authenticated account. Code-agent names, titles, and descriptions come from GitHub; an empty description is ignored. Moving a model's endpoint to another origin requires its `bearerToken` in the same request. Unlisted models are callable by anyone who knows the ID but are not listed. Changing visibility to public requires an allowlisted account and takes effect after 3 hours; public models may be free or priced. API keys require `account:keys`.",
             responses: {
                 200: {
                     description: "Updated community model",
@@ -1143,16 +1148,51 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 user.id,
                 input.visibility ?? currentVisibility,
             );
-            let nextVisibility = currentVisibility;
-            if (input.visibility === "private") {
-                nextVisibility = "private";
+            if (
+                endpoint.type === "prompt_agent" &&
+                input.visibility !== undefined &&
+                input.visibility !== "private" &&
+                input.visibility !== chosenVisibility(endpoint)
+            ) {
+                const agent = parseListingPayload(
+                    "prompt_agent",
+                    endpoint.payload,
+                );
+                if (!agent) {
+                    throw new Error(
+                        `Invalid prompt_agent payload for ${endpoint.id}`,
+                    );
+                }
+                await requireValidBaseModel(
+                    db,
+                    user.id,
+                    agent.baseModel,
+                    input.visibility,
+                );
+            }
+            if (
+                endpoint.type === "proxy" &&
+                input.visibility === "private" &&
+                currentVisibility !== "private"
+            ) {
+                await requireNoSharedAgentOnModel(
+                    db,
+                    user.id,
+                    ownerGithubUsername,
+                    endpoint.name,
+                );
+            }
+            // Leaving public, or staying off it, is immediate; publishing waits.
+            const unpublish =
+                input.visibility === "public" ? undefined : input.visibility;
+            const nextVisibility = unpublish ?? currentVisibility;
+            const queuesPublication =
+                input.visibility === "public" && currentVisibility !== "public";
+            if (unpublish) {
                 pendingPayload = null;
                 pendingVisibility = null;
                 pendingAt = null;
-            } else if (
-                input.visibility === "public" &&
-                currentVisibility === "private"
-            ) {
+            } else if (queuesPublication) {
                 pendingVisibility = "public";
                 pendingAt ??= new Date();
             }
@@ -1224,13 +1264,12 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     pendingReady ? null : endpoint.pendingPayload,
                 );
                 const targetBase = queued ?? stored;
-                // Going private applies the latest queued pricing instead of
+                // Unpublishing applies the latest queued pricing instead of
                 // discarding it with the publication delay. Everything else,
                 // the token included, is already current in `stored`.
-                const base =
-                    input.visibility === "private"
-                        ? applyPendingProxyPricing(stored, queued)
-                        : stored;
+                const base = unpublish
+                    ? applyPendingProxyPricing(stored, queued)
+                    : stored;
                 if (
                     (stored.modality === "text" &&
                         input.baseUrl !== undefined) ||
@@ -1312,9 +1351,6 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     };
                     update.payload = JSON.stringify(payload);
                 }
-                const queuesPublication =
-                    input.visibility === "public" &&
-                    currentVisibility === "private";
                 if ((delayPricing && pricingChanged) || queuesPublication) {
                     const targetPayload: ProxyListingPayload = {
                         bearerTokenCiphertext,

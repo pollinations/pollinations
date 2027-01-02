@@ -33,5 +33,5 @@ SQL >
 
 TYPE COPY
 TARGET_DATASOURCE app_top_weekly_snapshot
-COPY_SCHEDULE 0 * * * *
+COPY_SCHEDULE 5 * * * *
 COPY_MODE replace

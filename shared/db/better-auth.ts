@@ -1,7 +1,10 @@
 // Better Auth and Pollinations tables share this schema. Preserve the custom
 // fields and indexes when regenerating Better Auth's tables.
 
-import { LISTING_TYPES } from "../community-endpoints.ts";
+import {
+    COMMUNITY_ENDPOINT_VISIBILITIES,
+    LISTING_TYPES,
+} from "../community-endpoints.ts";
 import type { SafetyFeature } from "../schemas/safety.ts";
 import { relations, sql } from "drizzle-orm";
 import {
@@ -55,6 +58,8 @@ export const user = sqliteTable("user", {
   lowBalanceNotifiedAt: integer("low_balance_notified_at"),
   emailUnsubscribedAt: integer("email_unsubscribed_at"),
   lastPackPollen: real("last_pack_pollen"),
+  // Set while the account's sites are removed: it can't claim new ones.
+  sitesLockedUntil: integer("sites_locked_until", { mode: "timestamp" }),
   // The invite link owner or BYOP app owner this user signed up through.
   referredBy: text("referred_by").references((): AnySQLiteColumn => user.id, {
     onDelete: "set null",
@@ -396,14 +401,14 @@ export const stripeAutoTopUpAttempt = sqliteTable("stripe_auto_top_up_attempt", 
   amountUsd: integer("amount_usd").notNull(),
   status: text("status").notNull(),
   failureReason: text("failure_reason"),
-  createdAt: integer("created_at", { mode: "timestamp" })
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
     .defaultNow()
     .notNull(),
-  updatedAt: integer("updated_at", { mode: "timestamp" })
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .defaultNow()
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
-  completedAt: integer("completed_at", { mode: "timestamp" }),
+  completedAt: integer("completed_at", { mode: "timestamp_ms" }),
 }, (table) => [
   index("idx_stripe_auto_top_up_attempt_user_id").on(table.userId),
   index("idx_stripe_auto_top_up_attempt_status").on(table.status),
@@ -458,12 +463,13 @@ export const communityEndpoint = sqliteTable("community_endpoint", {
   // kind does not have simply have nowhere to live, which is what replaced the
   // per-field rejections the write path used to carry.
   payload: text("payload").notNull().default("{}"),
-  // Models default to private (owner-only and free). Public visibility is
-  // allowlist-gated and may be free or owner-priced.
-  visibility: text("visibility", { enum: ["private", "public"] })
+  // Models default to private (owner-only and free). Unlisted models are
+  // callable by id but not listed; public visibility is allowlist-gated and
+  // may be free or owner-priced.
+  visibility: text("visibility", { enum: COMMUNITY_ENDPOINT_VISIBILITIES })
     .default("private")
     .notNull(),
-  // A public price change or private-to-public transition becomes effective
+  // A public price change or nonpublic-to-public transition becomes effective
   // 3 hours after it is submitted. The pending payload is only meaningful
   // for proxy listings; visibility applies to every listing type.
   pendingPayload: text("pending_payload"),

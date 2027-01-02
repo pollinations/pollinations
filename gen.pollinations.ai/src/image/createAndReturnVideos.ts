@@ -137,16 +137,16 @@ export async function createAndReturnVideo(
             result = await callWan3FalAPI(prompt, safeParams);
             break;
         case "alibaba/happywan":
-            result = await callHappyWanAPI(prompt, safeParams, "standard");
-            break;
-        case "alibaba/happywan-prime":
-            result = await callHappyWanAPI(prompt, safeParams, "prime");
-            break;
-        case "alibaba/happywan:fal":
             result = await callHappyWanFalAPI(prompt, safeParams, "standard");
             break;
-        case "alibaba/happywan-prime:fal":
+        case "alibaba/happywan-prime":
             result = await callHappyWanFalAPI(prompt, safeParams, "prime");
+            break;
+        case "alibaba/happywan:replicate":
+            result = await callHappyWanAPI(prompt, safeParams, "standard");
+            break;
+        case "alibaba/happywan-prime:replicate":
+            result = await callHappyWanAPI(prompt, safeParams, "prime");
             break;
         case "prunaai/p-video":
         case "prunaai/p-video:replicate":

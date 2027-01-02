@@ -1,4 +1,3 @@
-TOKEN tinybird_ingest APPEND
 TOKEN tinybird_enter_append APPEND
 
 DESCRIPTION >

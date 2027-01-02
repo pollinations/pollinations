@@ -131,11 +131,41 @@ describe("Tripo P2", () => {
         await vi.advanceTimersByTimeAsync(5000);
         await check;
     });
+    it("counts user-visible characters instead of UTF-16 code units", async () => {
+        vi.useFakeTimers();
+        const prompt = "🧱".repeat(600);
+        const spy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(
+                Response.json({
+                    status_url: "https://queue.fal.run/status",
+                    response_url: "https://queue.fal.run/result",
+                }),
+            )
+            .mockResolvedValueOnce(Response.json({ status: "COMPLETED" }))
+            .mockResolvedValueOnce(
+                Response.json(
+                    { model_mesh: { url: "https://example.com/model.glb" } },
+                    { headers: { "x-fal-billable-units": "110" } },
+                ),
+            )
+            .mockResolvedValueOnce(new Response(glb));
+        const promise = callTripoP2(prompt, params);
+        await vi.advanceTimersByTimeAsync(5000);
+        const result = await promise;
+        expect(result.buffer).toEqual(glb);
+        expect(JSON.parse(spy.mock.calls[0][1]?.body as string)).toMatchObject({
+            prompt,
+        });
+    });
     it("rejects empty prompts, long prompts and images before submitting", async () => {
         const spy = vi.spyOn(globalThis, "fetch");
         await expect(callTripoP2(" ", params)).rejects.toBeTruthy();
         await expect(
             callTripoP2("a".repeat(1025), params),
+        ).rejects.toMatchObject({ status: 400 });
+        await expect(
+            callTripoP2("🧱".repeat(1025), params),
         ).rejects.toMatchObject({ status: 400 });
         await expect(
             callTripoP2("chair", {

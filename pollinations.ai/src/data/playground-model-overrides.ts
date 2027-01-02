@@ -6,6 +6,7 @@ type PlaygroundModelOverride = {
     supports4K?: boolean;
     decisionQuestionTypes?: string[];
     audioTask?: string;
+    voiceDescription?: boolean;
     defaultRatio?: string;
     soundToggleDefault?: boolean;
 };

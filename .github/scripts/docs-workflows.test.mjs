@@ -9,7 +9,7 @@ import {
     writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, matchesGlob, relative, resolve } from "node:path";
+import { dirname, join, matchesGlob, relative, resolve, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
@@ -81,7 +81,9 @@ test("raw imports select Gen CI and worker inputs select deployment", async () =
                     relative(
                         repository,
                         resolve(repository, dirname(path), match[1]),
-                    ),
+                    )
+                        .split(sep)
+                        .join("/"),
                 );
             }
         }

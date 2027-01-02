@@ -46,6 +46,11 @@ def calculate_generation_dimensions(
         scale = math.sqrt(MAX_FINAL_PIXELS / total_pixels)
         final_w = max(round(final_w * scale), MIN_GEN_DIM)
         final_h = max(round(final_h * scale), MIN_GEN_DIM)
+        if final_w * final_h > MAX_FINAL_PIXELS:
+            if final_w >= final_h:
+                final_w = max(MAX_FINAL_PIXELS // final_h, MIN_GEN_DIM)
+            else:
+                final_h = max(MAX_FINAL_PIXELS // final_w, MIN_GEN_DIM)
 
     final_pixels = final_w * final_h
     should_upscale = final_pixels > MAX_GEN_PIXELS

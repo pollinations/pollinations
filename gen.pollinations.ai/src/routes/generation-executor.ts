@@ -36,8 +36,8 @@ import { GenerateTextRequestQueryParamsSchema } from "@/schemas/text.ts";
 import { generateDecision } from "@/text/decisions/handler.ts";
 import { generateCreateResponse } from "@/text/responses/handler.ts";
 import {
+    audioUploadCost,
     handleStemSeparation,
-    stemRequestCost,
 } from "../audio/stem-separation.ts";
 import {
     handleSimpleAudio,
@@ -105,7 +105,7 @@ generationExecutorRoutes.post(
     }),
     track("generate.audio"),
     audioExecutionCache,
-    stemRequestCost,
+    audioUploadCost,
     handleStemSeparation,
 );
 
@@ -153,7 +153,7 @@ generationExecutorRoutes.post(
     "/text",
     textBodyLimit,
     validator("json", CreateChatCompletionRequestSchema),
-    resolveModel("generate.text"),
+    resolveModel("generate.text", { supportedEndpoint: "/text" }),
     track("generate.text"),
     textExecutionCache,
     textRequestCost,
@@ -164,7 +164,7 @@ generationExecutorRoutes.get(
     "/text/:prompt{[\\s\\S]+}",
     validator("param", z.object({ prompt: z.string().min(1) })),
     validator("query", GenerateTextRequestQueryParamsSchema),
-    resolveModel("generate.text"),
+    resolveModel("generate.text", { supportedEndpoint: "/text/{prompt}" }),
     track("generate.text"),
     textExecutionCache,
     textRequestCost,
@@ -246,6 +246,7 @@ generationExecutorRoutes.post(
     }),
     track("generate.audio"),
     audioExecutionCache,
+    audioUploadCost,
     handleVoiceChanger,
 );
 
@@ -257,6 +258,7 @@ generationExecutorRoutes.post(
     }),
     track("generate.audio"),
     audioExecutionCache,
+    audioUploadCost,
     handleVoiceIsolator,
 );
 
@@ -289,5 +291,6 @@ generationExecutorRoutes.post(
     }),
     track("generate.audio"),
     textExecutionCache,
+    audioUploadCost,
     handleTranscription,
 );

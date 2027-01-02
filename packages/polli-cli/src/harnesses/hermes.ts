@@ -56,7 +56,9 @@ const files = (ctx: HarnessContext) => [
 // parseDocument keeps comments and untouched entries intact on rewrite.
 const loadYaml = (path: string) => {
     const doc = parseDocument(readTextIfExists(path) ?? "");
-    if (doc.errors.length) throw doc.errors[0];
+    // Parser errors quote the file, which can hold an API key.
+    if (doc.errors.length)
+        throw new Error(`Cannot parse ${path}; leaving it unchanged.`);
     if (doc.contents === null) doc.contents = doc.createNode({}) as never;
     return doc;
 };

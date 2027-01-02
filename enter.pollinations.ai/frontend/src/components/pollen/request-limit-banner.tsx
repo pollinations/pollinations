@@ -3,6 +3,16 @@ import { Link } from "@tanstack/react-router";
 import type { FC } from "react";
 import type { AccountBalance } from "../../hooks/use-account-balance.ts";
 
+/**
+ * Folded, a credit banner shares the menu button's row (top-3, h-10) instead of
+ * sitting under it, so the page starts higher too. Only at the top of the page,
+ * or it would cover the outage banner above it: right after the shell's hidden
+ * h1, or first on Help, which has its own h1 and no space above.
+ * Not a card, so on phones it keeps the button's 12px from the right edge too.
+ */
+export const CREDIT_BANNER_PLACEMENT =
+    "max-lg:[h1+&]:-mt-[3.25rem] max-lg:[h1+&]:ml-14 max-lg:first:mt-3 max-lg:first:ml-14 max-sm:mr-3";
+
 /** The limit, worded once for both banners that show it. */
 export const RequestLimitText: FC<{ requestLimit: number }> = ({
     requestLimit,
@@ -20,8 +30,7 @@ export const RequestLimitBanner: FC<Pick<AccountBalance, "requestLimit">> = ({
     requestLimit,
 }) =>
     requestLimit ? (
-        // Placed like the out-of-credit banner when it is the page's first item.
-        <Alert className="max-lg:first:-mt-[3.25rem] max-lg:first:ml-14 max-sm:mr-3">
+        <Alert className={CREDIT_BANNER_PLACEMENT}>
             {/* Laid out like the advisory banner's icon, in the text colour:
                 a heads-up about running several at once, not a warning. */}
             <div className="flex items-start gap-2">

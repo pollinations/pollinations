@@ -1,11 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 import { rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
-import type {
-    AsyncJobRecord,
-    GenerationCacheIdentity,
-    GenerationJob,
-    GenerationOutcome,
-    ProviderJob,
+import {
+    type AsyncJobRecord,
+    type GenerationCacheIdentity,
+    type GenerationJob,
+    type GenerationOutcome,
+    PROVIDER_JOB_TIMEOUT_MS,
+    type ProviderJob,
 } from "@/middleware/generation-deduplication.ts";
 import {
     executeGeneration,
@@ -471,6 +472,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         if (job.providerJob?.overrun)
             this.ctx.waitUntil(this.runFollowUps(PAUSE_PREFIX));
 
+        const stepStartedAt = Date.now();
         let settlement: Promise<void> | undefined;
         try {
             if (
@@ -515,10 +517,17 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         } catch {
             this.step = undefined;
             const pending = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
+            // If a transfer crossed the deadline, resume once to record the
+            // paid loss. An expired dub exits before polling ElevenLabs.
+            const finishDub =
+                pending?.providerJob?.dubSeconds !== undefined &&
+                job.admittedAt &&
+                stepStartedAt - job.admittedAt < PROVIDER_JOB_TIMEOUT_MS;
             if (
                 pending?.providerJob &&
                 pending.admittedAt &&
-                Date.now() - pending.admittedAt < 60 * 60_000
+                (Date.now() - pending.admittedAt < PROVIDER_JOB_TIMEOUT_MS ||
+                    finishDub)
             ) {
                 await this.ctx.storage.setAlarm(Date.now() + 2000);
                 return;

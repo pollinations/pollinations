@@ -10,7 +10,11 @@ import type { Env } from "../env.ts";
 import { fallbackCandidates, withModelFallbackResponse } from "../fallback.ts";
 import { sleep } from "../image/util.ts";
 import { fetchUpstream } from "../image/utils/fetchUpstream.ts";
-import type { ProviderJob } from "../middleware/generation-deduplication.ts";
+import {
+    PROVIDER_JOB_TIMEOUT_MS,
+    type ProviderJob,
+} from "../middleware/generation-deduplication.ts";
+import { absorbProviderCost } from "../model3d/modelUtils.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { streamForm, streamParts } from "../utils/stream-form.ts";
 import { type CleanAudio, cleanAudio } from "./clean-audio.ts";
@@ -30,8 +34,6 @@ const POLL_INTERVAL_MS = 3_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 const DOWNLOAD_TIMEOUT_MS = 4 * 60_000;
-// Includes ElevenLabs' queue: it runs three dubs at once for our account.
-const MAX_WAIT_MS = 60 * 60_000;
 const CLEANUP_KEY = "dubbing-cleanup";
 // Leave ample time for a running job to finish before sweeping orphans.
 const CLEANUP_AGE_MS = 25 * 60 * 60_000;
@@ -41,7 +43,7 @@ const referencePrefix = (environment: string) =>
 export type DubbingInput = {
     audio: CleanAudio;
     targetLanguage: string;
-    downloading?: boolean;
+    downloadSeconds?: number;
 };
 
 type DubbingError = { code: string; message: string } | null;
@@ -132,13 +134,12 @@ async function saveDub(c: Context<Env>, job?: ProviderJob) {
 export const finishDub = createMiddleware<Env>(async (c, next) => {
     await next();
     const input = c.get("dubbing");
-    if (
-        !input ||
-        !c.var.generationExecution?.providerJob ||
-        c.var.track.detachedExecutionTracked
-    )
-        return;
-    if (!c.res.ok && input.downloading) {
+    const job = c.var.generationExecution?.providerJob;
+    if (!input || !job || c.var.track.detachedExecutionTracked) return;
+    if (!c.res.ok && input.downloadSeconds !== undefined) {
+        // Only the final outcome should report the cost.
+        if (job.dubSeconds !== input.downloadSeconds)
+            await saveDub(c, { ...job, dubSeconds: input.downloadSeconds });
         c.var.track.detachedExecutionTracked = true;
         return;
     }
@@ -158,8 +159,16 @@ export async function handleDubbing(
     return withModelFallbackResponse(
         c.var.model,
         async ({ id }) => {
-            const dub = await createDub(c, apiKey, input);
-            input.downloading = true;
+            const run = () => createDub(c, apiKey, input);
+            const dub =
+                resumed?.dubSeconds !== undefined
+                    ? await absorbProviderCost(
+                          createAudioSecondsUsage(resumed.dubSeconds),
+                          undefined,
+                          run,
+                      )
+                    : await run();
+            input.downloadSeconds = dub.seconds;
             const response = dub.url
                 ? await fetchUpstream(dub.url, {
                       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
@@ -203,7 +212,7 @@ async function createDub(
     const headers = { "xi-api-key": apiKey };
     const execution = c.var.generationExecution;
     // Keep the provider's last reported duration even if a later poll omits it.
-    let seconds = audio.seconds;
+    let seconds = execution?.providerJob?.dubSeconds ?? audio.seconds;
     let logged = false;
     /** Both lengths, if ElevenLabs measured more audio than we counted. */
     const overrunOf = (project: Project): string | undefined => {
@@ -253,12 +262,18 @@ async function createDub(
     const readLanguage = () =>
         read<Language>(`${projectUrl}/language/${languageId}`);
 
-    const deadline = (execution?.admittedAt ?? Date.now()) + MAX_WAIT_MS;
+    const deadline =
+        (execution?.admittedAt ?? Date.now()) + PROVIDER_JOB_TIMEOUT_MS;
     while (true) {
-        if (Date.now() >= deadline)
+        if (Date.now() >= deadline) {
+            if (execution?.providerJob?.dubSeconds !== undefined)
+                throw new UpstreamError(503, {
+                    message: "Could not deliver the completed dub.",
+                });
             throw UpstreamError.fromProvider(504, {
                 message: "ElevenLabs dubbing timed out.",
             });
+        }
         await sleep(POLL_INTERVAL_MS);
         const [project, language] = await Promise.all([
             read<Project>(projectUrl),

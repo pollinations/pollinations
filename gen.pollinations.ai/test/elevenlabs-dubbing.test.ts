@@ -57,7 +57,7 @@ function mockElevenLabs() {
         down: false,
         refuses: false,
         purchaseSeconds: null as number | null,
-        seconds: 2,
+        seconds: 2 as number | null,
         error: undefined as { code: string; message: string } | undefined,
         create: undefined as (() => Response) | undefined,
         download: undefined as (() => Response) | undefined,
@@ -126,7 +126,7 @@ function mockElevenLabs() {
     });
     const billed = () =>
         tinybird.state.events.filter((event) => event.isBilledUsage);
-    return { upstream, billed };
+    return { upstream, billed, events: tinybird.state.events };
 }
 
 function dubRequest(
@@ -255,13 +255,15 @@ describe("ElevenLabs Dubbing", () => {
     it.each(["truncated", "unavailable"])(
         "buys one dub for a disconnected, rejoined and broken-download request (%s)",
         async (failure) => {
-            const { upstream, billed } = mockElevenLabs();
+            const { upstream, billed, events } = mockElevenLabs();
             upstream.completed = false;
             upstream.seconds = 1.99;
             let firstDownload = 0;
             upstream.download = () => {
                 // An outage lasts longer than three immediate store attempts.
                 firstDownload ||= Date.now();
+                // A later poll can omit the duration of the paid project.
+                upstream.seconds = null;
                 if (Date.now() - firstDownload >= 4000)
                     return new Response(FLAC, {
                         headers: { "content-length": String(FLAC.length) },
@@ -323,6 +325,9 @@ describe("ElevenLabs Dubbing", () => {
 
             // The provider's own seconds, not ours, are billed.
             await vi.waitFor(() => expect(billed()).toHaveLength(1));
+            expect(events.filter((event) => event.totalCost > 0)).toHaveLength(
+                1,
+            );
             expect(billed()[0]).toMatchObject({ modelUsed: MODEL });
             expect(billed()[0].totalPrice).toBeCloseTo(PER_SECOND * 1.99, 8);
             await vi.waitFor(async () =>
@@ -354,33 +359,55 @@ describe("ElevenLabs Dubbing", () => {
         );
         return { id, job };
     }
-    it("stops retrying a broken download at the job deadline and deletes the project", async () => {
-        const { upstream, billed } = mockElevenLabs();
-        upstream.download = () => new Response(null, { status: 503 });
-        const { key, userId } = await createTestApiKey({
-            user: { packBalance: 100 },
-        });
-        const existing = await listDurableObjectIds(env.GENERATION_COORDINATOR);
-        const sent = send(dubRequest(key));
-        const { id, job } = await savedJob(existing);
-        // The first download fails after the hour for this purchase has elapsed.
-        await runInDurableObject(
-            env.GENERATION_COORDINATOR.get(id),
-            (_, state) =>
-                state.storage.put("job", {
-                    ...job,
-                    admittedAt: Date.now() - 61 * 60_000,
-                }),
-        );
-        expect((await sent).response.status).toBe(503);
-        await vi.waitFor(() =>
-            expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
-        );
-        expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
-        expect(upstream.count("download")).toBe(1);
-        expect(billed()).toEqual([]);
-        expect(await balanceOf(userId)).toBe(100);
-    }, 20_000);
+    it.each(["unavailable", "truncated behind origin"])(
+        "records only provider cost when the download fails at the deadline (%s)",
+        async (failure) => {
+            if (failure === "truncated behind origin") useOrigin();
+            const { upstream, billed, events } = mockElevenLabs();
+            upstream.seconds = 12;
+            upstream.download = () =>
+                failure === "unavailable"
+                    ? new Response(null, { status: 503 })
+                    : new Response(FLAC.slice(0, 4), {
+                          headers: { "content-length": String(FLAC.length) },
+                      });
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            const existing = await listDurableObjectIds(
+                env.GENERATION_COORDINATOR,
+            );
+            const sent = send(dubRequest(key));
+            const { id, job } = await savedJob(existing);
+            // The first download fails after the hour for this purchase has elapsed.
+            await runInDurableObject(
+                env.GENERATION_COORDINATOR.get(id),
+                (_, state) =>
+                    state.storage.put("job", {
+                        ...job,
+                        admittedAt: Date.now() - 61 * 60_000,
+                    }),
+            );
+            expect((await sent).response.status).toBe(503);
+            await vi.waitFor(() =>
+                expect(upstream.count(`DELETE ${PROJECT}`)).toBe(1),
+            );
+            expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
+            expect(upstream.count("download")).toBe(1);
+            expect(upstream.count(`GET ${LANGUAGE}`)).toBe(1);
+            await vi.waitFor(() => expect(events).toHaveLength(1));
+            expect(events[0]).toMatchObject({
+                modelUsed: MODEL,
+                isBilledUsage: false,
+                totalPrice: 0,
+                totalCost: expect.closeTo(PER_SECOND * 12, 8),
+            });
+            expect(billed()).toEqual([]);
+            expect(await holdsOf(userId)).toEqual([]);
+            expect(await balanceOf(userId)).toBe(100);
+        },
+        20_000,
+    );
 
     const interrupt = (id: DurableObjectId) =>
         expect(
@@ -989,7 +1016,7 @@ describe("ElevenLabs Dubbing", () => {
     ])(
         "charges nothing when the project fails with %s",
         async (code, status) => {
-            const { upstream, billed } = mockElevenLabs();
+            const { upstream, billed, events } = mockElevenLabs();
             upstream.error = { code, message: `Failed: ${code}` };
             const { key, userId } = await createTestApiKey({
                 user: { packBalance: 100 },
@@ -1003,6 +1030,7 @@ describe("ElevenLabs Dubbing", () => {
             await vi.waitFor(async () =>
                 expect(await holdsOf(userId)).toEqual([]),
             );
+            expect(events.filter((event) => event.totalCost > 0)).toEqual([]);
             expect(billed()).toEqual([]);
             expect(await balanceOf(userId)).toBe(100);
         },

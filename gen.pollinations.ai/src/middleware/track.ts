@@ -228,7 +228,10 @@ const CLIENT_CLOSED_REQUEST = 499;
 export const track = (eventType: EventType) =>
     createMiddleware<TrackEnv>(async (c, next) => {
         const log = getLogger(["hono", "track"]);
-        const startTime = new Date();
+        // A resumed generation starts a new attempt on the original request's clock.
+        const startTime = new Date(
+            c.var.generationExecution?.admittedAt ?? Date.now(),
+        );
         const db = drizzle(c.env.DB);
 
         // Get model from resolveModel middleware

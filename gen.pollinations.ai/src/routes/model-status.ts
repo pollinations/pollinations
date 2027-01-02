@@ -79,7 +79,7 @@ export const modelStatusRoutes = new Hono<Env>().get(
             "",
             "Each model has one rollup row (`is_rollup` 1) counting the final outcome of every request, plus one row per execution route (`is_rollup` 0): the model's own primary and every fallback it fell through to, counting every attempt so a primary rescued by fallbacks cannot read as healthy. Routes that never fired have no row.",
             "",
-            "Cached for 60 seconds per window and traffic scope.",
+            "Cached for 60 seconds per window, time basis and traffic scope.",
             "",
             healthRateLimit.description,
         ].join("\n"),
@@ -94,6 +94,18 @@ export const modelStatusRoutes = new Hono<Env>().get(
                     type: "string",
                     enum: ["all", "regular"],
                     default: "all",
+                },
+            },
+            {
+                name: "window_by",
+                in: "query",
+                required: false,
+                description:
+                    "Use start or completion time for the window and last activity timestamps. Completion windows look back up to two hours before the window for requests already in progress.",
+                schema: {
+                    type: "string",
+                    enum: ["start", "end"],
+                    default: "start",
                 },
             },
             {
@@ -124,6 +136,10 @@ export const modelStatusRoutes = new Hono<Env>().get(
         if (traffic !== "all" && traffic !== "regular")
             return c.json({ error: "traffic must be all or regular" }, 400);
         query.set("traffic", traffic);
+        const windowBy = c.req.query("window_by") ?? "start";
+        if (windowBy !== "start" && windowBy !== "end")
+            return c.json({ error: "window_by must be start or end" }, 400);
+        if (windowBy === "end") query.set("window_by", windowBy);
         const minutes = c.req.query("minutes");
         if (minutes !== undefined) {
             const parsed = Number(minutes);

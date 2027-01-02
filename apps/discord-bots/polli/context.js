@@ -46,6 +46,19 @@ export const isReply = (message) =>
     Boolean(message.reference?.messageId) &&
     (message.reference.type ?? 0) === 0;
 
+// The messages that the question and the thread's starter reply to. Both can
+// sit in the parent channel, outside the thread's own history.
+export async function replyTargets(trigger, starter) {
+    const replies = [
+        trigger,
+        ...(starter && starter.id !== trigger.id ? [starter] : []),
+    ].filter(isReply);
+    const targets = await Promise.all(
+        replies.map((message) => message.fetchReference().catch(() => null)),
+    );
+    return targets.filter(Boolean);
+}
+
 // Formats vision models accept; other images (SVG, HEIC, ...) go as links.
 const PICTURE_TYPES = new Set([
     "image/jpeg",

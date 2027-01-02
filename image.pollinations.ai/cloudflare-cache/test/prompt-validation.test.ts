@@ -15,6 +15,10 @@ beforeAll(() => {
 const allowed = (prompt: string) =>
     validatePrompt(prompt, env.IMAGE_PROMPT_RULES);
 
+const GROUP = { words: "a", text: "a" };
+const rulesWith = (group: object, ignore = "a") =>
+    JSON.stringify({ groups: [GROUP, { ...GROUP, ...group }], ignore });
+
 const store = (path: string) =>
     env.IMAGE_BUCKET.put(
         generateCacheKey(new URL(`https://image.pollinations.ai${path}`)),
@@ -36,6 +40,10 @@ test("a prompt is refused only when it matches every group", () => {
         "a tree, not purple",
         "purple street",
         "purple, 17m",
+        "p u r p l e   h o u s e",
+        "p u r p l e   t r e e   f r o g",
+        "s t r e e t, purple",
+        "a b c, purple",
     ])
         expect(allowed(prompt), prompt).toBe(true);
 });
@@ -57,6 +65,22 @@ test("the same words written differently are still read", () => {
         "purple pin\u200B\u0303ata",
         "purple pin\u0001\u0303ata",
         "not purple, purple tree",
+        // An invisible combining character inside a word or between two
+        "pur\u034Fple tree",
+        "purple tr\uFE0Fee",
+        "purple\u034Ftree",
+        "pur\u0001ple\u200Btree",
+        "purple\u0001tr\u200Bee",
+        // Both words spelled out
+        "p u r p l e   t r e e",
+        "p u r p l e t r e e",
+        "p.u.r.p.l.e t.r.e.e",
+        "p-u-r-p-l-e, a t-r-e-e",
+        "p-u r.p-l e t_r-e e",
+        "a p u r p l e tree",
+        "n i c e   p u r p l e tree",
+        "p a l m g r o v e p u r p l e",
+        "pur\u200Bple\u200Btree",
     ])
         expect(allowed(prompt), JSON.stringify(prompt)).toBe(false);
 });
@@ -100,16 +124,22 @@ test("only the part generation uses is checked", async () => {
 });
 
 test("an <img> gets the refusal card at its size", async () => {
-    const { response, bytes } = await call(
-        "/prompt/purple%20tree?width=640&height=360",
-        { headers: { accept: "image/*" } },
-    );
+    for (const [query, size] of [
+        ["width=640&height=360", [640, 360]],
+        // The largest size depends on the model
+        ["model=seedream&width=1024&height=1024", [1024, 1024]],
+    ] as const) {
+        const { response, bytes } = await call(
+            `/prompt/purple%20tree?${query}`,
+            { headers: { accept: "image/*" } },
+        );
 
-    expect(response.status).toBe(400);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    const card = PhotonImage.new_from_byteslice(bytes);
-    expect([card.get_width(), card.get_height()]).toEqual([640, 360]);
-    card.free();
+        expect(response.status, query).toBe(400);
+        expect(response.headers.get("cache-control"), query).toBe("no-store");
+        const card = PhotonImage.new_from_byteslice(bytes);
+        expect([card.get_width(), card.get_height()], query).toEqual(size);
+        card.free();
+    }
 });
 
 test("missing or invalid rules refuse every prompt with a 503", async () => {
@@ -121,6 +151,11 @@ test("missing or invalid rules refuse every prompt with a 503", async () => {
         "not json",
         "{}",
         '{"groups":[],"ignore":"a"}',
+        rulesWith({ words: " " }),
+        rulesWith({ text: "\t" }),
+        rulesWith({}, " "),
+        // A third group would narrow what is refused
+        JSON.stringify({ groups: [GROUP, GROUP, GROUP], ignore: "a" }),
         '{"groups":[{"words":"(","text":"a"},{"words":"a","text":"a"}],"ignore":"a"}',
     ]) {
         const { requests, testEnv } = recordingGen({
@@ -133,6 +168,37 @@ test("missing or invalid rules refuse every prompt with a 503", async () => {
         expect(text, rules).not.toContain("stored");
         expect(requests, rules).toHaveLength(0);
     }
+});
+
+test("utility routes answer without the rules", async () => {
+    const testEnv = { ...env, IMAGE_PROMPT_RULES: undefined };
+    for (const path of ["/models", "/robots.txt", "/about", "/favicon.ico"]) {
+        const expected = await call(path);
+        const { response } = await call(path, { testEnv });
+        expect(response.status, path).toBe(expected.response.status);
+    }
+    const { response } = await call("/", {
+        testEnv,
+        headers: { accept: "text/html", "sec-fetch-mode": "navigate" },
+    });
+    expect(response.status).toBe(301);
+    for (const path of ["/", "/art/a%20house", "/a%20house", "/prompt/a"]) {
+        const { response } = await call(path, { testEnv });
+        expect(response.status, path).toBe(503);
+    }
+});
+
+test("a refusal stands when it cannot be counted", async () => {
+    const testEnv = {
+        ...env,
+        PROMPT_METRICS: {
+            writeDataPoint: () => {
+                throw new Error("unavailable");
+            },
+        },
+    };
+    const { response } = await call("/prompt/purple%20tree", { testEnv });
+    expect(response.status).toBe(400);
 });
 
 test("a refusal is counted without its prompt", async () => {

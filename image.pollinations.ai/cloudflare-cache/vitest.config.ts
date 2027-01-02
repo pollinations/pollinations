@@ -14,7 +14,10 @@ const JPEG_1024 = readFileSync(
 // Synthetic rules: the real ones are private
 const PROMPT_RULES = JSON.stringify({
     groups: [
-        { words: "trees?|piñatas?", text: "木|(?<!\\d)7 ?m(?!\\p{L})" },
+        {
+            words: "trees?(?! frog)|piñatas?|palm grove",
+            text: "木|(?<!\\d)7 ?m(?!\\p{L})",
+        },
         { words: "purple|painted", text: "紫" },
     ],
     ignore: "not purple",

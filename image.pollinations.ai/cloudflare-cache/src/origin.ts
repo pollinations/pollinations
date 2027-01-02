@@ -48,18 +48,15 @@ const TRACKING_DATA = {
 };
 
 type Env = Cloudflare.Env & Record<string, any>;
-type Step = { step: string; timestamp: number };
 type Job = {
     request: Request;
     env: Env;
     ctx: ExecutionContext;
     url: URL;
     route: string;
-    originalPrompt: string | number;
+    originalPrompt: string;
     safeParams: ImageParams;
     referrer?: string;
-    requestId: string;
-    timing: Step[];
 };
 
 // One JSON line per adapter failure, without URL, prompt, IP or headers
@@ -185,24 +182,15 @@ export function utility(method: string, pathname: string) {
     return notFound(pathname);
 }
 
-/** urldecode 1.0.1: decodeURIComponent, or the number -1 for a malformed % */
-function urldecode(text: string): string | number {
-    try {
-        return decodeURIComponent(text);
-    } catch {
-        return -1;
-    }
-}
-
 /** A path the Worker has no other answer for generates as /prompt{path} */
 export const promptPath = (pathname: string) =>
     pathname.startsWith("/prompt") || pathname.startsWith("/delete")
         ? pathname
         : `/prompt${pathname}`;
 
-/** The prompt a /prompt path generates, or -1 if it is malformed */
+/** The prompt a /prompt path generates. Throws on a malformed % */
 const promptOf = (pathname: string) =>
-    urldecode(pathname.split("/prompt/")[1] || "random_prompt");
+    decodeURIComponent(pathname.split("/prompt/")[1] || "random_prompt");
 
 /** Removes control characters, keeping every other character */
 const sanitizeString = (text: string) =>
@@ -225,13 +213,6 @@ const weftEnabled = (env: Env) =>
             env.WEFT_NETWORK &&
             env.WEFT_FACILITATOR_URL,
     );
-
-const step = (name: string): Step => ({ step: name, timestamp: Date.now() });
-const relative = (timing: Step[]) =>
-    timing.map((info) => ({
-        ...info,
-        timestamp: info.timestamp - timing[0].timestamp,
-    }));
 
 /** An <img> asks for an image; a browser opening the link asks for a page */
 const wantsImage = (request: Request) => {
@@ -261,69 +242,63 @@ async function withCard(
     });
 }
 
+/** Answers as the client reads it: an image card, a page or JSON */
+async function refuse(
+    request: Request,
+    { status, body, headers }: ReturnType<typeof genAnswer>,
+    kind: CardKind,
+) {
+    let answer = vmResponse(body, status, {
+        ...headers,
+        "Cache-Control": "no-store",
+    });
+    if (wantsImage(request)) {
+        const { searchParams } = new URL(request.url);
+        const [model, width, height] = ["model", "width", "height"].map(
+            (name) => searchParams.get(name) ?? undefined,
+        );
+        // The default size if the URL's does not parse
+        const { data } = ImageParamsSchema.safeParse({ model, width, height });
+        const safeParams = data ?? ImageParamsSchema.parse({});
+        answer = await withCard(answer, kind, { request, safeParams });
+    }
+    return withScreen(request, answer, "image");
+}
+
+/** Counts a refusal, never its prompt. A failed count changes nothing. */
+function countRefusal(env: Env) {
+    try {
+        env.PROMPT_METRICS?.writeDataPoint({ indexes: ["prompt_refused"] });
+    } catch (error) {
+        logFailure("*", { error: "prompt_metrics", type: error.name });
+    }
+}
+
 /**
  * Refuses a prompt that is malformed or that the rules do not allow, before
  * the cache so that no stored image of it is served either.
  */
 export const checkPrompt: MiddlewareHandler = async (c, next) => {
     const request = c.req.raw;
-    const url = new URL(request.url);
-    const prompt = promptOf(promptPath(url.pathname));
-    let answer: ReturnType<typeof genAnswer>;
-    let kind: CardKind = "refused";
-    if (typeof prompt !== "string") {
-        answer = genAnswer(400, REFUSED.malformed, {}, "image");
-    } else {
-        try {
-            if (validatePrompt(prompt, c.env.IMAGE_PROMPT_RULES)) return next();
-            answer = genAnswer(400, REFUSED.prompt, {}, "image");
-            // A count only: the prompt is never recorded
-            c.env.PROMPT_METRICS?.writeDataPoint({
-                indexes: ["prompt_refused"],
-            });
-        } catch (error) {
-            logFailure("*", { error: "prompt_rules", type: error.name });
-            answer = failure(503, "image");
-            kind = "busy";
-        }
+    let prompt: string;
+    try {
+        prompt = promptOf(promptPath(new URL(request.url).pathname));
+    } catch {
+        const answer = genAnswer(400, REFUSED.malformed, {}, "image");
+        return refuse(request, answer, "refused");
     }
-    // The card needs only a size: the default one if the URL's does not parse
-    const size = ImageParamsSchema.safeParse({
-        width: url.searchParams.get("width") ?? undefined,
-        height: url.searchParams.get("height") ?? undefined,
-    });
-    const { status, body, headers } = answer;
-    const response = await withCard(
-        vmResponse(body, status, { ...headers, "Cache-Control": "no-store" }),
-        kind,
-        { request, safeParams: size.data ?? ImageParamsSchema.parse({}) },
-    );
-    return withScreen(request, response, "image");
+    let allowed: boolean;
+    try {
+        allowed = validatePrompt(prompt, c.env.IMAGE_PROMPT_RULES);
+    } catch (error) {
+        logFailure("*", { error: "prompt_rules", type: error.name });
+        return refuse(request, failure(503, "image"), "busy");
+    }
+    if (allowed) return next();
+    countRefusal(c.env);
+    const answer = genAnswer(400, REFUSED.prompt, {}, "image");
+    return refuse(request, answer, "refused");
 };
-
-/** The VM's error JSON; timingInfo holds the steps this request reached */
-function errorJson(job: Job, error: Error & { status?: number }) {
-    const status = error.status || 500;
-    const errorType =
-        status === 429 ? "Too Many Requests" : "Internal Server Error";
-    const body = {
-        error: errorType,
-        message: error.message,
-        debug: null,
-        timingInfo: relative(job.timing),
-        requestId: job.requestId,
-        requestParameters: {
-            prompt: job.originalPrompt,
-            ...job.safeParams,
-            referrer: job.referrer,
-        },
-        queueInfo: null,
-    };
-    return vmResponse(JSON.stringify(body), status, {
-        "Content-Type": "application/json",
-        "X-Error-Type": errorType,
-    });
-}
 
 /**
  * checkCacheAndGenerate for a path under /prompt: parameters, blocked models,
@@ -348,17 +323,7 @@ export async function generate(c: Context, url: URL, route: string) {
             request.headers.get("referer") ||
             request.headers.get("origin") ||
             undefined,
-        requestId: Math.random().toString(36).substring(7),
-        timing: [],
     };
-    // The VM's in-memory cache key called replaceAll on the decoded prompt
-    if (typeof job.originalPrompt !== "string") {
-        return errorJson(
-            job,
-            new TypeError("prompt.replaceAll is not a function"),
-        );
-    }
-    job.timing.push(step("Request received and queued."));
     const { model } = job.safeParams;
     if (BLOCKED_MODELS.includes(model)) {
         const { status, body, headers } = genAnswer(
@@ -419,13 +384,7 @@ export async function generate(c: Context, url: URL, route: string) {
         }
         // requireImagePayment ran checkCacheAndGenerate again for a paid
         // request, outside the free limit
-        const unpaid = () =>
-            background(
-                generateImage(
-                    { ...job, timing: [step("Request received and queued.")] },
-                    () => {},
-                ),
-            );
+        const unpaid = () => background(generateImage(job, () => {}));
         // Its Express route was GET only: other methods got the router's 404
         if (request.method !== "GET") {
             return expressPage(
@@ -526,13 +485,9 @@ async function callGenSana(
  * JPEG, then the response. Never throws; calls ended() once the job is done.
  */
 async function generateImage(job: Job, ended: () => void) {
-    const { env, safeParams, timing } = job;
+    const { env, safeParams } = job;
     try {
-        timing.push(step("Start generating job"));
-        timing.push(step("Start processing"));
-        timing.push(step("Start prompt normalization and translation"));
-        const prompt = sanitizeString(job.originalPrompt as string);
-        timing.push(step("End prompt normalization and translation"));
+        const prompt = sanitizeString(job.originalPrompt);
         const { searchParams } = job.url;
         const referrer =
             searchParams.get("referrer") ||
@@ -554,7 +509,7 @@ async function generateImage(job: Job, ended: () => void) {
             isChild: false,
             trackingData: TRACKING_DATA,
         });
-        return imageResponse(job.originalPrompt as string, jpeg);
+        return imageResponse(job.originalPrompt, jpeg);
     } catch (error) {
         logFailure(
             job.route,

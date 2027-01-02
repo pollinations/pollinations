@@ -37,8 +37,6 @@ app.use("*", async (c, next) => {
     }
 });
 
-app.use("*", checkPrompt);
-
 const generateCachedImage = async (c: Context<Env>) => {
     const url = c.var.imageUrl ?? new URL(c.req.url);
     const response = await generateOr500(
@@ -54,14 +52,14 @@ const cachedImage = [
     exactCache,
     generateCachedImage,
 ] as const;
-app.all("/prompt/:prompt", ...cachedImage);
+app.all("/prompt/:prompt", checkPrompt, ...cachedImage);
 
-// answer known utility endpoints; every other path generates as /prompt{path}
-const routeFallback: MiddlewareHandler<Env> = async (c, next) => {
-    const url = new URL(c.req.url);
-    const pathname = url.pathname;
+const isRead = (c: Context<Env>) => ["GET", "HEAD"].includes(c.req.method);
 
-    const read = ["GET", "HEAD"].includes(c.req.method);
+// Answers the paths that generate nothing, which need no prompt check
+const utilityRoutes: MiddlewareHandler<Env> = async (c, next) => {
+    const { pathname } = new URL(c.req.url);
+    const read = isRead(c);
     if (read && pathname === "/robots.txt") return utility("GET", pathname);
 
     // A browser or search engine opening the bare host gets the website, not
@@ -74,11 +72,7 @@ const routeFallback: MiddlewareHandler<Env> = async (c, next) => {
             c.header("Vary", "Accept");
             return c.redirect("https://pollinations.ai/", 301);
         }
-        url.pathname = "/prompt/";
-        const response = await generateOr500(c, url, "*");
-        response.headers.set("Cache-Control", "no-store");
-        response.headers.set("Vary", "Accept");
-        return response;
+        return next();
     }
 
     // Known utility paths keep their path. The public feed is gone: /feed
@@ -97,20 +91,33 @@ const routeFallback: MiddlewareHandler<Env> = async (c, next) => {
         (p) => pathname === p || pathname.startsWith(p + "/"),
     );
 
-    if (isUtility) return utility(c.req.method, pathname);
+    return isUtility ? utility(c.req.method, pathname) : next();
+};
+
+// Every other path generates as /prompt{path}
+const routeFallback: MiddlewareHandler<Env> = async (c, next) => {
+    const url = new URL(c.req.url);
+    const { pathname } = url;
+    if (pathname === "/") {
+        url.pathname = "/prompt/";
+        const response = await generateOr500(c, url, "*");
+        response.headers.set("Cache-Control", "no-store");
+        response.headers.set("Vary", "Accept");
+        return response;
+    }
 
     // Everything else gets rewritten to /prompt/
     if (promptPath(pathname) !== pathname) {
         url.pathname = promptPath(pathname);
         // Single-segment image aliases share the existing /prompt cache key.
-        if (read && /^\/[^/]+$/.test(pathname)) {
+        if (isRead(c) && /^\/[^/]+$/.test(pathname)) {
             c.set("imageUrl", url);
             return next();
         }
     }
     return generateOr500(c, url, "*");
 };
-app.all("*", routeFallback, ...cachedImage);
+app.all("*", utilityRoutes, checkPrompt, routeFallback, ...cachedImage);
 
 /**
  * Accept lists text/html first, at a q no other media range beats, as page

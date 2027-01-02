@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const { downloadScreenshot, screenshotErrors } = require("./screenshot.js");
 const {
     buildApp,
@@ -14,6 +15,29 @@ const ISSUE_AUTHOR = process.env.ISSUE_AUTHOR;
 
 function gh(args) {
     return execFileSync("gh", args, { encoding: "utf8" }).trim();
+}
+
+// The review comment carries this hash, so an approval only publishes the text it describes.
+function bodyHash(body) {
+    return createHash("sha256")
+        .update(
+            String(body || "")
+                .replace(/\r\n/g, "\n")
+                .trim(),
+        )
+        .digest("hex");
+}
+
+function reviewedHash(botId) {
+    return gh([
+        "api",
+        "--paginate",
+        `/repos/pollinations/pollinations/issues/${ISSUE_NUMBER}/comments?per_page=100`,
+        "--jq",
+        `.[] | select(.user.id == ${Number(botId)}) | .body | scan("<!-- reviewed:([0-9a-f]{64}) -->")[0]`,
+    ])
+        .split("\n")
+        .pop();
 }
 
 function isOpenQuest(number) {
@@ -70,6 +94,12 @@ async function main() {
         throw new Error("Issue snapshot metadata is incomplete");
     const submission = parseSubmission(issue.body);
     const errors = validateSubmission(submission);
+    const hash = bodyHash(issue.body);
+    const reviewed = process.env.BOT_ID && reviewedHash(process.env.BOT_ID);
+    if (reviewed && reviewed !== hash)
+        errors.push(
+            "The issue changed after the last review. Approve it again once the new review is posted.",
+        );
     if (submission.screenshotUrl) {
         try {
             errors.push(
@@ -155,6 +185,7 @@ async function main() {
     const result = {
         valid: errors.length === 0,
         errors,
+        bodyHash: hash,
         submission,
         metadata,
         app: errors.length === 0 ? buildApp(submission, metadata) : null,

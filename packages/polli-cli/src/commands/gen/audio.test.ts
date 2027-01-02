@@ -482,4 +482,17 @@ describe("gen audio output", () => {
             rmSync(folder, { recursive: true });
         }
     });
+
+    it("rejects an invalid --format before fetching", async () => {
+        const fetchMock = vi.fn();
+        vi.stubGlobal("fetch", fetchMock);
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+        await expect(
+            createAudioCommand()
+                .exitOverride()
+                .parseAsync(["hi", "--format", "ogg"], { from: "user" }),
+        ).rejects.toMatchObject({ code: "commander.invalidArgument" });
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
 });

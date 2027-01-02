@@ -75,9 +75,7 @@ describe("ElevenLabs Music", () => {
                 modelName,
                 prompt: "[Verse]\nPlay this as warm indie disco",
                 durationSeconds: 45,
-                referenceAudio: new File(["reference"], "reference.mp3", {
-                    type: "audio/mpeg",
-                }),
+                referenceAudio: silentWav(12),
                 apiKey: "test-eleven-key",
                 log,
             });
@@ -154,9 +152,7 @@ describe("ElevenLabs Music", () => {
                 modelName: "elevenlabs/music-v2",
                 prompt: "warm indie disco",
                 compositionPlan: { chunks: "not a list" },
-                referenceAudio: new File(["reference"], "reference.mp3", {
-                    type: "audio/mpeg",
-                }),
+                referenceAudio: silentWav(12),
                 apiKey: "test-eleven-key",
                 log,
             }),
@@ -178,9 +174,7 @@ describe("ElevenLabs Music", () => {
                     modelName: "elevenlabs/music-v2",
                     prompt: "warm indie disco",
                     [field]: nested,
-                    referenceAudio: new File(["reference"], "reference.mp3", {
-                        type: "audio/mpeg",
-                    }),
+                    referenceAudio: silentWav(12),
                     apiKey: "test-eleven-key",
                     log,
                 }),
@@ -200,9 +194,7 @@ describe("ElevenLabs Music", () => {
             generateMusic({
                 modelName: "elevenlabs/music-v2",
                 prompt: "warm indie disco",
-                referenceAudio: new File(["reference"], "reference.mp3", {
-                    type: "audio/mpeg",
-                }),
+                referenceAudio: silentWav(12),
                 apiKey: "test-eleven-key",
                 log,
             }),
@@ -211,6 +203,23 @@ describe("ElevenLabs Music", () => {
             billedUsage: { promptAudioSeconds: 12.5 },
         });
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses a reference with no readable duration before uploading it", async () => {
+        const fetchMock = vi.spyOn(globalThis, "fetch");
+
+        await expect(
+            generateMusic({
+                modelName: "elevenlabs/music-v2",
+                prompt: "warm indie disco",
+                referenceAudio: new File(["not audio"], "reference.mp3", {
+                    type: "audio/mpeg",
+                }),
+                apiKey: "test-eleven-key",
+                log,
+            }),
+        ).rejects.toMatchObject({ status: 400 });
+        expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it("bills half the reference seconds when the upload is rejected as copyrighted", async () => {

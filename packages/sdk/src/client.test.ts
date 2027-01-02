@@ -3205,7 +3205,24 @@ describe("refusal-only completions", () => {
     });
 });
 
-describe("buffered chat completion errors", () => {
+describe("buffered chat completions", () => {
+    it("chat() preserves provider-specific, null and omitted finish reasons", async () => {
+        const message = { role: "assistant", content: "hello" };
+        const choices = [
+            { index: 0, message, finish_reason: "max_tokens" },
+            { index: 1, message, finish_reason: null },
+            { index: 2, message },
+        ];
+        fetchMock.mockResolvedValueOnce(makeResponse({ choices }));
+        const response = await newClient().chat([
+            { role: "user", content: "hi" },
+        ]);
+        expect(response.choices).toStrictEqual(choices);
+        expectTypeOf(response.choices[0].finish_reason).toEqualTypeOf<
+            string | null | undefined
+        >();
+    });
+
     it("rejects partial completions with finish_reason=error", async () => {
         fetchMock.mockResolvedValue(
             makeResponse({

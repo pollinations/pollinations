@@ -73,6 +73,8 @@ for (const modern of [false, true])
                 "loan_payment",
                 "diff_text",
                 "create_qr",
+                "regex_test",
+                "regex_explain",
                 "hash_text",
                 "inspect_unicode",
                 "unicode_normalize",
@@ -3769,4 +3771,79 @@ test("jwt_inspect rejects raw tokens and malformed decoded input", async (t) => 
         });
         assert.equal(result.isError, true, JSON.stringify(args));
     }
+});
+
+test("regex_test finds matches with positions and named or numbered groups", async (t) => {
+    const client = await clientFor(t);
+    const named = await call(client, "regex_test", {
+        pattern: "(?<key>\\w+)=(?<value>\\w+)",
+        text: "color=red size=12",
+    });
+    assert.equal(named.match_count, 2);
+    assert.equal(named.truncated, false);
+    assert.deepEqual(named.matches[0], {
+        index: 0,
+        length: 9,
+        match: "color=red",
+        groups: { key: "color", value: "red", 1: "color", 2: "red" },
+    });
+    assert.deepEqual(named.matches[1].groups, {
+        key: "size",
+        value: "12",
+        1: "size",
+        2: "12",
+    });
+    const numbered = await call(client, "regex_test", {
+        pattern: "(\\d+)-(\\d+)",
+        text: "a 12-34 and 5-6",
+    });
+    assert.deepEqual(
+        numbered.matches.map((m) => m.groups["1"]),
+        ["12", "5"],
+    );
+});
+
+test("regex_test caps matches and reports truncation", async (t) => {
+    const client = await clientFor(t);
+    const result = await call(client, "regex_test", {
+        pattern: "a",
+        text: "a".repeat(250),
+    });
+    assert.equal(result.match_count, 100);
+    assert.equal(result.truncated, true);
+});
+
+test("regex_test rejects invalid patterns and flags", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        { pattern: "(unclosed", text: "x" },
+        { pattern: "a", flags: "q", text: "x" },
+        { pattern: "a{2,1}", text: "x" },
+    ]) {
+        const result = await client.callTool({
+            name: "regex_test",
+            arguments: args,
+        });
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
+});
+
+test("regex_explain reads tokens, quantifiers, classes and flags", async (t) => {
+    const client = await clientFor(t);
+    const result = await call(client, "regex_explain", {
+        pattern: "^https?:\\/\\/[\\w.-]+(?:\\.[a-z]{2,})$",
+        flags: "i",
+    });
+    const tokens = result.parts.map((p) => p.token);
+    assert.ok(tokens.includes("^"));
+    assert.ok(tokens.includes("?"));
+    assert.ok(tokens.includes("[\\w.-]"));
+    assert.ok(tokens.includes("(?:"));
+    assert.ok(tokens.includes("i"));
+    const meanings = result.parts.map((p) => p.meaning).join(" | ");
+    assert.match(meanings, /start of the input/);
+    assert.match(meanings, /zero or one of the literal character "s"/);
+    assert.match(meanings, /any of a word character/);
+    assert.match(meanings, /a non-capturing group/);
+    assert.match(meanings, /case-insensitive/);
 });

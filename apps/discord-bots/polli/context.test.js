@@ -4,6 +4,7 @@ import {
     chatMessages,
     hourlyLimit,
     isReply,
+    replyTargets,
     splitImages,
     splitReply,
     threadName,
@@ -303,6 +304,24 @@ test("a reply carries the message it answers, and images reach the model as pict
         botId: "999",
     });
     assert.equal(plain.content, "Ana (@ana): hi");
+});
+
+test("a thread's starter keeps the message it replied to on later questions", async () => {
+    const screenshot = { id: "1" };
+    const reply = (id, target) => ({
+        id,
+        reference: { type: 0, messageId: "1" },
+        fetchReference: async () => {
+            if (!target) throw new Error("Unknown Message");
+            return target;
+        },
+    });
+    const starter = reply("2", screenshot);
+    const followUp = { id: "3" };
+    assert.deepEqual(await replyTargets(followUp, starter), [screenshot]);
+    // The first question is the starter itself: one lookup is enough.
+    assert.deepEqual(await replyTargets(starter, starter), [screenshot]);
+    assert.deepEqual(await replyTargets(reply("4"), null), []);
 });
 
 test("a request sends at most ten images, newest first, each once, with the replied-to message's files", () => {

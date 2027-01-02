@@ -924,6 +924,7 @@ for (const modern of [false, true]) {
                 "crossref_work",
                 "pubchem_compound",
                 "gbif_species",
+                "gbif_occurrences",
                 "uniprot_search",
                 "clinicaltrials_search",
                 "openlibrary_search",
@@ -1998,6 +1999,187 @@ test("GBIF resolves synonyms to the accepted taxon with classification, English 
     );
 });
 
+test("GBIF occurrence search filters, maps fields and requires a filter", async (t) => {
+    const urls = [];
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(input);
+        urls.push(url);
+        assert.equal(new Headers(init.headers).get("authorization"), null);
+        return Response.json({
+            count: 32480,
+            offset: 0,
+            limit: 2,
+            endOfRecords: false,
+            results: [
+                {
+                    key: 5938145577,
+                    species: "Puma concolor",
+                    scientificName: "Puma concolor (Linnaeus, 1771)",
+                    acceptedScientificName: "Puma concolor (Linnaeus, 1771)",
+                    country: "United States of America",
+                    countryCode: "US",
+                    decimalLatitude: 44.59237,
+                    decimalLongitude: -121.27005,
+                    coordinateUncertaintyInMeters: 10,
+                    eventDate: "2024-05-06T12:30:25",
+                    year: 2024,
+                    basisOfRecord: "HUMAN_OBSERVATION",
+                    datasetKey: "50c9509d-22c7-4a22-a47d-8c48425ef4a7",
+                    datasetName: "iNaturalist Research-grade Observations",
+                    institutionCode: "iNaturalist",
+                    collectionCode: "Observations",
+                    catalogNumber: "333239671",
+                    occurrenceStatus: "PRESENT",
+                    license: "CC_BY_NC_4_0",
+                    recordedBy: "private-user",
+                },
+                { key: 777, species: "Puma concolor" },
+            ],
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "gbif_occurrences", {
+        species_key: 2435099,
+        country: "us",
+        year: 2024,
+        limit: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(urls.length, 1);
+    assert.equal(
+        `${urls[0].origin}${urls[0].pathname}`,
+        "https://api.gbif.org/v1/occurrence/search",
+    );
+    assert.deepEqual(Object.fromEntries(urls[0].searchParams), {
+        limit: "2",
+        offset: "0",
+        taxonKey: "2435099",
+        country: "US",
+        year: "2024",
+        hasCoordinate: "true",
+    });
+    const output = value(result);
+    assert.equal(output.count, 32480);
+    assert.equal(output.offset, 0);
+    assert.equal(output.limit, 2);
+    assert.equal(output.endOfRecords, false);
+    assert.deepEqual(output.occurrences, [
+        {
+            key: 5938145577,
+            species: "Puma concolor",
+            scientificName: "Puma concolor (Linnaeus, 1771)",
+            acceptedScientificName: "Puma concolor (Linnaeus, 1771)",
+            country: "United States of America",
+            countryCode: "US",
+            decimalLatitude: 44.59237,
+            decimalLongitude: -121.27005,
+            coordinateUncertaintyInMeters: 10,
+            eventDate: "2024-05-06T12:30:25",
+            year: 2024,
+            basisOfRecord: "HUMAN_OBSERVATION",
+            datasetKey: "50c9509d-22c7-4a22-a47d-8c48425ef4a7",
+            datasetName: "iNaturalist Research-grade Observations",
+            institutionCode: "iNaturalist",
+            collectionCode: "Observations",
+            catalogNumber: "333239671",
+            occurrenceStatus: "PRESENT",
+            license: "CC_BY_NC_4_0",
+            url: "https://www.gbif.org/occurrence/5938145577",
+        },
+        {
+            key: 777,
+            species: "Puma concolor",
+            scientificName: null,
+            acceptedScientificName: null,
+            country: null,
+            countryCode: null,
+            decimalLatitude: null,
+            decimalLongitude: null,
+            coordinateUncertaintyInMeters: null,
+            eventDate: null,
+            year: null,
+            basisOfRecord: null,
+            datasetKey: null,
+            datasetName: null,
+            institutionCode: null,
+            collectionCode: null,
+            catalogNumber: null,
+            occurrenceStatus: null,
+            license: null,
+            url: "https://www.gbif.org/occurrence/777",
+        },
+    ]);
+    assert.equal("recordedBy" in output.occurrences[0], false);
+
+    urls.length = 0;
+    const byName = await call(c, "gbif_occurrences", {
+        scientific_name: "Puma concolor",
+        with_coordinates: false,
+        limit: 5,
+        offset: 25,
+    });
+    assert.notEqual(byName.isError, true, JSON.stringify(byName));
+    assert.equal(urls.length, 1);
+    assert.deepEqual(Object.fromEntries(urls[0].searchParams), {
+        limit: "5",
+        offset: "25",
+        scientificName: "Puma concolor",
+    });
+
+    const both = await call(c, "gbif_occurrences", {
+        scientific_name: "Puma concolor",
+        species_key: 2435099,
+    });
+    assert.equal(both.isError, true);
+    assert.match(both.content[0].text, /not both/);
+    const missing = await call(c, "gbif_occurrences", { year: 2024 });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /at least one/);
+    const badCountry = await call(c, "gbif_occurrences", { country: "USA" });
+    assert.equal(badCountry.isError, true);
+    assert.equal(urls.length, 1);
+});
+
+test("GBIF occurrence search rejects an offset + limit past the last page", async (t) => {
+    const urls = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        urls.push(new URL(input));
+        return Response.json({
+            count: 1,
+            offset: 100000,
+            limit: 1,
+            endOfRecords: true,
+            results: [{ key: 1, license: "CC0_1_0" }],
+        });
+    });
+    const c = await client(t);
+    // GBIF refuses offset=100000&limit=25, so fail before spending a request.
+    const over = await call(c, "gbif_occurrences", {
+        species_key: 2435099,
+        offset: 100000,
+        limit: 25,
+    });
+    assert.equal(over.isError, true);
+    assert.match(over.content[0].text, /offset \+ limit at 100001/);
+    assert.match(over.content[0].text, /100025/);
+    assert.equal(urls.length, 0);
+
+    // The last page itself is allowed: offset 100000 + limit 1 == 100001.
+    const last = await call(c, "gbif_occurrences", {
+        species_key: 2435099,
+        offset: 100000,
+        limit: 1,
+    });
+    assert.notEqual(last.isError, true, JSON.stringify(last));
+    assert.equal(urls.length, 1);
+    assert.deepEqual(Object.fromEntries(urls[0].searchParams), {
+        limit: "1",
+        offset: "100000",
+        taxonKey: "2435099",
+        hasCoordinate: "true",
+    });
+});
+
 test("UniProt search scopes organism and review status and keeps curated function text", async (t) => {
     const urls = [];
     mock.method(globalThis, "fetch", async (input, init) => {
@@ -2284,6 +2466,7 @@ test("DataCite search supports resource_type filtering and formats dataset and s
         "https://doi.org/10.5281/zenodo.1234567",
         "https://doi.org/10.5281/zenodo.1234567?utm_source=example",
         "https://doi.org/10.5281/zenodo.1234567#citation",
+        "https://doi.org/10.5281%2Fzenodo.1234567",
         "https://doi.org/10.5281/zenodo.1234567?utm_source=example#citation",
     ]) {
         const doiRes = await call(c, "datacite_doi", { doi: doiInput });
@@ -2303,7 +2486,7 @@ test("DataCite search supports resource_type filtering and formats dataset and s
             subjects: ["climate", "earth science"],
         });
     }
-    assert.equal(requests.length, 6);
+    assert.equal(requests.length, 7);
 });
 
 test("DataCite search accepts every DataCite resource type", async (t) => {
@@ -2390,6 +2573,9 @@ test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch
         "../etc/passwd",
         "10.5281/../other",
         "10.5281/%2e%2e/other",
+        "https://doi.org/10.5281/%2e%2e/other",
+        "https://doi.org/10.5281/zenodo%3Ffoo=bar",
+        "https://doi.org/10.5281/zenodo.%zz",
         "10.5281/zenodo?foo=bar",
         "10.5281/zenodo#frag",
         "10.5281/zenodo\\escape",
@@ -2575,6 +2761,33 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
     assert.equal(value(detail).work.published, null);
 });
 
+test("CrossRef partial null date-parts do not render as 'null'", async (t) => {
+    const items = [
+        {
+            DOI: "10.1000/partial-month",
+            published: { "date-parts": [[2020, null, 2]] },
+        },
+        {
+            DOI: "10.1000/partial-year-only",
+            published: { "date-parts": [[2020, null]] },
+        },
+    ];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/works") {
+            return Response.json({ message: { items } });
+        }
+        return Response.json({ message: items[0] });
+    });
+    const c = await client(t);
+    const search = await call(c, "crossref_search", { query: "dates" });
+    assert.notEqual(search.isError, true, JSON.stringify(search));
+    assert.deepEqual(
+        value(search).works.map((work) => work.published),
+        ["2020", "2020"],
+    );
+});
+
 test("World Bank keeps countries separate when ISO3 codes are empty", async (t) => {
     mock.method(globalThis, "fetch", async () =>
         Response.json([
@@ -2708,6 +2921,33 @@ test("rfc_section finds the indented subsection headings of older RFCs", () => {
     assert.deepEqual(read("1"), [1, 12]);
     assert.deepEqual(read("C.1"), [17, 18]);
     assert.deepEqual(read("C.2"), [19, 19]);
+});
+
+test("rfc_section finds indented headings that start with punctuation", () => {
+    const text = [
+        "     2.  NOTATIONAL CONVENTIONS",
+        "",
+        "     2.2.  RULE1 / RULE2:  ALTERNATIVES",
+        "",
+        "     2.3.  (RULE1 RULE2):  LOCAL ALTERNATIVES",
+        "",
+        "     2.4.  *RULE:  REPETITION",
+        "",
+        "     2.5.  [RULE]:  OPTIONAL",
+        "",
+        "     2.7.  #RULE:  LISTS",
+        "",
+        "     2.8.  ; COMMENTS",
+    ].join("\n");
+    for (const [section, line] of [
+        ["2.3", 5],
+        ["2.4", 7],
+        ["2.5", 9],
+        ["2.7", 11],
+        ["2.8", 13],
+    ]) {
+        assert.equal(extractSection(text, { section }).startLine, line);
+    }
 });
 
 test("rfc_section finds indented top-level headings of older RFCs", () => {

@@ -56,6 +56,38 @@ it.each(["/v1/chat/completions", "/v1/models", "models"])(
     },
 );
 
+it.each([
+    ["/account/usage", ["### GET /account/usage\nUsage.\n"]],
+    [
+        "/account",
+        [
+            "### GET /account/usage\nUsage.\n",
+            "### GET /account/usage/daily\nDaily usage.\n",
+        ],
+    ],
+])("prefers the exact endpoint heading for %s", async (endpoint, expected) => {
+    vi.stubGlobal(
+        "fetch",
+        vi
+            .fn()
+            .mockResolvedValue(
+                new Response(
+                    "### GET /account/usage\nUsage.\n### GET /account/usage/daily\nDaily usage.\n",
+                ),
+            ),
+    );
+    const write = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true);
+    setOutputMode("json");
+
+    await docsCommand.parseAsync([endpoint], { from: "user" });
+
+    expect(JSON.parse(String(write.mock.calls[0][0])).content).toBe(
+        expected.join("\n"),
+    );
+});
+
 it("keeps raw Markdown when piped", async () => {
     const markdown = "## Chat\nUse `model` to select a model.\n";
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(markdown)));

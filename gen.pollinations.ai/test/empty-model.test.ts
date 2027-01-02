@@ -204,6 +204,32 @@ test.for([
     },
 );
 
+// A JSON edit without an image must name the field, not just "Invalid input".
+test("names the missing image in a JSON image edit", async ({ apiKey }) => {
+    const mocks = createFetchMock({ tinybird: createMockTinybird() });
+    await mocks.enable("tinybird");
+
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request("https://gen.pollinations.ai/v1/images/edits", {
+            method: "POST",
+            headers: {
+                authorization: `Bearer ${apiKey}`,
+                "content-type": "application/json",
+            },
+            body: JSON.stringify({ prompt: "make it blue" }),
+        }),
+        env,
+        ctx,
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+        error: { message: expect.stringMatching(/^image: /) },
+    });
+    await waitOnExecutionContext(ctx);
+});
+
 test.for([
     {
         name: "transcription",

@@ -1,3 +1,4 @@
+import { SafeSchema } from "@shared/schemas/safety.ts";
 import { z } from "zod";
 
 // Anthropic Messages API request and response shapes. Objects pass unknown
@@ -179,6 +180,7 @@ export const CreateMessageRequestSchema = z
             .describe("Custom text sequences that stop generation (up to 4)."),
         temperature: z.number().optional(),
         top_p: z.number().optional(),
+        safe: SafeSchema.optional(),
         tools: z.array(ToolSchema).optional(),
         tool_choice: z
             .object({

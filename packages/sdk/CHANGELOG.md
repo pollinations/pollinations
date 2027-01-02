@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.70] - 2027-01-02
+
+### Fixed
+
+- `responses()` and `responsesStream()` send the `safe` option (#23257 by @patbing).
+
 ## [5.1.0-alpha.69] - 2027-01-02
 
 ### Fixed

@@ -901,6 +901,8 @@ export interface ResponsesOptions extends RequestOptions {
     maxOutputTokens?: number;
     temperature?: number;
     topP?: number;
+    /** Safety filters (default: off). `true` turns on `privacy,secrets`; a comma-separated feature list such as `"privacy,sexual"` picks them. */
+    safe?: boolean | string;
 }
 
 export interface ResponsesUsage {

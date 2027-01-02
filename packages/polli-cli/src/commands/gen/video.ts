@@ -34,6 +34,7 @@ export function createVideoCommand() {
         .option("--audio", "Include AI soundtrack")
         .option("--no-audio", "Disable soundtrack on models that support it")
         .option("--seed <n>", "Random seed")
+        .option("--safe", "Enable safety filters")
         .option(
             "--image <url...>",
             "Reference frame URL(s) for start/end frames (repeatable)",
@@ -67,6 +68,7 @@ export function createVideoCommand() {
             if (opts.audio !== undefined)
                 params.set("audio", String(opts.audio));
             if (opts.seed) params.set("seed", opts.seed);
+            if (opts.safe) params.set("safe", "true");
             if (
                 opts.estimate &&
                 (opts.referenceImages ||

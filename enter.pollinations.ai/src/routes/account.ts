@@ -11,7 +11,6 @@ import {
     generateApiKey,
 } from "@shared/auth/api-key.ts";
 import {
-    type ApiKeyType,
     createApiKeyForUser,
     validateRedirectUriFormat,
 } from "@shared/auth/api-key-creation.ts";
@@ -167,7 +166,7 @@ const CreateKeySchema = z.object({
         .nullable()
         .optional()
         .describe(
-            "Models this key can use. A category (text, image, video, audio, 3d, embedding, realtime, decision) allows every model in it, including models added later; a model ID or alias from /models allows only that model and is stored as its canonical ID. null = all models",
+            "Models this key can use. A category (text, image, video, audio, 3d, embedding, realtime, decision, safety) allows every model in it, including models added later; a model ID or alias from /models allows only that model and is stored as its canonical ID. null = all models",
         ),
     pollenBudget: z
         .number()
@@ -258,6 +257,7 @@ async function grantFromCallerKey(
     db: D1Database,
     callerKey: AuthenticatedApiKey | undefined,
     grant: {
+        appKey?: boolean;
         accountPermissions?: string[] | null;
         allowedModels: string[] | null;
         expiresAt: Date | null;
@@ -273,6 +273,17 @@ async function grantFromCallerKey(
     const deny = (message: string): never => {
         throw new HTTPException(403, { message });
     };
+
+    if (
+        callerKey.expiresAt &&
+        !(grant.expiresAt && grant.expiresAt <= callerKey.expiresAt)
+    ) {
+        deny("An API key can't grant a key that outlives it");
+    }
+
+    // An App Key (pk_) is a public app ID, not a credential: it holds no
+    // account permissions, models or budget, whatever older rows still store.
+    if (grant.appKey) return 0;
 
     const accountPermissions = callerKey.permissions?.account ?? [];
     if (
@@ -295,13 +306,6 @@ async function grantFromCallerKey(
         )
     ) {
         deny("An API key can only grant models it can use");
-    }
-
-    if (
-        callerKey.expiresAt &&
-        !(grant.expiresAt && grant.expiresAt <= callerKey.expiresAt)
-    ) {
-        deny("An API key can't grant a key that outlives it");
     }
 
     if (typeof callerKey.pollenBalance !== "number") return 0;
@@ -345,18 +349,19 @@ async function requireKeyWithinCallerKey(
 ): Promise<void> {
     if (!callerKey) return;
     const db = c.env.DB;
+    const appKey = key.prefix === "pk";
     const permissions = parsePermissions(key.permissions);
     const within =
-        !(callerKey.questPollenOnly && !key.questPollenOnly) &&
+        !(callerKey.questPollenOnly && !key.questPollenOnly && !appKey) &&
         (await grantFromCallerKey(
             db,
             callerKey,
             {
+                appKey,
                 accountPermissions: permissions?.account ?? null,
                 allowedModels: permissions?.models ?? null,
                 expiresAt: key.expiresAt,
-                // Publishable keys never have a budget.
-                pollenBudget: key.prefix === "pk" ? 0 : key.pollenBalance,
+                pollenBudget: key.pollenBalance,
             },
             0,
             // A model removed from the catalog cannot be called, so it must
@@ -748,6 +753,18 @@ const earningsTransactionsQuerySchema = usageQuerySchema
 
 // Response schema for daily usage OpenAPI documentation
 const dailyUsageRecordSchema = z.object({
+    reasoning_exhaustions: z
+        .number()
+        .optional()
+        .describe(
+            "Requests that used reasoning tokens and reached the output limit without an answer or tool call.",
+        ),
+    repeated_reasoning_exhaustions: z
+        .number()
+        .optional()
+        .describe(
+            "Such requests after three prior occurrences within 24 hours on the same API key and model with the same combined count of reasoning and text tokens.",
+        ),
     date: z
         .string()
         .describe(
@@ -799,6 +816,7 @@ const USAGE_CSV_COLUMNS = [
     "output_video_seconds",
     "cost_usd",
     "response_time_ms",
+    "input_video_tokens",
 ] as const;
 
 const DAILY_USAGE_CSV_COLUMNS = [
@@ -993,6 +1011,9 @@ async function respondDetailedUsage(
             },
         );
 
+        // The previous Tinybird endpoint can still serve rows during rollout.
+        for (const row of usage) row.input_video_tokens ??= 0;
+
         if (params.format === "csv") {
             const csv = toCsv(USAGE_CSV_COLUMNS, usage);
             return new Response(csv, {
@@ -1164,6 +1185,12 @@ function formatReward(
 }
 
 const usageRecordSchema = z.object({
+    warning: z
+        .literal("reasoning_exhausted")
+        .nullish()
+        .describe(
+            'The model used reasoning tokens and reached the output limit before answering. Raising the limit can cost more. For simpler tasks, set reasoning_effort to "none" where supported to save tokens, at a possible cost to accuracy.',
+        ),
     timestamp: z
         .string()
         .describe("Request timestamp in UTC (YYYY-MM-DD HH:mm:ss format)"),
@@ -1232,6 +1259,13 @@ const usageRecordSchema = z.object({
         .number()
         .nullable()
         .describe("Response time in milliseconds"),
+    input_video_tokens: z
+        .number()
+        .int()
+        .nonnegative()
+        .describe(
+            "Provider-reported video input tokens. Zero when unavailable, including for older records.",
+        ),
 });
 
 type UsageRecordWithCursor = z.infer<typeof usageRecordSchema>;
@@ -2160,12 +2194,11 @@ export const accountRoutes = new Hono<Env>()
                 c.env.DB,
                 callerKey,
                 {
+                    appKey: type === "publishable",
                     accountPermissions,
                     allowedModels: keyModels ?? null,
                     expiresAt: keyExpiresAt,
-                    // Publishable keys never have a budget.
-                    pollenBudget:
-                        type === "publishable" ? 0 : (pollenBudget ?? null),
+                    pollenBudget: pollenBudget ?? null,
                 },
                 undefined,
                 { ownerUserId: user.id },
@@ -2298,6 +2331,10 @@ export const accountRoutes = new Hono<Env>()
                     message: "Publishable keys must have a budget of 0",
                 });
             }
+            // As on creation, a publishable key's budget is always 0, so null
+            // (unlimited) is stored as 0 rather than clearing the budget.
+            const nextPollenBudget =
+                key.prefix === "pk" && pollenBudget === null ? 0 : pollenBudget;
             for (const uri of redirectUris ?? []) {
                 validateRedirectUriFormat(uri);
             }
@@ -2313,6 +2350,7 @@ export const accountRoutes = new Hono<Env>()
             // As on creation: a key can't grant spending it doesn't have.
             if (
                 callerKey?.questPollenOnly &&
+                key.prefix !== "pk" &&
                 !(questPollenOnly ?? key.questPollenOnly)
             ) {
                 throw new HTTPException(403, {
@@ -2359,13 +2397,13 @@ export const accountRoutes = new Hono<Env>()
                 // Raising a budget takes the difference; an unlimited key
                 // counts as having none.
                 const budgetChange =
-                    pollenBudget != null
-                        ? pollenBudget - (key.pollenBalance ?? 0)
+                    nextPollenBudget != null
+                        ? nextPollenBudget - (key.pollenBalance ?? 0)
                         : 0;
                 const updatedBudget =
-                    pollenBudget === undefined
+                    nextPollenBudget === undefined
                         ? key.pollenBalance
-                        : pollenBudget;
+                        : nextPollenBudget;
                 // Renewing a grant authorizes all its remaining spending
                 // again, even when its budget is unchanged or reduced.
                 const extendsExpiry =
@@ -2377,6 +2415,7 @@ export const accountRoutes = new Hono<Env>()
                     c.env.DB,
                     callerKey,
                     {
+                        appKey: key.prefix === "pk",
                         accountPermissions: permissions.account ?? null,
                         allowedModels: permissions.models ?? null,
                         expiresAt:
@@ -2404,8 +2443,8 @@ export const accountRoutes = new Hono<Env>()
                     .update(apikeyTable)
                     .set({
                         ...(name !== undefined && { name }),
-                        ...(pollenBudget !== undefined && {
-                            pollenBalance: pollenBudget,
+                        ...(nextPollenBudget !== undefined && {
+                            pollenBalance: nextPollenBudget,
                         }),
                         ...(questPollenOnly !== undefined && {
                             questPollenOnly,
@@ -2662,7 +2701,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Get API Key Info",
             description:
-                "Returns information about the API key used in the request: validity, type (secret/publishable), expiry, permissions, and remaining budget. Useful for validating keys without making generation requests.",
+                "Returns information about the API key used in the request: validity, expiry, permissions, and remaining budget. Useful for validating keys without making generation requests.",
             responses: {
                 200: {
                     description: "API key status and information",
@@ -2681,8 +2720,10 @@ export const accountRoutes = new Hono<Env>()
                                             "Whether the API key is valid and active",
                                         ),
                                     type: z
-                                        .enum(["publishable", "secret"])
-                                        .describe("Type of API key"),
+                                        .literal("secret")
+                                        .describe(
+                                            "Always secret: App Keys (pk_) identify apps and can't authenticate",
+                                        ),
                                     name: z
                                         .string()
                                         .nullable()
@@ -2707,7 +2748,7 @@ export const accountRoutes = new Hono<Env>()
                                                 .array(z.string())
                                                 .nullable()
                                                 .describe(
-                                                    "Model categories (text, image, video, audio, 3d, embedding, realtime, decision) and model IDs this key can use, null = all models allowed",
+                                                    "Model categories (text, image, video, audio, 3d, embedding, realtime, decision, safety) and model IDs this key can use, null = all models allowed",
                                                 ),
                                             account: z
                                                 .array(z.string())
@@ -2758,6 +2799,12 @@ export const accountRoutes = new Hono<Env>()
                                         .describe(
                                             "Server-attested app attribution for user-authorized keys. Null when the key has no associated App Key.",
                                         ),
+                                    signInApp: z
+                                        .string()
+                                        .nullable()
+                                        .describe(
+                                            'The app this key acts for: its App Key ID, the web host of an app signed in without one, or "@device" for a sign-in with neither. Keys a key creates inherit it. Null for the account owner\'s own keys.',
+                                        ),
                                 }),
                             ),
                         },
@@ -2785,10 +2832,6 @@ export const accountRoutes = new Hono<Env>()
                 keyId: apiKey.id,
             });
 
-            // Get key type from metadata (set at key creation time)
-            const keyType: ApiKeyType =
-                (apiKey.metadata?.keyType as ApiKeyType) || "secret";
-
             const expiry = apiKey.expiresAt;
             const expiresAt = expiry?.toISOString() ?? null;
             const expiresIn = expiry
@@ -2814,7 +2857,7 @@ export const accountRoutes = new Hono<Env>()
             return c.json({
                 id: apiKey.id,
                 valid: true, // If we got here, the key is valid
-                type: keyType,
+                type: "secret" as const,
                 name: apiKey.name || null,
                 expiresAt,
                 expiresIn,
@@ -2830,6 +2873,7 @@ export const accountRoutes = new Hono<Env>()
                     ? null
                     : (c.var.auth.user?.id ?? null),
                 byopApp,
+                signInApp: signInApp(apiKey) ?? null,
             });
         },
     )

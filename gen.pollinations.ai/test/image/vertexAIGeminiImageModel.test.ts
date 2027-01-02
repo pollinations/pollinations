@@ -80,6 +80,31 @@ describe("Vertex Gemini image usage", () => {
         });
     });
 
+    it("bills text that the candidate details leave out", () => {
+        // Nano Banana 3 on AI Studio, three captioned images (2026-12-19).
+        expect(
+            mapVertexGeminiImageUsage(
+                {
+                    promptTokenCount: 29,
+                    candidatesTokenCount: 3441,
+                    thoughtsTokenCount: 1644,
+                    totalTokenCount: 5114,
+                    promptTokensDetails: [{ modality: "TEXT", tokenCount: 29 }],
+                    candidatesTokensDetails: [
+                        { modality: "IMAGE", tokenCount: 3360 },
+                    ],
+                },
+                false,
+                true,
+            ),
+        ).toEqual({
+            promptTextTokens: 29,
+            completionImageTokens: 3360,
+            completionTextTokens: 81,
+            completionReasoningTokens: 1644,
+        });
+    });
+
     it.each([
         ["missing metadata", undefined],
         [
@@ -111,6 +136,15 @@ describe("Vertex Gemini image usage", () => {
             },
         ],
         ["inconsistent total", { ...validUsage, thoughtsTokenCount: 140 }],
+        [
+            // Without text parts the gap could be an unlisted image.
+            "candidate gap without text output",
+            {
+                ...validUsage,
+                candidatesTokenCount: 2240,
+                totalTokenCount: 2251,
+            },
+        ],
     ])("rejects %s", (_name, usage) => {
         expect(() => mapVertexGeminiImageUsage(usage)).toThrow(
             "invalid image billing usage metadata",

@@ -17,12 +17,20 @@
  *   gen.pollinations.ai/v1/*          -> OpenAI-compatible generation
  */
 
-import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
+import {
+    nameD1Caller,
+    withD1Calls,
+    withD1DisconnectDeadline,
+} from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin, siblingOrigin } from "@shared/public-origin.ts";
 import { isIsolatedStaging } from "@shared/public-urls.ts";
 import { recordDenial } from "@shared/rate-limit.ts";
+import {
+    getMcpOAuthScopes,
+    getMcpServerDefinition,
+} from "@shared/registry/mcp.ts";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
@@ -39,6 +47,7 @@ import {
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
 import { refreshCommunityCatalog } from "./community-models.ts";
+import { checkGpuBackups } from "./image/gpuBackup.ts";
 import {
     ingestMediaReceipts,
     type MediaLibraryReceipt,
@@ -63,8 +72,13 @@ import { mcpRoutes } from "./routes/mcp.ts";
 import { mcpCardRoutes } from "./routes/mcp-card.ts";
 import { createMessagesRoutes } from "./routes/messages.ts";
 import { updateHiddenCommunityModels } from "./routes/model-catalog.ts";
-import { modelStatsRoutes, modelStatusRoutes } from "./routes/model-status.ts";
+import {
+    modelStatsRoutes,
+    modelStatusRoutes,
+    publicStatsRoutes,
+} from "./routes/model-status.ts";
 import { proxyRoutes } from "./routes/proxy.ts";
+import { deleteLeftoverVoices } from "./routes/qwen-voice-clone.ts";
 import { docsLandingHtml, manifestResponse } from "./routes/seo.ts";
 import { stemSeparationRoutes } from "./routes/stem-separation.ts";
 import { wellKnownRoutes } from "./routes/well-known.ts";
@@ -153,7 +167,11 @@ function llmsTxt(c: Context<Env>): Response {
     return new Response(
         `# Pollinations
 
-> Generate text, images, audio, video, 3D, and embeddings through the Pollinations API, CLI, or MCP server. API calls use a Pollinations key.
+> Generate text, images, audio, video, 3D, and embeddings through the Pollinations API, CLI, or MCP server. Most API calls use a Pollinations key; a first image needs no account.
+
+## First call, no account
+
+- [Free image, no key and no sign-in](https://image.pollinations.ai/prompt/a%20cat%20in%20space?width=768&height=768): The Free API Classic route. One image per 45 seconds per IP, scaled to fit within a 768x768 area while preserving the requested aspect ratio, served by the sana model.
 
 ## Start here
 
@@ -240,9 +258,15 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
             c.header("X-Robots-Tag", "noindex, nofollow");
         }
         if (c.res.status === 401) {
+            const metadata = `${getPublicOrigin(c)}/.well-known/oauth-protected-resource`;
+            const server = getMcpServerDefinition(
+                c.req.path.replace(/^\/mcp\//, ""),
+            );
             c.header(
                 "WWW-Authenticate",
-                `Bearer resource_metadata="${getPublicOrigin(c)}/.well-known/oauth-protected-resource"`,
+                server
+                    ? `Bearer resource_metadata="${metadata}/mcp/${server.id}", scope="${getMcpOAuthScopes(server).join(" ")}"`
+                    : `Bearer resource_metadata="${metadata}"`,
             );
         }
     })
@@ -292,6 +316,9 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .all("/account/", (c) => fetchEnter(c, new URL(c.req.url)))
     .all("/account/*", (c) => {
         const url = new URL(c.req.url);
+        // URL parsing resolves dot segments, plain or percent-encoded, so
+        // "/account/%2e%2e/x" would otherwise reach Enter's "/api/x".
+        if (!url.pathname.startsWith("/account/")) return notFound();
         url.pathname = `/api${stripTrailingSlash(url.pathname)}`;
         return fetchEnter(c, url);
     })
@@ -332,6 +359,7 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .route("/", jobRoutes)
     .route("/", modelStatusRoutes)
     .route("/", modelStatsRoutes)
+    .route("/", publicStatsRoutes)
     .route(
         "/",
         // The Messages route already counted this request against the edge
@@ -397,21 +425,24 @@ export default {
             env,
             ctx,
             () => ({ route_path: "", method: request.method }),
-            () => {
-                // A port host belongs to a sandbox, a site's host to the site.
-                const port = sandboxPortHost(
-                    env,
-                    new URL(request.url).hostname,
-                );
-                if (port) {
-                    return new Hono<Env>()
-                        .use("*", edgeRateLimit)
-                        .all("*", () => servePort(request, env, ctx, port))
-                        .onError(handleError)
-                        .fetch(request, env, ctx);
-                }
-                return serveSite(request, env) ?? app.fetch(request, env, ctx);
-            },
+            () =>
+                withD1DisconnectDeadline(request, () => {
+                    // A port host belongs to a sandbox, a site's host to the site.
+                    const port = sandboxPortHost(
+                        env,
+                        new URL(request.url).hostname,
+                    );
+                    if (port) {
+                        return new Hono<Env>()
+                            .use("*", edgeRateLimit)
+                            .all("*", () => servePort(request, env, ctx, port))
+                            .onError(handleError)
+                            .fetch(request, env, ctx);
+                    }
+                    return (
+                        serveSite(request, env) ?? app.fetch(request, env, ctx)
+                    );
+                }),
         ),
     scheduled: (controller, env, ctx) =>
         withD1Calls(
@@ -435,7 +466,20 @@ async function runScheduled(
         });
         return;
     }
+    ctx.waitUntil(
+        checkGpuBackups(env, controller.scheduledTime).catch(() => {
+            console.error("GPU backup health snapshot failed");
+        }),
+    );
     if (isIsolatedStaging(env)) return keepSandboxes(env, ctx);
+    ctx.waitUntil(
+        deleteLeftoverVoices(
+            env.DASHSCOPE_API_KEY,
+            controller.scheduledTime,
+        ).catch((error) => {
+            console.error("Leftover cloned voice cleanup failed", error);
+        }),
+    );
     // Every 5 minutes. The listing memory runs beside the sandbox work so
     // neither delays nor fails the other.
     ctx.waitUntil(

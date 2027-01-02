@@ -202,6 +202,12 @@ export function PolliProvider(props: PolliProviderProps) {
     return <AppPolliProvider key={props.appKey} {...props} />;
 }
 
+function trimTrailingSlashes(value: string): string {
+    let end = value.length;
+    while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+    return value.slice(0, end);
+}
+
 function AppPolliProvider({
     appKey = "",
     children,
@@ -210,9 +216,10 @@ function AppPolliProvider({
     models: defaultModels,
     budget: defaultBudget,
     expiry: defaultExpiry,
-    enterUrl = DEFAULT_ENTER_URL,
+    enterUrl: rawEnterUrl = DEFAULT_ENTER_URL,
     apiBaseUrl,
 }: PolliProviderProps) {
+    const enterUrl = trimTrailingSlashes(rawEnterUrl);
     const storage = useMemo<StorageAdapter>(
         () => resolveStorage(storageOption),
         [storageOption],

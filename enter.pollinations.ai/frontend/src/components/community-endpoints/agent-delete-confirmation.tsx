@@ -4,10 +4,12 @@ import type { ManagedAgent } from "./types.ts";
 
 export function AgentDeleteConfirmation({
     agent,
+    loading,
     onConfirm,
     onCancel,
 }: {
     agent: ManagedAgent | null;
+    loading: boolean;
     onConfirm: () => void;
     onCancel: () => void;
 }) {
@@ -15,7 +17,8 @@ export function AgentDeleteConfirmation({
         <ConfirmationDialog
             open={!!agent}
             title="Delete agent?"
-            confirmLabel="Delete"
+            confirmLabel={loading ? "Deleting…" : "Delete"}
+            loading={loading}
             onConfirm={onConfirm}
             onCancel={onCancel}
         >

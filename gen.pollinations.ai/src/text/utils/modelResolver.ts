@@ -1,3 +1,5 @@
+import type { ModelDefinition } from "@shared/registry/registry.ts";
+import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import debug from "debug";
 import { findModelByName } from "../availableModels.js";
 import { mappedReasoningEffort } from "../transforms/createReasoningEffortTransform.js";
@@ -43,6 +45,12 @@ export function resolveModelConfig(
         typeof rawConfig === "function" ? rawConfig(options) : rawConfig
     ) as Record<string, unknown>;
 
+    // Use this attempt's registry entry, including inherited provider fallbacks.
+    const definition: ModelDefinition | undefined = staticModelDef
+        ? TEXT_SERVICES[staticModelDef.name as keyof typeof TEXT_SERVICES]
+        : undefined;
+    const outputTokenFloor = definition?.outputTokenFloor;
+
     const usedModel = (config.model ||
         config["azure-model-name"] ||
         config["azure-deployment-id"] ||
@@ -85,7 +93,9 @@ export function resolveModelConfig(
                 ? { service_tier: config.serviceTier }
                 : {}),
             model: usedModel,
-            modelConfig: config,
+            modelConfig: outputTokenFloor
+                ? { ...config, outputTokenFloor }
+                : config,
             modelDef,
             requestedModel,
         },

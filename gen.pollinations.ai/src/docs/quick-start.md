@@ -11,15 +11,16 @@ response = client.chat.completions.create(model="openai/gpt-5.4-nano", messages=
 print(response.choices[0].message.content)
 ```
 
-### Image (URL)
+### Image (URL — no code needed, no account)
 
 ```plaintext
-https://gen.pollinations.ai/image/a%20cat%20in%20space?model=black-forest-labs/flux.1-schnell
+https://image.pollinations.ai/prompt/a%20cat%20in%20space?width=768&height=768
 ```
 
-Without a key, this URL returns an image only when that exact URL is cached.
-Generating a new image needs an API key: add
-`-H "Authorization: Bearer YOUR_API_KEY"`.
+Free API Classic: no key, no sign-in, no payment. One image per 45 seconds per
+IP, scaled to fit within a 768x768 area while preserving the requested aspect
+ratio, served by the `sana` model. `gen.pollinations.ai/image/{prompt}` needs
+an API key.
 
 ### Audio (cURL)
 

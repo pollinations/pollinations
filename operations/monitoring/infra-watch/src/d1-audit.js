@@ -3,15 +3,26 @@ import { withTimeout } from "./delivery.js";
 
 const DATABASE = "fc771b05-4e24-48bf-980c-d09f21279bd1";
 const HOUR = 60 * 60_000;
+const descriptions = new Map([
+    ["Query D1 Database", "query"],
+    ["Delete D1 Database", "delete"],
+    ["Update D1 Database", "settings"],
+    ["Update D1 Database partially", "settings"],
+]);
 
 // Send only fixed labels to Discord. Never copy request data or identities.
 function unexpected({ actor, raw, resource, action }, allowed) {
-    const path = raw?.uri?.split("?")[0] ?? "";
+    const path = raw?.uri?.split("?")[0].replace(/\/$/, "") ?? "";
     const database = resource?.id ?? path.match(/\/d1\/database\/([^/]+)/)?.[1];
     if (database !== DATABASE) return;
-    const operation =
-        path.match(/\/(query|raw|import|export|restore)\/?$/)?.[1] ??
-        (action?.description === "Query D1 Database" ? "query" : null);
+    let operation =
+        path.match(/\/(query|raw|import|export|restore)$/)?.[1] ??
+        descriptions.get(action?.description);
+    if (path.endsWith(`/d1/database/${DATABASE}`)) {
+        if (raw.method === "DELETE") operation = "delete";
+        if (raw.method === "PATCH" || raw.method === "PUT")
+            operation = "settings";
+    }
     if (!operation) return;
 
     // Cloudflare documents token_id but the dashboard also shows token.id.
@@ -40,13 +51,13 @@ function unexpected({ actor, raw, resource, action }, allowed) {
 
 async function readAudit(account, env, since, before, signal) {
     const token = env.CLOUDFLARE_AUDIT_TOKEN;
-    const allowed = new Set(
-        env.D1_AUDIT_TOKEN_IDS?.split(",").map((id) => id.trim()),
-    );
+    const ids = env.D1_AUDIT_TOKEN_IDS?.split(",").map((id) => id.trim()) ?? [];
+    const allowed = new Set(ids);
     if (
         !token ||
-        allowed.size !== 3 ||
-        ![...allowed].every((id) => /^[a-f0-9]{32}$/.test(id))
+        ![3, 4].includes(ids.length) ||
+        allowed.size !== ids.length ||
+        !ids.every((id) => /^[a-f0-9]{32}$/.test(id))
     )
         throw new Error("missing audit configuration");
 
@@ -132,7 +143,8 @@ export async function auditD1(account, env, storage, now, notify) {
             ...lines,
             link,
         ].join("\n");
-        if (!(await notify(title, text))) return storage.put("d1-audit", state);
+        if (!(await notify(title, text, fresh.length)))
+            return storage.put("d1-audit", state);
     }
     await storage.put("d1-audit", {
         attempt: now,

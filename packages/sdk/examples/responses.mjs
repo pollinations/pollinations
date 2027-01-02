@@ -10,8 +10,15 @@ for await (const event of responsesStream({
 })) {
     if (event.type === "response.output_text.delta")
         process.stdout.write(event.delta);
-    if (event.type === "response.completed")
-        console.log("\nusage:", event.response.usage.total_tokens, "tokens");
+    if (
+        event.type === "response.completed" ||
+        event.type === "response.incomplete"
+    )
+        console.log(
+            `\n${event.response.status}, usage:`,
+            event.response.usage?.total_tokens,
+            "tokens",
+        );
 }
 
 const getWeather = ({ city }) => ({ city, celsius: 21, sky: "clear" });

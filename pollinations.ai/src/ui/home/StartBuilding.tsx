@@ -1,13 +1,9 @@
 import { Callout, ExternalLinkButton } from "@pollinations/ui";
 
-/**
- * The closing CTA, at the normal section width, on the same brand-dark band
- * that closes Community, so both pages end on one moment.
- */
 export function StartBuilding() {
     return (
         <Callout
-            tone="dark"
+            className="bg-surface-opaque"
             title="Start with one piece."
             body="Your first API key earns a small Quest reward. Make a call, then publish when you’re ready."
         >

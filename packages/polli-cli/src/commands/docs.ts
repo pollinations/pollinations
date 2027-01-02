@@ -93,32 +93,32 @@ export const docsCommand = new Command("docs")
                         sections[sections.length - 1] += line;
                     }
                     const needle = endpoint.replace(/^\//, "").toLowerCase();
-                    const isPath = endpoint.startsWith("/");
-                    // An exact endpoint path must not match a longer path that
-                    // merely starts with it (e.g. /v1/audio/speech vs
-                    // /v1/audio/speech/with-timestamps). Keyword and shorthand
-                    // searches keep the broader substring behaviour.
-                    const pathBoundary = (text: string) => {
-                        if (!isPath) return text.toLowerCase().includes(needle);
-                        const escaped = needle.replace(
-                            /[.*+?^${}()|[\]\\]/g,
-                            "\\$&",
+                    // `/account/usage` prefers its own heading over longer
+                    // paths such as `/account/usage/daily`.
+                    const path = endpoint.toLowerCase();
+                    const titles = sections.map((section) =>
+                        section.split("\n")[0].toLowerCase(),
+                    );
+                    const exact =
+                        path.startsWith("/") &&
+                        titles.some((title) =>
+                            title.split(/\s+/).includes(path),
                         );
-                        return new RegExp(`${escaped}($|[^\\w/-])`, "i").test(
-                            text,
-                        );
-                    };
                     // The preamble before the first heading is not a section title.
                     const headingMatches: string[] = [];
                     let selectedLevel = 0;
-                    for (const section of sections) {
+                    for (const [index, section] of sections.entries()) {
                         const level = section.match(/^(#{1,6}) /)?.[1].length;
                         if (!level) continue;
                         // Keep a matching heading's children in the same block.
                         if (selectedLevel && level > selectedLevel) {
                             headingMatches[headingMatches.length - 1] +=
                                 section;
-                        } else if (pathBoundary(section.split("\n")[0])) {
+                        } else if (
+                            exact
+                                ? titles[index].split(/\s+/).includes(path)
+                                : titles[index].includes(needle)
+                        ) {
                             selectedLevel = level;
                             headingMatches.push(section);
                         } else {
@@ -127,7 +127,9 @@ export const docsCommand = new Command("docs")
                     }
                     const matches = headingMatches.length
                         ? headingMatches
-                        : sections.filter((s) => pathBoundary(s));
+                        : sections.filter((s) =>
+                              s.toLowerCase().includes(needle),
+                          );
 
                     if (matches.length === 0) {
                         printError(`No docs found matching "${endpoint}"`);

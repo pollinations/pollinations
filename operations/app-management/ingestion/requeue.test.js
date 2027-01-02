@@ -14,34 +14,56 @@ const workflow = parse(
 );
 const { run } = workflow.jobs.requeue.steps.at(-1);
 
+const REVIEW = "<!-- APP_PRE_REVIEW -->\n";
+const CLOSED = `${REVIEW}- Quest #7 is not an open community quest.`;
+const entry = (number, quest, labels, ...comments) => ({
+    number,
+    body: `### Quest\n\n#${quest}`,
+    labels: labels.map((name) => ({ name })),
+    comments: comments.map((body) => ({ body })),
+});
+const ENTRIES = JSON.stringify([
+    entry(11, 7, ["APP-REVIEW"], `${REVIEW}Ready`),
+    entry(12, 7, []), // its first review is still running
+    entry(13, 8, ["APP-REVIEW"], `${REVIEW}Ready`),
+    entry(14, 7, ["APP-REVIEW", "APP-APPROVED"], `${REVIEW}Ready`),
+    entry(21, 7, ["APP-NEEDS-INFO"], CLOSED, "Is it closed?"),
+    entry(22, 7, ["APP-NEEDS-INFO"], CLOSED, `${REVIEW}- Add the badge.`),
+    entry(23, 7, ["APP-NEEDS-INFO", "APP-APPROVED"], CLOSED),
+]);
+
 // Runs the real step; only the wait and GitHub's answers are replaced.
 // The quest's state is answered only for quest 7 and only after the wait.
 function requeue(state) {
-    const issues = JSON.stringify([
-        { number: 11, body: "### Quest\n\n#7" },
-        { number: 12, body: "### Quest\n\n#8" },
-    ]);
     const stubs = `
 waited=
 sleep() { waited=$1; }
 gh() {
-    case "$1 $2" in
-        "issue view") [ "$waited $3" = "180 7" ] && echo ${state} ;;
-        "issue list") printf '%s' '${issues}' ;;
-        "workflow run") echo "$*" ;;
+    case "$*" in
+        "issue view 7 "*) [ "$waited" = 180 ] && echo ${state} ;;
+        "issue list "*) printf '%s' "$ENTRIES" ;;
+        "workflow run "*) echo "\${@: -1}" ;;
     esac
 }
 `;
-    const result = spawnSync("bash", ["-e", "-c", stubs + run], {
+    const result = spawnSync("bash", ["-eo", "pipefail", "-c", stubs + run], {
         cwd: repository,
         encoding: "utf8",
-        env: { ...process.env, GITHUB_REPOSITORY: "owner/repo", QUEST: "7" },
+        env: {
+            ...process.env,
+            GITHUB_REPOSITORY: "owner/repo",
+            QUEST: "7",
+            ENTRIES,
+        },
     });
     assert.equal(result.status, 0, result.stderr);
-    return result.stdout;
+    return result.stdout.trim().split("\n");
 }
 
-test("reviews a closed quest's entries, unless the quest was reopened", () => {
-    assert.match(requeue("CLOSED"), /^workflow run .* issue_number=11\n$/);
-    assert.equal(requeue("OPEN"), "");
+test("reviews a closed quest's entries, unless approved or needing information", () => {
+    assert.deepEqual(requeue("CLOSED"), ["issue_number=11", "issue_number=12"]);
+});
+
+test("reviews a reopened quest's entries that were told it is closed", () => {
+    assert.deepEqual(requeue("OPEN"), ["issue_number=21"]);
 });

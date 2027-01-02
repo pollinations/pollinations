@@ -2,7 +2,7 @@ name: Apps / Pre-review submissions
 
 on:
   issues:
-    types: [opened, edited, closed]
+    types: [opened, edited, closed, reopened]
   workflow_dispatch:
     inputs:
       issue_number:
@@ -15,15 +15,17 @@ on:
         default: false
 
 concurrency:
-  # A closed quest gets its own group: edits can't cancel its waiting requeue job, another close restarts it.
-  group: app-pre-review-${{ github.event.action == 'closed' && contains(github.event.issue.labels.*.name, 'QUEST') && 'quest-' || '' }}${{ github.event.issue.number || inputs.issue_number }}
+  # Closing or reopening a quest gets its own group: edits can't cancel the waiting requeue job, the next close or reopen restarts it.
+  group: app-pre-review-${{ github.event.action != 'edited' && contains(github.event.issue.labels.*.name, 'QUEST') && 'quest-' || '' }}${{ github.event.issue.number || inputs.issue_number }}
   cancel-in-progress: true
 
 jobs:
-  # A closed quest can't be published, so review its open entries again: the
-  # validation then asks their authors to clear the Quest field.
+  # A closed quest can't be published, so review its entries again: the
+  # validation then asks their authors to clear the Quest field. Once the quest is
+  # open again, review the entries that were told so. Entries that are approved or
+  # need other information are left alone.
   requeue:
-    if: github.event.action == 'closed' && contains(github.event.issue.labels.*.name, 'QUEST')
+    if: (github.event.action == 'closed' || github.event.action == 'reopened') && contains(github.event.issue.labels.*.name, 'QUEST')
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -34,7 +36,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Review entries for the closed quest
+      - name: Review entries for the closed or reopened quest
+        shell: bash # stops when the list fails
         env:
           GH_TOKEN: ${{ github.token }}
           QUEST: ${{ github.event.issue.number }}
@@ -42,12 +45,17 @@ jobs:
           # Publishing an app closes its quest; a maintainer often reopens it for more entries.
           sleep 180
           state=$(gh issue view "$QUEST" --repo "$GITHUB_REPOSITORY" --json state --jq .state)
-          if [ "$state" = OPEN ]; then exit 0; fi
-          gh issue list --repo "$GITHUB_REPOSITORY" --label APP-SUBMISSION --state open --limit 500 --json number,body |
-            node -e '
+          gh issue list --repo "$GITHUB_REPOSITORY" --label APP-SUBMISSION --state open --limit 500 --json number,body,labels,comments |
+            STATE="$state" node -e '
               const { parseSubmission } = require("./operations/app-management/ingestion/submission.js");
-              for (const issue of JSON.parse(require("node:fs").readFileSync(0, "utf8")))
-                if (parseSubmission(issue.body).quest === process.env.QUEST) console.log(issue.number);
+              const { QUEST, STATE } = process.env;
+              for (const { number, body, labels, comments } of JSON.parse(require("node:fs").readFileSync(0, "utf8"))) {
+                const has = (label) => labels.some(({ name }) => name === label);
+                if (parseSubmission(body).quest !== QUEST || has("APP-APPROVED")) continue;
+                const review = comments.findLast((comment) => comment.body.startsWith("<!-- APP_PRE_REVIEW -->"))?.body;
+                const toldClosed = has("APP-NEEDS-INFO") && review?.includes(`Quest #${QUEST} is not an open community quest`);
+                if (STATE === "OPEN" ? toldClosed : !has("APP-NEEDS-INFO")) console.log(number);
+              }
             ' |
             while read -r number; do
               gh workflow run apps-review-submissions.yml --repo "$GITHUB_REPOSITORY" -f issue_number="$number"
@@ -57,7 +65,7 @@ jobs:
   review:
     if: |
       github.event_name == 'workflow_dispatch' ||
-      (github.event.issue.state == 'open' &&
+      (github.event.action != 'reopened' && github.event.issue.state == 'open' &&
        (contains(github.event.issue.labels.*.name, 'APP-SUBMISSION') ||
         startsWith(github.event.issue.title, '[App Submission]')) &&
        !contains(github.event.issue.labels.*.name, 'APP-APPROVED'))

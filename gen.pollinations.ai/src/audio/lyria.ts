@@ -3,7 +3,7 @@ import { AUDIO_SERVICES } from "@shared/registry/audio.ts";
 import { buildUsageHeaders } from "@shared/registry/usage-headers.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
 import { runFalJobResponse } from "../model3d/models/falClient.ts";
-import { toUpstreamError } from "../model3d/modelUtils.ts";
+import { absorbProviderCost, toUpstreamError } from "../model3d/modelUtils.ts";
 
 type LyriaModel = "google/lyria-3.5" | "google/lyria-3.5:fal";
 
@@ -48,17 +48,25 @@ export async function generateLyria35(opts: {
             throw toUpstreamError(error);
         });
         units = falBillableUnits(result);
-        const data = (await result.json()) as { audio?: { url?: string } };
-        if (!data.audio?.url) {
-            throw new UpstreamError(502, {
-                message: "Lyria returned no audio output",
-            });
-        }
-        const audio = await ensureUpstreamOk(
-            await fetch(data.audio.url),
-            data.audio.url,
+        bytes = await absorbProviderCost(
+            { completionAudioTokens: units },
+            undefined,
+            async () => {
+                const data = (await result.json()) as {
+                    audio?: { url?: string };
+                };
+                if (!data.audio?.url) {
+                    throw new UpstreamError(502, {
+                        message: "Lyria returned no audio output",
+                    });
+                }
+                const audio = await ensureUpstreamOk(
+                    await fetch(data.audio.url),
+                    data.audio.url,
+                );
+                return await audio.arrayBuffer();
+            },
         );
-        bytes = await audio.arrayBuffer();
     } else {
         if (!opts.geminiApiKey) {
             throw new UpstreamError(500, {
@@ -112,7 +120,10 @@ export async function generateLyria35(opts: {
         units = 1;
     }
     if (!bytes.byteLength) {
-        throw new UpstreamError(502, { message: "Lyria returned empty audio" });
+        throw new UpstreamError(502, {
+            message: "Lyria returned empty audio",
+            absorbedUsage: { completionAudioTokens: units },
+        });
     }
     return new Response(bytes, {
         headers: {

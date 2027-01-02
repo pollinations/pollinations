@@ -2774,6 +2774,55 @@ describe("tracking observability", () => {
         expect(event.totalPrice).toBeGreaterThan(0);
     });
 
+    it("records the provider charge for a lost result without billing it", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        const rejection = UpstreamError.fromProvider(422, {
+            message: "The generated video could not be downloaded",
+            absorbedUsage: { completionVideoSeconds: 5 },
+        });
+        const ctx = createExecutionContext();
+        const response = await createTrackedResponseApp(
+            "generate.image",
+            rejection,
+            "x-ai/grok-imagine-video",
+        ).fetch(
+            new Request("https://gen.pollinations.ai/upstream", {
+                method: "GET",
+            }),
+            {
+                DB: env.DB,
+                ENVIRONMENT: "test",
+                LOG_LEVEL: "debug",
+                LOG_FORMAT: "text",
+                BETTER_AUTH_SECRET: "test_secret",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            } as CloudflareBindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+
+        expect(response.status).toBe(422);
+        expect(tinybirdRequests).toHaveLength(1);
+        const event = (await tinybirdRequests[0].json()) as {
+            totalCost: number;
+        };
+        expect(event).toMatchObject({
+            responseStatus: 422,
+            isBilledUsage: false,
+            totalPrice: 0,
+            tokenCountCompletionVideoSeconds: 5,
+        });
+        expect(event.totalCost).toBeGreaterThan(0);
+    });
+
     it("bills a failed video at the resolution the provider reported", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(

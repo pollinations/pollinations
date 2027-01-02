@@ -229,7 +229,10 @@ const CLIENT_CLOSED_REQUEST = 499;
 export const track = (eventType: EventType) =>
     createMiddleware<TrackEnv>(async (c, next) => {
         const log = getLogger(["hono", "track"]);
-        const startTime = new Date();
+        // A resumed generation starts a new attempt on the original request's clock.
+        const startTime = new Date(
+            c.var.generationExecution?.admittedAt ?? Date.now(),
+        );
         const db = drizzle(c.env.DB);
 
         // Get model from resolveModel middleware
@@ -479,7 +482,7 @@ export const track = (eventType: EventType) =>
                     if (attempt.settled) continue;
                     const model = attempt.candidate.id;
                     const status = failedAttemptStatus(attempt.error);
-                    const unbilled = trackUnbilledTextUsage(
+                    const unbilled = trackUnbilledUsage(
                         eventType,
                         requestTracking,
                         attempt.candidate,
@@ -947,13 +950,25 @@ const FailedTextUsageSchema = CompletionUsageSchema.transform(
     openaiUsageToUsage,
 ).or(ResponseUsageSchema.transform(responsesUsageToUsage));
 
-function trackUnbilledTextUsage(
+function trackUnbilledUsage(
     eventType: EventType,
     request: RequestTrackingData,
     candidate: FallbackCandidate,
     error: unknown,
     input?: PricingInput,
 ): Partial<ResponseTrackingData> {
+    if (error instanceof UpstreamError && error.absorbedUsage) {
+        return {
+            usage: error.absorbedUsage,
+            ...calculateUsageBilling({
+                model: request.resolvedModelRequested,
+                usage: error.absorbedUsage,
+                servedBy: candidate.definition ?? request.modelDefinition,
+                quotedBy: quotedModel(request, candidate),
+                input: { ...input, ...error.billedPricingInput },
+            }),
+        };
+    }
     if (eventType !== "generate.text" || !(error instanceof Error)) return {};
 
     // Retried attempts carry the service error directly. The final failure
@@ -1050,7 +1065,7 @@ export async function trackResponse(
         if (!billing || isOverProxyCallPrice(eventType, candidate, billing)) {
             return notBilled({
                 modelUsed,
-                ...trackUnbilledTextUsage(
+                ...trackUnbilledUsage(
                     eventType,
                     requestTracking,
                     candidate,

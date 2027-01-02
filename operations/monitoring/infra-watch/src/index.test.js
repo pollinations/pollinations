@@ -133,6 +133,11 @@ async function fake(input, init = {}) {
         if (world.statusDown)
             return new Response("unavailable", { status: 503 });
         const regular = url.searchParams.get("traffic") === "regular";
+        if (!regular)
+            world.statusWindows.push([
+                Number(url.searchParams.get("minutes")),
+                url.searchParams.get("window_by"),
+            ]);
         return Response.json({
             data: regular ? (world.regular ?? usedModels()) : world.rows,
         });
@@ -311,6 +316,7 @@ beforeEach(async () => {
         aiGate: null,
         aiDelay: 0,
         modelSample: [sample(25, 2), routeSample(40)],
+        statusWindows: [],
         sampleReads: [],
         dailyRows: [],
         dailyReads: [],
@@ -599,6 +605,15 @@ async function incidentClock() {
     await healthyGpuPools();
     return { start, time };
 }
+
+it("uses completion time for the alert and its traffic baseline", async () => {
+    await watch().check();
+    expect(world.statusWindows.sort()).toEqual([
+        [10, "end"],
+        [15, "end"],
+        [60, "end"],
+    ]);
+});
 
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {
     const stub = watch();

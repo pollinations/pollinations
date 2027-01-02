@@ -1,3 +1,4 @@
+import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import { sql } from "drizzle-orm";
 import { type QuestDefinition, rewardableQuests } from "../definitions.ts";
 import {
@@ -203,6 +204,9 @@ export async function evaluateUser(
         WHERE apikey.user_id = ${user.id}
         LIMIT 1`)
             : [],
+        // Refunds are negative rows holding the unspent credit they took, so a
+        // top-up refunded before any of it was spent earns nothing.
+        // Automatic top-ups don't count here, so neither do their refunds.
         rewardableQuestIds.has(topUpSinceLaunchQuest.id) ||
         rewardableQuestIds.has(overHundredPollenSinceLaunchQuest.id)
             ? db.all<TopUpSummaryRow>(sql`
@@ -210,6 +214,7 @@ export async function evaluateUser(
                SUM(stripe_checkout_credits.pollen_credited) AS totalPollen
         FROM stripe_checkout_credits
         WHERE stripe_checkout_credits.user_id = ${user.id}
+          AND stripe_checkout_credits.session_id NOT LIKE 'reversal:auto:%'
           AND (
             (
               stripe_checkout_credits.created_at > ${TIMESTAMP_MILLIS_THRESHOLD}
@@ -221,6 +226,7 @@ export async function evaluateUser(
             )
           )
         GROUP BY stripe_checkout_credits.user_id
+        HAVING ROUND(SUM(stripe_checkout_credits.pollen_credited), ${POLLEN_BILLING_PRECISION}) > 0
         LIMIT 1`)
             : [],
         // Only another account's GitHub-linked app counts, so a fresh

@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Boss of Me](https://giel-arch.github.io/boss-of-me) | You work for an AI boss. Mx. Vex gives three absurd workplace assignments and reviews each on brief, nerve and polish, then decides your rank. Sign in and pay from your own balance. | [@giel-arch](https://github.com/giel-arch) |
 | [📚 The Brass Bench](https://the-brass-bench.vercel.app) | Open up a padlock piece by piece: twelve true parts, a working pin stack, and a guide who answers from the facts. Pollinations text and image models; sign in and pay. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [📚 Teach Zib](https://teach-zib.vercel.app) | Teach a curious visitor from Fennel-9 one thing you know, answer its questions, and watch it try. Pollinations text and image models; sign in and pay with credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🖼️ Polli Try-On](https://robloxscripter23.github.io/try-on-extension) | Browser extension and web fitting room to try on clothes from any product image using MAI Image 2.7 Flash (quest credit, multi-image) and Pollinations Pay. | [@RobloxScripter23](https://github.com/RobloxScripter23) |
@@ -31,7 +32,6 @@
 | [🎮 Night Shift at Dispatch 9](https://nightshift-mmbm.surge.sh) | You work the night shift for an AI dispatcher that gives strange orders. Report what you did and it grades you against its secret quirks. Keep its trust up until dawn. Sign in with Pollinations. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
 | [🎮 Lanternford](https://koustavx08.github.io/lanternford) | A village game: pass a rule and watch five AI residents live with it, with side effects you can undo. Built on Pollinations text models; you sign in and pay with your own credits. | [@koustavx08](https://github.com/koustavx08) |
 | [📚 FactLens](https://factlens-mmbm.surge.sh) | Drop in a video or podcast clip, or paste a transcript. FactLens picks out the checkable claims and gives each a true, false or mixed verdict with linked sources. Sign in with Pollinations. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
-| [📚 The Question Garden](https://the-question-garden.vercel.app) | A tutor that only asks questions. Quill turns your topic into one question at a time and helps you harvest a takeaway, using Pollinations text models on your credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

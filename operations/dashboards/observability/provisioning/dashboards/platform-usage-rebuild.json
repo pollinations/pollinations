@@ -2,7 +2,7 @@
   "annotations": {
     "list": []
   },
-  "description": "Rebuilt platform usage dashboard backed by generation_usage_hourly. Covers authenticated, non-cached generation traffic, including rejected and failed requests, without duplicating model-health or economics monitoring.",
+  "description": "Regular platform traffic, request outcomes and estimated automatic fallback costs before provider credits.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -1409,13 +1409,12 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "PAD1A0A25CD30D456"
       },
-      "description": "Daily successful-call mix for the top eight models in the selected range, shown as 100% stacked bars. Remaining models are grouped as Other; legend totals are request counts.",
+      "description": "Estimated provider cost before credits for successful billed automatic fallbacks. Each request counts once on the final route. Excludes user-selected model lists and community providers.",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-colorblind"
+            "mode": "palette-classic-by-name"
           },
-          "displayName": "${__field.labels.metric}",
           "custom": {
             "barAlignment": 0,
             "drawStyle": "bars",
@@ -1423,24 +1422,48 @@
             "lineWidth": 0,
             "stacking": {
               "group": "A",
-              "mode": "percent"
+              "mode": "normal"
             }
           },
+          "decimals": 2,
           "min": 0,
-          "unit": "short"
+          "unit": "currencyUSD"
         },
         "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "Other"
+              "options": "quest_cost"
             },
             "properties": [
               {
+                "id": "displayName",
+                "value": "Quest cost"
+              },
+              {
                 "id": "color",
                 "value": {
-                  "fixedColor": "#6B7280",
-                  "mode": "fixed"
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "paid_cost"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Paid cost"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
                 }
               }
             ]
@@ -1459,7 +1482,7 @@
           "calcs": [
             "sum"
           ],
-          "displayMode": "list",
+          "displayMode": "table",
           "placement": "bottom",
           "showLegend": true
         },
@@ -1476,11 +1499,11 @@
           },
           "format": 0,
           "range": true,
-          "rawSql": "WITH top_models AS (\n  SELECT model\n  FROM generation_usage_hourly\n  WHERE $__timeFilter(hour)\n    AND environment IN ('production', 'debug-prod-copy')\n    AND traffic_group = 'regular'\n  GROUP BY model\n  ORDER BY sumMerge(successful_calls) DESC\n  LIMIT 8\n)\nSELECT\n  toStartOfDay(hour) AS time,\n  if(model IN (SELECT model FROM top_models), model, 'Other') AS metric,\n  sumMerge(successful_calls) AS value\nFROM generation_usage_hourly\nWHERE $__timeFilter(hour)\n  AND environment IN ('production', 'debug-prod-copy')\n  AND traffic_group = 'regular'\nGROUP BY time, metric\nORDER BY time, metric",
+          "rawSql": "SELECT\n  toDateTime(day) AS time,\n  sumMergeIf(fallback_cost, funding_source = 'quest') AS quest_cost,\n  sumMergeIf(fallback_cost, funding_source = 'paid') AS paid_cost\nFROM model_fallback_daily\nWHERE $__dateFilter(day)\n  AND environment IN ('production', 'debug-prod-copy')\nGROUP BY day\nORDER BY day",
           "refId": "A"
         }
       ],
-      "title": "Model request mix",
+      "title": "Daily fallback cost by balance",
       "type": "timeseries"
     },
     {
@@ -1488,7 +1511,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "PAD1A0A25CD30D456"
       },
-      "description": "Models ranked over the selected range. Paid and Quest are gross usage spend; apps use clean api_key_client_id attribution.",
+      "description": "Share = fallbacks ÷ eligible billed successes. Est. gap = Quest cost + Paid gap. Paid gap = provider cost − base paid credit charged before app markup. Positive is a shortfall, negative a surplus. Failure costs are separate. Rightmost usage columns cover all regular requests.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -1498,18 +1521,350 @@
             },
             "inspect": false
           },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
+          "noValue": "—"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "model"
+            },
+            "properties": [
               {
-                "color": "green",
-                "value": null
+                "id": "displayName",
+                "value": "Requested model"
+              },
+              {
+                "id": "custom.width",
+                "value": 225
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "backups"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Backup providers"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "fallbacks"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Fallbacks"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "fallback_share"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Share"
+              },
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "estimated_gap"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Est. gap"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.0005
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "quest_cost"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Quest cost"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "paid_gap"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Paid gap"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.0005
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "eligible"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Eligible calls"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "paid_cost"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Paid cost"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "paid_base"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Paid base"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "failed_cost"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Failed cost"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "calls"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "All successes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "users"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Users"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "apps"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Apps"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "paid_spend"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Paid spend"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "quest_spend"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Quest spend"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 2
               }
             ]
           }
-        },
-        "overrides": []
+        ]
       },
       "gridPos": {
         "h": 10,
@@ -1520,21 +1875,8 @@
       "id": 8,
       "options": {
         "cellHeight": "sm",
-        "footer": {
-          "countRows": false,
-          "fields": "",
-          "reducer": [
-            "sum"
-          ],
-          "show": false
-        },
         "showHeader": true,
-        "sortBy": [
-          {
-            "desc": true,
-            "displayName": "calls"
-          }
-        ]
+        "sortBy": []
       },
       "targets": [
         {
@@ -1544,11 +1886,11 @@
           },
           "format": 1,
           "range": true,
-          "rawSql": "SELECT\n  model,\n  sumMerge(successful_calls) AS calls,\n  uniqMergeIf(users, funding_source != 'unfunded') AS users,\n  uniqIfMergeIf(apps, funding_source != 'unfunded') AS apps,\n  round(sumMergeIf(gross_consumption, funding_source = 'paid'), 2) AS paid_pollen,\n  round(sumMergeIf(gross_consumption, funding_source = 'quest'), 2) AS quest_pollen\nFROM generation_usage_hourly\nWHERE $__timeFilter(hour)\n  AND environment IN ('production', 'debug-prod-copy')\n  AND traffic_group = 'regular'\nGROUP BY model\nORDER BY calls DESC\nLIMIT 50",
+          "rawSql": "SELECT\n  usage.model AS model,\n  coalesce(f.backups, '') AS backups,\n  coalesce(f.rescues, 0) AS fallbacks,\n  f.rescues / nullIf(f.eligible, 0) AS fallback_share,\n  f.quest_cost + (f.paid_cost - f.paid_base) AS estimated_gap,\n  f.quest_cost AS quest_cost,\n  f.paid_cost - f.paid_base AS paid_gap,\n  f.eligible AS eligible,\n  f.paid_cost AS paid_cost,\n  f.paid_base AS paid_base,\n  f.failed_cost AS failed_cost,\n  usage.calls AS calls,\n  usage.users AS users,\n  usage.apps AS apps,\n  usage.paid_spend AS paid_spend,\n  usage.quest_spend AS quest_spend\nFROM (\n  SELECT\n    model,\n    sumMerge(successful_calls) AS calls,\n    uniqMergeIf(users, funding_source != 'unfunded') AS users,\n    uniqIfMergeIf(apps, funding_source != 'unfunded') AS apps,\n    sumMergeIf(gross_consumption, funding_source = 'paid') AS paid_spend,\n    sumMergeIf(gross_consumption, funding_source = 'quest') AS quest_spend\n  FROM generation_usage_hourly\n  WHERE $__timeFilter(hour)\n    AND environment IN ('production', 'debug-prod-copy')\n    AND traffic_group = 'regular'\n  GROUP BY model\n) AS usage\nLEFT JOIN (\n  SELECT\n    model,\n    arrayStringConcat(arraySort(groupUniqArrayIf(backup, backup != '')), ', ') AS backups,\n    sumMerge(billed_successes) AS eligible,\n    sumMerge(fallback_successes) AS rescues,\n    sumMergeIf(fallback_cost, funding_source = 'quest') AS quest_cost,\n    sumMergeIf(fallback_cost, funding_source = 'paid') AS paid_cost,\n    sumMergeIf(fallback_base, funding_source = 'paid') AS paid_base,\n    sumMerge(failed_cost) AS failed_cost\n  FROM model_fallback_daily\n  WHERE $__dateFilter(day)\n    AND environment IN ('production', 'debug-prod-copy')\n  GROUP BY model\n) AS f ON f.model = usage.model\nWHERE usage.calls > 0 OR f.failed_cost > 0\nORDER BY estimated_gap DESC, fallbacks DESC, calls DESC",
           "refId": "A"
         }
       ],
-      "title": "Model ranking",
+      "title": "Fallback impact and usage by requested model",
       "type": "table"
     },
     {
@@ -1831,7 +2173,7 @@
           "showLineNumbers": false,
           "showMiniMap": false
         },
-        "content": "### Scope and ownership\n\n- **Source:** `generation_event_v2` → `generation_usage_hourly`\n- **Coverage:** regular traffic: authenticated, non-cached generation events from 9 January 2026; only Hourly load by traffic group adds legacy API bridges, operations and dev\n- **Range:** last 30 complete UTC days by default, 7 or 90 from the header (today is not shown); bars first; tables capped at 50 rows, failing models at 30\n- **Errors:** Request outcomes and Models failing after the balance check (4xx and 5xx together); per-model 5xx health is in Model Monitor\n- **Not duplicated here:** provider costs and profitability (Economics)\n- **Staging validation:** `debug-prod-copy`; production dashboards use the same queries against production-only data",
+        "content": "### Coverage and interpretation\n- Regular authenticated, uncached requests. Only hourly traffic includes legacy, operations and dev. The picker shows 7, 30 or 90 complete UTC days.\n- Fallbacks count final, billed 2xx requests to a single model served by a non-community provider. Failed cost covers final errors with recorded cost and a known balance.\n- Estimates use event rates before provider credits. Quest credit is subsidized. Paid base is consumed credit, not cash receipts. The gap cannot measure the added cost versus a working primary.\n- Check Model Monitor for route health and Economics for actual provider charges and credits.",
         "mode": "markdown"
       },
       "title": "Data coverage",

@@ -40,6 +40,7 @@ import logoLightricks from "../../brand/organizations/lightricks.svg";
 import logoLiquidAi from "../../brand/organizations/liquid-ai.svg";
 import logoLykon from "../../brand/organizations/lykon.svg";
 import logoMeituan from "../../brand/organizations/meituan.svg";
+import logoMeshy from "../../brand/organizations/meshy.svg";
 import logoMeta from "../../brand/organizations/meta.svg";
 import logoMicrosoft from "../../brand/organizations/microsoft.svg";
 import logoMinimax from "../../brand/organizations/minimax.svg";
@@ -69,6 +70,7 @@ import logoSandflow from "../../brand/organizations/sandflow.svg";
 import logoScaleway from "../../brand/organizations/scaleway.svg";
 import logoSesame from "../../brand/organizations/sesame.svg";
 import logoSonilo from "../../brand/organizations/sonilo.svg";
+import logoSourceful from "../../brand/organizations/sourceful.svg";
 import logoStability from "../../brand/organizations/stability.svg";
 import logoStealth from "../../brand/organizations/stealth.svg";
 import logoStepfun from "../../brand/organizations/stepfun.svg";
@@ -129,6 +131,7 @@ const logos: Record<string, string> = {
     "Liquid AI": logoLiquidAi,
     "Lykon": logoLykon,
     "Meituan": logoMeituan,
+    "Meshy": logoMeshy,
     "Meta": logoMeta,
     "Microsoft": logoMicrosoft,
     "Microsoft Azure": logoAzure,
@@ -159,6 +162,7 @@ const logos: Record<string, string> = {
     "Scaleway": logoScaleway,
     "Sesame": logoSesame,
     "Sonilo": logoSonilo,
+    "Sourceful": logoSourceful,
     "Stability AI": logoStability,
     "Stealth": logoStealth,
     "StepFun": logoStepfun,

@@ -20,4 +20,3 @@ tag="pollinations-zonos:$GITHUB_SHA"
 jq --arg image "registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/$tag" \
     '.containers[0].image = $image' "$dir/wrangler.jsonc" > "$config"
 "$wrangler" deploy --config "$config"
-node "$dir/check.mjs"

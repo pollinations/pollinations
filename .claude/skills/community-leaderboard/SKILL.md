@@ -1,18 +1,17 @@
 ---
 name: community-leaderboard
-description: Preview, rerun, or redesign the daily community-model leaderboard images posted to Discord. Use when asked to build, regenerate, redesign, or post the community model leaderboard, or when extending its design (e.g. new stat panels, palette changes).
+description: Preview, rerun, or redesign the daily text and image leaderboards posted to Discord. Use when asked to build, regenerate, redesign, or post the community model leaderboard, or when extending its design (e.g. new stat panels, palette changes).
 allowed-tools: Bash
 ---
 
 # Community model leaderboards
 
-Two pixel-art boards posted daily at 12:00 UTC to #dev-community-models by
-the GitHub Action `Monitor / community leaderboards`
-(`.github/workflows/monitor-community-leaderboards.yml`): the text board
-ranks community text models by tokens served in the last 24h, with a speed
-panel and per-model success badges; the image board ranks community image
-models by images generated. Only public community models appear: rows are
-checked against gen's public catalog, so private models never show.
+The GitHub Action `Monitor / community leaderboards`
+(`.github/workflows/monitor-community-leaderboards.yml`) posts to
+#dev-community-models every day at 12:00 UTC. Both boards cover the last
+24 hours. The text board ranks by tokens served and the image board ranks
+by images generated. Both check
+Gen's public catalog to exclude private models and unrelated categories.
 
 | File | Role |
 |------|------|
@@ -20,8 +19,14 @@ checked against gen's public catalog, so private models never show.
 | `operations/monitoring/community-leaderboards/post.mjs` | Reads the pipes, screenshots each board, and posts it |
 | `operations/monitoring/community-leaderboards/board.test.js` | Board tests, run by `node --test board.test.js` in that directory |
 | `operations/monitoring/community-leaderboards/fonts-embedded.css` | Embedded fonts (see Brand system) |
-| `enter.pollinations.ai/observability/endpoints/infra_watch_text_leaderboard.pipe` | Text board rows (last 24h) |
-| `enter.pollinations.ai/observability/endpoints/infra_watch_image_leaderboard.pipe` | Image board rows (last 24h) |
+| `enter.pollinations.ai/observability/endpoints/infra_watch_text_leaderboard.pipe` | Text board rows (last 24 hours) |
+| `enter.pollinations.ai/observability/endpoints/infra_watch_image_leaderboard.pipe` | Image board rows (last 24 hours) |
+
+Totals cover every active public model in the category. Show the top 10
+with output and at least 50 text or 10 image requests. The speed panel
+shows the fastest three qualifiers with measured speeds. Success is the fraction of
+counted requests returning 2xx. Gateway refusals are excluded from both
+counts. Only an unrounded 100% earns PERFECT.
 
 ## Previewing and rerunning
 
@@ -45,7 +50,8 @@ gh workflow run monitor-community-leaderboards.yml -f boards=text
 ```
 
 The workflow runs the script from the `production` branch, so a board change
-shows in the post only after it is promoted.
+shows in the post only after it is promoted. Coordinate promotion with
+the Tinybird endpoints. Both supply the UTC cutoff `as_of`.
 
 ## Design decisions (read before changing anything)
 
@@ -57,7 +63,7 @@ without a reason:
   4× the requests but 1/3 the tokens should NOT outrank the token leader —
   this was the single most important correction during design.
 - **Tokens are the headline number**, both as a hero counter at the top
-  (`57,468,899 TOKENS · 24H`) and as the leading column on every row —
+  (`57,468,899 TOKENS SERVED`) and as the leading column on every row —
   deliberately placed *before* the model name, not after, so the eye reads
   magnitude first.
 - **Stability is a per-row badge, not its own leaderboard.** An early
@@ -103,15 +109,14 @@ without a reason:
   `#8338b3`, mint/status-stable `#3b9736`, status-watch `#b8860b`,
   status-degraded `#b03a2e`.
 - **Layout**: fixed 1200px width (Discord embed width), height from content
-  (10 rows + speed panel); the screenshot is full-page, so nothing needs
-  cropping.
+  (10 rows + speed panel); the screenshot fits the body even on short boards.
 
 ## Rendering
 
 `post.mjs` drives Chrome through `puppeteer-core`, which bundles no browser:
 GitHub's Ubuntu runners have Chrome at `/usr/bin/google-chrome`, and
 `CHROME_PATH` points elsewhere. It loads the board at 1200px wide with
-JavaScript off, waits for `document.fonts.ready`, and takes a full-page PNG.
+JavaScript off, waits for `document.fonts.ready`, and captures the body as a PNG.
 `--no-sandbox` is needed because Ubuntu 24.04 runners block Chrome's
 user-namespace sandbox; the page is our own HTML with scripts off.
 

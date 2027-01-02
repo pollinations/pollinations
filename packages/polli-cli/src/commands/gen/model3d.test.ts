@@ -109,10 +109,12 @@ describe("gen 3d output", () => {
                 "https://example.com/a.png",
                 "--image",
                 "https://example.com/b.png",
+                "--safe",
             ],
             "model/gltf-binary",
         );
         const query = new URLSearchParams(request.split("?")[1]);
+        expect(query.get("safe")).toBe("true");
         expect(query.get("model")).toBe("microsoft/trellis-2");
         expect(query.get("resolution")).toBe("high");
         expect(query.get("seed")).toBe("7");

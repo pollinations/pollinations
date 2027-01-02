@@ -13,12 +13,19 @@ Base URL: `https://gen.pollinations.ai`
 | `GET /stats/app_top_weekly` | `limit` (10) | Listed apps ranked by successful, billable requests made through Pollinations Pay over the rolling last 7 days, refreshed hourly. Credits each registered App Key to the owner's catalog listing whose URL covers its redirect URI, or to the owner's only listing; excludes failed/unbilled requests and banned users. Returns catalog `app_url`, `app_name`, `owner`, `request_count`, and `last_seen` |
 | `GET /stats/app_directory_public` | `category`, `platform`, `limit` (1000) | The community app directory ([app.json](https://github.com/pollinations/pollinations/blob/main/operations/app-management/app.json)) |
 
+The catalog’s requests-per-$1 estimate includes the safety fee of each successful priced generation. A separate safety fee receipt does not count as another model or app request.
+
 Responses are JSON: a `data` array of rows plus a `meta` array typing each
 column. `/stats/*` responses are cached for 5 minutes.
+
+`/models/status` windows longer than 24 hours (`minutes > 1440`) and all
+`/stats/weekly_health_stats` requests share a limit of **5 requests per minute**
+per IPv4 address or IPv6 /64 at each edge location. On HTTP 429, wait for the number of
+seconds in the `Retry-After` header before retrying.
 
 ```bash
 curl "https://gen.pollinations.ai/stats/app_top_weekly?limit=5"
 ```
 
-Calling these pipes directly on Tinybird (`api.europe-west2.gcp.tinybird.co`)
-is deprecated and stops working on 2026-12-30. Use the endpoints above.
+The shared public Tinybird token has been retired. Use the endpoints above
+without a token. For model route health, use `/models/status?minutes=5`.

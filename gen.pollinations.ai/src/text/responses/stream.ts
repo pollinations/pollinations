@@ -1,13 +1,23 @@
+import { completedFunctionCalls } from "@shared/schemas/response-function-items.ts";
 import { createParser } from "eventsource-parser";
+import { isPlainObject } from "../utils/objectCleaners.js";
 import { validatedSSEStream } from "../validatedSSEStream.js";
 import {
+    failureUsage,
     getResponsesEventUsage,
+    isRefusalEvent,
     normalizeResponsesTerminalEvent,
     RESPONSE_TERMINAL_EVENT_TYPES,
 } from "./tracking.js";
 
-export class ResponsesUsageError extends Error {
-    override readonly name = "ResponsesUsageError";
+export class ResponsesStreamError extends Error {
+    override readonly name = "ResponsesStreamError";
+    constructor(
+        message: string,
+        readonly code = "usage_missing",
+    ) {
+        super(message);
+    }
 }
 
 function eventType(value: unknown): string | undefined {
@@ -16,11 +26,40 @@ function eventType(value: unknown): string | undefined {
     return typeof type === "string" ? type : undefined;
 }
 
+// An SSE provider may report tools as individual items, in the final
+// response, or both. Validate each representation independently.
+export function validFunctionOutput(output: Record<string, unknown>[]) {
+    try {
+        completedFunctionCalls(output);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+export function outputItemValidator() {
+    const items: Record<string, unknown>[] = [];
+    return (item: unknown) => {
+        if (!isPlainObject(item)) return false;
+        if (
+            item.type !== "function_call" &&
+            item.type !== "function_call_output"
+        )
+            return true;
+        items.push(item);
+        return validFunctionOutput(items);
+    };
+}
+
 export function createResponsesStreamUsageValidator() {
     const decoder = new TextDecoder();
-    let terminalSeen = false;
+    let terminalType: string | undefined;
+    let refused = false;
     let sequenceNumber = -1;
-    let validationError: ResponsesUsageError | undefined;
+    let validationError: ResponsesStreamError | undefined;
+    let rejectedItem: ResponsesStreamError | undefined;
+    let unbilledUsage: unknown;
+    const validItem = outputItemValidator();
 
     const parser = createParser({
         onEvent(message) {
@@ -32,7 +71,7 @@ export function createResponsesStreamUsageValidator() {
                     message.event &&
                     RESPONSE_TERMINAL_EVENT_TYPES.has(message.event)
                 ) {
-                    validationError = new ResponsesUsageError(
+                    validationError = new ResponsesStreamError(
                         "Responses provider returned a malformed terminal event",
                     );
                 }
@@ -50,19 +89,58 @@ export function createResponsesStreamUsageValidator() {
                 }
             }
             const type = eventType(event) ?? message.event;
+            refused ||= isPlainObject(event) && isRefusalEvent(event, type);
+            const response =
+                isPlainObject(event) && isPlainObject(event.response)
+                    ? event.response
+                    : undefined;
+            if (
+                !rejectedItem &&
+                ((type === "response.output_item.done" &&
+                    !validItem(
+                        isPlainObject(event) ? event.item : undefined,
+                    )) ||
+                    ((type === "response.completed" ||
+                        type === "response.incomplete") &&
+                        Array.isArray(response?.output) &&
+                        !validFunctionOutput(response.output)))
+            ) {
+                rejectedItem = new ResponsesStreamError(
+                    "Responses provider returned an invalid output item",
+                    "invalid_output_item",
+                );
+            }
+            // Withhold the rejected item and every later event. Only the
+            // provider's terminal receipt can tell us what this failure cost.
+            if (rejectedItem) {
+                if (
+                    type &&
+                    (type === "error" ||
+                        RESPONSE_TERMINAL_EVENT_TYPES.has(type))
+                ) {
+                    terminalType = type;
+                    if (event && typeof event === "object") {
+                        unbilledUsage = failureUsage(
+                            event as Record<string, unknown>,
+                        );
+                    }
+                    validationError = rejectedItem;
+                }
+                return;
+            }
             if (type === "error" || type === "response.failed") {
-                terminalSeen = true;
+                terminalType = type;
                 return;
             }
             if (!type || !RESPONSE_TERMINAL_EVENT_TYPES.has(type)) return;
-            terminalSeen = true;
+            terminalType = type;
 
             const normalizedEvent = normalizeResponsesTerminalEvent(
                 event,
                 message.event,
             );
             if (!getResponsesEventUsage(normalizedEvent)) {
-                validationError = new ResponsesUsageError(
+                validationError = new ResponsesStreamError(
                     "Responses provider omitted valid terminal usage",
                 );
             }
@@ -70,12 +148,30 @@ export function createResponsesStreamUsageValidator() {
     });
 
     return {
+        get unbilledUsage() {
+            return unbilledUsage;
+        },
         get nextSequenceNumber() {
             return sequenceNumber + 1;
+        },
+        // A terminal event without valid usage already failed validation.
+        get ended() {
+            return terminalType !== undefined;
+        },
+        get failed() {
+            return (
+                terminalType === "error" || terminalType === "response.failed"
+            );
+        },
+        get refused() {
+            return refused;
         },
         feed(chunk: Uint8Array) {
             parser.feed(decoder.decode(chunk, { stream: true }));
             if (validationError) throw validationError;
+        },
+        get suppressOutput() {
+            return !!rejectedItem;
         },
         finish() {
             // Accept a final event closed by EOF instead of an empty SSE
@@ -83,8 +179,9 @@ export function createResponsesStreamUsageValidator() {
             parser.feed(`${decoder.decode()}\n\n`);
             parser.reset({ consume: true });
             if (validationError) throw validationError;
-            if (!terminalSeen) {
-                throw new ResponsesUsageError(
+            if (rejectedItem) throw rejectedItem;
+            if (!terminalType) {
+                throw new ResponsesStreamError(
                     "Responses provider ended without a terminal usage event",
                 );
             }
@@ -94,19 +191,21 @@ export function createResponsesStreamUsageValidator() {
 
 /**
  * Preserve valid upstream SSE bytes and end invalid streams with a Responses
- * error event when the provider omits terminal usage.
+ * error event when the provider omits terminal usage or sends a bad item.
  */
-function responsesUsageErrorEvent(
-    error: ResponsesUsageError,
+function responsesStreamErrorEvent(
+    error: ResponsesStreamError,
     sequenceNumber: number,
+    unbilledUsage: unknown,
 ): Uint8Array<ArrayBuffer> {
     return new TextEncoder().encode(
         `event: error\ndata: ${JSON.stringify({
             type: "error",
-            code: "usage_missing",
+            code: error.code,
             message: error.message,
             param: null,
             sequence_number: sequenceNumber,
+            unbilledUsage,
         })}\n\n`,
     );
 }
@@ -117,7 +216,11 @@ export function requireResponsesStreamUsage(
     const validator = createResponsesStreamUsageValidator();
 
     return validatedSSEStream(body, validator, (error) => {
-        if (!(error instanceof ResponsesUsageError)) throw error;
-        return responsesUsageErrorEvent(error, validator.nextSequenceNumber);
+        if (!(error instanceof ResponsesStreamError)) throw error;
+        return responsesStreamErrorEvent(
+            error,
+            validator.nextSequenceNumber,
+            validator.unbilledUsage,
+        );
     });
 }

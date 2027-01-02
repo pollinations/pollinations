@@ -617,6 +617,33 @@ test("connects to an existing sandbox and formats non-zero command exits as tool
     }
 });
 
+test("rejects sandbox timeouts above the int32 backend limit before any API call", async (t) => {
+    let fetches = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        fetches++;
+        throw new Error("must not be called");
+    });
+    const client = await connectClient({
+        versionNegotiation: { mode: "auto" },
+    });
+    t.after(() => client.close());
+
+    for (const name of ["create_sandbox", "connect_sandbox"]) {
+        const args =
+            name === "create_sandbox"
+                ? { timeout: 2 ** 31 }
+                : { sandboxId: "sbx_x", timeout: 2 ** 31 };
+        let result;
+        try {
+            result = await client.callTool({ name, arguments: args });
+        } catch {
+            result = { isError: true };
+        }
+        assert.equal(result.isError, true, `${name} must reject timeout`);
+    }
+    assert.equal(fetches, 0);
+});
+
 test("output cutting counts characters and never splits a surrogate pair", () => {
     const atLimit = `${"a".repeat(99_999)}😀`;
     assert.equal(cut(atLimit), atLimit);

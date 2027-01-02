@@ -91,6 +91,32 @@ describe("Lyria 3.5", () => {
         });
     });
 
+    it("keeps fal's charge on the error when the song download fails", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+            if (url === "https://queue.fal.run/google/lyria-3.5")
+                return Response.json({
+                    status_url: "https://queue.fal.run/status",
+                    response_url: "https://queue.fal.run/result",
+                });
+            if (url === "https://queue.fal.run/status")
+                return Response.json({ status: "COMPLETED" });
+            if (url === "https://queue.fal.run/result")
+                return Response.json(
+                    { audio: { url: "https://fal.media/song.mp3" } },
+                    { headers: { "x-fal-billable-units": "2" } },
+                );
+            return new Response("gone", { status: 404 });
+        });
+        const check = expect(
+            generateLyria35({ ...options, model: fallback }),
+        ).rejects.toMatchObject({
+            absorbedUsage: { completionAudioTokens: 2 },
+        });
+        await vi.advanceTimersByTimeAsync(5000);
+        await check;
+    });
+
     it.each(["1", "2"])(
         "preserves fal's reported %s units through fallback and retains the Google quote",
         async (reportedUnits) => {

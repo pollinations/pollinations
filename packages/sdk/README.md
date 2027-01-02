@@ -534,6 +534,10 @@ console.log(result.actualModel); // actual model used
 
 ## Chat
 
+The SDK warns once per client if a model uses reasoning tokens and reaches the output limit before an answer or tool call. This applies to text, Chat and Responses, including streams read to completion. The SDK preserves the response and makes no automatic retry.
+
+To handle each warning yourself, pass `onWarning` to `new Pollinations()`. The callback receives `{ code: "reasoning_exhausted", message, reasoningTokens }`. Raise `maxTokens` (or `maxOutputTokens` for Responses) only if the extra cost fits your budget. For simple tasks, try `reasoningEffort: "none"` in Chat or `reasoning: { effort: "none" }` in Responses where supported. Skipping reasoning can save tokens and reduce accuracy.
+
 `chat()` and `client.chat()` wait for the whole response. Use `chatStream()`
 or `client.chatStream()` to iterate over completion chunks.
 
@@ -555,14 +559,16 @@ for await (const chunk of chatStream([{ role: 'user', content: 'Write a poem' }]
 
 ## Responses API
 
-`responses()` returns the final response and `responsesStream()` yields the native Responses events. The last event carries the final response with its `usage`; a failed or interrupted stream throws a `PollinationsError`. Pass `signal` to cancel.
+`responses()` returns the final response and `responsesStream()` yields the native Responses events. The last event is `response.completed` or `response.incomplete`; both carry the final `status` and `usage`. A failed or interrupted stream throws a `PollinationsError`. Pass `signal` to cancel.
 
 ```javascript
 import { responsesStream } from '@pollinations/sdk';
 
 for await (const event of responsesStream({ input: 'Write a haiku' })) {
   if (event.type === 'response.output_text.delta') process.stdout.write(event.delta);
-  if (event.type === 'response.completed') console.log(event.response.usage);
+  if (event.type === 'response.completed' || event.type === 'response.incomplete') {
+    console.log(event.response.status, event.response.usage);
+  }
 }
 ```
 

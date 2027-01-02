@@ -14,14 +14,16 @@ export function inversePlanarArm({ x, y, link1, link2 }) {
     // Normalize to avoid overflow in squares when all lengths are very large.
     const scale = Math.max(Math.abs(x), Math.abs(y), link1, link2);
     const [a, b, px, py] = [link1 / scale, link2 / scale, x / scale, y / scale];
-    if (Math.min(a, b) < 1e-12)
-        throw new Error(
-            "Link lengths or target coordinates differ too much to calculate reliably.",
-        );
     const d = Math.hypot(px, py);
     const epsilon = 8 * Number.EPSILON * Math.max(a, b);
     if (d > a + b + epsilon || d < Math.abs(a - b) - epsilon)
         return { reachable: false, solutions: [] };
+    // Checked after reachability: a target far beyond tiny links is simply
+    // out of reach, not a precision problem.
+    if (Math.min(a, b) < 1e-12)
+        throw new Error(
+            "Link lengths or target coordinates differ too much to calculate reliably.",
+        );
     if (d === 0 && a === b)
         return {
             reachable: true,

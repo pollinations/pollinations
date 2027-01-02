@@ -2,7 +2,6 @@ DESCRIPTION >
     Full UTC month Stripe Tax report totals by account and transaction currency.
     Reimports replace the effective report for the same account, month and currency.
 
-TOKEN "operations_read" READ
 TOKEN "operations_ingest" READ
 TOKEN "operations_ingest" APPEND
 

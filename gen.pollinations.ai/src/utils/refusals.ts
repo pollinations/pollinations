@@ -51,6 +51,8 @@ function usd(amount: number, ...compared: number[]): string {
         : `$${rounded}`;
 }
 
+const EMPTY_BALANCE_RETRY_AFTER_SECONDS = 60;
+
 const X402_DOCS_URL = "https://gen.pollinations.ai/docs/tag/x402-prepaid-keys";
 
 function keyBudgetLink(c: RefusalContext): string {
@@ -278,6 +280,45 @@ function balanceRefusal(
         },
         topUp,
         paidOnly,
+        402,
+        // Nothing to spend: only a top-up or a Quest changes the answer, so a
+        // client retrying in a loop is told to wait. Wallet holds are kept
+        // apart from these balances, so a positive one is never called empty.
+        (paidOnly ? packBalance : Math.max(tierBalance, packBalance)) <= 0
+            ? EMPTY_BALANCE_RETRY_AFTER_SECONDS
+            : undefined,
+    );
+}
+
+/** Explain why the failed provider could not be replaced by a paid backup. */
+export function paidFallbackRefusal(
+    c: RefusalContext,
+    questFunded: boolean,
+): PaymentRequiredError {
+    const apiKey = c.var.auth?.apiKey;
+    const reason = questFunded
+        ? "This model's backup route needs paid credit. The shared daily Quest budget cannot cover this backup right now."
+        : "Realtime backups always require paid credit.";
+    const intro = `${reason} The backup charges your paid balance at the requested model's price.`;
+    if (apiKey?.questPollenOnly) {
+        const url = fixLink(c, "/edit-key", {
+            id: apiKey.id,
+            ref: "paid_fallback",
+        });
+        return new PaymentRequiredError(
+            "QUEST_POLLEN_ONLY",
+            (link) =>
+                `${intro} This key only uses Quest balance. ${link("Allow paid credit", url)} for this key to use the backup.`,
+            url,
+            true,
+        );
+    }
+    const url = fixLink(c, "/top-up", { ref: "paid_fallback" });
+    return new PaymentRequiredError(
+        "INSUFFICIENT_BALANCE",
+        (link) => `${intro} ${link("Top up", url)} to use the backup.`,
+        url,
+        true,
     );
 }
 
@@ -317,5 +358,6 @@ export function requestLimitReached(c: RefusalContext): PaymentRequiredError {
         topUp,
         true,
         429,
+        2,
     );
 }

@@ -21,36 +21,19 @@ import { promoCodeAdminRoutes } from "./promo-codes.ts";
 import { questGrantAdminRoutes } from "./quest-grants.ts";
 import { statusNoticeAdminRoutes } from "./status-notice.ts";
 
-export const adminRoutes = new Hono<Env>()
-    .use("*", async (c, next) => {
-        const authHeader = c.req.header("Authorization");
-        const providedKey = authHeader?.startsWith("Bearer ")
-            ? authHeader.slice(7)
-            : null;
+function bearerToken(header: string | undefined) {
+    return header?.startsWith("Bearer ") ? header.slice(7) : null;
+}
 
-        if (!providedKey) {
+export const adminRoutes = new Hono<Env>()
+    // Authenticate the export separately, before the general admin middleware.
+    .post("/trigger-d1-sync", async (c) => {
+        const token = bearerToken(c.req.header("Authorization"));
+        const hash = c.env.D1_EXPORT_TOKEN_SHA256;
+        if (!token || !hash || (await sha256(token)) !== hash) {
             throw new HTTPException(401, { message: "Unauthorized" });
         }
 
-        // Full admin token has access to all endpoints
-        const adminToken = c.env.PLN_ENTER_TOKEN;
-        if (adminToken && (await secretEquals(providedKey, adminToken))) {
-            return await next();
-        }
-
-        // The runner holds the token; the Worker stores only its hash.
-        const exportTokenHash = c.env.D1_EXPORT_TOKEN_SHA256;
-        if (
-            exportTokenHash &&
-            c.req.path.endsWith("/trigger-d1-sync") &&
-            (await sha256(providedKey)) === exportTokenHash
-        ) {
-            return await next();
-        }
-
-        throw new HTTPException(401, { message: "Unauthorized" });
-    })
-    .post("/trigger-d1-sync", async (c) => {
         let body: unknown;
         try {
             body = await c.req.json();
@@ -95,6 +78,14 @@ export const adminRoutes = new Hono<Env>()
             next_cursor: result.nextCursor,
             done: result.done,
         });
+    })
+    .use("*", async (c, next) => {
+        const token = bearerToken(c.req.header("Authorization"));
+        const adminToken = c.env.PLN_ENTER_TOKEN;
+        if (!token || !adminToken || !(await secretEquals(token, adminToken))) {
+            throw new HTTPException(401, { message: "Unauthorized" });
+        }
+        return await next();
     })
     // Each code agent runs a copy of the platform runtime frozen at upload
     // time. The production deploy calls this after every enter deploy so all

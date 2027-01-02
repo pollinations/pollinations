@@ -71,6 +71,7 @@ jobs:
           ISSUE_BODY: ${{ github.event.issue.body }}
           ISSUE_CREATED_AT: ${{ github.event.issue.created_at }}
           ISSUE_URL: ${{ github.event.issue.html_url }}
+          BOT_ID: ${{ steps.bot.outputs.id }}
           POLLINATIONS_API_KEY: ${{ secrets.PLN_GITHUB_POLLY_KEY }}
         run: bash operations/app-management/ingestion/run-publication.sh prepare
 

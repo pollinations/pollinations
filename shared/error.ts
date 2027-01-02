@@ -131,6 +131,11 @@ type UpstreamErrorOptions = {
     billedOutput?: unknown;
     /** The provider's pricing facts for `billedUsage`, such as the resolution it rendered. */
     billedPricingInput?: PricingInput;
+    /**
+     * Usage the provider charged for a result we then lost. Recorded as our
+     * cost at `billedPricingInput`, never charged to the customer.
+     */
+    absorbedUsage?: Usage;
 };
 
 /** Public HTTP failure plus original provider diagnostics. Bodies are not redacted or truncated. */
@@ -146,6 +151,7 @@ export class UpstreamError extends HTTPException {
     public readonly billedUsage?: Usage;
     public readonly billedOutput?: unknown;
     public readonly billedPricingInput?: PricingInput;
+    public readonly absorbedUsage?: Usage;
 
     constructor(status: ContentfulStatusCode, options?: UpstreamErrorOptions) {
         super(status, options);
@@ -159,6 +165,7 @@ export class UpstreamError extends HTTPException {
         this.billedUsage = options?.billedUsage;
         this.billedOutput = options?.billedOutput;
         this.billedPricingInput = options?.billedPricingInput;
+        this.absorbedUsage = options?.absorbedUsage;
     }
 
     /** Keep the provider status for diagnostics and retries; expose gateway failures as 5xx. */

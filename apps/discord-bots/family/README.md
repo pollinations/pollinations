@@ -91,7 +91,8 @@ normal payer. Set that app's Discord Interactions Endpoint URL to the returned
 URL. Register `/catgpt` and `/opposite` with a required string option named
 `prompt` limited to 1,000 characters. Give `/catgpt` an optional attachment
 option named `image` too (JPEG or PNG): the cat roasts that picture and it is
-drawn into the comic.
+drawn into the comic. Say in its description that comics may appear in the
+public feed.
 
 First test in a Discord test server with Auto set to 10 minutes. Confirm the
 sandbox is paused, then send both commands together. Verify each command returns

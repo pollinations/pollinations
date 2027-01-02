@@ -1,7 +1,7 @@
 import { AGENT_RUN_TOKEN_PREFIX } from "@shared/auth/agent-run-token.ts";
 import { extractApiKey } from "@shared/auth/api-key.ts";
 import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
-import { bytesToHex } from "@shared/client-ip.ts";
+import { bytesToHex, clientBucket } from "@shared/client-ip.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { DELETABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import {
@@ -212,7 +212,7 @@ async function checkCallerKey(
     c: Context<{ Bindings: Env }>,
     apiKey: string,
 ): Promise<AuthResult | null> {
-    const ip = c.req.header("cf-connecting-ip");
+    const ip = clientBucket(c.req.raw.headers);
     if (!ip) return verifyApiKey(c.env.ENTER, apiKey);
 
     const cache = await caches.open("key-guessing");

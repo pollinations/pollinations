@@ -297,7 +297,7 @@ curl -X POST "https://gen.pollinations.ai/v1/audio/transcriptions" \
   -F "temperature=0"
 ```
 
-`response_format` accepts `json` (default), `verbose_json` (adds segment timings), `text`, `srt`, `vtt`, depending on the model. `srt` and `vtt` are only supported by the `assemblyai/*` and `whisper` models; an unsupported combination returns 400 naming the formats that model accepts. Transcription models are the `GET /v1/models` entries whose `supported_endpoints` include `/v1/audio/transcriptions`. Max file size 50 MB.
+`response_format` accepts `json` (default), `verbose_json` (adds segment timings), `diarized_json` (speaker labels, on diarization-capable models), `text`, `srt`, `vtt`, depending on the model. `srt` and `vtt` are only supported by the `assemblyai/*` and `whisper` models; an unsupported combination returns 400 naming the formats that model accepts. Transcription models are the `GET /v1/models` entries whose `supported_endpoints` include `/v1/audio/transcriptions`. Max file size 50 MB.
 
 **Edit an image with a prompt** (OpenAI Images Edits-compatible).
 
@@ -342,7 +342,7 @@ Generate text using OpenAI-compatible Chat Completions and stateless Responses A
 | `POST /v1/messages` | Anthropic Messages API for Claude Code and the Anthropic SDKs |
 | `GET /text/{prompt}` | Simple GET for prototyping; returns plain text |
 
-**Available models:** openai/gpt-5.4-nano, openai/gpt-5-nano, openai/gpt-oss-20b, openai/gpt-4o-mini, openai/gpt-5.3-codex, openai/gpt-5.4, openai/gpt-5.4-mini, openai/gpt-5.5, openai/gpt-5.6-sol, openai/gpt-6.1-terra, openai/gpt-5.6-terra, openai/gpt-5.6-luna, openai/gpt-6-astra, openai/gpt-6-sol, openai/gpt-6.3-astra, openai/gpt-6.2-astra, openai/gpt-6.2-sol, openai/gpt-6.1-sol, openai/gpt-6-luna, inception/mercury-2, inception/mercury-3, cohere/command-a-plus, qwen/qwen3-coder-30b-a3b-instruct, mistralai/mistral-small-3.2, mistralai/mistral-small-4, mistralai/mistral-5-flash, mistralai/mistral-5-nano, openai/gpt-audio-mini, openai/gpt-audio-1.5, google/gemini-3-flash-preview, google/gemini-3.7-flash, google/gemini-3.8-flash, google/gemini-4-hydrogen, google/gemini-helium, google/gemini-4-carbon, google/gemini-4-neon, google/gemini-4-argon, google/gemini-3.5-flash-lite, google/gemini-2.5-flash-lite, deepseek/deepseek-v4.1-flash-1017, deepseek/deepseek-v4.1-flash-1214, deepseek/deepseek-v4-flash-vision-exp, google/gemma-4-26b-a4b-it, google/gemma-4-31b-it, deepseek/deepseek-v4-pro, x-ai/grok-4.20, x-ai/grok-4.3, x-ai/grok-4.6, x-ai/grok-4.7, google/gemini-2.5-flash-lite:search, respan/span-01-lite, typesafe/jev-1.14, typesafe/jev-1.16, baseten/bison-1, baseten/groundhog-1, jaredpalmer/kev-4b, perplexity/pplx-decider-v1.3, cloudflare/clef-2, nace-ai/drex-max-v2, liquid/d1.3-ultra, liquid/d1.2, inferenceport-ai/ipai-3-flash, inferenceport-ai/ipai-3-pro, inferenceport-ai/ipai-3-max, inferenceport-ai/ipai-3-ultra, inferenceport-ai/lightning-text-v2.1, inferenceport-ai/lightning-text-v2, microsoft/microsoft-decision-1.1, heygen/heygen-decision-1, microsoft/microsoft-decision-1, openai/gpt-6-luna-decisions, google/gemini-decision-1, google/gemini-decision-2, pollinations/midijourney, pollinations/midijourney-large, anthropic/claude-haiku-4.5, anthropic/claude-haiku-5.5, anthropic/claude-sonnet-4.6, anthropic/claude-sonnet-5, anthropic/claude-sonnet-5.5, anthropic/claude-sonnet-5.6, anthropic/claude-opus-4.6, anthropic/claude-opus-4.7, anthropic/claude-opus-5, anthropic/claude-opus-5.5, anthropic/claude-opus-5.5:fast, anthropic/claude-opus-5.6, anthropic/claude-fable-5, anthropic/claude-fable-5.2, anthropic/claude-fable-5.1, perplexity/sonar, moonshotai/kimi-k2.6, moonshotai/kimi-k2.7-code, moonshotai/kimi-k3.1-pro, moonshotai/kimi-k3.2-flash, moonshotai/kimi-k3, moonshotai/kimi-k3.1-pro-highspeed, tencent/hy4-flash, tencent/hy4, tencent/hy3, inclusionai/ling-3.2-flash, inclusionai/ling-3.2-air, inclusionai/lingsante-3.1-air-vl, inclusionai/ling-3.1-flash, inclusionai/ling-3.0-flash-vl, reflection/beam-1.0, upstage/solar-mini-4-5, thinkingmachines/inkling-2-mini, thinkingmachines/inkling-2-small, thinkingmachines/inkling-small, nvidia/nemotron-3-ultra, nvidia/nemotron-3.5-lightning, nvidia/nemotron-3.5-super-vl, xiaomi/mimo-v2.6-flash, xiaomi/mimo-v2.6-pro, google/gemini-3.1-pro-preview, subquadratic/subq-savant-1.4, amazon/ergo-1.0, amazon/nova-micro-v1, amazon/nova-2-lite-v1, z-ai/glm-5.2, z-ai/glm-5.4, z-ai/glm-5.3, z-ai/glm-5.3-flash, z-ai/glm-5.3-flashx, meta/llama-3.3-70b-instruct, meta/llama-4-maverick, meta/llama-4-scout, minimax/minimax-m2.7, minimax/minimax-m4, minimax/minimax-m3, minimax/minimax-m3.1-flash, meta/muse-ember, meta/muse-ember-1.1, meta/muse-glimmer-30b, meta/muse-spark-1.2, meta/muse-spark-1.3, meta/muse-spark-open, meta/muse-wonder-1.0, mistralai/mistral-large-4, mistralai/mistral-large-3, qwen/qwen3-coder-next, qwen/qwen3.7-plus, qwen/qwen3.7-max, qwen/qwen3.8-2.4t-a95b, qwen/qwen3.8-27b, qwen/qwen4-35b-a3b, qwen/qwen4-max, qwen/qwen3.8-max, qwen/qwen3.8-max-0902, qwen/qwen3.8-flash, qwen/qwen3.7-flash, qwen/qwen3-vl-30b-a3b-instruct, stepfun/step-5, stepfun/step-3.7-flash, qwen/qwen3guard-gen-8b
+**Available models:** openai/gpt-5.4-nano, openai/gpt-5-nano, openai/gpt-oss-20b, openai/gpt-4o-mini, openai/gpt-5.3-codex, openai/gpt-5.4, openai/gpt-5.4-mini, openai/gpt-5.5, openai/gpt-5.6-sol, openai/gpt-6.1-terra, openai/gpt-5.6-terra, openai/gpt-5.6-luna, openai/gpt-6-astra, openai/gpt-6-sol, openai/gpt-6.3-astra, openai/gpt-6.2-astra, openai/gpt-6.2-sol, openai/gpt-6.1-sol, openai/gpt-6-luna, cohere/command-a-plus, qwen/qwen3-coder-30b-a3b-instruct, mistralai/mistral-small-3.2, mistralai/mistral-small-4, mistralai/mistral-5-flash, mistralai/mistral-5-nano, openai/gpt-audio-mini, openai/gpt-audio-1.5, google/gemini-3-flash-preview, google/gemini-3.7-flash, google/gemini-3.8-flash, google/gemini-4-hydrogen, google/gemini-helium, google/gemini-4-carbon, google/gemini-4-neon, google/gemini-4-argon, google/gemini-3.5-flash-lite, google/gemini-2.5-flash-lite, deepseek/deepseek-v4.1-flash-1017, deepseek/deepseek-v4.1-flash-1214, deepseek/deepseek-v4-flash-vision-exp, google/gemma-4-26b-a4b-it, google/gemma-4-31b-it, deepseek/deepseek-v4-pro, x-ai/grok-4.20, x-ai/grok-4.3, x-ai/grok-4.6, x-ai/grok-4.7, google/gemini-2.5-flash-lite:search, respan/span-01-lite, typesafe/jev-1.14, typesafe/jev-1.16, baseten/bison-1, baseten/groundhog-1, jaredpalmer/kev-4b, perplexity/pplx-decider-v1.3, cloudflare/clef-2, nace-ai/drex-max-v2, liquid/d1.3-ultra, liquid/d1.2, inferenceport-ai/ipai-3-flash, inferenceport-ai/ipai-3-pro, inferenceport-ai/ipai-3-max, inferenceport-ai/ipai-3-ultra, inferenceport-ai/lightning-text-v2.1, inferenceport-ai/lightning-text-v2, microsoft/microsoft-decision-1.1, heygen/heygen-decision-1, microsoft/microsoft-decision-1, openai/gpt-6-luna-decisions, google/gemini-decision-1, google/gemini-decision-2, pollinations/midijourney, pollinations/midijourney-large, anthropic/claude-haiku-4.5, anthropic/claude-haiku-5.5, anthropic/claude-sonnet-4.6, anthropic/claude-sonnet-5, anthropic/claude-sonnet-5.5, anthropic/claude-sonnet-5.6, anthropic/claude-opus-4.6, anthropic/claude-opus-4.7, anthropic/claude-opus-5, anthropic/claude-opus-5.5, anthropic/claude-opus-5.5:fast, anthropic/claude-opus-5.6, anthropic/claude-fable-5, anthropic/claude-fable-5.2, anthropic/claude-fable-5.1, perplexity/sonar, moonshotai/kimi-k2.6, moonshotai/kimi-k2.7-code, moonshotai/kimi-k3.1-pro, moonshotai/kimi-k3.2-flash, moonshotai/kimi-k3, moonshotai/kimi-k3.1-pro-highspeed, tencent/hy4.1-flash, tencent/hy4-flash, tencent/hy4, tencent/hy3, inclusionai/ling-3.2-flash, inclusionai/ling-3.2-air, inclusionai/lingsante-3.1-air-vl, inclusionai/ling-3.1-flash, inclusionai/ling-3.0-flash-vl, reflection/beam-1.0, upstage/solar-mini-4-5, thinkingmachines/inkling-2-mini, thinkingmachines/inkling-2-small, thinkingmachines/inkling-small, nvidia/nemotron-3-ultra, nvidia/nemotron-3.5-lightning, nvidia/nemotron-3.5-super-vl, xiaomi/mimo-v2.6-flash, xiaomi/mimo-v2.6-pro, google/gemini-3.1-pro-preview, subquadratic/subq-savant-1.4, amazon/ergo-1.0, amazon/nova-micro-v1, amazon/nova-2-lite-v1, z-ai/glm-5.2, z-ai/glm-5.4, z-ai/glm-5.3, z-ai/glm-5.3-flash, z-ai/glm-5.3-flashx, meta/llama-3.3-70b-instruct, meta/llama-4-maverick, meta/llama-4-scout, minimax/minimax-m2.7, minimax/minimax-m4, minimax/minimax-m3, minimax/minimax-m3.1-flash, meta/muse-ember, meta/muse-ember-1.1, meta/muse-glimmer-30b, meta/muse-spark-1.2, meta/muse-spark-1.3, meta/muse-spark-open, meta/muse-wonder-1.0, mistralai/mistral-large-4, mistralai/mistral-large-3, qwen/qwen3-coder-next, qwen/qwen3.7-plus, qwen/qwen3.7-max, qwen/qwen3.8-2.4t-a95b, qwen/qwen3.8-27b, qwen/qwen4-35b-a3b, qwen/qwen4-max, qwen/qwen3.8-max, qwen/qwen3.8-max-0902, qwen/qwen3.8-flash, qwen/qwen3.7-flash, qwen/qwen3-vl-30b-a3b-instruct, stepfun/step-5, stepfun/step-3.7-flash, qwen/qwen3guard-gen-8b
 
 ### Caller-selected fallbacks
 
@@ -455,6 +455,12 @@ Media uses its normal billing units, not text tokens: Responses returns `usage: 
 Use `reasoning_effort` to control reasoning on models that advertise reasoning support.
 
 DeepSeek V4.1 Flash 1017 (`deepseek`) defaults to `"high"`. Reasoning shares the output token budget with the answer. If reasoning uses up the budget before an answer appears, raise `max_tokens` or set `"reasoning_effort": "none"` to skip reasoning. A low `max_tokens` value does not disable reasoning automatically.
+
+For billed Chat requests, including Messages and Responses routed through Chat, `/account/usage` and `/account/key/usage` report `warning: "reasoning_exhausted"` when the output limit is reached with reasoning tokens and no answer or tool call. Native Responses calls lack this Chat diagnostic. The warning leaves retries and billing unchanged. Raising the limit can increase cost. For simple tasks, disabling reasoning where supported can save tokens but reduce accuracy.
+
+Activity flags a repeat after three earlier occurrences within 24 hours on the same API key and model with the same total of `output_reasoning_tokens` and `output_text_tokens`. Providers may count text tokens even for an empty answer. The requested limit may differ. Daily usage reports `reasoning_exhaustions` and `repeated_reasoning_exhaustions` for newly recorded events.
+
+Hy4.1 Flash (`tencent/hy4.1-flash`) does not reason by default. Set `"reasoning_effort": "high"` to turn reasoning on; it has no other level and no reasoning token budget. With reasoning on, it can return parallel tool calls as text instead of `tool_calls`.
 
 ```bash
 # POST /v1/chat/completions — OpenAI-compatible response
@@ -588,6 +594,7 @@ Errors use Anthropic's error shape. Authenticate with a bearer token or `x-api-k
 | `stop_sequences` | `string`[] | Custom text sequences that stop generation (up to 4). |
 | `temperature` | `number` | — |
 | `top_p` | `number` | — |
+| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 | `tools` | `object`[] | — |
 | `tools[].type` | `string` | — |
 | `tools[].name` * | `string` | — |
@@ -669,8 +676,8 @@ Media models that advertise this endpoint in `/models` also accept text prompts.
 | `logit_bias` | `object` \| `null` | default: `null` |
 | `logprobs` | `any` | — |
 | `top_logprobs` | `integer` \| `null` | — |
-| `max_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge. |
-| `max_completion_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge. |
+| `max_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. Some Astra and Sol routes raise positive limits below 16 to 16. Usage up to that limit is billable. Other routes may reject limits below their minimum with 400 output_token_limit_exceeded without charge. |
+| `max_completion_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. Some Astra and Sol routes raise positive limits below 16 to 16. Usage up to that limit is billable. Other routes may reject limits below their minimum with 400 output_token_limit_exceeded without charge. |
 | `presence_penalty` | `number` \| `null` | — |
 | `response_format` | `object` | — |
 | `seed` | `integer` \| `null` | Seed for reproducible text generation on supported models. -1 requests a fresh random seed and generation for each request. |
@@ -865,7 +872,7 @@ Media models that advertise this endpoint in `/models` also accept text prompts.
 | `input` * | `string` \| `any`[] | — |
 | `instructions` | `any` | — |
 | `reasoning` | `object` \| `null` | — |
-| `max_output_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. A response that reaches the limit returns status incomplete with reason max_output_tokens, even with no text, and is billed from reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns 400 output_token_limit_exceeded without charge. |
+| `max_output_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. A response that reaches the limit returns status incomplete with reason max_output_tokens, even with no text, and is billed from reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. Some Astra and Sol routes raise positive limits below 16 to 16. Usage up to that limit is billable. Other routes may reject limits below their minimum with 400 output_token_limit_exceeded without charge. |
 | `max_tool_calls` | `integer` \| `null` | — |
 | `stream` | `boolean` | default: `false` |
 | `stream_options` | `object` \| `null` | — |
@@ -955,8 +962,8 @@ Identical requests may be answered from a shared cache. Change the prompt or `se
 | `logit_bias` | `object` \| `null` | default: `null` |
 | `logprobs` | `any` | — |
 | `top_logprobs` | `integer` \| `null` | — |
-| `max_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge. |
-| `max_completion_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge. |
+| `max_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. Some Astra and Sol routes raise positive limits below 16 to 16. Usage up to that limit is billable. Other routes may reject limits below their minimum with 400 output_token_limit_exceeded without charge. |
+| `max_completion_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. Some Astra and Sol routes raise positive limits below 16 to 16. Usage up to that limit is billable. Other routes may reject limits below their minimum with 400 output_token_limit_exceeded without charge. |
 | `presence_penalty` | `number` \| `null` | — |
 | `response_format` | `object` | — |
 | `seed` | `integer` \| `null` | Seed for reproducible text generation on supported models. -1 requests a fresh random seed and generation for each request. |
@@ -1281,7 +1288,7 @@ Text-to-speech, music generation, and audio transcription.
 | `POST /v1/audio/transcriptions` | Speech-to-text transcription |
 | `POST /alpha/audio/stem-separation` | Split uploaded audio into stems; returns a ZIP of MP3s (alpha) |
 
-**Audio models:** microsoft/mai-transcribe-2, microsoft/mai-transcribe-2.5, elevenlabs/eleven-v4, elevenlabs/eleven-v4-turbo, elevenlabs/eleven-v3, elevenlabs/eleven-flash-v2.5, elevenlabs/eleven-multilingual-v2, elevenlabs/eleven-v3:dialogue, elevenlabs/eleven-multilingual-sts-v2, elevenlabs/voice-isolator, elevenlabs/stem-separation, elevenlabs/music-v2, elevenlabs/music-v2.5, google/lyria-3.5, google/lyria-3-clip-preview, elevenlabs/eleven-text-to-sound-v3, elevenlabs/eleven-text-to-sound-v2, sonilo/sonilo-1.1-sfx, openai/whisper-large-v3, openai/whisper-large-v3-turbo, openai/gpt-transcribe, elevenlabs/scribe-v3, elevenlabs/scribe-v2, x-ai/grok-transcribe, google/gemini-3.5-transcribe, x-ai/grok-tts, openai/tts-1, openai/tts-1-hd, google/gemini-3.8-flash-tts, google/gemini-3.8-flash-lite-tts, assemblyai/universal-2, assemblyai/universal-3.5-pro, stability-ai/stable-audio-3-medium, stability-ai/stable-audio-3, zyphra/zonos3-mini, fish-audio/s2.1-pro, microsoft/mai-voice-2.1, microsoft/mai-voice-2.1-flash, qwen/qwen3-tts-flash, qwen/qwen-audio-3.0-tts-flash, qwen/qwen-audio-3.1-tts-flash, qwen/qwen-audio-3.1-tts-plus, sesame/csm-1b, hexgrad/kokoro-82m
+**Audio models:** microsoft/mai-transcribe-2, microsoft/mai-transcribe-2.5, elevenlabs/eleven-v4, elevenlabs/eleven-v4-turbo, elevenlabs/eleven-v3, elevenlabs/eleven-v3-conversational, elevenlabs/eleven-flash-v2.5, elevenlabs/eleven-flash-v2, elevenlabs/eleven-multilingual-v2, elevenlabs/eleven-v3:dialogue, elevenlabs/eleven-multilingual-sts-v2, elevenlabs/eleven-voice-changer-v2, elevenlabs/voice-design-v4, elevenlabs/voice-isolator, elevenlabs/stem-separation, elevenlabs/music-v2, elevenlabs/music-v2.5, google/lyria-3.5, google/lyria-3-clip-preview, elevenlabs/eleven-text-to-sound-v3, elevenlabs/eleven-text-to-sound-v2, sonilo/sonilo-1.1-sfx, openai/whisper-large-v3, openai/whisper-large-v3-turbo, openai/gpt-transcribe, elevenlabs/scribe-v3, elevenlabs/scribe-v2, x-ai/grok-transcribe, google/gemini-3.5-transcribe, x-ai/grok-tts, openai/tts-1, openai/tts-1-hd, google/gemini-3.8-flash-tts, google/gemini-3.8-flash-lite-tts, assemblyai/universal-2, assemblyai/universal-3.5-pro, stability-ai/stable-audio-3-medium, stability-ai/stable-audio-3, zyphra/zonos3-mini, fish-audio/s2.1-pro, microsoft/mai-voice-2.1, microsoft/mai-voice-2.1-flash, qwen/qwen3-tts-flash, qwen/qwen-audio-3.0-tts-flash, qwen/qwen-audio-3.1-tts-flash, qwen/qwen-audio-3.1-tts-plus, sesame/csm-1b, hexgrad/kokoro-82m
 
 **Available voices:** alloy, echo, fable, onyx, nova, shimmer, ash, ballad, coral, sage, verse, rachel, domi, bella, elli, charlotte, dorothy, sarah, emily, lily, matilda, adam, antoni, arnold, josh, sam, daniel, charlie, james, fin, callum, liam, george, brian, bill
 
@@ -1298,6 +1305,7 @@ Transform the speaker identity in an audio file while preserving its words, timi
 | `model` | `string` | default: `"elevenlabs/eleven-multilingual-sts-v2"` |
 | `file` * | `string · binary` | Source audio, up to 50 MB. ElevenLabs supports clips up to five minutes. `audio` is accepted as an alias. |
 | `voice` | `string` | Target preset voice name or custom ElevenLabs voice ID. · default: `"alloy"` |
+| `mode` | `"speech"` \| `"singing"` | `singing` keeps the melody of a sung recording and requires `elevenlabs/eleven-voice-changer-v2`. Upload vocals without accompaniment; copyrighted music is refused with a 400 error. `elevenlabs/eleven-multilingual-sts-v2` (the default model) returns a 400 error for `singing` and ignores any other value; `elevenlabs/eleven-voice-changer-v2` returns a 400 error for an unknown value. · default: `"speech"` |
 | `response_format` | `"mp3"` \| `"opus"` \| `"aac"` \| `"wav"` \| `"pcm"` | default: `"mp3"` |
 
 <sub>`*` = required field</sub>
@@ -1351,6 +1359,8 @@ Set `model` to `elevenlabs/music-v2`, `elevenlabs/music-v2.5`, `google/lyria-3-c
 
 You need the speaker's permission to clone their voice.
 
+**`elevenlabs/voice-design-v4`** — Creates a new voice from a description and returns one audio file in that voice. Put the voice description in `instructions` (20-1000 characters) and the text to read in `input` (100-1000 characters). Billed per character of `input`. Supports mp3, opus, or pcm output. An identical request returns the same cached audio; change `seed` for another voice. A seed does not reproduce a voice exactly. `voice` is not supported.
+
 For multi-speaker audio, set `model` to `elevenlabs/eleven-v3:dialogue` and put one turn per line in `input` as `<voice>: <text>`. Voice labels may be preset names or ElevenLabs voice IDs; the top-level `voice` field is ignored for this model. Dialogue supports up to 10 unique voices and 2,000 total text characters.
 
 **Available voices:** alloy, echo, fable, onyx, nova, shimmer, ash, ballad, coral, sage, verse, rachel, domi, bella, elli, charlotte, dorothy, sarah, emily, lily, matilda, adam, antoni, arnold, josh, sam, daniel, charlie, james, fin, callum, liam, george, brian, bill, conversational_a, conversational_b, read_speech_a, read_speech_b, read_speech_c, read_speech_d, af_alloy, af_aoede, af_bella, af_heart, af_jessica, af_kore, af_nicole, af_nova, af_river, af_sarah, af_sky, am_adam, am_echo, am_eric, am_fenrir, am_liam, am_michael, am_onyx, am_puck, am_santa, bf_alice, bf_emma, bf_isabella, bf_lily, bm_daniel, bm_fable, bm_george, bm_lewis, ef_dora, em_alex, em_santa, ff_siwis, hf_alpha, hf_beta, hm_omega, hm_psi, if_sara, im_nicola, jf_alpha, jf_gongitsune, jf_nezumi, jf_tebukuro, jm_kumo, pf_dora, pm_alex, pm_santa, zf_xiaobei, zf_xiaoni, zf_xiaoxiao, zf_xiaoyi, zm_yunjian, zm_yunxi, zm_yunxia, zm_yunyang, altair, ara, atlas, aurora, carina, castor, celeste, cosmo, eve, helios, helix, iris, kepler, leo, liora, lumen, luna, lux, naksh, orion, perseus, rex, rigel, sal, sirius, ursa, zagan, zenith, Zephyr, Puck, Charon, Kore, Fenrir, Leda, Orus, Aoede, Callirrhoe, Autonoe, Enceladus, Iapetus, Umbriel, Algieba, Despina, Erinome, Algenib, Rasalgethi, Laomedeia, Achernar, Alnilam, Schedar, Gacrux, Pulcherrima, Achird, Zubenelgenubi, Vindemiatrix, Sadachbia, Sadaltager, Sulafat, cs-CZ-Grant, cs-CZ-Harper, da-DK-Grant, da-DK-Harper, de-DE-Grant, de-DE-Harper, de-DE-Klaus, de-DE-Mia, en-AU-Isla, en-GB-Emily, en-GB-Harry, en-IN-Dhruv, en-IN-Priya, en-US-Ethan, en-US-Grant, en-US-Harper, en-US-Iris, en-US-Jasper, en-US-Olivia, en-US-Sage, es-ES-Marta, es-MX-Alejo, es-MX-Grant, es-MX-Harper, es-MX-Valeria, fi-FI-Grant, fi-FI-Harper, fr-FR-Grant, fr-FR-Harper, fr-FR-Marc, fr-FR-Soleil, hi-IN-Arjun, hi-IN-Dhruv, hi-IN-Grant, hi-IN-Harper, hi-IN-Kavya, hi-IN-Priya, hu-HU-Bence, hu-HU-Grant, hu-HU-Harper, hu-HU-Levente, hu-HU-Lilla, hu-HU-Reka, id-ID-Grant, id-ID-Harper, it-IT-Grant, it-IT-Harper, it-IT-Luca, it-IT-Rosa, ko-KR-Grant, ko-KR-Haena, ko-KR-Harper, ko-KR-Junho, nb-NO-Grant, nb-NO-Harper, nl-NL-Grant, nl-NL-Harper, nl-NL-Sander, pl-PL-Grant, pl-PL-Harper, pt-BR-Caio, pt-BR-Grant, pt-BR-Harper, pt-BR-Luana, pt-BR-Pedro, pt-BR-Rafael, pt-PT-Grant, pt-PT-Harper, pt-PT-Rui, ro-RO-Andrei, ro-RO-Elena, ro-RO-Grant, ro-RO-Harper, ro-RO-Ioana, ro-RO-Radu, ru-RU-Grant, ru-RU-Harper, ru-RU-Lev, ru-RU-Masha, sv-SE-Grant, sv-SE-Harper, th-TH-Grant, th-TH-Harper, th-TH-Krit, th-TH-Nattapong, tr-TR-Aydin, tr-TR-Elif, tr-TR-Grant, tr-TR-Harper, vi-VN-Grant, vi-VN-Harper, zh-CN-Bo, zh-CN-Grant, zh-CN-Harper, zh-CN-Lan, zh-CN-Mei, zh-CN-Wei, loongeva_v3.6, loongjohn, loongmary, longanfengyue, longanyuanfei, longanlingxi, longanxiaoxin, longanhuan_v3.6, longjielidou_v3.6, longpaopao_v3.6, longhuohuo_v3.6, longchuanshu_v3.6, Abby_v3.1, Andy_v3.1, Ava_v3.1, Beth_v3.1, Brian_v3.1, David_v3.1, Donna_v3.1, Emily_v3.1, Eric_v3.1, Luca_v3.1, Luna_v3.1, longanhuan_v3.1, longanlingxin_v3.1, longanfengyue_v3.1, xunanchuan_v3.1
@@ -1377,7 +1387,7 @@ For multi-speaker audio, set `model` to `elevenlabs/eleven-v3:dialogue` and put 
 | `conditioning_ref` | `object` | — |
 | `composition_plan` | `object` | — |
 | `seed` | `integer` | Same seed + params return the same cached result. -1 maps to the stable compatibility seed. · range: `-1…4294967295` |
-| `instructions` | `string` | Emotion/style instruction for Gemini TTS and Qwen instruct speech. |
+| `instructions` | `string` | Emotion/style instruction for Gemini TTS and Qwen instruct speech, or the voice description for `elevenlabs/voice-design-v4`. |
 | `loop` | `boolean` | — |
 | `prompt_influence` | `number` | max: `1` |
 
@@ -1404,7 +1414,7 @@ Generate base64-encoded speech with character-level timing for the original and 
 
 | Field | Type | Description |
 |---|---|---|
-| `model` | `"elevenlabs/eleven-v4"` \| `"elevenlabs/eleven-v4-turbo"` \| `"elevenlabs/eleven-v3"` \| `"elevenlabs/eleven-flash-v2.5"` \| `"elevenlabs/eleven-multilingual-v2"` | default: `"elevenlabs/eleven-v3"` |
+| `model` | enum (7) — `"elevenlabs/eleven-v4"`, `"elevenlabs/eleven-v4-turbo"`, `"elevenlabs/eleven-v3"`, … | default: `"elevenlabs/eleven-v3"` |
 | `input` * | `string` | Text to synthesize and align. · max length: `10000` |
 | `voice` | `string` | Preset voice name or custom ElevenLabs voice ID. · default: `"alloy"` |
 | `response_format` | `"mp3"` \| `"opus"` \| `"aac"` \| `"wav"` \| `"pcm"` | Encoding used for audio_base64. · default: `"mp3"` |
@@ -1524,6 +1534,8 @@ Generate speech, dialogue, music, or sound effects from text via a simple GET re
 
 **Output formats:** Model-dependent. Defaults to mp3 except Gemini TTS (wav); Gemini TTS supports wav and raw 24 kHz pcm and rejects other explicit formats. Other available formats include opus, aac, and flac.
 
+**Voice design:** Set `model=elevenlabs/voice-design-v4` and describe the voice in `instructions` (20-1000 characters). The text (100-1000 characters) is read in the new voice.
+
 **Dialogue:** Set `model=elevenlabs/eleven-v3:dialogue`; provide one `<voice>: <text>` turn per line.
 
 **Music generation:** Set `model=elevenlabs/music-v2`, `elevenlabs/music-v2.5`, `google/lyria-3-clip-preview`, `google/lyria-3.5`, `stability-ai/stable-audio-3-medium`, or `stability-ai/stable-audio-3` to generate music instead of speech. `google/lyria-3.5` returns MP3 songs with approximate length described in the prompt and does not accept `duration`; `google/lyria-3-clip-preview` returns a fixed 30-second MP3 clip; the ElevenLabs Music models support `duration` (3-300 seconds) and `instrumental` mode; the Stable Audio models support `seconds` (1-380), `steps`, `seed`, and `negative_prompt`. Pass any publicly accessible audio URL as `reference_audio` to `POST /v1/audio/speech`.
@@ -1534,16 +1546,16 @@ Generate speech, dialogue, music, or sound effects from text via a simple GET re
 
 | Param | In | Type | Description |
 |---|---|---|---|
-| `text` * | `path` | `string` | Text or prompt to generate. Dialogue operation expects one `voice: text` turn per line. |
+| `text` * | `path` | `string` | Text or prompt to generate. Maximum 10000 characters. Dialogue operation expects one `voice: text` turn per line. |
 | `voice` | `query` | `string` | Voice preset or custom provider voice ID. Dialogue voices come from labels in the text. · default: `"alloy"` |
-| `response_format` | `query` | enum (6) — `"mp3"`, `"opus"`, `"aac"`, … | Audio output format. Defaults to mp3 except Gemini TTS (wav). Gemini TTS supports wav and raw 24 kHz pcm; other explicit formats are rejected. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; CSM and Kokoro support mp3, opus, flac, wav, and pcm; Qwen-Audio 3.1 supports mp3, opus, wav, and pcm; other Qwen TTS models return WAV regardless of this setting; `google/lyria-3.5`, `google/lyria-3-clip-preview`, ElevenLabs sound effects, and `sonilo/sonilo-1.1-sfx` support mp3 only. |
+| `response_format` | `query` | enum (6) — `"mp3"`, `"opus"`, `"aac"`, … | Audio output format. Defaults to mp3 except Gemini TTS (wav). Gemini TTS supports wav and raw 24 kHz pcm; other explicit formats are rejected. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; CSM and Kokoro support mp3, opus, flac, wav, and pcm; Qwen-Audio 3.1 supports mp3, opus, wav, and pcm; other Qwen TTS models return WAV regardless of this setting; `google/lyria-3.5`, `google/lyria-3-clip-preview`, ElevenLabs sound effects, and `sonilo/sonilo-1.1-sfx` support mp3 only; `elevenlabs/voice-design-v4` supports mp3, opus, and pcm. |
 | `model` | `query` | `string` | Audio model for speech, dialogue, music, or sound-effect generation |
 | `duration` | `query` | `string` | Output duration in seconds for music and sound effects. Each model lists its range as `min_duration` and `max_duration`, or `allowed_durations`, in `/audio/models`. |
 | `seconds` | `query` | `number` | Alias for `duration`. · range: `0.5…380` |
 | `steps` | `query` | `integer` | Sampling steps (`stability-ai/stable-audio-3-medium` 1-100, `stability-ai/stable-audio-3` 4-8) · range: `1…100` |
 | `negative_prompt` | `query` | `string` | Negative prompt for `stability-ai/stable-audio-3` |
 | `instrumental` | `query` | `"true"` \| `"false"` | If true, guarantees instrumental output (`elevenlabs/music-v2` and `elevenlabs/music-v2.5` only) · default: `"false"` |
-| `instructions` | `query` | `string` | Emotion/style instruction (Gemini TTS and Qwen-Audio 3.0 and 3.1) |
+| `instructions` | `query` | `string` | Emotion/style instruction (Gemini TTS and Qwen-Audio 3.0 and 3.1). For `elevenlabs/voice-design-v4`, the required voice description, 20-1000 characters. |
 | `loop` | `query` | `"true"` \| `"false"` | Loop the generated sound effect (ElevenLabs sound effects only) |
 | `prompt_influence` | `query` | `string` | How strictly to follow the prompt, 0-1 (ElevenLabs sound effects only) |
 | `seed` | `query` | `integer` | Seed passed to the model. Same seed + parameters return the same cached result while available. · range: `-1…4294967295` |
@@ -1581,6 +1593,8 @@ With `google/gemini-3.5-transcribe-live`, append mono PCM16 audio (24 kHz by def
 
 With `google/gemini-3.8-live`, send text, base64 JPEG frames, or mono 24 kHz PCM16 audio. Responses stream audio and a transcript. Manual audio turns use `input_audio_buffer.commit` followed by `response.create`. Only manual turn detection is supported. Configure instructions and function tools with `session.update` before the first `response.create`. Later changes return a client error and the socket stays open. Send `response.cancel` to interrupt generation. Cancelling before input reaches Vertex incurs no charge for that turn. After dispatch, the response includes usage incurred through the interruption. A response that finished first reports completion. Output arriving after cancellation is suppressed, so the client may receive only part of a completed response. Continue on the same socket. A text or camera turn immediately following an interruption includes 20 ms of silence in the provider input.
 
+With `elevenlabs/eleven-realtime-v1-mini` and `elevenlabs/eleven-realtime-v1-max`, send text or mono 24 kHz PCM16 audio. Image input closes the session. Billing covers connected time from the first input until the session closes, including silence, plus tokens. Sessions whose `output_modalities` is `["text"]` are billed per reply plus tokens instead. Sessions close after 10 minutes; set `session.max_duration_seconds` (60 to 7200) before the first input to change this. Set `session.audio.output.voice` to a voice listed for the model.
+
 Events sent and received over both routes use the OpenAI Realtime protocol. See OpenAI's [Realtime conversations guide](https://developers.openai.com/api/docs/guides/realtime-conversations).
 
 ```js
@@ -1600,7 +1614,7 @@ ws.on("message", (m) => console.log(JSON.parse(m.toString())));
 
 **Browser audio:** play the model's audio through an `<audio>` element (e.g. a Web Audio `MediaStreamDestination` set as the element's `srcObject`), not straight to the Web Audio output. The browser only uses audio-element output as the echo-cancellation reference, so without it the mic re-captures the model's voice and it starts replying to itself.
 
-**Realtime models:** google/gemini-3.8-live, google/gemini-3.5-transcribe-live, openai/gpt-realtime-2.1, openai/gpt-realtime-2.1-mini, elevenlabs/scribe-v3-live, elevenlabs/scribe-v2-realtime, openai/gpt-live-transcribe
+**Realtime models:** google/gemini-3.8-live, google/gemini-3.5-transcribe-live, openai/gpt-realtime-2.1, openai/gpt-realtime-2.1-mini, elevenlabs/eleven-realtime-v1-mini, elevenlabs/eleven-realtime-v1-max, elevenlabs/scribe-v3-live, elevenlabs/scribe-v2-realtime, openai/gpt-live-transcribe
 
 #### `GET` `/realtime` — Realtime WebSocket
 
@@ -1609,7 +1623,7 @@ OpenAI-compatible Realtime WebSocket for voice, multimodal, and transcription se
 Connect with `wss://gen.pollinations.ai/realtime?model=openai/gpt-realtime-2.1` and send/receive OpenAI Realtime JSON events over the socket. Selecting `elevenlabs/scribe-v2-realtime`, `elevenlabs/scribe-v3-live`, or `google/gemini-3.5-transcribe-live` opens a transcription session automatically.
 Server clients can authenticate with `Authorization: Bearer <key>`. Browser WebSocket clients pass their user-authorized secret key (`sk_`) in `?key=`.
 
-**Models:** `google/gemini-3.8-live`, `google/gemini-3.5-transcribe-live`, `openai/gpt-realtime-2.1`, `openai/gpt-realtime-2.1-mini`, `elevenlabs/scribe-v3-live`, `elevenlabs/scribe-v2-realtime`, `openai/gpt-live-transcribe`.
+**Models:** `google/gemini-3.8-live`, `google/gemini-3.5-transcribe-live`, `openai/gpt-realtime-2.1`, `openai/gpt-realtime-2.1-mini`, `elevenlabs/eleven-realtime-v1-mini`, `elevenlabs/eleven-realtime-v1-max`, `elevenlabs/scribe-v3-live`, `elevenlabs/scribe-v2-realtime`, `openai/gpt-live-transcribe`.
 
 The handshake checks the account balance and key budget. A budgeted key reserves the estimate until the session closes. Billing is based on actual usage. A budget refusal returns HTTP 402 without a charge.
 
@@ -1617,7 +1631,7 @@ The handshake checks the account balance and key budget. A budgeted key reserves
 
 | Param | In | Type | Description |
 |---|---|---|---|
-| `model` | `query` | enum (12) — `"google/gemini-3.8-live"`, `"google/gemini-3.5-transcribe-live"`, `"openai/gpt-realtime-2.1"`, … | Realtime model to use. Supported models: google/gemini-3.8-live, google/gemini-3.5-transcribe-live, openai/gpt-realtime-2.1, openai/gpt-realtime-2.1-mini, elevenlabs/scribe-v3-live, elevenlabs/scribe-v2-realtime, openai/gpt-live-transcribe. |
+| `model` | `query` | enum (14) — `"google/gemini-3.8-live"`, `"google/gemini-3.5-transcribe-live"`, `"openai/gpt-realtime-2.1"`, … | Realtime model to use. Supported models: google/gemini-3.8-live, google/gemini-3.5-transcribe-live, openai/gpt-realtime-2.1, openai/gpt-realtime-2.1-mini, elevenlabs/eleven-realtime-v1-mini, elevenlabs/eleven-realtime-v1-max, elevenlabs/scribe-v3-live, elevenlabs/scribe-v2-realtime, openai/gpt-live-transcribe. |
 | `key` | `query` | `string` | Pollinations API key. Useful for browser WebSocket clients that cannot set custom Authorization headers. |
 
 <sub>`*` = required parameter</sub>
@@ -1640,7 +1654,7 @@ OpenAI-compatible Realtime WebSocket for voice, multimodal, and transcription se
 Connect with `wss://gen.pollinations.ai/v1/realtime?model=openai/gpt-realtime-2.1` and send/receive OpenAI Realtime JSON events over the socket. Selecting `elevenlabs/scribe-v2-realtime`, `elevenlabs/scribe-v3-live`, or `google/gemini-3.5-transcribe-live` opens a transcription session automatically.
 Server clients can authenticate with `Authorization: Bearer <key>`. Browser WebSocket clients pass their user-authorized secret key (`sk_`) in `?key=`.
 
-**Models:** `google/gemini-3.8-live`, `google/gemini-3.5-transcribe-live`, `openai/gpt-realtime-2.1`, `openai/gpt-realtime-2.1-mini`, `elevenlabs/scribe-v3-live`, `elevenlabs/scribe-v2-realtime`, `openai/gpt-live-transcribe`.
+**Models:** `google/gemini-3.8-live`, `google/gemini-3.5-transcribe-live`, `openai/gpt-realtime-2.1`, `openai/gpt-realtime-2.1-mini`, `elevenlabs/eleven-realtime-v1-mini`, `elevenlabs/eleven-realtime-v1-max`, `elevenlabs/scribe-v3-live`, `elevenlabs/scribe-v2-realtime`, `openai/gpt-live-transcribe`.
 
 The handshake checks the account balance and key budget. A budgeted key reserves the estimate until the session closes. Billing is based on actual usage. A budget refusal returns HTTP 402 without a charge.
 
@@ -1648,7 +1662,7 @@ The handshake checks the account balance and key budget. A budgeted key reserves
 
 | Param | In | Type | Description |
 |---|---|---|---|
-| `model` | `query` | enum (12) — `"google/gemini-3.8-live"`, `"google/gemini-3.5-transcribe-live"`, `"openai/gpt-realtime-2.1"`, … | Realtime model to use. Supported models: google/gemini-3.8-live, google/gemini-3.5-transcribe-live, openai/gpt-realtime-2.1, openai/gpt-realtime-2.1-mini, elevenlabs/scribe-v3-live, elevenlabs/scribe-v2-realtime, openai/gpt-live-transcribe. |
+| `model` | `query` | enum (14) — `"google/gemini-3.8-live"`, `"google/gemini-3.5-transcribe-live"`, `"openai/gpt-realtime-2.1"`, … | Realtime model to use. Supported models: google/gemini-3.8-live, google/gemini-3.5-transcribe-live, openai/gpt-realtime-2.1, openai/gpt-realtime-2.1-mini, elevenlabs/eleven-realtime-v1-mini, elevenlabs/eleven-realtime-v1-max, elevenlabs/scribe-v3-live, elevenlabs/scribe-v2-realtime, openai/gpt-live-transcribe. |
 | `key` | `query` | `string` | Pollinations API key. Useful for browser WebSocket clients that cannot set custom Authorization headers. |
 
 <sub>`*` = required parameter</sub>
@@ -1761,7 +1775,7 @@ Generate vector embeddings with an OpenAI-compatible response format.
 | Field | Type | Description |
 |---|---|---|
 | `model` | `string` | Embedding model to use · default: `"openai/text-embedding-3-small"` |
-| `input` * | `string` \| `string`[] \| `object` \| `object`[] | Input text or content parts to embed. Supports strings, arrays of strings (max 32 inputs), or multimodal content parts (text, image_url, input_audio, video_url). Gemini supports every listed modality; Cohere Embed 4 and Embed 5 Fast support text and one image per input. |
+| `input` * | `string` \| `string`[] \| `object` \| `object`[] | Input text or content parts to embed. Supports strings, arrays of strings (max 32 inputs), or multimodal content parts (text, image_url, input_audio, video_url). Gemini supports every listed modality; Cohere Embed 4 and Embed 5 Fast and Pro support text and one image per input. |
 | `dimensions` | `integer` | Output embedding dimensions (128-4096). Model-specific limits apply; Cohere Embed 4 supports 256, 512, 1024, or 1536; Embed 5 Fast and Pro support 256, 512, 768, 1024, 1536, or 2048. · range: `128…4096` |
 | `task_type` | enum (8) — `"SEMANTIC_SIMILARITY"`, `"CLASSIFICATION"`, `"CLUSTERING"`, … | Gemini text-specific task hint, converted to the model's recommended prompt instruction |
 | `input_type` | `"query"` \| `"document"` | Cohere-specific input role for retrieval. Use document when indexing and query when searching. |
@@ -1967,7 +1981,7 @@ Pollinations-specific diagnostics, not part of the OpenAI-compatible surface. Re
 
 Each model has one rollup row (`is_rollup` 1) counting the final outcome of every request, plus one row per execution route (`is_rollup` 0): the model's own primary and every fallback it fell through to, counting every attempt so a primary rescued by fallbacks cannot read as healthy. Routes that never fired have no row.
 
-Cached for 60 seconds per window and traffic scope.
+Cached for 60 seconds per window, time basis and traffic scope.
 
 Requests to /models/status with minutes > 1440 and all /stats/weekly_health_stats requests share a limit of 5 per minute per IPv4 address or IPv6 /64 at each edge location.
 
@@ -1976,6 +1990,7 @@ Requests to /models/status with minutes > 1440 and all /stats/weekly_health_stat
 | Param | In | Type | Description |
 |---|---|---|---|
 | `traffic` | `query` | `"all"` \| `"regular"` | Traffic population: all requests (default), or regular usage excluding legacy APIs and Pollinations-internal traffic. · default: `"all"` |
+| `window_by` | `query` | `"start"` \| `"end"` | Use start or completion time for the window and last activity timestamps. Completion windows look back up to two hours before the window for requests already in progress. · default: `"start"` |
 | `minutes` | `query` | `integer` | Rolling window in minutes (default 60, maximum 10080). · default: `60` · range: `1…10080` |
 
 <sub>`*` = required parameter</sub>
@@ -1985,7 +2000,7 @@ Requests to /models/status with minutes > 1440 and all /stats/weekly_health_stat
 💻 **Example**
 
 ```bash
-curl "https://gen.pollinations.ai/models/status?traffic=all&minutes=60"
+curl "https://gen.pollinations.ai/models/status?traffic=all&window_by=start"
 ```
 
 ---
@@ -3559,6 +3574,8 @@ Stored image, video, audio, and 3D files are linked through `Link: <https://medi
 
 Upload requires a secret (`sk_`) API key; retrieval is public. Each account can upload up to 100 files a minute; more return `429` with `Retry-After`. Multipart FormData and raw file uploads can reach 400 MiB through `media.pollinations.ai`. Base64 JSON uploads are limited to 25 MiB of decoded file data because they buffer the file in Worker memory; send larger files as multipart or a raw file body. Files use a 30-day lifecycle from upload or the latest refresh. Retrieving the file body refreshes that lifecycle only when the object is at least 15 days old; metadata and HEAD requests do not refresh it.
 
+The upload response includes `expiresAt`, the ISO-8601 time the file expires if nothing renews it. For a link that must last longer, such as one in a README, renew the file before then: fetch it (without `?download=1`) once it is at least 15 days old, or, for an upload made with a user-owned key, use `POST /media/{id}/extend` or the dashboard's Media page in its last 15 days.
+
 The three upload examples below read your secret key from `POLLINATIONS_API_KEY`.
 
 Raw file body (streams to storage and returns a random, unlisted ID). To upload a `.json` file, use the multipart `file` field. A request with `Content-Type: application/json` is parsed as the base64 JSON upload format.
@@ -3600,7 +3617,7 @@ Use `GET /media/mine` with your secret key to list uploads and generated files. 
 
 #### `POST` `/upload` — Upload media
 
-Upload a file of any type via multipart/form-data (field `file`), application/json (base64 `data`), or a raw file body with its MIME type and Content-Length headers. Files are served with `X-Content-Type-Options: nosniff` and a sandboxing Content-Security-Policy, so HTML, SVG and scripts never run on the media origin. A raw body with `Content-Type: application/json` is read as the base64 upload request, not as a file: upload a `.json` file as multipart field `file`. Multipart and raw uploads stream to storage up to 400 MiB; JSON uploads are limited to 25 MiB of decoded file data because base64 decoding buffers in Worker memory; send larger files as multipart or raw. Raw uploads receive a random, unlisted ID. Each account can upload up to 100 files a minute. Returns an id and its retrieval URL. Image metadata is stripped only when requested with `safe=privacy` or the `Pollinations-Safe: privacy` header; `safe=true` also enables privacy. Without it, uploaded bytes are preserved. Privacy processing supports image uploads up to 32 MiB and returns an error for larger or unparseable images. Omit `id` for a new random ID, or supply a case-sensitive ID scoped to your account. Custom IDs require a user-owned API key; the returned id includes an opaque account prefix. Existing files or gallery entries return 409 without being replaced, including on retries. Uploads made with a user-owned API key can be deleted with DELETE /media/{id}. Files expire after 30 days; GET refreshes retention once a file is at least 15 days old.
+Upload a file of any type via multipart/form-data (field `file`), application/json (base64 `data`), or a raw file body with its MIME type and Content-Length headers. Files are served with `X-Content-Type-Options: nosniff` and a sandboxing Content-Security-Policy, so HTML, SVG and scripts never run on the media origin. A raw body with `Content-Type: application/json` is read as the base64 upload request, not as a file: upload a `.json` file as multipart field `file`. Multipart and raw uploads stream to storage up to 400 MiB; JSON uploads are limited to 25 MiB of decoded file data because base64 decoding buffers in Worker memory; send larger files as multipart or raw. Raw uploads receive a random, unlisted ID. Each account can upload up to 100 files a minute. Returns an id, its retrieval URL and `expiresAt`. Image metadata is stripped only when requested with `safe=privacy` or the `Pollinations-Safe: privacy` header; `safe=true` also enables privacy. Without it, uploaded bytes are preserved. Privacy processing supports image uploads up to 32 MiB and returns an error for larger or unparseable images. Omit `id` for a new random ID, or supply a case-sensitive ID scoped to your account. Custom IDs require a user-owned API key; the returned id includes an opaque account prefix. Existing files or gallery entries return 409 without being replaced, including on retries. Uploads made with a user-owned API key can be deleted with DELETE /media/{id}. Files expire after 30 days; GET refreshes retention once a file is at least 15 days old.
 
 **Tags publish.** An optional `tags` field publishes the upload into each tag's public gallery (GET /media?tag=…), where anyone can see it. Untagged uploads stay unlisted, but all retrieval URLs are public. Knowing one custom URL makes other predictable names in that account guessable.
 
@@ -3635,6 +3652,7 @@ Upload a file of any type via multipart/form-data (field `file`), application/js
 | `url` * | `string` | Public retrieval URL |
 | `contentType` * | `string` | — |
 | `size` * | `integer` | File size in bytes |
+| `expiresAt` * | `string` | ISO-8601 time the file expires unless renewed. A GET (without `download=1`) of a file at least 15 days old restarts its 30 days. An upload made with a user-owned key can also be renewed in its last 15 days: POST /media/{id}/extend, or the dashboard's Media page. |
 | `tags` | `string`[] | Requested gallery tags. A 202 response means publication is pending. |
 
 <sub>`*` = required field</sub>
@@ -3647,6 +3665,7 @@ Upload a file of any type via multipart/form-data (field `file`), application/js
 | `url` * | `string` | Public retrieval URL |
 | `contentType` * | `string` | — |
 | `size` * | `integer` | File size in bytes |
+| `expiresAt` * | `string` | ISO-8601 time the file expires unless renewed. A GET (without `download=1`) of a file at least 15 days old restarts its 30 days. An upload made with a user-owned key can also be renewed in its last 15 days: POST /media/{id}/extend, or the dashboard's Media page. |
 | `tags` | `string`[] | Requested gallery tags. A 202 response means publication is pending. |
 
 <sub>`*` = required field</sub>
@@ -3663,7 +3682,8 @@ curl -X POST "https://media.pollinations.ai/upload" \
 {
   "id": "string",
   "url": "string",
-  "contentType": "string"
+  "contentType": "string",
+  "expiresAt": "string"
 }
 ```
 
@@ -4436,7 +4456,7 @@ See [Publish an Agent](https://gen.pollinations.ai/docs/tag/publish-an-agent) fo
 
 ### /account/my-models
 
-Community text, image, video, speech-to-text, and text-to-speech model management. Any authenticated account can list, create, update, delete, and call its private owner-only models. Text providers and endpoint agents declare one `api` (`chat_completions` or `responses`) and its exact `url`. Both Responses and Chat Completions listings serve both public text APIs through Gen. Managed prompt agents use the local Responses runtime and require no endpoint URL. The text endpoint test checks JSON and streaming usage for the selected API; an endpoint without SSE passes with `streaming: false` and is registered with `advertised.streaming: false`, and Gen answers `stream: true` calls to it with the finished answer as one event stream. `/models` discovery is optional. A new model or a change becomes callable within a minute or two.
+Community text, image, video, speech-to-text, text-to-speech, and embedding model management. Any authenticated account can list, create, update, delete, and call its private owner-only models. Text providers and endpoint agents declare one `api` (`chat_completions` or `responses`) and its exact `url`. Both Responses and Chat Completions listings serve both public text APIs through Gen. Managed prompt agents use the local Responses runtime and require no endpoint URL. The text endpoint test checks JSON and streaming usage for the selected API; an endpoint without SSE passes with `streaming: false` and is registered with `advertised.streaming: false`, and Gen answers `stream: true` calls to it with the finished answer as one event stream. `/models` discovery is optional. A new model or a change becomes callable within a minute or two.
 
 Both `/account/my-models` and `/account/agents` accept `requiredSafetyFeatures` on create and update. Pass an array such as `["privacy", "secrets"]`, or `[]` to clear the listing’s checks. The model catalog exposes the effective checks in `required_safety`; their rates are listed under Safety.
 
@@ -4444,7 +4464,7 @@ Other model families retain `baseUrl`. Image providers expose `/v1/images/genera
 
 Pollinations checks reported video seconds against the requested duration, transcription seconds against the uploaded audio, embedding tokens against the input text, and image tokens against the prompt, input images, and output size. Excessive usage rejects that generation attempt without charging the caller or rewarding the publisher. A configured fallback may still succeed and be billed.
 
-Public publishing requires `communityEndpointsAllowed: true`; [request account-level publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml) with the allowlist form. Inspecting and testing an upstream endpoint is open to every account, limited to one probe every 30 seconds. The form does not register individual models. API keys require `account:keys`. The dashboard, Account API, and `polli my-models` support text, image, video, transcription, and speech registration. See [Publish a Model](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_MODEL.md) for setup, publishing, pricing, fallbacks, and health monitoring.
+Public publishing requires `communityEndpointsAllowed: true`; [request account-level publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml) with the allowlist form. Inspecting and testing an upstream endpoint is open to every account, limited to one probe every 30 seconds. The form does not register individual models. API keys require `account:keys`. The dashboard, Account API, and `polli my-models` support text, image, video, transcription, speech, and embedding registration. See [Publish a Model](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_MODEL.md) for setup, publishing, pricing, fallbacks, and health monitoring.
 
 #### `GET` `/account/integrations` — List Connected Apps
 
@@ -4914,6 +4934,7 @@ Returns your request history with per-request details: model used, token counts,
 | Field | Type | Description |
 |---|---|---|
 | `usage` * | `object`[] | Array of usage records |
+| `usage[].warning` | `"reasoning_exhausted"` \| `null` | The model used reasoning tokens and reached the output limit before answering. Raising the limit can cost more. For simpler tasks, set reasoning_effort to "none" where supported to save tokens, at a possible cost to accuracy. |
 | `usage[].timestamp` * | `string` | Request timestamp in UTC (YYYY-MM-DD HH:mm:ss format) |
 | `usage[].cursor_event_id` * | `string` | Event id used with `before_event_id` for stable pagination |
 | `usage[].type` * | `string` | Request type (e.g., 'generate.image', 'generate.text') |
@@ -4972,6 +4993,8 @@ Returns aggregated usage for the requested time window, grouped by date, API key
 | Field | Type | Description |
 |---|---|---|
 | `usage` * | `object`[] | Array of daily usage records |
+| `usage[].reasoning_exhaustions` | `number` | Requests that used reasoning tokens and reached the output limit without an answer or tool call. |
+| `usage[].repeated_reasoning_exhaustions` | `number` | Such requests after three prior occurrences within 24 hours on the same API key and model with the same combined count of reasoning and text tokens. |
 | `usage[].date` * | `string` | Date bucket in the requested timezone: YYYY-MM-DD, or the hour YYYY-MM-DD HH:00:00 when `granularity=day` |
 | `usage[].api_key_id` * | `string` | API key id used for these requests |
 | `usage[].api_key` * | `any` | API key name used for these requests |
@@ -5360,6 +5383,7 @@ Returns usage history for the API key used in the request. No scope required —
 | Field | Type | Description |
 |---|---|---|
 | `usage` * | `object`[] | Array of usage records |
+| `usage[].warning` | `"reasoning_exhausted"` \| `null` | The model used reasoning tokens and reached the output limit before answering. Raising the limit can cost more. For simpler tasks, set reasoning_effort to "none" where supported to save tokens, at a possible cost to accuracy. |
 | `usage[].timestamp` * | `string` | Request timestamp in UTC (YYYY-MM-DD HH:mm:ss format) |
 | `usage[].cursor_event_id` * | `string` | Event id used with `before_event_id` for stable pagination |
 | `usage[].type` * | `string` | Request type (e.g., 'generate.image', 'generate.text') |
@@ -5659,12 +5683,18 @@ be ignored; only the image URL is used.
 
 https://gen.pollinations.ai/3d/no_prompt_for_trellis_needed?model=microsoft%2Ftrellis-2&resolution=low&key=YOUR_KEY_HERE&image=IMAGE_URL_HERE
 
-**Available models:** sandflow/dust-v1-9b, sandflow/sand3d-instant-v1, sandflow/sand3d-instant-v1:paid, sandflow/sand3d-object-v1, stability-ai/triposr, meshy/meshy-7.5, tripo3d/p2, microsoft/trellis-2, nvidia/asset-harvester, stability-ai/sf3d, hyper3d/rodin-2.5
+**Available models:** inferenceport-ai/ip3d-v1.0, sandflow/dust-v1-9b, sandflow/sand3d-instant-v1, sandflow/sand3d-instant-v1:paid, sandflow/sand3d-object-v1, stability-ai/triposr, meshy/meshy-7.5, tripo3d/p2, microsoft/trellis-2, nvidia/asset-harvester, stability-ai/sf3d, hyper3d/rodin-2.5
 
 The default model, `microsoft/trellis-2`, supports low, medium and high resolution.
 All 3D models except the two free Sandflow options require a paid balance.
 A Quest-only account receives HTTP 402 on Trellis 2.
 Check `/3d/models` for current pricing and input requirements.
+
+### IP3D v1.0
+
+`inferenceport-ai/ip3d-v1.0` requires a text prompt and accepts up to four optional PNG or JPEG reference image URLs. It returns a textured GLB.
+Set `resolution` to `low`, `high`, `medium`; `medium` is the default.
+See `/3d/models` for tier prices and the per-reference-image charge.
 
 ### Sandflow
 
@@ -5702,9 +5732,9 @@ viewers (e.g. SuperSplat, Three.js with Gaussian PLY loader).
 
 Generate a 3D model from a text prompt or reference image(s). Returns GLB by default. `nvidia/asset-harvester` returns PLY.
 
-**Available models:** `sandflow/dust-v1-9b`, `sandflow/sand3d-instant-v1`, `sandflow/sand3d-instant-v1:paid`, `sandflow/sand3d-object-v1`, `stability-ai/triposr`, `meshy/meshy-7.5`, `tripo3d/p2`, `microsoft/trellis-2`, `microsoft/trellis-2:fal`, `nvidia/asset-harvester`, `stability-ai/sf3d`, `hyper3d/rodin-2.5`. `microsoft/trellis-2` is the default.
+**Available models:** `inferenceport-ai/ip3d-v1.0`, `sandflow/dust-v1-9b`, `sandflow/sand3d-instant-v1`, `sandflow/sand3d-instant-v1:paid`, `sandflow/sand3d-object-v1`, `stability-ai/triposr`, `meshy/meshy-7.5`, `tripo3d/p2`, `microsoft/trellis-2`, `microsoft/trellis-2:fal`, `nvidia/asset-harvester`, `stability-ai/sf3d`, `hyper3d/rodin-2.5`. `microsoft/trellis-2` is the default.
 
-Pass reference image URL(s) via the `image` parameter for image-to-3D models (`microsoft/trellis-2`, `nvidia/asset-harvester`). Separate multiple URLs with `|` or `,`. `hyper3d/rodin-2.5` accepts both images and a text prompt.
+Pass reference image URL(s) via the `image` parameter for image-to-3D models (`microsoft/trellis-2`, `nvidia/asset-harvester`). Separate multiple URLs with `|` or `,`. Models declaring both input modalities can use a prompt and reference images; check the model catalog for limits.
 
 Browse all available models and their input requirements at [`/3d/models`](https://gen.pollinations.ai/3d/models).
 
@@ -5715,7 +5745,7 @@ Browse all available models and their input requirements at [`/3d/models`](https
 | `prompt` * | `path` | `string` | Text description of the 3D model to generate (required for text-to-3D models such as Hyper3D Rodin; ignored by image-only models such as Trellis 2) |
 | `model` | `query` | `string` | Model to use. See /3d/models for the full list and per-model input requirements. · default: `"microsoft/trellis-2"` |
 | `effort` | `query` | `"low"` \| `"high"` \| `"max"` | Paid Sandflow generation effort. Defaults to low for Instant and high for Object. Higher effort may increase cost and duration. |
-| `resolution` | `query` | `"low"` \| `"medium"` \| `"high"` | Output detail for `microsoft/trellis-2`. Defaults to `low`. |
+| `resolution` | `query` | `"low"` \| `"medium"` \| `"high"` | Output resolution tier. See /3d/models for supported values and the default (first listed resolution). Trellis 2 defaults to low. |
 | `image` | `query` | `string` | Reference image URL(s) for image-to-3D generation. Separate multiple URLs with `\|` or `,`. Required for image-only models (e.g. `microsoft/trellis-2`, `nvidia/asset-harvester`). |
 | `seed` | `query` | `integer` | Seed for varied generations. Passed through to models that support it; otherwise only affects the media-cache key, so a new seed forces a fresh generation for the same prompt/image. |
 | `safe` | `query` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
@@ -5735,7 +5765,7 @@ curl "https://gen.pollinations.ai/3d/a%20low-poly%20treasure%20chest?model=micro
 
 #### `POST` `/3d/{prompt}` — Generate 3D Model With JSON
 
-Generate a 3D model from a text prompt or reference image using JSON parameters. `microsoft/trellis-2` supports `low`, `medium`, and `high` resolution with variable pricing. `nvidia/asset-harvester` returns PLY.
+Generate a 3D model from a text prompt or reference image using JSON parameters. Select a model-specific resolution tier from /3d/models; higher tiers and reference images may have additional costs. `nvidia/asset-harvester` returns PLY.
 
 ⚙️ **Parameters**
 
@@ -5751,10 +5781,10 @@ Generate a 3D model from a text prompt or reference image using JSON parameters.
 
 | Field | Type | Description |
 |---|---|---|
-| `model` | enum (18) — `"sandflow/dust-v1-9b"`, `"sandflow/sand3d-instant-v1"`, `"sandflow/sand3d-instant-v1:paid"`, … | Model to use for 3D generation. See /3d/models for the full list and per-model input requirements. · default: `"microsoft/trellis-2"` |
+| `model` | enum (19) — `"inferenceport-ai/ip3d-v1.0"`, `"sandflow/dust-v1-9b"`, `"sandflow/sand3d-instant-v1"`, … | Model to use for 3D generation. See /3d/models for the full list and per-model input requirements. · default: `"microsoft/trellis-2"` |
 | `image` | `string` \| `string`[] | Reference image URL or array of URLs for image-to-3D generation, optionally guided by the path prompt on supported models. A string is treated as one complete URL. |
 | `effort` | `"low"` \| `"high"` \| `"max"` | Paid Sandflow generation effort. Defaults to low for Instant and high for Object. Higher effort may increase cost and duration. |
-| `resolution` | `"low"` \| `"medium"` \| `"high"` | Output voxel-grid resolution for `microsoft/trellis-2`: `low` (512³), `medium` (1024³), or `high` (1536³). Higher resolutions add detail, take longer, and cost more. · default: `"low"` |
+| `resolution` | `"low"` \| `"medium"` \| `"high"` | Output resolution tier. See /3d/models for supported values and the default (first listed resolution). Trellis 2 defaults to low. |
 | `seed` | `integer` | Seed for varied generations. Passed to models that support it. |
 
 <sub>`*` = required field</sub>
@@ -5880,7 +5910,7 @@ Marks the end of a static prompt prefix to cache (Gemini, Claude, and Nova model
 | Field | Type | Description |
 |---|---|---|
 | `model` | `string` | Embedding model to use · default: `"openai/text-embedding-3-small"` |
-| `input` * | `string` \| `string`[] \| `object` \| `object`[] | Input text or content parts to embed. Supports strings, arrays of strings (max 32 inputs), or multimodal content parts (text, image_url, input_audio, video_url). Gemini supports every listed modality; Cohere Embed 4 and Embed 5 Fast support text and one image per input. |
+| `input` * | `string` \| `string`[] \| `object` \| `object`[] | Input text or content parts to embed. Supports strings, arrays of strings (max 32 inputs), or multimodal content parts (text, image_url, input_audio, video_url). Gemini supports every listed modality; Cohere Embed 4 and Embed 5 Fast and Pro support text and one image per input. |
 | `dimensions` | `integer` | Output embedding dimensions (128-4096). Model-specific limits apply; Cohere Embed 4 supports 256, 512, 1024, or 1536; Embed 5 Fast and Pro support 256, 512, 768, 1024, 1536, or 2048. · range: `128…4096` |
 | `task_type` | enum (8) — `"SEMANTIC_SIMILARITY"`, `"CLASSIFICATION"`, `"CLUSTERING"`, … | Gemini text-specific task hint, converted to the model's recommended prompt instruction |
 | `input_type` | `"query"` \| `"document"` | Cohere-specific input role for retrieval. Use document when indexing and query when searching. |
@@ -5963,6 +5993,7 @@ Marks the end of a static prompt prefix to cache (Gemini, Claude, and Nova model
 | `stop_sequences` | `string`[] | Custom text sequences that stop generation (up to 4). |
 | `temperature` | `number` | — |
 | `top_p` | `number` | — |
+| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 | `tools` | `object`[] | — |
 | `tools[].type` | `string` | — |
 | `tools[].name` * | `string` | — |

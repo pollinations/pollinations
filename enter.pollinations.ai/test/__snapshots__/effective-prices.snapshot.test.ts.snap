@@ -3019,30 +3019,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionImageTokens": 0.01,
     },
   },
-  "inception/mercury-2": {
-    "cost": {
-      "completionTextTokens": 0.00000075,
-      "promptCachedTokens": 0.000000025,
-      "promptTextTokens": 0.00000025,
-    },
-    "price": {
-      "completionTextTokens": 0.00000075,
-      "promptCachedTokens": 0.000000025,
-      "promptTextTokens": 0.00000025,
-    },
-  },
-  "inception/mercury-3": {
-    "cost": {
-      "completionTextTokens": 0.00000035,
-      "promptCachedTokens": 0.00000001,
-      "promptTextTokens": 0.0000001,
-    },
-    "price": {
-      "completionTextTokens": 0.00000035,
-      "promptCachedTokens": 0.00000001,
-      "promptTextTokens": 0.0000001,
-    },
-  },
   "inclusionai/ling-3.0-flash-vl": {
     "cost": {
       "completionTextTokens": 0.00000018,
@@ -4128,6 +4104,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000000844,
     },
   },
+  "minimax/minimax-m4:vercel": {
+    "cost": {
+      "completionTextTokens": 0.0000031,
+      "promptCachedTokens": 0.00000005,
+      "promptTextTokens": 0.0000008,
+    },
+    "price": {
+      "completionTextTokens": 0.0000031,
+      "promptCachedTokens": 0.00000005,
+      "promptTextTokens": 0.0000008,
+    },
+  },
   "mirelo/sfx-2.0": {
     "cost": {
       "completionVideoSeconds": 0.015,
@@ -4376,6 +4364,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000003,
     },
   },
+  "moonshotai/kimi-k3.1-pro:fireworks": {
+    "cost": {
+      "completionTextTokens": 0.00001,
+      "promptCachedTokens": 0.0000002,
+      "promptTextTokens": 0.000002,
+    },
+    "price": {
+      "completionTextTokens": 0.0000075,
+      "promptCachedTokens": 0.00000015,
+      "promptTextTokens": 0.0000015,
+    },
+  },
   "moonshotai/kimi-k3.1-pro:vercel": {
     "cost": {
       "completionTextTokens": 0.00001,
@@ -4498,6 +4498,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000000375,
     },
   },
+  "nvidia/nemotron-3-ultra:fireworks": {
+    "cost": {
+      "completionTextTokens": 0.0000024,
+      "promptCachedTokens": 0.00000012,
+      "promptTextTokens": 0.0000006,
+    },
+    "price": {
+      "completionTextTokens": 0.0000018,
+      "promptCachedTokens": 0.00000009,
+      "promptTextTokens": 0.00000045,
+    },
+  },
   "nvidia/nemotron-3.5-lightning": {
     "cost": {
       "completionTextTokens": 0.00000022,
@@ -4532,6 +4544,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0.00000012,
       "promptCachedTokens": 0.0000000225,
       "promptTextTokens": 0.000000045,
+    },
+  },
+  "nvidia/nemotron-3.5-lightning:fireworks": {
+    "cost": {
+      "completionTextTokens": 0.0000002,
+      "promptCachedTokens": 0.00000001,
+      "promptTextTokens": 0.00000005,
+    },
+    "price": {
+      "completionTextTokens": 0.00000015,
+      "promptCachedTokens": 0.0000000075,
+      "promptTextTokens": 0.0000000375,
     },
   },
   "nvidia/nemotron-3.5-super-vl": {
@@ -6740,6 +6764,22 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
   },
   "qwen/qwen4-max": {
+    "cost": {
+      "completionTextTokens": 0.0000045,
+      "promptCacheWriteTokens": 0.000001875,
+      "promptCachedTokens": 0.000000075,
+      "promptImageTokens": 0.0000015,
+      "promptTextTokens": 0.0000015,
+    },
+    "price": {
+      "completionTextTokens": 0.0000045,
+      "promptCacheWriteTokens": 0.000001875,
+      "promptCachedTokens": 0.000000075,
+      "promptImageTokens": 0.0000015,
+      "promptTextTokens": 0.0000015,
+    },
+  },
+  "qwen/qwen4-max:alibaba": {
     "cost": {
       "completionTextTokens": 0.0000045,
       "promptCacheWriteTokens": 0.000001875,

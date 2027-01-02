@@ -161,10 +161,10 @@ function handleMessageError(error: any, config: BotConfig, messageId: string) {
 
     // Log other errors but continue processing
     log(
-        "Error processing message %s for %s: %O",
+        "Error processing message %s for %s: %s",
         messageId,
         config.name,
-        error,
+        error?.message,
     );
     handleDiscordError(error, "message processing", config.name);
 }
@@ -250,10 +250,9 @@ async function processMessage(
     generateText: GenerateTextWithHistory,
 ): Promise<void> {
     log(
-        "Received message in channel %s from %s: %s",
+        "Received message in channel %s (%d characters)",
         msg.channelId,
-        msg.author.username,
-        msg.content,
+        msg.content.length,
     );
     // Skip own messages
     if (!client.user || msg.author.id === client.user.id) return;
@@ -349,7 +348,7 @@ async function processMessage(
 
     if (msg.author.bot) {
         // Never respond to other bots — prevents self-sustaining loops
-        log("Ignoring bot message from %s", msg.author.username);
+        log("Ignoring bot message");
         return;
     } else if (isGlobalChannel && !isDirected) {
         // Human in global/shared channel, not directly addressed: 2% chance
@@ -360,7 +359,7 @@ async function processMessage(
     }
     // Human mentions and DMs: always respond, up to the hourly limit
     if (!allowed(msg.author.id)) {
-        log("Hourly limit reached for %s", msg.author.username);
+        log("Hourly limit reached");
         return;
     }
 
@@ -372,8 +371,7 @@ async function processMessage(
     }
 
     log(
-        "Processing message: %s (Mentioned: %s, Conversation Channel: %s, DM: %s)",
-        msg.content,
+        "Processing message (Mentioned: %s, Conversation Channel: %s, DM: %s)",
         isMentioned,
         isConvoChannel,
         isDM,
@@ -408,7 +406,7 @@ async function processMessage(
     );
 
     if (response) {
-        log("Sending response: %s", response);
+        log("Sending response (%d characters)", response.length);
         await discordApiCall(
             () => msg.reply(response.slice(0, 1500)),
             "message reply",
@@ -510,9 +508,9 @@ export async function runBot(
                     }
                 } catch (error) {
                     log(
-                        "Error in proactive posting for %s: %O",
+                        "Error in proactive posting for %s: %s",
                         config.name,
-                        error,
+                        (error as Error).message,
                     );
                 }
                 scheduleProactive();

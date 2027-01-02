@@ -85,7 +85,10 @@ const runRemove = async (client: McpClientAdapter, servers: string[]) => {
             servers.length ? servers : undefined,
         );
         const removed = result.removed ?? [];
-        const remaining = client.status(context()).installed;
+        const remaining = [
+            ...client.status(context()).installed,
+            ...result.installed,
+        ];
         let revokedKeys = 0;
         if (remaining.length === 0) {
             revokedKeys = await revokeHarnessKeys(
@@ -102,6 +105,7 @@ const runRemove = async (client: McpClientAdapter, servers: string[]) => {
                 `${client.label}: removed ${removed.join(", ")}. Other MCP entries were left untouched.`,
             );
         }
+        for (const note of result.notes) printInfo(note);
         if (revokedKeys > 0) {
             printInfo(
                 `${client.label}: revoked ${revokedKeys} Pollinations API ${revokedKeys === 1 ? "key" : "keys"}.`,

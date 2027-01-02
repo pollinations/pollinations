@@ -1844,6 +1844,9 @@ async function uploadMusicReference(opts: {
     song_id?: string;
     composition_plan?: { chunks?: { duration_ms?: unknown }[] };
 }> {
+    // A copyright rejection is charged but reports no duration, so the length
+    // must be readable before the upload.
+    const seconds = await stemInputSeconds(opts.file);
     const uploadUrl = "https://api.elevenlabs.io/v1/music/upload";
     const formData = new FormData();
     const filename =
@@ -1869,17 +1872,13 @@ async function uploadMusicReference(opts: {
     const response = await ensureUpstreamOk(rawResponse, uploadUrl).catch(
         async (error: UpstreamError) => {
             if (!isCopyrightRejection(error)) throw error;
-            // ElevenLabs keeps half the upload price for a copyright rejection,
-            // which reports no duration. An unreadable file bills nothing.
-            const seconds = await stemInputSeconds(opts.file).catch(() => 0);
+            // ElevenLabs keeps half the upload price for a copyright rejection.
             throw UpstreamError.fromProvider(error.upstreamStatus ?? 400, {
                 message: error.message,
                 requestUrl: error.requestUrl,
                 responseBody: error.responseBody,
                 upstreamHeaders: error.upstreamHeaders,
-                billedUsage: seconds
-                    ? createAudioSecondsUsage(seconds / 2)
-                    : undefined,
+                billedUsage: createAudioSecondsUsage(seconds / 2),
             });
         },
     );

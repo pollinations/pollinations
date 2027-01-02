@@ -231,21 +231,14 @@ test("a model that only runs on enter gets gen's 403 before the free limit, with
     expect(await alarmOf(ip)).toBeNull();
 });
 
-test("a malformed % gets the VM's 500: urldecode's -1 failed its cache key", async () => {
+test("a malformed % gets a 400 without asking gen", async () => {
     const gen = recordingGen();
     const { response, text } = await call("/prompt/bad%E0%A4-x", {
         testEnv: gen.testEnv,
     });
 
-    expect(response.status).toBe(500);
-    expect(JSON.parse(text)).toMatchObject({
-        error: "Internal Server Error",
-        message: "prompt.replaceAll is not a function",
-        debug: null,
-        timingInfo: [],
-        requestParameters: { prompt: -1 },
-        queueInfo: null,
-    });
+    expect(response.status).toBe(400);
+    expect(JSON.parse(text).error.message).toContain("URL encoding");
     expect(gen.requests).toHaveLength(0);
 });
 

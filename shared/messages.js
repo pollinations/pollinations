@@ -337,6 +337,9 @@ export function failure(genStatus, kind = "text") {
 export const REFUSED = {
     replyBusy: `Your previous request is still running. The Classic API answers 1 request at a time per network. Wait for it to finish, or run requests in parallel with a Pollinations API key at ${ENTER.text}`,
     imageBusy: `Your previous image is still being made. The Classic API makes 1 image at a time per network. Wait for it to finish, or make images in parallel with a Pollinations API key at ${ENTER.image}`,
+    prompt: "This prompt can't be used.",
+    malformed:
+        "This prompt's URL encoding is invalid. Encode it with encodeURIComponent.",
     badMessages:
         "messages must be a list of {role, content} objects. See https://github.com/pollinations/pollinations/blob/master/APIDOCS.md",
     region: `Classic text isn't available from your region right now. The current API at https://gen.pollinations.ai may work: get a Pollinations API key at ${ENTER.text}`,

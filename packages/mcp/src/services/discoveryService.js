@@ -9,7 +9,7 @@ import { getModels } from "../utils/models.js";
 
 async function listModels(params, context) {
     const { type, capabilities, ...filters } = params;
-    const catalogCategory = type === "realtime" || type === "decision";
+    const catalogCategory = ["realtime", "decision", "safety"].includes(type);
     const models = await getModels(
         catalogCategory ? "all" : type || "all",
         context,
@@ -59,6 +59,7 @@ export const discoveryTools = [
                     "3d",
                     "realtime",
                     "decision",
+                    "safety",
                 ])
                 .optional()
                 .describe("Model type (default: all)"),

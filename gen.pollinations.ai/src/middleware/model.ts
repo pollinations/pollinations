@@ -1,5 +1,6 @@
 import {
     type CommunityEndpointRuntime,
+    canAccessCommunityModel,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
 import { DEFAULT_AUDIO_MODEL } from "@shared/registry/audio.ts";
@@ -136,21 +137,14 @@ function resolveModelEntry(
 
     // Provider routes are registry entries so fallback linking and billing can
     // use them, but callers must select the public model they belong to.
-    if (entry.definition.fallbackOnly === true) {
-        throw new HTTPException(400, {
-            message: `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
-        });
-    }
-
-    // A private community endpoint or a reserved registry model is owner-only:
-    // to everyone else it doesn't exist. Reuse the same "invalid model" response as an unknown name so
-    // private models aren't discoverable by probing.
+    // Private community endpoints and reserved registry models are owner-only.
+    // Both reuse the unknown-name response so neither is discoverable by probing.
     const community = entry.communityEndpoint;
-    const ownerUserId =
-        community?.visibility === "public"
-            ? undefined
-            : (community?.ownerUserId ?? entry.definition.ownerUserId);
-    if (ownerUserId !== undefined && ownerUserId !== callerUserId) {
+    const accessible = community
+        ? canAccessCommunityModel(community, callerUserId)
+        : entry.definition.ownerUserId === undefined ||
+          entry.definition.ownerUserId === callerUserId;
+    if (entry.definition.fallbackOnly === true || !accessible) {
         throw new HTTPException(400, {
             message: `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
         });

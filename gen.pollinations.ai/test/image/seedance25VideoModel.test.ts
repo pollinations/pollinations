@@ -119,6 +119,30 @@ describe("Seedance 2.5 via Replicate", () => {
         },
     );
 
+    it("keeps the provider's charge on the error when the download fails", async () => {
+        syncImageEnv(
+            { REPLICATE_API_TOKEN: "replicate-test-key" } as CloudflareBindings,
+            ["REPLICATE_API_TOKEN"],
+        );
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+            String(url) === PREDICTIONS_URL
+                ? Response.json({
+                      id: "pred-seedance-25",
+                      status: "succeeded",
+                      output: VIDEO_URL,
+                      metrics: { video_output_duration_seconds: 4 },
+                  })
+                : new Response("gone", { status: 404 }),
+        );
+
+        await expect(
+            callSeedance25API("a paper boat", { ...baseParams, image: [] }),
+        ).rejects.toMatchObject({
+            absorbedUsage: { completionVideoSeconds: 4 },
+            billedPricingInput: { resolution: "480p" },
+        });
+    });
+
     it("forwards all reference media URLs directly to Replicate", async () => {
         syncImageEnv(
             { REPLICATE_API_TOKEN: "replicate-test-key" } as CloudflareBindings,

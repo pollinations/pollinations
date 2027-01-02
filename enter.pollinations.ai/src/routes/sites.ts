@@ -48,6 +48,7 @@ const RESERVED_NAMES = new Set([
     "help",
     "login",
     "mail",
+    "mama-barbara",
     "media",
     "memory",
     "myceli",
@@ -456,9 +457,16 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
             }
             requireUsable(row, user.id);
             await deleteSite(c.env, name);
+            // A block that lands during deleteSite keeps its row.
             await db
                 .delete(site)
-                .where(and(eq(site.name, name), eq(site.userId, user.id)));
+                .where(
+                    and(
+                        eq(site.name, name),
+                        eq(site.userId, user.id),
+                        isNull(site.blockedAt),
+                    ),
+                );
             return c.json({ name });
         },
     );

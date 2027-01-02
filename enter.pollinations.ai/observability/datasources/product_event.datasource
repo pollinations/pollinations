@@ -1,13 +1,15 @@
-TOKEN tinybird_ingest APPEND
-TOKEN tinybird_read READ
+TOKEN tinybird_enter_append APPEND
+TOKEN tinybird_grafana_read READ
 
 DESCRIPTION >
     Best-effort product analytics: page views (user_id '' when signed out),
     checkout starts, auto top-up toggles and pre-login auth-flow stages
     (sign_in_*, device_*, authorize_granted, link_*). Server-authenticated
     user IDs join directly to d1_user (signups) and stripe_event (fulfilled
-    payments). flow_id is only the device_code row id, never a code, token or
-    email: the browser sends no identifier at all. client_id is the public app
+    payments). flow_id is the device_code row id for device events or a
+    keyed digest of OAuth state on sign_in_returned and sign_in_failed
+    to group retries of one attempt. No raw state, code, token or browser
+    identifier is stored. client_id is the public app
     key. Browser events carry where the visit came from: referrer_host
     (hostname only) and utm_* from the landing URL. country is the ISO code
     Cloudflare derives from the connection (CF-IPCountry), never the IP; empty
@@ -16,8 +18,9 @@ DESCRIPTION >
     recorded and for other sign-in flows. email_domain is set on
     signup_completed only: the registrable domain of a private email address,
     never the address; empty for public mail providers and before it was
-    recorded. infra-watch reads it to spot bulk sign-ups. No backfill; rows
-    expire after 24 months.
+    recorded. infra-watch reads it to spot bulk sign-ups. reason is set on
+    sign_in_failed only: Better Auth's error code for a callback that went to
+    the error page. No backfill; rows expire after 24 months.
 
 SCHEMA >
     `timestamp` DateTime64(3) `json:$.timestamp`,
@@ -37,7 +40,8 @@ SCHEMA >
     `country` LowCardinality(String) `json:$.country` DEFAULT '',
     `amount_usd` Float64 `json:$.amount_usd` DEFAULT 0,
     `provider` LowCardinality(String) `json:$.provider` DEFAULT '',
-    `email_domain` LowCardinality(String) `json:$.email_domain` DEFAULT ''
+    `email_domain` LowCardinality(String) `json:$.email_domain` DEFAULT '',
+    `reason` LowCardinality(String) `json:$.reason` DEFAULT ''
 
 ENGINE "MergeTree"
 ENGINE_SORTING_KEY "environment, timestamp, event, user_id"

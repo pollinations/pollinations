@@ -8,6 +8,7 @@ import {
 import { env } from "cloudflare:workers";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
+import { reserveWalletHold } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
@@ -302,6 +303,60 @@ describe("Flux primary route", () => {
     });
 });
 
+describe("MOSS image concurrency", () => {
+    it.each(["success", "wallet refusal"])(
+        "releases the slot after %s",
+        async (scenario) => {
+            const { key, userId } = await createTestApiKey({
+                user: { tierBalance: 5 },
+            });
+            const refused = scenario === "wallet refusal";
+            if (refused) {
+                // Balance admission succeeds, but another request already holds the funds.
+                expect(
+                    await reserveWalletHold(drizzle(env.DB), {
+                        id: crypto.randomUUID(),
+                        userId,
+                        bucket: "tier",
+                        amount: 5,
+                    }),
+                ).toBe(true);
+            }
+            setServerRegistryBinding(env.KV, "test");
+            const backend = "https://moss-backend.test";
+            await registerServer(backend, "moss");
+            const calls = mockFetch((url) =>
+                url === `${backend}/generate`
+                    ? poolResponse()
+                    : Response.json({ data: [] }),
+            );
+
+            // Leaking one slot per request would block the fourth distinct image.
+            for (let i = 0; i < 4; i++) {
+                const ctx = createExecutionContext();
+                const response = await worker.fetch(
+                    new Request(
+                        `https://gen.pollinations.ai/image/${crypto.randomUUID()}?model=openmoss/moss-image&safe=false`,
+                        { headers: { authorization: `Bearer ${key}` } },
+                    ),
+                    env,
+                    ctx,
+                );
+                const body = await response.arrayBuffer();
+                await waitOnExecutionContext(ctx);
+                expect(response.status).toBe(refused ? 402 : 200);
+                if (refused)
+                    expect(new TextDecoder().decode(body)).toContain(
+                        "other requests in progress",
+                    );
+            }
+            expect(
+                calls.filter((url) => url === `${backend}/generate`),
+            ).toHaveLength(refused ? 0 : 4);
+        },
+    );
+});
+
 describe("Dreamshaper API response delivery", () => {
     it("serves the legacy image key with an empty wallet and an exhausted key budget, billing it once", async () => {
         const db = drizzle(env.DB);
@@ -396,9 +451,11 @@ describe("Dreamshaper API response delivery", () => {
         expect(budget?.left).toBe(0);
     }, 30_000);
 
-    it.each([false, true])(
-        "preserves disconnect/rejoin, cache, billing and error attribution (broken body: %s)",
-        async (brokenBody) => {
+    it.each(["complete", "broken", "recovered"])(
+        "preserves disconnect/rejoin, cache, billing and error attribution (%s body)",
+        async (scenario) => {
+            const brokenBody = scenario === "broken";
+            const withBackup = scenario === "recovered";
             // DreamShaper is reserved for the Classic API's account. Both
             // buckets start above its refill line, so no refill moves them.
             const userId = INTERNAL_AUTOMATION_USER_ID;
@@ -415,8 +472,26 @@ describe("Dreamshaper API response delivery", () => {
                 })
                 .onConflictDoUpdate({ target: userTable.id, set: funded });
             const { key } = await createTestApiKey({ userId });
-            setServerRegistryBinding(env.KV, "test");
-            await registerServer("https://dreamshaper-backend.test", "sana");
+            const registration = await SELF.fetch(
+                "https://gen.pollinations.ai/register",
+                {
+                    method: "POST",
+                    headers: {
+                        authorization: `Bearer ${env.PLN_GPU_TOKEN}`,
+                        "content-type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        url: "https://dreamshaper-backend.test",
+                        type: "sana",
+                        ...(withBackup && {
+                            directUrl: "https://dreamshaper-backup.test",
+                            tunnelHealthy: true,
+                        }),
+                    }),
+                },
+            );
+            expect(registration.status).toBe(200);
+            let backups = 0;
             const tinybird = createMockTinybird();
             let executions = 0;
             let finishBody!: () => void;
@@ -430,6 +505,11 @@ describe("Dreamshaper API response delivery", () => {
                     const url = new URL(
                         input instanceof Request ? input.url : String(input),
                     );
+                    if (url.host === "dreamshaper-backup.test") {
+                        backups++;
+                        expect(url.pathname).toBe("/generate");
+                        return poolResponse();
+                    }
                     if (url.host === "dreamshaper-backend.test") {
                         executions++;
                         expect(url.pathname).toBe("/generate");
@@ -441,7 +521,7 @@ describe("Dreamshaper API response delivery", () => {
                                         encoder.encode(body.slice(0, 20)),
                                     );
                                     finishBody = () => {
-                                        if (brokenBody) {
+                                        if (brokenBody || withBackup) {
                                             controller.error(
                                                 Object.assign(
                                                     new Error(
@@ -543,6 +623,7 @@ describe("Dreamshaper API response delivery", () => {
             );
             await Promise.all([firstSettled, waitOnExecutionContext(ctx)]);
             expect(executions).toBe(1);
+            expect(backups).toBe(withBackup ? 1 : 0);
             const after = await getUserBalance(drizzle(env.DB), userId);
             expect(tinybird.state.events).toHaveLength(1);
             expect(tinybird.state.events[0]).toMatchObject({
@@ -580,6 +661,7 @@ describe("Dreamshaper API response delivery", () => {
                 if (!file) throw new Error("Generated file was not cached");
                 expect(await file.arrayBuffer()).toEqual(output);
                 expect(executions).toBe(1);
+                expect(backups).toBe(withBackup ? 1 : 0);
                 expect(tinybird.state.events).toHaveLength(1);
                 expect(tinybird.state.events[0].totalPrice).toBeGreaterThan(0);
                 // One debit, from the Quest bucket

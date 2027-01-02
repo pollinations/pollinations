@@ -140,21 +140,25 @@ export async function proxy(host: string) {
             : {},
     } as unknown as string[]);
     ws.binaryType = "arraybuffer";
+    let drainTimer: ReturnType<typeof setInterval> | undefined;
+    const onData = (chunk: Buffer) => {
+        ws.send(chunk);
+        // Hold stdin while the socket drains so uploads stay in bounds.
+        if (ws.bufferedAmount > 4_000_000 && !drainTimer) {
+            process.stdin.pause();
+            drainTimer = setInterval(() => {
+                if (ws.bufferedAmount > 1_000_000) return;
+                clearInterval(drainTimer);
+                drainTimer = undefined;
+                process.stdin.resume();
+            }, 10);
+        }
+    };
+    const onEnd = () => ws.close();
     await new Promise<void>((resolve, reject) => {
         ws.onopen = () => {
-            process.stdin.on("data", (chunk) => {
-                ws.send(chunk);
-                // Hold stdin while the socket drains so uploads stay in bounds.
-                if (ws.bufferedAmount > 4_000_000) {
-                    process.stdin.pause();
-                    const wait = setInterval(() => {
-                        if (ws.bufferedAmount > 1_000_000) return;
-                        clearInterval(wait);
-                        process.stdin.resume();
-                    }, 10);
-                }
-            });
-            process.stdin.on("end", () => ws.close());
+            process.stdin.on("data", onData);
+            process.stdin.on("end", onEnd);
         };
         ws.onmessage = (event) =>
             process.stdout.write(Buffer.from(event.data as ArrayBuffer));
@@ -162,6 +166,9 @@ export async function proxy(host: string) {
         ws.onerror = () => reject(new Error("WebSocket to the sandbox failed"));
     }).finally(() => {
         clearInterval(renew);
+        clearInterval(drainTimer);
+        process.stdin.off("data", onData);
+        process.stdin.off("end", onEnd);
         process.stdin.destroy();
     });
 }

@@ -22,6 +22,18 @@ type DiscordUser = { id: string };
 
 // The file types CatGPT's image model reads.
 export const PICTURE_TYPE = /^image\/(jpeg|png)\b/;
+export const UNSUPPORTED_PICTURE = "I can only read JPEG and PNG pictures.";
+
+export function failureMessage(
+    status: number | undefined,
+    hasPicture: boolean,
+): string {
+    if (status === 422)
+        return "The image safety filter blocked this one. Try something else.";
+    if (status === 400 && hasPicture)
+        return "I couldn't read that picture. Try another one.";
+    return "Generation failed. Please try again.";
+}
 
 export function serveInteractions(
     port: number,
@@ -91,7 +103,7 @@ export function serveInteractions(
             await reply?.body?.cancel().catch(() => {});
         };
         if (picture && !PICTURE_TYPE.test(picture.content_type ?? "")) {
-            await say("I can only read JPEG and PNG pictures.");
+            await say(UNSUPPORTED_PICTURE);
             return;
         }
         // The same per-user hourly cap as mentions: each command spends the
@@ -124,14 +136,7 @@ export function serveInteractions(
             if (!reply.ok) throw new Error("Discord reply failed");
             await publish(image);
         } catch (error: any) {
-            const status = error.response?.status;
-            await say(
-                status === 422
-                    ? "The image safety filter blocked this one. Try something else."
-                    : status === 400 && picture
-                      ? "I couldn't read that picture. Try another one."
-                      : "Generation failed. Please try again.",
-            );
+            await say(failureMessage(error.response?.status, Boolean(picture)));
             console.error(
                 `Discord command ${command} failed: ${error.message}`,
             );

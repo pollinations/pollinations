@@ -10,8 +10,10 @@ import {
     Partials,
 } from "discord.js";
 import {
+    failureMessage,
     PICTURE_TYPE,
     serveInteractions,
+    UNSUPPORTED_PICTURE,
 } from "../family/azure/interactions.ts";
 import { hourlyLimit } from "../polli/context.js";
 
@@ -108,7 +110,8 @@ function buildImageUrl(prompt: string, pictureUrl: string | null): string {
 }
 
 async function fetchImage(url: string): Promise<Buffer> {
-    log(`Image API request: ${url}`);
+    // Never log the URL: it holds the signed link to the user's upload.
+    log(`Image API request: ${IMAGE_MODEL}`);
     const res = await axios.get(url, {
         headers: AUTH,
         responseType: "arraybuffer",
@@ -161,6 +164,16 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
     const question = msg.content.replace(/<@!?\d+>/g, "").trim();
     if (!question || question.startsWith("!")) return;
 
+    const picture = msg.attachments.find((file) =>
+        PICTURE_TYPE.test(file.contentType ?? ""),
+    );
+    if (!picture && msg.attachments.size > 0) {
+        try {
+            await msg.reply(UNSUPPORTED_PICTURE);
+        } catch {}
+        return;
+    }
+
     if (!allowed(msg.author.id)) {
         try {
             await msg.reply(
@@ -177,18 +190,17 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
             await (msg.channel as any).sendTyping();
     } catch {}
 
-    const picture = msg.attachments.find((file) =>
-        PICTURE_TYPE.test(file.contentType ?? ""),
-    );
     const pictureUrl = picture?.url ?? null;
-    const catReply = await generateCatReply(question, pictureUrl);
-    const prompt = createPrompt(question, catReply, Boolean(pictureUrl));
-    const imageUrl = buildImageUrl(prompt, pictureUrl);
+    let catReply: string | undefined;
 
     const maxRetries = 2;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
-            const imageBuffer = await fetchImage(imageUrl);
+            catReply ??= await generateCatReply(question, pictureUrl);
+            const prompt = createPrompt(question, catReply, Boolean(picture));
+            const imageBuffer = await fetchImage(
+                buildImageUrl(prompt, pictureUrl),
+            );
             const attachment = new AttachmentBuilder(imageBuffer, {
                 name: IMAGE_FILENAME,
             });
@@ -200,15 +212,18 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
             logError(
                 `Attempt ${attempt + 1}/${maxRetries + 1}: ${err.message}`,
             );
-            if (attempt < maxRetries) {
+            const status = err.response?.status;
+            // 400 and 422 reject the input, so a retry fails the same way.
+            if (attempt < maxRetries && status !== 400 && status !== 422) {
                 const wait = 2000 * (attempt + 1);
                 log(`Retrying in ${wait}ms...`);
                 await new Promise((r) => setTimeout(r, wait));
                 continue;
             }
             try {
-                await msg.reply("😾 CatGPT couldn't be bothered. Try again.");
+                await msg.reply(failureMessage(status, Boolean(picture)));
             } catch {}
+            return;
         }
     }
 }
@@ -220,7 +235,7 @@ async function catchUpUnanswered(client: Client): Promise<void> {
     const botId = client.user!.id;
     const answered = new Set<string>();
     for (const m of messages.values()) {
-        // only a comic attachment counts as answered — the 😾 error fallback doesn't
+        // only a comic attachment counts as answered — an error message doesn't
         if (
             m.author.id === botId &&
             m.reference?.messageId &&
@@ -234,8 +249,7 @@ async function catchUpUnanswered(client: Client): Promise<void> {
                 !m.author.bot &&
                 !answered.has(m.id) &&
                 m.content.trim() &&
-                !m.content.trim().startsWith("!") &&
-                !m.content.includes("couldn't be bothered"),
+                !m.content.trim().startsWith("!"),
         )
         .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
         .slice(-5);

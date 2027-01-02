@@ -120,11 +120,15 @@ export function buildDirectResponsesRequestBody(
     delete body.safe;
     delete body.client_metadata;
 
-    if (target.reasoningEffortOverride !== undefined) {
-        body.reasoning = {
-            ...request.reasoning,
-            effort: target.reasoningEffortOverride,
-        };
+    // A route's default effort applies even when the caller sends other
+    // reasoning fields.
+    const defaultReasoning = target.defaults.reasoning;
+    const effort =
+        target.reasoningEffortOverride ??
+        request.reasoning?.effort ??
+        (isPlainObject(defaultReasoning) ? defaultReasoning.effort : undefined);
+    if (effort !== undefined) {
+        body.reasoning = { ...request.reasoning, effort };
     }
 
     const toolChoice = body.tool_choice;

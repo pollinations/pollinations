@@ -32,9 +32,21 @@ so a colleague's reply is not in your copy of the thread. The Apps Script
 "Pollinations • Hello & Billing replies" runs every minute in Elliot's and
 Thomas's Gmail and labels alias threads `Pollinations/Needs reply`,
 `Answered by Elliot`, `Answered by Thomas` or `No action needed`. It reads
-headers only and shares hashed message IDs between the two accounts. A reply
-counts only when it is sent in the thread from the alias; a reply from a
-personal address leaves the thread in Needs reply.
+headers only and shares hashed message IDs between the two accounts. The tracker labels replies. It never chooses the sender or adds a Bcc.
+
+The original tracker counts in-thread replies from the group alias. The
+[tracker update](reply-tracker.patch) is for separate review against the
+private Apps Script and its offline test. Merging this skill does not install
+it. Apply to a copy of the tracker and run `node test.cjs` before rollout.
+After installation, it also counts a reply in the operator's Pollinations
+Sent mail from their own address with the matching group in Bcc, a matching
+message reference and the customer's address among the recipients.
+
+Myceli Sent mail is outside this tracker. A received group copy alone cannot
+prove who sent a reply. Before answering a pending thread, check for a later
+personal reply to the same customer in the original conversation and available
+Sent mail. Skip verified answers unless the customer wrote again. If uncertain,
+flag for review. Never assume a pending label proves no one replied.
 
 ## Reply identity
 
@@ -46,10 +58,19 @@ personal address leaves the thread in Needs reply.
   For forwarded mail check the original recipient in the customer's headers,
   not the forwarding address. If the alias isn't verified, don't send; report
   the missing send-as setup.
-- Keep direct replies in the original mailbox. For Elliot, mail to
-  `elliot@pollinations.ai` stays on that account and mail to
-  `elliot@myceli.ai` stays on Myceli. For every operator, verify their own
-  addresses. Never infer access to a colleague's mailbox.
+- For Pollinations work, default to the shared alias even when signing with
+  a personal name. Use Billing for billing and Hello for other work when
+  there is no original group. Keep private or confidential correspondence
+  in its original mailbox and never forward or copy it to a group.
+- Use an individual work address for shared work only when the operator
+  explicitly asks for it on that conversation. Verify the sender and Bcc
+  the original group once (Billing for billing, otherwise Hello if no group).
+  This includes Pollinations work sent from Myceli. Never add a visible team
+  Cc. Preserve existing recipients without duplicating a group already in
+  To or Cc. Do not copy a group when sending from its own alias. Check the
+  entire quoted history and attachments for confidential material first.
+  If a group is ambiguous or a copy would expose private information, leave
+  the group off and flag the exception before sending.
 - Pass From explicitly and show it in chat. If the recipient is
   ambiguous or the sender isn't available, keep triage read-only until
   resolved. Never silently substitute the default account or change Reply-To.
@@ -64,6 +85,29 @@ personal address leaves the thread in Needs reply.
 - Automated notices use Pollinations alone.
 - Preserve read state. Verify sender, recipients, thread and both bodies after
   saving a draft and after sending.
+
+## Support reader
+
+For authorized account investigations, use `tinybird_support_read` in
+`pollinations_enter`. It reads `current_d1_user`, `current_d1_account`,
+`current_d1_apikey`, `generation_event_v2` (including errors) and `quest_reward`.
+On macOS, load it from Keychain for this command only. Run from the repository root.
+
+```bash
+set +x
+support_query() (
+    TINYBIRD_PROD_SQL_READ_TOKEN="$(security find-generic-password -a "$USER" -s tinybird-prod-support-read -w)" || return 1
+    export TINYBIRD_PROD_SQL_READ_TOKEN
+    enter.pollinations.ai/observability/scripts/tb-prod.sh "$1"
+)
+support_query "SELECT max(synced_at) AS snapshot_utc FROM current_d1_user FORMAT JSON"
+```
+
+Check and report the latest UTC sync for each snapshot used. Limit lookups to
+the case IDs and necessary columns. For claimed rewards use `quest_reward FINAL`
+with `environment = 'production'` and `claimed_at IS NOT NULL`. If access fails or
+data is stale, report the gap. Never use an admin token or query live D1.
+The separate `tinybird-staging-support-read` Keychain item is for staging tests only.
 
 ## Production evidence
 

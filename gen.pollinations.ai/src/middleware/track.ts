@@ -32,6 +32,7 @@ import {
     getDefaultErrorMessage,
     getErrorCode,
     remapUpstreamStatus,
+    responseErrorCode,
     UPSTREAM_REQUEST_ID_HEADER,
     UpstreamError,
     upstreamRequestId,
@@ -123,6 +124,7 @@ import {
     type FallbackAttempt,
     type FallbackCandidate,
     fallbackCandidates,
+    upstreamStatus,
 } from "../fallback.ts";
 import { cloudflare530Code } from "../utils/upstream-response.ts";
 import { releaseRequestHold } from "../utils/wallet-hold.ts";
@@ -462,7 +464,7 @@ export const track = (eventType: EventType) =>
                     if (attempt.settled) continue;
                     const model = attempt.candidate.id;
                     const status = failedAttemptStatus(attempt.error);
-                    const unbilled = trackUnbilledTextUsage(
+                    const unbilled = trackUnbilledUsage(
                         eventType,
                         requestTracking,
                         attempt.candidate,
@@ -875,6 +877,11 @@ function withFinalResponseHeaders(
     if (contentType) {
         headers.set("content-type", contentType);
     }
+    // A route can keep usage out of the reply and hand it only to tracking.
+    for (const [name, value] of override.headers) {
+        if (name.startsWith("x-usage-") && !headers.has(name))
+            headers.set(name, value);
+    }
     return new Response(override.body, {
         status: override.status,
         headers,
@@ -910,13 +917,25 @@ const FailedTextUsageSchema = CompletionUsageSchema.transform(
     openaiUsageToUsage,
 ).or(ResponseUsageSchema.transform(responsesUsageToUsage));
 
-function trackUnbilledTextUsage(
+function trackUnbilledUsage(
     eventType: EventType,
     request: RequestTrackingData,
     candidate: FallbackCandidate,
     error: unknown,
     input?: PricingInput,
 ): Partial<ResponseTrackingData> {
+    if (error instanceof UpstreamError && error.absorbedUsage) {
+        return {
+            usage: error.absorbedUsage,
+            ...calculateUsageBilling({
+                model: request.resolvedModelRequested,
+                usage: error.absorbedUsage,
+                servedBy: candidate.definition ?? request.modelDefinition,
+                quotedBy: quotedModel(request, candidate),
+                input: { ...input, ...error.billedPricingInput },
+            }),
+        };
+    }
     if (eventType !== "generate.text" || !(error instanceof Error)) return {};
 
     // Retried attempts carry the service error directly. The final failure
@@ -1013,7 +1032,7 @@ export async function trackResponse(
         if (!billing || isOverProxyCallPrice(eventType, candidate, billing)) {
             return notBilled({
                 modelUsed,
-                ...trackUnbilledTextUsage(
+                ...trackUnbilledUsage(
                     eventType,
                     requestTracking,
                     candidate,
@@ -1391,7 +1410,11 @@ function zeroUsageNote(
         reportedUsage = event?.usage ?? reportedUsage;
     }
     return {
-        errorResponseCode: "usage_zero",
+        // A provider can answer a refused prompt with its own apology, uncharged.
+        errorResponseCode:
+            finishReason === "content_filter"
+                ? CONTENT_POLICY_ERROR_CODE
+                : "usage_zero",
         errorMessage: JSON.stringify({
             streamEvents: Array.isArray(stream?.streamEvents)
                 ? stream.streamEvents.length
@@ -1445,13 +1468,13 @@ function streamError(raw: unknown): StreamError {
     };
     if (
         code === "agent_error" &&
-        (agentStatus === 400 || agentStatus === 429)
+        (agentStatus === 400 || agentStatus === 402 || agentStatus === 429)
     ) {
         return { status: agentStatus, code };
     }
     const classification = classifyTextApiError(raw ?? {}, 502);
     const { status } = classification;
-    if ("errorCode" in classification) {
+    if ("errorCode" in classification && status !== CONTENT_POLICY_STATUS) {
         return { status, code: classification.errorCode };
     }
     if (
@@ -1464,7 +1487,8 @@ function streamError(raw: unknown): StreamError {
     ) {
         return { status, code };
     }
-    return { status };
+    if (status === CONTENT_POLICY_STATUS) return { status };
+    return { status, code: responseErrorCode(raw) };
 }
 
 function finishReasonError(
@@ -2276,6 +2300,6 @@ function failedAttemptStatus(error: unknown): number {
         | { status?: unknown; upstreamStatus?: unknown }
         | null
         | undefined;
-    const status = failure?.upstreamStatus ?? failure?.status;
+    const status = failure && upstreamStatus(failure);
     return typeof status === "number" ? remapUpstreamStatus(status) : 500;
 }

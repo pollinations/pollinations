@@ -170,6 +170,30 @@ describe("direct Responses transport", () => {
         },
     );
 
+    it.each([
+        [undefined, { effort: "none" }],
+        [{ summary: "auto" }, { effort: "none", summary: "auto" }],
+        [
+            { effort: null, summary: "auto" },
+            { effort: "none", summary: "auto" },
+        ],
+        [{ effort: "minimal" }, { effort: "none" }],
+        [
+            { effort: "high", summary: "auto" },
+            { effort: "high", summary: "auto" },
+        ],
+    ] as [CreateResponseRequest["reasoning"], unknown][])(
+        "sends Hy4.1 Flash Responses reasoning %j as %j",
+        (reasoning, expected) => {
+            const input = request({ model: "tencent/hy4.1-flash", reasoning });
+            const target = resolveDirectResponsesTarget(input.model, input);
+            if (!target) throw new Error("expected direct target");
+            expect(
+                buildDirectResponsesRequestBody(input, target).reasoning,
+            ).toEqual(expected);
+        },
+    );
+
     it("pins the GPT-5 Nano Responses fallback to OpenRouter Azure Standard", () => {
         const input = request({
             model: "openai/gpt-5-nano:openrouter:azure",

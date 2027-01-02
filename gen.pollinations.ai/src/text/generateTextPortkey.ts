@@ -128,6 +128,8 @@ export async function generateTextPortkey(
     // `voice` is a GET /text shortcut: the audio models' transform has already
     // folded it into `audio.voice`, and no provider reads it at the top level.
     delete state.options.voice;
+    // Likewise read only by the transforms of models that don't think unasked.
+    delete state.options.adaptiveThinking;
 
     if (state.options.model) {
         state = await resolveModelConfig(state.messages, state.options);

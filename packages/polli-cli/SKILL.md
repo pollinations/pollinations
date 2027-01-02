@@ -8,7 +8,7 @@ allowed-tools: Bash(polli *)
 
 Thin wrapper around `gen.pollinations.ai`. Generates images, text, audio, video; transcribes speech; manages API keys, usage, quests, agents, and your own community models (my-models).
 
-If `polli` is not installed, run `npm i -g @pollinations/cli@latest` (provides the `polli` binary).
+If `polli` is not installed, run `npm i -g @pollinations/cli@latest` (provides the `polli` binary; requires Node.js 20.12 or newer).
 
 When reporting balances or charges, use **credits**, **paid credit** and **quest credit**. Quote amounts in US dollars. Keep the original field names in JSON.
 
@@ -71,7 +71,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 
 ## Setup
 
-One-time: `polli auth login` (device-flow; creates a key with `profile`, `usage`, and `keys`). To store an existing key, run
+One-time: `polli auth login` (device-flow; creates a key with `profile`, `usage`, and `machines`). To store an existing key, run
 `printf '%s' "$POLLINATIONS_API_KEY" | polli auth login --with-token`. Verify
 with `polli auth status` (or `polli whoami`).
 Override the stored key for a single command with `--key <key>`, or set `POLLINATIONS_API_KEY` in the environment.
@@ -125,6 +125,12 @@ polli gen audio "hello world" --voice nova --output hello.mp3
 echo "long script" | polli gen audio --voice nova --output out.mp3
 ```
 Without `--voice`, the API uses the model's default voice. Voices differ per model: `polli models --type audio --voices` lists each model's voices, so pass the matching `--model` with `--voice`. Format defaults to mp3; `--format opus|aac|flac|wav` to change. Accepts stdin (same as `gen text`). Add `--play` to save and then play the audio back (handy for narration/demos). Playback starts after the file is fully written, and the command blocks until playback finishes — if you want fire-and-forget, wrap in a subshell: `( polli gen audio "..." --play & )`. Player on macOS: `afplay`; on Linux it tries `ffplay`, then `mpv`, then `mpg123` in that order.
+
+### Design a voice (elevenlabs/voice-design-v4)
+```bash
+polli gen audio "<100-1000 characters to read>" --model elevenlabs/voice-design-v4 --instructions "A calm older sailor with a low, gravelly voice" --output voice.mp3
+```
+An identical request returns the same cached audio; change `--seed` for another voice. `--instructions` describes the voice (20-1000 characters); `--voice` is not supported. Formats: mp3, opus, pcm.
 
 ### Generate music (elevenlabs/music-v2)
 ```bash

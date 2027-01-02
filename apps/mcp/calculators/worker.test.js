@@ -69,6 +69,7 @@ for (const modern of [false, true])
                 "convert_number_base",
                 "check_digit",
                 "integer_math",
+                "allocate_units",
                 "loan_payment",
                 "diff_text",
                 "create_qr",
@@ -97,8 +98,10 @@ for (const modern of [false, true])
                 "id_inspect",
                 "jwt_inspect",
                 "url_parse",
+                "url_build",
                 "levenshtein",
                 "transform_encoding",
+                "subtitle_shift",
                 "text_stats",
                 "time_math",
             ].sort(),
@@ -110,6 +113,109 @@ for (const modern of [false, true])
         assert.equal(converted.utc, "2026-01-01T00:00:00Z");
         assert.match(converted.zones["Asia/Kathmandu"], /\+05:45/);
     });
+test("subtitle_shift advances SRT cues without reformatting the file", async (t) => {
+    const client = await clientFor(t);
+    const text =
+        "\uFEFF7\r\n00:00:01,250  -->\t00:00:02,000 X1:40\r\n<i>سلام</i>\r\n12:34 on the clock\r\n\r\n9\n01:00:00,000 --> 01:00:03,001\n🎬";
+    const result = await call(client, "subtitle_shift", {
+        text,
+        offset_ms: -1250,
+    });
+    assert.deepEqual(result, {
+        format: "srt",
+        cueCount: 2,
+        text: "\uFEFF7\r\n00:00:00,000  -->\t00:00:00,750 X1:40\r\n<i>سلام</i>\r\n12:34 on the clock\r\n\r\n9\n00:59:58,750 --> 01:00:01,751\n🎬",
+    });
+});
+
+test("subtitle_shift preserves dialogue with time-like text on either side of an arrow", async (t) => {
+    const client = await clientFor(t);
+    const dialogue =
+        "1.000 --> Exit\n00:00:02,000 --> Exit\n1.000 --> 00:00:03,000";
+    const result = await call(client, "subtitle_shift", {
+        text: `00:00:01,000 --> 00:00:04,000\n${dialogue}`,
+        offset_ms: 500,
+    });
+    assert.equal(result.text, `00:00:01,500 --> 00:00:04,500\n${dialogue}`);
+});
+
+test("subtitle_shift keeps WebVTT metadata and moves word timestamps with their cue", async (t) => {
+    const client = await clientFor(t, true);
+    const header = `WEBVTT demo
+Kind: captions
+
+STYLE
+::cue { color: lime }
+
+REGION
+id:top
+
+NOTE Keep <00:01.000>
+unchanged
+
+verse 1
+`;
+    const result = await call(client, "subtitle_shift", {
+        text: `${header}59:59.500 --> 01:00:02.000 align:start region:top
+<v Ali>Ready <59:59.750>set
+<01:00:01.010>go!
+
+23:59:59.999 --> 24:00:03.000
+done
+`,
+        offset_ms: 500,
+    });
+    assert.deepEqual(result, {
+        format: "vtt",
+        cueCount: 2,
+        text: `${header}01:00:00.000 --> 01:00:02.500 align:start region:top
+<v Ali>Ready <01:00:00.250>set
+<01:00:01.510>go!
+
+24:00:00.499 --> 24:00:03.500
+done
+`,
+    });
+});
+
+test("subtitle_shift rejects invalid input without returning a partial file", async (t) => {
+    const client = await clientFor(t);
+    const cue = "00:00:01,000 --> 00:00:02,000\nHello";
+    for (const args of [
+        { text: cue, offset_ms: -1001 },
+        { text: cue, offset_ms: 0.5 },
+        { text: cue, offset_ms: Number.MAX_SAFE_INTEGER },
+        { text: "WEBVTT\n\nNOTE no cues" },
+        {
+            text: "WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n\nNOTE glued\n00:03.000 --> 00:04.000\nBye",
+        },
+        {
+            text: "WEBVTT\n\n00:00.000 --> 00:01.000\na\n00:02.000 --> 00:03.000 align:start\nb",
+        },
+        {
+            text: "WEBVTT\n00:00.000 --> 00:01.000\na\n\n00:02.000 --> 00:03.000\nb",
+        },
+        { text: "WEBVTT\n\n00:00.001 --> 00:01.000\n<00:01.000>too late" },
+        {
+            text: "WEBVTT\n\n00:00.001 --> 00:01.000\n<00:00.200>a\n<00:00.100>b",
+        },
+        { text: `${cue}\n\n2\n00:00:60,000 --> 00:01:01,000\nWorld` },
+        { text: `${cue}\n2\n${cue}` },
+        { text: "00:00:01,000 --> 00:00:01,000\nInvalid" },
+        { text: "00:00:02,000 --> 00:00:01,000\nBackwards" },
+        { text: "00:00:01,000 --> 00:00:01,002oops\nTypo" },
+        { text: "WEBVTT\n\n00:00.000 --> 00:00,001\nWrong separator" },
+        { text: `${cue}\n\ninvalid` },
+        { text: cue + "x".repeat(100000) },
+    ]) {
+        const result = await client.callTool({
+            name: "subtitle_shift",
+            arguments: { offset_ms: 0, ...args },
+        });
+        assert.equal(result.isError, true, args.text.slice(0, 80));
+    }
+});
+
 test("time conversion handles DST, fractional offsets and invalid dates", async (t) => {
     const client = await clientFor(t);
     const winter = await call(client, "time_convert", {
@@ -1260,6 +1366,41 @@ test("check_digit rejects values that are not the shape of their scheme", async 
     }
 });
 
+test("allocate_units splits indivisible amounts without losing the remainder", async (t) => {
+    const client = await clientFor(t);
+    const split = async (total, weights) =>
+        (await call(client, "allocate_units", { total, weights })).shares;
+    assert.deepEqual(await split(1000, [1, 1, 1]), [334, 333, 333]);
+    assert.deepEqual(await split(10, [3, 2, 1]), [5, 3, 2]);
+    assert.deepEqual(await split(2, [0, 1, 1, 1]), [0, 1, 1, 0]);
+    assert.deepEqual(await split(0, [1, 2]), [0, 0]);
+
+    // The sum and products exceed Number's safe range. The last share
+    // has the largest remainder even though it has the smallest weight.
+    const max = Number.MAX_SAFE_INTEGER;
+    const half = Math.floor(max / 2);
+    assert.deepEqual(await split(max, [max, max, 1]), [half, half, 1]);
+});
+
+test("allocate_units rejects invalid totals and weights", async (t) => {
+    const client = await clientFor(t);
+    for (const [total, weights] of [
+        [-1, [1, 1]],
+        [1.5, [1, 1]],
+        [Number.MAX_SAFE_INTEGER + 1, [1, 1]],
+        [1, [0, 0]],
+        [1, [-1, 2]],
+        [1, [1, 0.5]],
+        [1, []],
+        [1, Array(101).fill(1)],
+    ]) {
+        const result = await client.callTool({
+            name: "allocate_units",
+            arguments: { total, weights },
+        });
+        assert.equal(result.isError, true);
+    }
+});
 test("integer_math is exact past the range of a JSON number", async (t) => {
     const client = await clientFor(t);
 
@@ -2207,20 +2348,22 @@ test("weekdays and business days come from the calendar, not the clock", async (
 
 test("iso_week follows ISO week-year boundaries", async (t) => {
     const client = await clientFor(t);
-    for (const [date, weekYear, week, dayOfWeek] of [
-        ["2026-01-01", 2026, 1, 4],
-        ["2019-12-30", 2020, 1, 1],
-        ["2020-12-31", 2020, 53, 4],
-        ["2021-01-01", 2020, 53, 5],
-        ["2026-12-31", 2026, 53, 4],
-        ["2027-01-01", 2026, 53, 5],
-        ["0999-06-15", 999, 24, 6],
+    for (const [date, weekYear, week, dayOfWeek, isoWeekDate] of [
+        ["2026-01-01", 2026, 1, 4, "2026-W01-4"],
+        ["2019-12-30", 2020, 1, 1, "2020-W01-1"],
+        ["2020-12-31", 2020, 53, 4, "2020-W53-4"],
+        ["2021-01-01", 2020, 53, 5, "2020-W53-5"],
+        ["2026-12-31", 2026, 53, 4, "2026-W53-4"],
+        ["2027-01-01", 2026, 53, 5, "2026-W53-5"],
+        ["0999-06-15", 999, 24, 6, "0999-W24-6"],
+        ["0000-01-01", -1, 52, 6, "-0001-W52-6"],
+        ["0000-01-02", -1, 52, 7, "-0001-W52-7"],
     ])
         assert.deepEqual(
             await call(client, "iso_week", { date }),
             {
                 iso: date,
-                isoWeekDate: `${String(weekYear).padStart(4, "0")}-W${String(week).padStart(2, "0")}-${dayOfWeek}`,
+                isoWeekDate,
                 weekYear,
                 week,
                 dayOfWeek,
@@ -2956,6 +3099,38 @@ test("next_rrule_runs keeps yearly ordinals, DST folds and gaps, and skipped day
         }),
         ["2021-12-16T17:00:00Z"],
     );
+    // A skipped local date named by BYMONTHDAY yields no run and consumes no COUNT
+    // slot, matching the skipped-day handling when after is present.
+    const skippedMonthDay = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=MONTHLY;BYMONTHDAY=30;COUNT=3",
+        dtstart: "2011-11-30T09:00:00",
+        timezone: "Pacific/Apia",
+        count: 5,
+    });
+    assert.deepEqual(
+        skippedMonthDay.runs.map((run) => run.local),
+        [
+            "2011-11-30T09:00:00-10:00[Pacific/Apia]",
+            "2012-01-30T09:00:00+14:00[Pacific/Apia]",
+            "2012-03-30T09:00:00+14:00[Pacific/Apia]",
+        ],
+    );
+    // Dhaka moved 23:00 to midnight on 2009-06-19: the 23:30 run shifts to the next
+    // date but is not lost.
+    const midnightGap = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY;COUNT=3",
+        dtstart: "2009-06-18T23:30:00",
+        timezone: "Asia/Dhaka",
+        count: 5,
+    });
+    assert.deepEqual(
+        midnightGap.runs.map((run) => run.local),
+        [
+            "2009-06-18T23:30:00+06:00[Asia/Dhaka]",
+            "2009-06-20T00:30:00+07:00[Asia/Dhaka]",
+            "2009-06-20T23:30:00+07:00[Asia/Dhaka]",
+        ],
+    );
 });
 
 test("geohash_encode matches the reference vector and sizes cells", async (t) => {
@@ -3335,6 +3510,116 @@ test("url_parse ignores a base when the URL is already absolute", async (t) => {
     });
     assert.equal(withGoodBase.absolute, true);
     assert.equal(withGoodBase.host, "example.com");
+});
+
+test("url_build constructs encoded URLs, repeated query keys and IPv6 hosts", async (t) => {
+    const client = await clientFor(t);
+    const built = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        path: "/a b",
+        query: { q: ["x y", "z"], tag: "v" },
+        fragment: "top",
+    });
+    assert.equal(built.url, "https://example.com/a%20b?q=x+y&q=z&tag=v#top");
+    assert.equal(built.host, "example.com");
+    assert.equal(built.path, "/a%20b");
+    assert.deepEqual(built.query.q, ["x y", "z"]);
+    assert.equal(built.fragment, "top");
+
+    const ipv6 = await call(client, "url_build", {
+        scheme: "https",
+        host: "::1",
+        port: 8443,
+        path: "/",
+    });
+    assert.equal(ipv6.url, "https://[::1]:8443/");
+    assert.equal(ipv6.host, "::1");
+    assert.equal(ipv6.port, 8443);
+
+    const defaultPort = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        port: 443,
+    });
+    assert.equal(defaultPort.url, "https://example.com/");
+    assert.equal(defaultPort.port, 443);
+
+    for (const args of [
+        { scheme: "https", host: "example.com/path" },
+        { scheme: "https", host: "user@example.com" },
+        { scheme: "https", host: "[::1]:8443" },
+        { scheme: "https", host: "[::1]:443" },
+        { scheme: "https", host: "example.com", path: "//evil" },
+        { scheme: "https", host: "example.com", path: "\\evil" },
+        { scheme: "https", host: "example.com", path: "/a/..//evil" },
+        { scheme: "https", host: "example.com", port: 0 },
+    ]) {
+        assert.equal(
+            (await client.callTool({ name: "url_build", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+
+    const normalized = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        path: "/a/../b",
+    });
+    assert.equal(normalized.path, "/b");
+});
+
+test("url_build bounds query counts and value lengths", async (t) => {
+    const client = await clientFor(t);
+    const atLimit = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        query: {
+            q: Array.from({ length: 100 }, (_, i) => `v${i}`),
+        },
+    });
+    assert.equal(atLimit.query.q.length, 100);
+    assert.equal(atLimit.query.q[99], "v99");
+
+    const maxValue = "x".repeat(2048);
+    const longValue = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        query: { q: maxValue },
+    });
+    assert.equal(longValue.query.q[0], maxValue);
+
+    const maxKeys = Object.fromEntries(
+        Array.from({ length: 100 }, (_, i) => [`k${i}`, "v"]),
+    );
+    const atKeyLimit = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        query: maxKeys,
+    });
+    assert.equal(Object.keys(atKeyLimit.query).length, 100);
+
+    const tooManyKeys = Object.fromEntries(
+        Array.from({ length: 101 }, (_, i) => [`k${i}`, "v"]),
+    );
+    for (const [reason, query] of [
+        ["long string value", { q: "x".repeat(2049) }],
+        ["long array value", { q: ["ok", "x".repeat(2049)] }],
+        ["too many values per key", { q: Array(101).fill("v") }],
+        ["too many keys", tooManyKeys],
+        [
+            "too many values across keys",
+            { a: Array(60).fill("v"), b: Array(41).fill("v") },
+        ],
+    ]) {
+        const result = await client.callTool({
+            name: "url_build",
+            arguments: { scheme: "https", host: "example.com", query },
+        });
+        assert.equal(result.isError, true, reason);
+    }
 });
 
 test("url_parse keeps query keys that collide with object properties", async (t) => {

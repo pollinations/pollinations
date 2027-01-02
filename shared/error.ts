@@ -58,6 +58,51 @@ const UPSTREAM_DIAGNOSTICS = [
     "gemini_invalid_usage",
 ] as const;
 
+/**
+ * OpenAI's documented Responses failure codes, plus Azure's `cyber_policy`.
+ * Only these exact values are recorded: any other provider code could echo the
+ * request. The two Infra Watch endpoints list them too.
+ */
+export const RESPONSE_ERROR_CODES = [
+    "server_error",
+    "rate_limit_exceeded",
+    "invalid_prompt",
+    "data_residency_mismatch",
+    "bio_policy",
+    "cyber_policy",
+    "misalignment_policy_violation",
+    "vector_store_timeout",
+    "invalid_image",
+    "invalid_image_format",
+    "invalid_base64_image",
+    "invalid_image_url",
+    "image_too_large",
+    "image_too_small",
+    "image_parse_error",
+    "image_content_policy_violation",
+    "invalid_image_mode",
+    "image_file_too_large",
+    "unsupported_image_media_type",
+    "empty_image_file",
+    "failed_to_download_image",
+    "image_file_not_found",
+];
+
+/** The documented code in a provider error body, parsed or raw. */
+export function responseErrorCode(body: unknown): string | undefined {
+    if (typeof body === "string") {
+        try {
+            body = JSON.parse(body);
+        } catch {
+            return undefined;
+        }
+    }
+    const error = (body as { error?: unknown } | null | undefined)?.error;
+    const code = ((error ?? body) as { code?: unknown } | null | undefined)
+        ?.code;
+    return RESPONSE_ERROR_CODES.find((known) => known === code);
+}
+
 type UpstreamErrorOptions = {
     diagnostic?: (typeof UPSTREAM_DIAGNOSTICS)[number];
     res?: Response;
@@ -86,6 +131,11 @@ type UpstreamErrorOptions = {
     billedOutput?: unknown;
     /** The provider's pricing facts for `billedUsage`, such as the resolution it rendered. */
     billedPricingInput?: PricingInput;
+    /**
+     * Usage the provider charged for a result we then lost. Recorded as our
+     * cost at `billedPricingInput`, never charged to the customer.
+     */
+    absorbedUsage?: Usage;
 };
 
 /** Public HTTP failure plus original provider diagnostics. Bodies are not redacted or truncated. */
@@ -101,6 +151,7 @@ export class UpstreamError extends HTTPException {
     public readonly billedUsage?: Usage;
     public readonly billedOutput?: unknown;
     public readonly billedPricingInput?: PricingInput;
+    public readonly absorbedUsage?: Usage;
 
     constructor(status: ContentfulStatusCode, options?: UpstreamErrorOptions) {
         super(status, options);
@@ -114,6 +165,7 @@ export class UpstreamError extends HTTPException {
         this.billedUsage = options?.billedUsage;
         this.billedOutput = options?.billedOutput;
         this.billedPricingInput = options?.billedPricingInput;
+        this.absorbedUsage = options?.absorbedUsage;
     }
 
     /** Keep the provider status for diagnostics and retries; expose gateway failures as 5xx. */
@@ -219,12 +271,28 @@ export function extractUpstreamMessage(body: string): string {
             parsed?.details?.error?.message ||
             parsed?.error?.message ||
             parsed?.message ||
-            (typeof parsed?.error === "string" ? parsed.error : null);
+            (typeof parsed?.error === "string" ? parsed.error : null) ||
+            detailMessage(parsed?.detail);
         if (typeof extracted === "string" && extracted) return extracted;
     } catch {
         // Not JSON — fall through to raw body
     }
     return body;
+}
+
+/** FastAPI bodies: `{"detail": "..."}` or `{"detail": [{"loc": [...], "msg": "..."}]}`. */
+function detailMessage(detail: unknown): string | undefined {
+    if (typeof detail === "string") return detail;
+    if (!Array.isArray(detail)) return undefined;
+    const messages = detail.flatMap((item) => {
+        if (typeof item?.msg !== "string") return [];
+        // Only the leading "body" is FastAPI's marker; a field may be named "body".
+        const field = Array.isArray(item.loc)
+            ? (item.loc[0] === "body" ? item.loc.slice(1) : item.loc).join(".")
+            : "";
+        return [field ? `${field}: ${item.msg}` : item.msg];
+    });
+    return messages.join("; ") || undefined;
 }
 
 /**
@@ -383,7 +451,10 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
         const status = err.status;
         if (status >= 500)
             await emitServerError(c, err, status, timestamp, log);
-        if (err.errorCode === "provider_rate_limit") {
+        if (
+            err.errorCode === "provider_rate_limit" ||
+            (status === 429 && err.upstreamHeaders?.["retry-after"])
+        ) {
             const retryAfter = providerRetryAfter(err);
             if (retryAfter) c.header("Retry-After", retryAfter);
         }
@@ -677,7 +748,7 @@ export function providerErrorText(
  * `error_type` on Responses (`response.error_type` when streamed) and
  * `error.error_type` on Messages.
  */
-function providerErrorType(body: unknown): string | undefined {
+export function providerErrorType(body: unknown): string | undefined {
     if (typeof body === "string") {
         try {
             body = JSON.parse(body);
@@ -777,6 +848,8 @@ export function errorCategory(error: Error): string {
     if (upstream?.upstreamStatus === 503 && isGpuQueueFull(responseBody))
         return "queue_full";
     if (
+        // Our own limit: its message offers a credit pack, which is not billing.
+        ("errorCode" in error && error.errorCode === "CONCURRENCY_LIMIT") ||
         ("upstreamStatus" in error && error.upstreamStatus === 429) ||
         /rate.?limit|too many requests/i.test(text)
     )
@@ -819,7 +892,11 @@ export function errorCategory(error: Error): string {
     if (/network|connection|socket|fetch failed|econn/i.test(text))
         return "network";
     if (/not configured|endpoint|config/i.test(text)) return "config";
-    return upstream ? "upstream_error" : "other";
+    return (
+        responseErrorCode(
+            responseBody ?? (error as { details?: unknown }).details,
+        ) ?? (upstream ? "upstream_error" : "other")
+    );
 }
 
 export async function reportServerError<TEnv extends ErrorHandlerEnv>(

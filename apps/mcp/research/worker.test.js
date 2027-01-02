@@ -904,6 +904,8 @@ for (const modern of [false, true]) {
             [
                 "wikipedia_page",
                 "wikipedia_search",
+                "wikisource_search",
+                "wikisource_page",
                 "wiktionary_define",
                 "rfc_search",
                 "rfc_metadata",
@@ -914,6 +916,7 @@ for (const modern of [false, true]) {
                 "get_article",
                 "arxiv_search",
                 "arxiv_paper",
+                "nasa_image_search",
                 "get_indicator_data",
                 "list_countries",
                 "lookup_isbn",
@@ -925,13 +928,525 @@ for (const modern of [false, true]) {
                 "uniprot_search",
                 "clinicaltrials_search",
                 "openlibrary_search",
+                "preprint_lookup",
                 "datacite_search",
                 "datacite_doi",
                 "cve_record",
+                "federal_register_search",
+                "openfda_drug_label",
             ].sort(),
         );
     });
 }
+
+test("federal_register_search applies filters, asks for compact fields and honors limit=1", async (t) => {
+    let seen;
+    mock.method(globalThis, "fetch", async (url, options) => {
+        const target = new URL(String(url));
+        const headers = new Headers(options?.headers);
+        seen = { target, headers, options };
+        assert.equal(target.origin, "https://www.federalregister.gov");
+        assert.equal(target.pathname, "/api/v1/documents.json");
+        assert.equal(
+            target.searchParams.get("conditions[term]"),
+            '"breach notification"',
+        );
+        assert.deepEqual(target.searchParams.getAll("conditions[agencies][]"), [
+            "health-and-human-services-department",
+        ]);
+        assert.deepEqual(target.searchParams.getAll("conditions[type][]"), [
+            "RULE",
+        ]);
+        assert.equal(
+            target.searchParams.get("conditions[publication_date][gte]"),
+            "2024-01-01",
+        );
+        assert.equal(
+            target.searchParams.get("conditions[publication_date][lte]"),
+            "2024-12-31",
+        );
+        assert.equal(target.searchParams.get("order"), "newest");
+        assert.equal(target.searchParams.get("per_page"), "2");
+        assert.deepEqual(target.searchParams.getAll("fields[]"), [
+            "document_number",
+            "title",
+            "type",
+            "publication_date",
+            "agencies",
+            "abstract",
+            "html_url",
+            "pdf_url",
+            "citation",
+        ]);
+        assert.equal(headers.get("authorization"), null);
+        assert.equal(headers.get("cookie"), null);
+        assert.match(headers.get("user-agent"), /hello@pollinations.ai/);
+        assert.equal(options?.redirect, "follow");
+        return Response.json({
+            count: 36,
+            results: [
+                {
+                    document_number: "2024-12345",
+                    title: "  Example   Rule  ",
+                    type: "Rule",
+                    publication_date: "2024-12-31",
+                    citation: "89 FR 12345",
+                    agencies: [
+                        {
+                            name: "Health and Human Services Department",
+                            raw_name: "DEPARTMENT OF HEALTH AND HUMAN SERVICES",
+                        },
+                        {
+                            raw_name:
+                                "Administration for Children and Families",
+                        },
+                        { name: "Health and Human Services Department" },
+                    ],
+                    abstract: `  ${"Long abstract text. ".repeat(80)}  `,
+                    html_url:
+                        "https://www.federalregister.gov/documents/2024/12/31/2024-12345/example",
+                    pdf_url: "javascript:alert(1)",
+                },
+                {
+                    document_number: "2024-99999",
+                    title: "Second document",
+                },
+            ],
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "federal_register_search", {
+        query: '"breach notification"',
+        agency: "health-and-human-services-department",
+        document_type: "RULE",
+        start_date: "2024-01-01",
+        end_date: "2024-12-31",
+        limit: 1,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = value(result);
+    assert.equal(payload.query, '"breach notification"');
+    assert.equal(payload.agency, "health-and-human-services-department");
+    assert.equal(payload.document_type, "RULE");
+    assert.equal(payload.start_date, "2024-01-01");
+    assert.equal(payload.end_date, "2024-12-31");
+    assert.equal(payload.order, "newest");
+    assert.equal(payload.total, 36);
+    assert.equal(payload.returned, 1);
+    assert.equal(payload.results.length, 1);
+    const [document] = payload.results;
+    assert.equal(document.document_number, "2024-12345");
+    assert.equal(document.title, "Example Rule");
+    assert.equal(document.title_truncated, false);
+    assert.equal(document.type, "Rule");
+    assert.equal(document.publication_date, "2024-12-31");
+    assert.equal(document.citation, "89 FR 12345");
+    assert.deepEqual(document.agencies, [
+        "Health and Human Services Department",
+        "Administration for Children and Families",
+    ]);
+    assert.equal(document.abstract.length, 500);
+    assert.equal(document.abstract_truncated, true);
+    assert.equal(
+        document.html_url,
+        "https://www.federalregister.gov/documents/2024/12/31/2024-12345/example",
+    );
+    assert.equal(document.pdf_url, null);
+    assert.equal(seen.target.searchParams.get("per_page"), "2");
+});
+
+test("federal_register_search validates dates and bounds before fetching and handles empty or malformed responses", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({ count: 0, results: [] });
+    });
+    const c = await client(t);
+    for (const args of [
+        { query: "x".repeat(301) },
+        { agency: "Health and Human Services" },
+        { agency: "health and human" },
+        { document_type: "INVALID" },
+        { start_date: "2024-02-30" },
+        { end_date: "2024-13-01" },
+        { start_date: "2024-12-31", end_date: "2024-01-01" },
+        { limit: 0 },
+        { limit: 21 },
+        { query: "   " },
+    ]) {
+        const invalid = await call(c, "federal_register_search", args);
+        assert.equal(invalid.isError, true, JSON.stringify(args));
+    }
+    assert.equal(requests, 0);
+    const empty = await call(c, "federal_register_search", {
+        query: "zzzz-no-such-document",
+    });
+    assert.notEqual(empty.isError, true, JSON.stringify(empty));
+    assert.deepEqual(value(empty), {
+        query: "zzzz-no-such-document",
+        agency: null,
+        document_type: null,
+        start_date: null,
+        end_date: null,
+        order: "newest",
+        total: 0,
+        returned: 0,
+        results: [],
+    });
+    assert.equal(requests, 1);
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () => Response.json({}));
+    const malformed = await call(c, "federal_register_search", {
+        query: "artificial intelligence",
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(
+        malformed.content[0].text,
+        /Federal Register returned an unexpected response/,
+    );
+});
+
+test("preprint_lookup returns the latest bioRxiv version with bounded metadata and version history", async (t) => {
+    let seen;
+    mock.method(globalThis, "fetch", async (url, options) => {
+        const target = new URL(String(url));
+        const headers = new Headers(options?.headers);
+        seen = { target, headers, options };
+        assert.equal(target.origin, "https://api.biorxiv.org");
+        assert.equal(
+            target.pathname,
+            "/details/biorxiv/10.1101/2020.03.22.002386/na/json",
+        );
+        assert.equal(headers.get("authorization"), null);
+        assert.equal(headers.get("cookie"), null);
+        assert.match(headers.get("user-agent"), /hello@pollinations.ai/);
+        assert.equal(options?.redirect, "follow");
+        assert.ok(options?.signal instanceof AbortSignal);
+        return Response.json({
+            messages: [{ status: "ok" }],
+            collection: [
+                {
+                    title: "Older title",
+                    authors: "Author One; Author Two",
+                    author_corresponding: "Author One",
+                    author_corresponding_institution: "Institute",
+                    doi: "10.1101/2020.03.22.002386",
+                    date: "2020-03-22",
+                    version: "1",
+                    type: "new results",
+                    license: "cc_by",
+                    category: "systems biology",
+                    published: "10.1038/s41586-020-2286-9",
+                    abstract: "Old abstract",
+                },
+                {
+                    title: "New title",
+                    authors: Array.from(
+                        { length: 22 },
+                        (_, index) => `Author ${index + 1}`,
+                    ).join("; "),
+                    author_corresponding: "Author One",
+                    author_corresponding_institution:
+                        "  Institute   of Testing ",
+                    doi: "10.1101/2020.03.22.002386",
+                    date: "2020-03-27",
+                    version: "3",
+                    type: "new results",
+                    license: "cc_by",
+                    category: "systems biology",
+                    published: "10.1038/s41586-020-2286-9",
+                    abstract: `  ${"Long abstract text. ".repeat(150)}  `,
+                },
+                {
+                    title: "Middle title",
+                    authors: "Author One",
+                    author_corresponding: "Author One",
+                    author_corresponding_institution: "Institute",
+                    doi: "10.1101/2020.03.22.002386",
+                    date: "2020-03-23",
+                    version: "2",
+                    type: "new results",
+                    license: "cc_by",
+                    category: "systems biology",
+                    published: "NA",
+                    abstract: "v2",
+                },
+            ],
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "preprint_lookup", {
+        server: "biorxiv",
+        doi: "https://doi.org/10.1101/2020.03.22.002386",
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = value(result);
+    assert.equal(payload.server, "biorxiv");
+    assert.equal(payload.doi, "10.1101/2020.03.22.002386");
+    assert.equal(payload.versions_total, 3);
+    assert.equal(payload.title, "New title");
+    assert.equal(payload.authors.length, 20);
+    assert.equal(payload.authors_total, 22);
+    assert.equal(payload.authors_truncated, true);
+    assert.equal(payload.corresponding_author, "Author One");
+    assert.equal(payload.corresponding_institution, "Institute of Testing");
+    assert.equal(payload.corresponding_institution_truncated, false);
+    assert.equal(payload.category, "systems biology");
+    assert.equal(payload.type, "new results");
+    assert.equal(payload.license, "cc_by");
+    assert.equal(payload.date, "2020-03-27");
+    assert.equal(payload.version, "3");
+    assert.equal(payload.published_doi, "10.1038/s41586-020-2286-9");
+    assert.equal(
+        payload.url,
+        "https://www.biorxiv.org/content/10.1101/2020.03.22.002386v3",
+    );
+    assert.equal(payload.abstract.length, 2000);
+    assert.equal(payload.abstract_truncated, true);
+    assert.equal(payload.versions_truncated, false);
+    assert.deepEqual(
+        payload.versions.map((entry) => entry.version),
+        ["3", "2", "1"],
+    );
+    assert.equal(payload.versions[1].published_doi, null);
+    assert.equal(
+        payload.versions[1].url,
+        "https://www.biorxiv.org/content/10.1101/2020.03.22.002386v2",
+    );
+    assert.equal(
+        seen.target.pathname,
+        "/details/biorxiv/10.1101/2020.03.22.002386/na/json",
+    );
+});
+
+test("preprint_lookup supports medRxiv and rejects bad or missing DOIs", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async (url) => {
+        requests += 1;
+        const target = new URL(String(url));
+        assert.equal(target.origin, "https://api.biorxiv.org");
+        assert.equal(
+            target.pathname,
+            "/details/medrxiv/10.1101/2020.03.22.20041244/na/json",
+        );
+        return Response.json({
+            messages: [{ status: "ok" }],
+            collection: [
+                {
+                    title: "Delaying the COVID-19 epidemic in Australia",
+                    authors: "Adekunle, A. I.; Meehan, M.",
+                    author_corresponding: "Adeshina Israel Adekunle",
+                    author_corresponding_institution: "James Cook University",
+                    doi: "10.1101/2020.03.22.20041244",
+                    date: "2020-03-27",
+                    version: "1",
+                    type: "PUBLISHAHEADOFPRINT",
+                    license: "cc_by_nd",
+                    category: "infectious diseases",
+                    published: "10.1111/1753-6405.13016",
+                    abstract: "Following the outbreak of SARS-CoV-2.",
+                    server: "medRxiv",
+                },
+            ],
+        });
+    });
+    const c = await client(t);
+    const med = await call(c, "preprint_lookup", {
+        server: "medrxiv",
+        doi: "10.1101/2020.03.22.20041244",
+    });
+    assert.notEqual(med.isError, true, JSON.stringify(med));
+    const payload = value(med);
+    assert.equal(payload.server, "medrxiv");
+    assert.equal(payload.versions_total, 1);
+    assert.equal(payload.license, "cc_by_nd");
+    assert.equal(payload.published_doi, "10.1111/1753-6405.13016");
+    assert.equal(
+        payload.url,
+        "https://www.medrxiv.org/content/10.1101/2020.03.22.20041244v1",
+    );
+    assert.equal(requests, 1);
+    for (const args of [
+        { server: "biorxiv", doi: "https://example.com/x" },
+        { server: "biorxiv", doi: "10.1101/foo..bar" },
+        { server: "biorxiv", doi: "10.1101/." },
+        { server: "medrxiv", doi: "not-a-doi" },
+        { server: "biorxiv", doi: "" },
+    ]) {
+        const invalid = await call(c, "preprint_lookup", args);
+        assert.equal(invalid.isError, true);
+    }
+    assert.equal(requests, 1);
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            messages: [{ status: "no posts found" }],
+            collection: [],
+        }),
+    );
+    const missing = await call(c, "preprint_lookup", {
+        server: "biorxiv",
+        doi: "10.1101/2099.01.01.999999",
+    });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /No biorxiv preprint found/);
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ collection: {} }),
+    );
+    const malformed = await call(c, "preprint_lookup", {
+        server: "biorxiv",
+        doi: "10.1101/2099.01.01.999999",
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /unexpected response/);
+});
+
+test("nasa_image_search queries the fixed NASA library endpoint with compact metadata", async (t) => {
+    let seen;
+    mock.method(globalThis, "fetch", async (url, options) => {
+        const target = new URL(url);
+        const headers = new Headers(options?.headers);
+        seen = { target, headers };
+        assert.equal(target.origin, "https://images-api.nasa.gov");
+        assert.equal(target.pathname, "/search");
+        assert.equal(target.searchParams.get("q"), "apollo 11");
+        assert.equal(target.searchParams.get("media_type"), "image");
+        assert.equal(target.searchParams.get("page_size"), "2");
+        assert.equal(target.searchParams.get("year_start"), "1969");
+        assert.equal(target.searchParams.get("year_end"), "1972");
+        assert.equal(headers.get("authorization"), null);
+        assert.equal(headers.get("cookie"), null);
+        assert.match(headers.get("user-agent"), /hello@pollinations.ai/);
+        return Response.json({
+            collection: {
+                metadata: { total_hits: 42 },
+                items: [
+                    {
+                        data: [
+                            {
+                                nasa_id: "jsc2007e034221",
+                                title: "  Apollo 11   pre-launch ",
+                                date_created: "1969-07-11T00:00:00Z",
+                                center: "JSC",
+                                keywords: Array.from(
+                                    { length: 10 },
+                                    (_, i) => `keyword-${i}`,
+                                ),
+                                description: `  ${"Apollo 11 mission description. ".repeat(30)}  `,
+                            },
+                        ],
+                        links: [
+                            {
+                                href: "https://images-assets.nasa.gov/image/jsc2007e034221/jsc2007e034221~thumb.jpg",
+                                rel: "preview",
+                                render: "image",
+                            },
+                            {
+                                href: "javascript:alert(1)",
+                                rel: "alternate",
+                            },
+                        ],
+                    },
+                    {
+                        data: [
+                            {
+                                nasa_id: "spaceship with/slash",
+                                title: "Second image",
+                                date_created: null,
+                                center: "KSC",
+                                keywords: [],
+                                description: "Short.",
+                            },
+                        ],
+                        links: [
+                            {
+                                href: "https://images-assets.nasa.gov/image/second~small.jpg",
+                                rel: "alternate",
+                                render: "image",
+                            },
+                        ],
+                    },
+                    { data: [{ title: "missing id" }], links: [] },
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "nasa_image_search", {
+        query: "apollo 11",
+        year_start: 1969,
+        year_end: 1972,
+        limit: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = value(result);
+    assert.equal(payload.query, "apollo 11");
+    assert.equal(payload.year_start, 1969);
+    assert.equal(payload.year_end, 1972);
+    assert.equal(payload.total, 42);
+    assert.equal(payload.returned, 2);
+    const [first, second] = payload.images;
+    assert.equal(first.nasa_id, "jsc2007e034221");
+    assert.equal(first.title, "Apollo 11 pre-launch");
+    assert.equal(first.center, "JSC");
+    assert.equal(first.keywords_truncated, true);
+    assert.equal(first.keywords.length, 8);
+    assert.equal(first.description_truncated, true);
+    assert.equal(first.description.length, 500);
+    assert.equal(
+        first.thumbnail_url,
+        "https://images-assets.nasa.gov/image/jsc2007e034221/jsc2007e034221~thumb.jpg",
+    );
+    assert.equal(
+        first.page_url,
+        "https://images.nasa.gov/details/jsc2007e034221",
+    );
+    assert.equal(
+        second.page_url,
+        "https://images.nasa.gov/details/spaceship%20with%2Fslash",
+    );
+    assert.equal(
+        second.thumbnail_url,
+        "https://images-assets.nasa.gov/image/second~small.jpg",
+    );
+    assert.equal(seen.target.searchParams.get("q"), "apollo 11");
+});
+
+test("nasa_image_search validates ranges before fetch and reports malformed or empty collections", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({
+            collection: { metadata: { total_hits: 0 }, items: [] },
+        });
+    });
+    const c = await client(t);
+    for (const args of [
+        { query: "mars", year_start: 1972, year_end: 1969 },
+        { query: "   " },
+        { query: "mars", limit: 21 },
+    ]) {
+        const result = await call(c, "nasa_image_search", args);
+        assert.equal(result.isError, true);
+    }
+    assert.equal(requests, 0);
+    const empty = await call(c, "nasa_image_search", { query: "nothing" });
+    assert.notEqual(empty.isError, true);
+    assert.deepEqual(value(empty), {
+        query: "nothing",
+        year_start: null,
+        year_end: null,
+        total: 0,
+        returned: 0,
+        images: [],
+    });
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () => Response.json({}));
+    const malformed = await call(c, "nasa_image_search", { query: "mars" });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /image collection/);
+});
 
 test("non-root routes stay private", async () => {
     assert.equal(
@@ -1951,6 +2466,7 @@ test("DataCite search supports resource_type filtering and formats dataset and s
         "https://doi.org/10.5281/zenodo.1234567",
         "https://doi.org/10.5281/zenodo.1234567?utm_source=example",
         "https://doi.org/10.5281/zenodo.1234567#citation",
+        "https://doi.org/10.5281%2Fzenodo.1234567",
         "https://doi.org/10.5281/zenodo.1234567?utm_source=example#citation",
     ]) {
         const doiRes = await call(c, "datacite_doi", { doi: doiInput });
@@ -1970,7 +2486,7 @@ test("DataCite search supports resource_type filtering and formats dataset and s
             subjects: ["climate", "earth science"],
         });
     }
-    assert.equal(requests.length, 6);
+    assert.equal(requests.length, 7);
 });
 
 test("DataCite search accepts every DataCite resource type", async (t) => {
@@ -2057,6 +2573,9 @@ test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch
         "../etc/passwd",
         "10.5281/../other",
         "10.5281/%2e%2e/other",
+        "https://doi.org/10.5281/%2e%2e/other",
+        "https://doi.org/10.5281/zenodo%3Ffoo=bar",
+        "https://doi.org/10.5281/zenodo.%zz",
         "10.5281/zenodo?foo=bar",
         "10.5281/zenodo#frag",
         "10.5281/zenodo\\escape",
@@ -2242,6 +2761,33 @@ test("CrossRef does not mistake DOI registration for publication", async (t) => 
     assert.equal(value(detail).work.published, null);
 });
 
+test("CrossRef partial null date-parts do not render as 'null'", async (t) => {
+    const items = [
+        {
+            DOI: "10.1000/partial-month",
+            published: { "date-parts": [[2020, null, 2]] },
+        },
+        {
+            DOI: "10.1000/partial-year-only",
+            published: { "date-parts": [[2020, null]] },
+        },
+    ];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/works") {
+            return Response.json({ message: { items } });
+        }
+        return Response.json({ message: items[0] });
+    });
+    const c = await client(t);
+    const search = await call(c, "crossref_search", { query: "dates" });
+    assert.notEqual(search.isError, true, JSON.stringify(search));
+    assert.deepEqual(
+        value(search).works.map((work) => work.published),
+        ["2020", "2020"],
+    );
+});
+
 test("World Bank keeps countries separate when ISO3 codes are empty", async (t) => {
     mock.method(globalThis, "fetch", async () =>
         Response.json([
@@ -2375,6 +2921,33 @@ test("rfc_section finds the indented subsection headings of older RFCs", () => {
     assert.deepEqual(read("1"), [1, 12]);
     assert.deepEqual(read("C.1"), [17, 18]);
     assert.deepEqual(read("C.2"), [19, 19]);
+});
+
+test("rfc_section finds indented headings that start with punctuation", () => {
+    const text = [
+        "     2.  NOTATIONAL CONVENTIONS",
+        "",
+        "     2.2.  RULE1 / RULE2:  ALTERNATIVES",
+        "",
+        "     2.3.  (RULE1 RULE2):  LOCAL ALTERNATIVES",
+        "",
+        "     2.4.  *RULE:  REPETITION",
+        "",
+        "     2.5.  [RULE]:  OPTIONAL",
+        "",
+        "     2.7.  #RULE:  LISTS",
+        "",
+        "     2.8.  ; COMMENTS",
+    ].join("\n");
+    for (const [section, line] of [
+        ["2.3", 5],
+        ["2.4", 7],
+        ["2.5", 9],
+        ["2.7", 11],
+        ["2.8", 13],
+    ]) {
+        assert.equal(extractSection(text, { section }).startLine, line);
+    }
 });
 
 test("rfc_section finds indented top-level headings of older RFCs", () => {
@@ -3002,4 +3575,244 @@ test("cve_record lists affected products from other publishers like CVE-2023-444
     assert.equal(other.total, 12);
     assert.equal(other.truncated, true);
     assert.equal(other.items.length, 10);
+});
+
+test("wikisource_search queries the right edition and formats results", async (t) => {
+    const seen = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        seen.push(url);
+        assert.equal(url.hostname, "fr.wikisource.org");
+        assert.equal(url.pathname, "/w/api.php");
+        assert.equal(url.searchParams.get("action"), "query");
+        assert.equal(url.searchParams.get("list"), "search");
+        assert.equal(url.searchParams.get("srsearch"), "lune & étoiles");
+        assert.equal(url.searchParams.get("srnamespace"), "0");
+        assert.equal(url.searchParams.get("srlimit"), "2");
+        assert.equal(url.searchParams.get("formatversion"), "2");
+        return Response.json({
+            query: {
+                searchinfo: { totalhits: 42 },
+                search: [
+                    {
+                        title: "La Lune",
+                        pageid: 123,
+                        snippet: '<span class="searchmatch">Lune</span>',
+                        wordcount: 500,
+                        size: 4096,
+                        timestamp: "2026-01-02T03:04:05Z",
+                    },
+                    {
+                        title: "Les Étoiles",
+                        pageid: 124,
+                        snippet: "",
+                        wordcount: 100,
+                        size: 500,
+                        timestamp: "2025-05-06T07:08:09Z",
+                    },
+                ],
+            },
+        });
+    });
+    const result = await call(await client(t), "wikisource_search", {
+        query: "lune & étoiles",
+        language: "fr",
+        limit: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const data = value(result);
+    assert.equal(data.query, "lune & étoiles");
+    assert.equal(data.language, "fr");
+    assert.equal(data.total, 42);
+    assert.equal(data.results.length, 2);
+    assert.deepEqual(data.results[0], {
+        pageId: 123,
+        title: "La Lune",
+        snippet: '<span class="searchmatch">Lune</span>',
+        wordCount: 500,
+        size: 4096,
+        timestamp: "2026-01-02T03:04:05Z",
+        url: "https://fr.wikisource.org/wiki/La_Lune",
+    });
+    assert.equal(
+        data.results[1].url,
+        "https://fr.wikisource.org/wiki/Les_%C3%89toiles",
+    );
+    assert.equal(data.results[1].snippet, "");
+    assert.equal(seen.length, 1);
+});
+
+test("wikisource_page returns plain text, truncates and reports missing pages", async (t) => {
+    const titles = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        assert.equal(url.hostname, "en.wikisource.org");
+        assert.equal(url.pathname, "/w/api.php");
+        assert.equal(url.searchParams.get("action"), "query");
+        assert.equal(url.searchParams.get("prop"), "extracts");
+        assert.equal(url.searchParams.get("explaintext"), "1");
+        assert.equal(url.searchParams.get("redirects"), "1");
+        const title = url.searchParams.get("titles");
+        titles.push(title);
+        if (title === "Moon")
+            return Response.json({
+                query: {
+                    pages: [
+                        {
+                            pageid: 661,
+                            title: "Moon",
+                            extract: "The Moon is Earth's satellite.",
+                        },
+                    ],
+                },
+            });
+        if (title === "Long")
+            return Response.json({
+                query: {
+                    pages: [
+                        {
+                            pageid: 2,
+                            title: "Long",
+                            extract: "a".repeat(20_001),
+                        },
+                    ],
+                },
+            });
+        return Response.json({
+            query: { pages: [{ missing: true, title: "Nope" }] },
+        });
+    });
+    const c = await client(t);
+    const moon = value(await call(c, "wikisource_page", { title: "Moon" }));
+    assert.equal(moon.pageId, 661);
+    assert.equal(moon.title, "Moon");
+    assert.equal(moon.text, "The Moon is Earth's satellite.");
+    assert.equal(moon.truncated, false);
+    assert.equal(moon.url, "https://en.wikisource.org/wiki/Moon");
+    const long = value(await call(c, "wikisource_page", { title: "Long" }));
+    assert.equal(long.text.length, 20_000);
+    assert.equal(long.truncated, true);
+    const missing = await call(c, "wikisource_page", { title: "Nope" });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /Wikisource page not found: Nope/);
+    assert.deepEqual(titles, ["Moon", "Long", "Nope"]);
+});
+
+test("openfda_drug_label queries brand and generic names and trims long sections", async (t) => {
+    const seen = [];
+    const longWarnings = `Warnings ${"word ".repeat(400)}`;
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        seen.push(url);
+        assert.equal(url.hostname, "api.fda.gov");
+        assert.equal(url.pathname, "/drug/label.json");
+        assert.equal(
+            url.searchParams.get("search"),
+            'openfda.brand_name:"advil" OR openfda.generic_name:"advil"',
+        );
+        assert.equal(url.searchParams.get("limit"), "2");
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(
+            request.headers.get("user-agent"),
+            /hello@pollinations\.ai/,
+        );
+        return Response.json({
+            meta: { results: { total: 41 } },
+            results: [
+                {
+                    id: "label-1",
+                    set_id: "set-1",
+                    openfda: {
+                        brand_name: ["Advil"],
+                        generic_name: ["IBUPROFEN", "Ibuprofen", "IBUPROFEN"],
+                        manufacturer_name: ["Haleon"],
+                        product_type: ["HUMAN OTC DRUG"],
+                        route: ["ORAL"],
+                    },
+                    purpose: ["Pain   reliever"],
+                    indications_and_usage: [
+                        "Temporarily relieves minor aches and pains.",
+                    ],
+                    dosage_and_administration: ["Take 1 tablet every 6 hours."],
+                    warnings: [longWarnings],
+                },
+            ],
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "openfda_drug_label", {
+        name: " advil ",
+        limit: 2,
+    });
+    assert.notEqual(result.isError, true);
+    const body = value(result);
+    assert.equal(body.query, "advil");
+    assert.equal(body.total, 41);
+    assert.equal(body.results.length, 1);
+    const label = body.results[0];
+    assert.equal(label.id, "label-1");
+    assert.equal(label.setId, "set-1");
+    assert.deepEqual(label.brandNames, ["Advil"]);
+    assert.deepEqual(label.genericNames, ["IBUPROFEN", "Ibuprofen"]);
+    assert.deepEqual(label.manufacturers, ["Haleon"]);
+    assert.deepEqual(label.productTypes, ["HUMAN OTC DRUG"]);
+    assert.deepEqual(label.routes, ["ORAL"]);
+    assert.equal(label.purpose, "Pain reliever");
+    assert.equal(
+        label.indicationsAndUsage,
+        "Temporarily relieves minor aches and pains.",
+    );
+    assert.equal(label.dosageAndAdministration, "Take 1 tablet every 6 hours.");
+    assert.ok(label.warnings.startsWith("Warnings word word"));
+    assert.ok(label.warnings.endsWith("..."));
+    assert.ok(label.warnings.length <= 1203);
+    assert.equal(seen.length, 1);
+});
+
+test("openfda_drug_label maps missing and malformed responses to clear errors", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(
+                '{"error":{"code":"NOT_FOUND","message":"No matches found!"}}',
+                { status: 404 },
+            ),
+    );
+    const c = await client(t);
+    const missing = await call(c, "openfda_drug_label", {
+        name: "notadrug",
+    });
+    assert.equal(missing.isError, true);
+    assert.match(
+        missing.content[0].text,
+        /No FDA drug label matched "notadrug"/,
+    );
+    stub.mock.mockImplementation(async () => Response.json({ meta: {} }));
+    const malformed = await call(c, "openfda_drug_label", {
+        name: "advil",
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /unexpected response/);
+});
+
+test("openfda_drug_label rejects unsafe names and bad limits without I/O", async (t) => {
+    const stub = t.mock.method(globalThis, "fetch", () =>
+        assert.fail("Unexpected upstream call"),
+    );
+    const c = await client(t);
+    for (const args of [
+        { name: 'advil" OR warnings:x' },
+        { name: "advil\\x" },
+        { name: "advil\nx" },
+        { name: "" },
+        { name: "advil", limit: 0 },
+        { name: "advil", limit: 6 },
+    ]) {
+        const result = await call(c, "openfda_drug_label", args);
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
+    assert.equal(stub.mock.callCount(), 0);
 });

@@ -11,22 +11,23 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { ImageParamsSchema } from "../../src/image/params.ts";
 import {
+    type MediaMeasurements,
     quoteMediaRequest,
-    type SourceSeconds,
 } from "../../src/image/quote.ts";
 
 /** The quote for a request as the media routes would parse it. */
 function quote(
     model: ImageModelName,
     options: Record<string, unknown> = {},
-    measured?: SourceSeconds,
+    measured?: MediaMeasurements,
 ) {
-    return quoteMediaRequest(
+    const price = quoteMediaRequest(
         model,
         IMAGE_SERVICES[model],
         ImageParamsSchema.parse({ model, ...options }),
         measured,
     );
+    return typeof price === "object" ? price.target : price;
 }
 
 /** What billing charges for this usage on the same model. */
@@ -44,7 +45,13 @@ describe("holds against production charges", () => {
     };
     // Production charges at current rates, before any app markup.
     it.each<
-        [ImageModelName, Record<string, unknown>, SourceSeconds, number, number]
+        [
+            ImageModelName,
+            Record<string, unknown>,
+            MediaMeasurements,
+            number,
+            number,
+        ]
     >([
         // 488,025 tokens on a $2 wallet: the request behind this audit.
         [
@@ -230,7 +237,7 @@ describe("holds against production charges", () => {
                         if (!parsed.success) continue;
                         sized.add(model);
                         expect(
-                            quoteMediaRequest(model, definition, parsed.data),
+                            quote(model, options),
                             `${model} ${JSON.stringify(options)}`,
                         ).toBeGreaterThan(0);
                     }

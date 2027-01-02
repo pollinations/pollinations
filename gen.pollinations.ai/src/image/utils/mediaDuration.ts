@@ -57,9 +57,11 @@ export async function totalMediaDuration(
     kind: "video" | "audio",
 ): Promise<number | undefined> {
     if (!urls?.length || urls.length > MAX_CLIPS) return undefined;
-    const lengths = await Promise.all(
-        urls.map((url) => readMediaDuration(url, kind)),
+    // A repeated clip is billed twice but only needs one probe.
+    const probes = new Map(
+        [...new Set(urls)].map((url) => [url, readMediaDuration(url, kind)]),
     );
+    const lengths = await Promise.all(urls.map((url) => probes.get(url)));
     let total = 0;
     for (const length of lengths) {
         if (!length) return undefined;

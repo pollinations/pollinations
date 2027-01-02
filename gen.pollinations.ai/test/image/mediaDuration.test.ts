@@ -82,6 +82,13 @@ describe("totalMediaDuration", () => {
         ).toBeCloseTo(15, 3);
     });
 
+    it("measures a repeated URL once but counts each use", async () => {
+        const url = "https://example.com/repeated.mp4";
+        const fetches = serve({ [url]: await mp4(3) });
+        expect(await totalMediaDuration([url, url], "video")).toBeCloseTo(6, 3);
+        expect(fetches).toHaveBeenCalledTimes(1);
+    });
+
     it("gives no length when any clip is unreadable or private", async () => {
         const fetched = serve({
             "https://example.com/a.mp4": await mp4(12),

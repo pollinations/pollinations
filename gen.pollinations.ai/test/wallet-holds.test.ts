@@ -44,6 +44,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
+import { quoteMediaRequest } from "../src/image/quote.ts";
 import worker from "../src/index.ts";
 import * as modelRegistry from "../src/model-registry.ts";
 import { requireAccountFunds } from "../src/utils/generation-access.ts";
@@ -53,6 +54,7 @@ import {
     HELD_SHARE_OF_OUTPUT_LIMIT,
     releaseFunds,
     reserveAttemptFunds,
+    reserveFunds,
     textAttemptCost,
 } from "../src/utils/wallet-hold.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
@@ -2439,12 +2441,14 @@ describe("priced media and tools", () => {
             view.setUint32(40, size, true);
             return view.buffer;
         };
+        let speechReads = 0;
         let falCalls = 0;
         vi.spyOn(globalThis, "fetch").mockImplementation(
             async (input, init) => {
                 const url = new URL(new Request(input, init).url);
                 if (/fal\.(run|ai)$/.test(url.hostname)) falCalls++;
                 const speech = /speech-(\d+)\.wav/.exec(url.pathname);
+                if (speech) speechReads++;
                 return speech
                     ? new Response(wav(Number(speech[1])))
                     : new Response("{}", { status: 500 });
@@ -2473,7 +2477,9 @@ describe("priced media and tools", () => {
         // 108 seconds billed $5.40 in production.
         expect(await animate(108)).toBe(402);
         expect(falCalls).toBe(0);
+        expect(speechReads).toBe(1);
         expect(await animate(10)).not.toBe(402);
+        expect(speechReads).toBe(2);
         expect(falCalls).toBeGreaterThan(0);
     });
 
@@ -2498,6 +2504,44 @@ describe("priced media and tools", () => {
         } as unknown as Parameters<typeof reserveAttemptFunds>[0];
     }
     const candidate = { id: "image" } as FallbackCandidate;
+
+    it.each([
+        ["quiverai/arrow-2", 0.2, 0.62],
+        ["sourceful/riverflow-v2.7-pro", 0.13715, 0.342875],
+    ] as const)(
+        "reserves the target or smaller affordable balance for %s",
+        async (model, minimum, target) => {
+            const price = quoteMediaRequest(
+                model,
+                getRegistryModelDefinition(model),
+                {},
+            );
+            expect(price).toMatchObject({
+                atLeast: expect.closeTo(minimum, 7),
+                target: expect.closeTo(target, 7),
+            });
+            for (const pack of [minimum - 0.01, minimum, 0.3, 1]) {
+                const { userId } = await account({ pack });
+                const c = attemptContext(userId, undefined, {
+                    "v1:meter:pack": pack,
+                });
+                const pending = reserveFunds(c, true, price);
+                if (pack < minimum) {
+                    await expect(pending).rejects.toMatchObject({
+                        status: 402,
+                    });
+                } else {
+                    const held = await pending;
+                    expect(await heldTotal(userId)).toBeCloseTo(
+                        Math.min(pack, target),
+                        7,
+                    );
+                    if (held) await releaseFunds(c, held);
+                }
+                expect(await heldTotal(userId)).toBe(0);
+            }
+        },
+    );
 
     it("reserves fixed prices from one wallet across simultaneous requests", async () => {
         const { userId } = await account({ tier: 0.25, bought: 2 });

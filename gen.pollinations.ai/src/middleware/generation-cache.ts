@@ -8,6 +8,7 @@ import type { RequestIdVariables } from "hono/request-id";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { StoredInput } from "@/middleware/multipart-inputs.ts";
+import type { MediaMeasurements } from "../image/quote.ts";
 import type {
     ProviderJob,
     UpdateProviderJob,
@@ -108,6 +109,8 @@ export type GenerationCacheVariables = {
     generationRequestMethod?: string;
     /** POST body passed to the generation executor: text, or the parsed form. */
     generationRequestBody?: string | FormData;
+    /** Server measurements only. An empty result also survives replay. */
+    mediaMeasurements?: MediaMeasurements;
     /** Uploaded files Media stored for this request, by URL. */
     storedInputs?: Map<string, StoredInput>;
     /** Media's refusal of the inputs, raised once the request is tracked. */

@@ -29,7 +29,8 @@ import {
     generateImageOrVideoResponse,
     parseImageParams,
 } from "@/image/handler.ts";
-import { quoteMediaRequest, type SourceSeconds } from "@/image/quote.ts";
+import { minimaxHoldPrice } from "@/image/models/minimaxH3Model.ts";
+import { type MediaMeasurements, quoteMediaRequest } from "@/image/quote.ts";
 import { totalMediaDuration } from "@/image/utils/mediaDuration.ts";
 import { normalizedJsonBody } from "@/middleware/generation-cache.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
@@ -392,20 +393,26 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
             model,
         );
     };
-    let measured: SourceSeconds = {};
+    let measured: MediaMeasurements = c.var.mediaMeasurements ?? {};
     if (
+        !c.var.mediaMeasurements &&
         c.var.model.definition.category === "video" &&
         !c.var.model.communityEndpoint
     ) {
         try {
-            const { reference_videos, reference_audios } = params(c.var.model);
-            const [video, speech] = await Promise.all([
+            const parsed = params(c.var.model);
+            const { reference_videos, reference_audios } = parsed;
+            const [video, speech, falPrice] = await Promise.all([
                 totalMediaDuration(reference_videos, "video"),
                 c.var.model.definition.billedSecondsFollowSpeech
                     ? totalMediaDuration(reference_audios, "audio")
                     : undefined,
+                minimaxHoldPrice(parsed.model, parsed, c.env.FAL_KEY).catch(
+                    () => undefined,
+                ),
             ]);
-            measured = { video, speech };
+            measured = { video, speech, falPrice };
+            c.set("mediaMeasurements", measured);
         } catch {
             // Invalid options are reported below, by the generator.
         }
@@ -424,7 +431,9 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
                     definition,
                     communityEndpoint,
                 }),
-                measured,
+                id === c.var.model.resolved
+                    ? measured
+                    : { ...measured, falPrice: undefined },
             );
         } catch {
             // Invalid options are the generator's to report, as before;

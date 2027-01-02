@@ -1,3 +1,4 @@
+import type { MediaMeasurements } from "./quote.ts";
 /**
  * Video generation handler for Pollinations
  * Separate from image logic - no logo processing, no JPEG conversion, no EXIF metadata
@@ -72,6 +73,7 @@ const VIDEO_MODEL_IDS = new Set(getVideoModelIds());
 export async function createAndReturnVideo(
     prompt: string,
     safeParams: ImageParams,
+    measured?: MediaMeasurements,
 ): Promise<VideoGenerationResult | StreamedVideoGenerationResult> {
     logOps("Starting video generation", safeParams.model);
 
@@ -159,10 +161,10 @@ export async function createAndReturnVideo(
             result = await callPrunaLipsyncAPI(safeParams);
             break;
         case "prunaai/p-video-2-pro-replace":
-            result = await callPrunaReplaceAPI(prompt, safeParams);
+            result = await callPrunaReplaceAPI(prompt, safeParams, measured);
             break;
         case "prunaai/p-video-edit":
-            result = await callPrunaEditAPI(prompt, safeParams);
+            result = await callPrunaEditAPI(prompt, safeParams, measured);
             break;
         case "x-ai/grok-imagine-video":
             result = await callGrokReplicateVideoAPI(prompt, safeParams);
@@ -234,10 +236,18 @@ export async function createAndReturnVideo(
             result = await callMinimaxH3API(prompt, safeParams);
             break;
         case "minimax/minimax-h3-max":
-            result = await callMinimaxH3MaxAPI(prompt, safeParams);
+            result = await callMinimaxH3MaxAPI(
+                prompt,
+                safeParams,
+                measured?.falPrice,
+            );
             break;
         case "minimax/minimax-h3-max-turbo":
-            result = await callMinimaxH3MaxTurboAPI(prompt, safeParams);
+            result = await callMinimaxH3MaxTurboAPI(
+                prompt,
+                safeParams,
+                measured?.falPrice,
+            );
             break;
         default:
             throw new Error(

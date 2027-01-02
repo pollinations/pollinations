@@ -2513,7 +2513,10 @@ const IMAGE_BASE_SERVICES = {
     },
     "sourceful/riverflow-v2.7-pro": {
         // Complex jobs bill up to 2.5 times the listed starting price.
-        holdUsage: unitsHold({ completionImageTokens: 2.5 }),
+        holdUsage: unitsHold(
+            { completionImageTokens: 2.5 },
+            { completionImageTokens: 1 },
+        ),
         aliases: [],
         provider: "openrouter",
         publisher: "Sourceful",
@@ -2588,7 +2591,11 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 1,
     },
     "quiverai/arrow-2": {
-        holdUsage: unitsHold({ completionTextTokens: 31_000 }),
+        // Reserve near p95 when possible. Accept a balance near the median.
+        holdUsage: unitsHold(
+            { completionTextTokens: 31_000 },
+            { completionTextTokens: 10_000 },
+        ),
         aliases: [],
         provider: "quiverai",
         publisher: "QuiverAI",
@@ -3742,7 +3749,7 @@ const IMAGE_BASE_SERVICES = {
     },
     "minimax/minimax-h3-max": {
         maxReferenceVideoSeconds: 15,
-        holdUsage: minimaxH3MaxHold,
+        holdUsage: minimaxH3MaxHold(0.05, 0.02),
         aliases: [],
         provider: "fal",
         publisher: "MiniMax",
@@ -3834,7 +3841,7 @@ const IMAGE_BASE_SERVICES = {
     },
     "minimax/minimax-h3-max-turbo": {
         maxReferenceVideoSeconds: 15,
-        holdUsage: minimaxH3MaxHold,
+        holdUsage: minimaxH3MaxHold(0.025, 0.02),
         aliases: [],
         provider: "fal",
         publisher: "MiniMax",

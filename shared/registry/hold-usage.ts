@@ -97,9 +97,12 @@ export const minimaxH3ImageHold = ({
 });
 
 /** The same usage for every request, priced at the registry's rates. */
-export const unitsHold = (usage: HoldUsage["usage"]) => (): HoldUsage => ({
-    usage,
-});
+export const unitsHold =
+    (usage: HoldUsage["usage"], minimum?: HoldUsage["usage"]) =>
+    (): HoldUsage => ({
+        usage,
+        minimum,
+    });
 /** The same provider receipt for every request, in the provider's units. */
 export const receiptHold =
     (units: number, unitCost = 1) =>
@@ -208,29 +211,32 @@ const MINIMAX_H3_MAX: Record<string, { units: number; tokens: number }> = {
     "768p": { units: 1.6, tokens: 7_500 },
     "1080p": { units: 3.2, tokens: 15_000 },
 };
-/** fal bills $0.05 per unit, plus $0.02 per 1,000 reference tokens after 4,096. */
-export const minimaxH3MaxHold = ({
-    resolution,
-    seconds,
-    sourceSeconds,
-    referenceImages,
-}: HoldRequest): HoldUsage | undefined => {
-    const rate = MINIMAX_H3_MAX[resolution ?? ""];
-    if (!rate) return undefined;
-    const tokens = sourceSeconds * rate.tokens + referenceImages * 1_024;
-    const unitCost = 0.05;
-    return {
-        usage: { completionVideoSeconds: seconds },
-        input: {
-            providerBilling: {
-                units:
-                    seconds * rate.units +
-                    (Math.max(0, tokens - 4_096) * 0.00002) / unitCost,
-                unitCost,
+/** Use the endpoint quote when available. Offline estimates use the registry rate. */
+export const minimaxH3MaxHold =
+    (fallbackRate: number, perThousand: number) =>
+    ({
+        providerUnitCost: unitCost = fallbackRate,
+        resolution,
+        seconds,
+        sourceSeconds,
+        referenceImages,
+    }: HoldRequest): HoldUsage | undefined => {
+        const rate = MINIMAX_H3_MAX[resolution ?? ""];
+        if (!rate) return undefined;
+        const tokens = sourceSeconds * rate.tokens + referenceImages * 1_024;
+        return {
+            usage: { completionVideoSeconds: seconds },
+            input: {
+                providerBilling: {
+                    units:
+                        seconds * rate.units +
+                        ((Math.max(0, tokens - 4_096) / 1000) * perThousand) /
+                            unitCost,
+                    unitCost,
+                },
             },
-        },
+        };
     };
-};
 
 // The avatar speaks for as long as the audio. Unreadable audio holds the 99th
 // percentile of production clips.

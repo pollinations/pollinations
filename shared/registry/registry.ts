@@ -210,12 +210,17 @@ export type HoldRequest = {
     sourceSeconds: number;
     /** Total reference audio length, when it could be measured. */
     speechSeconds?: number;
+    providerUnitCost?: number;
     /** The caller left length and shape open, so they follow the reference video. */
     followsReference: boolean;
 };
 
 /** Usage a request is expected to bill, with any pricing facts it implies. */
-export type HoldUsage = { usage: Usage; input?: Partial<PricingInput> };
+export type HoldUsage = {
+    usage: Usage;
+    minimum?: Usage;
+    input?: Partial<PricingInput>;
+};
 
 export type ModelDefinition = {
     aliases: string[];

@@ -7,6 +7,7 @@ import {
     type Usage,
     type UsageType,
 } from "@shared/registry/registry.ts";
+import type { AttemptCost } from "../utils/wallet-hold.ts";
 import { seedanceAdaptiveReference } from "./models/openRouterVideoModel.ts";
 import { seedance25PicksLength } from "./models/seedance25VideoModel.ts";
 import { seedanceV2PicksLength } from "./models/seedanceV2VideoModel.ts";
@@ -22,8 +23,12 @@ const PICKS_LENGTH: Record<string, (params: MediaQuoteParams) => boolean> = {
     "alibaba/wan-3.0": (params) => params.duration === undefined,
 };
 
-/** Measured seconds of the request's reference clips, where readable. */
-export type SourceSeconds = { video?: number; speech?: number };
+/** Server-only measurements persisted with the admitted job for replay. */
+export type MediaMeasurements = {
+    video?: number;
+    speech?: number;
+    falPrice?: import("./models/minimaxH3Model.ts").MaxPrice;
+};
 
 // An upscaler bills the resolution it returns, and a source larger than the
 // requested resolution raises it, so quote the largest it can return.
@@ -42,8 +47,8 @@ export function quoteMediaRequest(
     model: string,
     definition: ModelDefinition,
     params: MediaQuoteParams,
-    measured: SourceSeconds = {},
-): number | undefined {
+    measured: MediaMeasurements = {},
+): AttemptCost {
     const input = pricingInputFromParams(params);
     input.resolution = LARGEST_RESOLUTION[model] ?? input.resolution;
     const bill = (usage: Usage, facts?: Partial<PricingInput>) =>
@@ -69,11 +74,14 @@ export function quoteMediaRequest(
                 ? (measured.video ?? definition.maxReferenceVideoSeconds ?? 0)
                 : 0,
             speechSeconds: measured.speech,
+            providerUnitCost: measured.falPrice?.unitCost,
             followsReference: seedanceAdaptiveReference(params),
         });
-        return (
-            estimate && bill(estimate.usage, estimate.input).price.totalPrice
-        );
+        if (!estimate) return undefined;
+        const target = bill(estimate.usage, estimate.input).price.totalPrice;
+        return estimate.minimum
+            ? { target, atLeast: bill(estimate.minimum).price.totalPrice }
+            : target;
     }
 
     // When the provider picks the billed length from a reference video, quote

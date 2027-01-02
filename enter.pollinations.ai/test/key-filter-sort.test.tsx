@@ -74,6 +74,7 @@ describe("key filtering", () => {
         ];
         expect(ids(filterKeys(keys, "prod"))).toEqual(["one"]);
         expect(ids(filterKeys(keys, "SK_XY"))).toEqual(["two"]);
+        expect(ids(filterKeys(keys, "abc prod"))).toEqual(["one"]);
         expect(ids(filterKeys(keys, "  "))).toEqual(["one", "two"]);
     });
 });

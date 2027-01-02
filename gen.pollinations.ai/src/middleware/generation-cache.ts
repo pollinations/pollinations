@@ -8,6 +8,10 @@ import type { RequestIdVariables } from "hono/request-id";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { StoredInput } from "@/middleware/multipart-inputs.ts";
+import type {
+    ProviderJob,
+    UpdateProviderJob,
+} from "./generation-deduplication.ts";
 import type { ModelVariables } from "./model.ts";
 
 /** Caller-specific attempts must not share another payer's refusal or result. */
@@ -88,7 +92,6 @@ export async function hashGenerationCacheIdentity(
 export type GenerationCacheVariables = {
     /** Caller-scoped entries stay internal; shared HTTP caches must not replay them. */
     generationCachePrivate?: boolean;
-    generationCacheSkipWrite?: boolean;
     /** Detached media can hand the cache its only copy of a large provider stream. */
     generationMediaStream?: {
         body: ReadableStream<Uint8Array>;
@@ -115,6 +118,9 @@ export type GenerationCacheVariables = {
     generationCacheBody?: string;
     /** The detached executor writes to the identity chosen by its caller. */
     generationExecution?: {
+        admittedAt?: number;
+        providerJob?: ProviderJob;
+        updateProviderJob?: UpdateProviderJob;
         cacheKey: string;
         originalPath?: string;
         originalModel?: string;
@@ -290,10 +296,6 @@ function capture(
         return;
     }
 
-    if (c.var.generationCacheSkipWrite) {
-        c.res.headers.set("Cache-Control", "private, no-store");
-        return;
-    }
     c.get("log").getChild(adapter.label).debug("Caching response");
     const captured = adapter.capture(c, cacheKey, c.res);
     replaceCapturedResponse(c, captured.response);

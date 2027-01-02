@@ -454,7 +454,7 @@ describe("getGenerationModelRegistry", () => {
                     {
                         type: "response.completed",
                         response: {
-                            provider_metadata: { gateway: { cost: "0.00014" } },
+                            provider_metadata: { gateway: { cost: "0.00018" } },
                         },
                     },
                 ],
@@ -467,10 +467,10 @@ describe("getGenerationModelRegistry", () => {
             quotedBy: primary,
             output: { usage: { cost: 0.00022 } },
         });
-        expect(primaryBilling.cost.totalCost).toBeCloseTo(0.00014, 12);
+        expect(primaryBilling.cost.totalCost).toBeCloseTo(0.00018, 12);
         expect(fallbackBilling.cost.totalCost).toBeCloseTo(0.0002321, 12);
-        expect(primaryBilling.price.totalPrice).toBeCloseTo(0.00026, 12);
-        expect(fallbackBilling.price.totalPrice).toBeCloseTo(0.00026, 12);
+        expect(primaryBilling.price.totalPrice).toBeCloseTo(0.00018, 12);
+        expect(fallbackBilling.price.totalPrice).toBeCloseTo(0.00018, 12);
     });
 
     it("keeps the coder's catalog aligned with its serving route", async () => {
@@ -488,6 +488,26 @@ describe("getGenerationModelRegistry", () => {
         expect(supportsDirectResponses(model?.id ?? "")).toBe(false);
         for (const parameter of ["seed", "logprobs", "stop"]) {
             expect(model?.info.supported_parameters).not.toContain(parameter);
+        }
+    });
+
+    it("lists Guardrails only for moderation alongside Qwen", async () => {
+        const registry = await getGenerationModelRegistry(env);
+        const guardrails = registry.resolve("guardrails");
+        expect(guardrails?.visible).toBe(true);
+        expect(guardrails?.info.supported_endpoints).toEqual([
+            "/v1/moderations",
+        ]);
+        expect(guardrails?.info.pricing_adjustments).toMatchObject([
+            { name: "safety.content.v1", price: "0.00015" },
+        ]);
+        expect(
+            registry.resolve("qwen-safety")?.info.supported_endpoints,
+        ).toContain("/v1/moderations");
+        // Safety models are billed, cached and tracked as text.
+        for (const entry of [guardrails, registry.resolve("qwen-safety")]) {
+            expect(entry?.info.category).toBe("safety");
+            expect(entry?.eventType).toBe("generate.text");
         }
     });
 
@@ -672,6 +692,35 @@ describe("getGenerationModelRegistry", () => {
         expect(
             registry.visibleEntries().every((e) => !e.communityEndpoint),
         ).toBe(true);
+    });
+
+    it("keeps community models when a catalog read stalls", async () => {
+        await resetGenerationModelRegistryCache(env);
+        const { model } = await insertCatalogAgent();
+        const ctx = createExecutionContext();
+        await worker.scheduled(
+            createScheduledController({ cron: "* * * * *" }),
+            env,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(
+            (await getGenerationModelRegistry(env)).resolve(model),
+        ).toBeTruthy();
+
+        // Past the registry's 30-second cache, KV stops answering in time.
+        const now = Date.now();
+        vi.spyOn(Date, "now").mockReturnValue(now + 31_000);
+        vi.spyOn(env.KV, "get").mockReturnValue(new Promise(() => {}));
+        expect(
+            (await getGenerationModelRegistry(env)).resolve(model),
+        ).toBeTruthy();
+
+        // Once its snapshot expires, the stalled isolate drops them.
+        vi.spyOn(Date, "now").mockReturnValue(now + 11 * 60_000);
+        expect(
+            (await getGenerationModelRegistry(env)).resolve(model),
+        ).toBeFalsy();
     });
 
     it("keeps the published catalog and heartbeat when the KV write fails", async () => {

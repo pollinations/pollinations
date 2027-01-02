@@ -175,7 +175,7 @@ describe("Seedance 2.0 family via Replicate", () => {
             duration: -1,
         });
         // The reference video can set a 15-second output.
-        expect(cancelAfter).toBe("14m");
+        expect(cancelAfter).toBe("60m");
     });
 
     it("takes the aspect ratio from an explicit width and height", async () => {

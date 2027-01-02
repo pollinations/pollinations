@@ -1,33 +1,25 @@
 import { UpstreamError } from "@shared/error.ts";
 import { MINIMAX_H3_MAX_ASPECT_RATIOS } from "@shared/registry/image.ts";
+import { runFalJobResponse } from "../../model3d/models/falClient.ts";
+import { toUpstreamError } from "../../model3d/modelUtils.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
-import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import { videoBody } from "../utils/videoBody.ts";
 
-const H3_ENDPOINT = "https://queue.fal.run/minimax/h3/text-to-video";
+const H3_ENDPOINT = "minimax/h3/text-to-video";
 const H3_MAX_MODEL = "minimax/minimax-h3-max";
-const H3_MAX_TEXT_ENDPOINT =
-    "https://queue.fal.run/minimax/h3-max/text-to-video";
-const H3_MAX_IMAGE_ENDPOINT =
-    "https://queue.fal.run/minimax/h3-max/image-to-video";
-const H3_MAX_R2V_ENDPOINT =
-    "https://queue.fal.run/minimax/h3-max/reference-to-video";
+const H3_MAX_TEXT_ENDPOINT = "minimax/h3-max/text-to-video";
+const H3_MAX_IMAGE_ENDPOINT = "minimax/h3-max/image-to-video";
+const H3_MAX_R2V_ENDPOINT = "minimax/h3-max/reference-to-video";
 const H3_MAX_TURBO_MODEL = "minimax/minimax-h3-max-turbo";
-const H3_MAX_TURBO_TEXT_ENDPOINT =
-    "https://queue.fal.run/minimax/h3-max-turbo/text-to-video";
-const H3_MAX_TURBO_IMAGE_ENDPOINT =
-    "https://queue.fal.run/minimax/h3-max-turbo/image-to-video";
-const H3_MAX_TURBO_R2V_ENDPOINT =
-    "https://queue.fal.run/minimax/h3-max-turbo/reference-to-video";
-const H3_MAX_EXTEND_ENDPOINT =
-    "https://queue.fal.run/minimax/h3-max/extend-video";
-const H3_MAX_TURBO_EXTEND_ENDPOINT =
-    "https://queue.fal.run/minimax/h3-max-turbo/extend-video";
-const H3_POLL_INTERVAL_MS = 2_000;
+const H3_MAX_TURBO_TEXT_ENDPOINT = "minimax/h3-max-turbo/text-to-video";
+const H3_MAX_TURBO_IMAGE_ENDPOINT = "minimax/h3-max-turbo/image-to-video";
+const H3_MAX_TURBO_R2V_ENDPOINT = "minimax/h3-max-turbo/reference-to-video";
+const H3_MAX_EXTEND_ENDPOINT = "minimax/h3-max/extend-video";
+const H3_MAX_TURBO_EXTEND_ENDPOINT = "minimax/h3-max-turbo/extend-video";
 const H3_TIMEOUT_MS = 10 * 60 * 1_000;
 const H3_DURATION_SECONDS = 5;
 const H3_RESOLUTIONS = {
@@ -40,16 +32,6 @@ const H3_MAX_RESOLUTIONS = {
     "768p": "768P",
     "1080p": "1080P",
 } as const;
-
-interface H3QueueSubmission {
-    status_url?: string;
-    response_url?: string;
-}
-
-interface H3QueueStatus {
-    status?: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED" | "FAILED";
-    error?: string;
-}
 
 interface H3Result {
     video?: {
@@ -94,9 +76,8 @@ async function callFalH3API(
     const authorization = { Authorization: `Key ${apiKey}` };
     let unitCost = providerUnitCost;
     if (unitCost === "lookup") {
-        const endpointId = new URL(endpoint).pathname.slice(1);
         const pricingResponse = await fetchUpstream(
-            `https://api.fal.ai/v1/models/pricing?endpoint_id=${encodeURIComponent(endpointId)}`,
+            `https://api.fal.ai/v1/models/pricing?endpoint_id=${encodeURIComponent(endpoint)}`,
             {
                 headers: authorization,
                 signal: AbortSignal.timeout(remainingTime(deadline, title)),
@@ -112,7 +93,7 @@ async function callFalH3API(
             }[];
         }>(pricingResponse, `${title} returned invalid pricing`);
         const price = pricing.prices?.find(
-            (price) => price.endpoint_id === endpointId,
+            (price) => price.endpoint_id === endpoint,
         );
         if (
             !price ||
@@ -127,53 +108,15 @@ async function callFalH3API(
         }
         unitCost = price.unit_price;
     }
-    const submissionResponse = await fetchUpstream(endpoint, {
-        method: "POST",
-        headers: { ...authorization, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(remainingTime(deadline, title)),
-        errorLabel: `${title} submission failed`,
-    });
-    const submission = await readJson<H3QueueSubmission>(
-        submissionResponse,
-        `${title} returned an invalid submission`,
-    );
-    if (!submission.status_url || !submission.response_url) {
-        throw UpstreamError.fromProvider(502, {
-            message: `${title} returned an invalid submission`,
-        });
-    }
-
-    while (true) {
-        const statusResponse = await fetchUpstream(submission.status_url, {
-            headers: authorization,
-            signal: AbortSignal.timeout(remainingTime(deadline, title)),
-            errorLabel: `${title} status check failed`,
-        });
-        const status = await readJson<H3QueueStatus>(
-            statusResponse,
-            `${title} returned an invalid status`,
-        );
-        if (status.status === "COMPLETED") break;
-        if (status.status === "FAILED") {
-            throw UpstreamError.fromProvider(502, {
-                message: status.error || `${title} generation failed`,
-            });
-        }
-        if (status.status !== "IN_QUEUE" && status.status !== "IN_PROGRESS") {
-            throw UpstreamError.fromProvider(502, {
-                message: `${title} returned an invalid status`,
-            });
-        }
-        await sleep(
-            Math.min(H3_POLL_INTERVAL_MS, remainingTime(deadline, title)),
-        );
-    }
-
-    const resultResponse = await fetchUpstream(submission.response_url, {
-        headers: authorization,
-        signal: AbortSignal.timeout(remainingTime(deadline, title)),
-        errorLabel: `${title} result fetch failed`,
+    const resultResponse = await runFalJobResponse(
+        {
+            endpoint,
+            input: body,
+            timeoutMs: remainingTime(deadline, title),
+        },
+        apiKey,
+    ).catch((error) => {
+        throw toUpstreamError(error, `${title} generation failed`);
     });
     const billableUnits = Number(
         resultResponse.headers.get("x-fal-billable-units"),

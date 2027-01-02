@@ -1,3 +1,5 @@
+import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { calculateUsageBilling } from "@shared/registry/registry.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 import {
@@ -120,12 +122,46 @@ describe("happyWanVideoModel", () => {
         expect(calls[0].input).not.toHaveProperty("aspect_ratio");
         expect(calls[0].input).not.toHaveProperty("first_frame_image");
         expect(calls[0].input).not.toHaveProperty("seed");
-        expect(calls[0].cancelAfter).toBe("15m");
+        expect(calls[0].cancelAfter).toBe("60m");
         expect(result.mimeType).toBe("video/mp4");
         expect(result.trackingData).toEqual({
             actualModel: "alibaba/happywan",
             usage: { completionVideoSeconds: 5 },
             pricingInput: { resolution: "480p" },
+        });
+        // The Replicate fallback costs list price; customers keep fal's quote.
+        const billed = calculateUsageBilling({
+            model: "alibaba/happywan",
+            usage: result.trackingData.usage,
+            servedBy: IMAGE_SERVICES["alibaba/happywan:replicate"],
+            quotedBy: IMAGE_SERVICES["alibaba/happywan"],
+            input: result.trackingData.pricingInput,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.25, 9);
+        expect(billed.price.totalPrice).toBeCloseTo(0.125, 9);
+    });
+
+    it("keeps the provider's charge on the error when the download fails", async () => {
+        setReplicateEnv();
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+            REPLICATE_PREDICTIONS.test(String(url))
+                ? Response.json({
+                      id: "pred-happywan-test",
+                      status: "succeeded",
+                      output: VIDEO_URL,
+                      metrics: {
+                          video_output_duration_seconds: 5,
+                          resolution_target: "480p",
+                      },
+                  })
+                : new Response("gone", { status: 404 }),
+        );
+
+        await expect(
+            callHappyWanAPI("a calm ocean", baseParams, "standard"),
+        ).rejects.toMatchObject({
+            absorbedUsage: { completionVideoSeconds: 5 },
+            billedPricingInput: { resolution: "480p" },
         });
     });
 
@@ -222,7 +258,7 @@ describe("happyWanVideoModel", () => {
     });
 
     it.each(["edit", "extend"] as const)(
-        "sends %s on the fal fallback to its own endpoint",
+        "sends %s to its own fal endpoint",
         async (task) => {
             syncImageEnv({ FAL_KEY: "fal-test-key" } as CloudflareBindings, [
                 "FAL_KEY",
@@ -240,7 +276,7 @@ describe("happyWanVideoModel", () => {
                             prices: [
                                 {
                                     endpoint_id: endpoint,
-                                    unit_price: 0.05,
+                                    unit_price: 0.025,
                                     currency: "USD",
                                 },
                             ],
@@ -277,7 +313,7 @@ describe("happyWanVideoModel", () => {
                 },
             );
 
-            await callHappyWanFalAPI(
+            const result = await callHappyWanFalAPI(
                 "restyle as clay animation",
                 {
                     ...baseParams,
@@ -298,6 +334,19 @@ describe("happyWanVideoModel", () => {
                 task === "extend" ? 8 : undefined,
             );
             expect(submitted[0]?.body).not.toHaveProperty("aspect_ratio");
+            // 6.8 units are weighted by Prime 480p's 1.36x of Standard's rate.
+            const { usage, providerBilling } = result.trackingData;
+            expect(usage.completionVideoSeconds).toBeCloseTo(5, 9);
+            expect(providerBilling).toEqual({ units: 6.8, unitCost: 0.025 });
+            const model = "alibaba/happywan-prime";
+            const billed = calculateUsageBilling({
+                model,
+                usage,
+                servedBy: IMAGE_SERVICES[model],
+                input: { resolution: "480p", providerBilling },
+            });
+            expect(billed.cost.totalCost).toBeCloseTo(0.17, 9);
+            expect(billed.price.totalPrice).toBeCloseTo(0.17, 9);
         },
     );
 

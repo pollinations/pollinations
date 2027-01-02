@@ -15,7 +15,7 @@ import {
     XIcon,
 } from "@pollinations/ui";
 import { type FC, type ReactNode, useMemo, useState } from "react";
-import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
+import { CardLoading, LoadError } from "../layout/dashboard-loading.tsx";
 import {
     ActivityEmptyState,
     CsvDownloadButton,
@@ -248,65 +248,115 @@ export const ActivityOverview: FC<{
                         />
                     </div>
                 </div>
-                <SectionContent loading={data.loading} className="h-[180px]">
-                    {data.error && (
-                        <LoadError
-                            onRetry={data.retry}
-                            paths={[ACTIVITY_SOURCES[tab].path]}
-                        >
-                            {data.error}
-                        </LoadError>
-                    )}
-                    {data.hasData ? (
-                        <>
-                            <Chart
-                                key={`${tab}:${granularity}:${periodName}`}
-                                period={period}
-                                label={tab === "usage" ? "Usage" : "Earnings"}
-                                onSelect={(point) =>
-                                    setPeriod(
-                                        toggleActivityBucket(
-                                            period,
-                                            point.timestamp,
-                                        ),
-                                    )
-                                }
-                                data={data.chartData}
-                                metric={metric}
-                            />
-                            <BreakdownTable
-                                entries={data.entries}
-                                totals={data.totals}
-                                metric={metric}
-                                header={
-                                    tab === "earnings"
-                                        ? "Source"
-                                        : group === "key"
-                                          ? "Key"
-                                          : "Model"
-                                }
-                                selecting={data.selecting}
-                                icon={
-                                    tab === "earnings"
-                                        ? (entry) =>
-                                              entry.list === "keys" ? (
-                                                  <AppIcon aria-label="App" />
-                                              ) : (
-                                                  <BeakerIcon aria-label="Model" />
-                                              )
-                                        : undefined
-                                }
-                                onToggle={toggle}
-                            />
-                        </>
-                    ) : (
-                        !data.error && (
-                            <ActivityEmptyState>
-                                {EMPTY_STATES[tab]}
-                            </ActivityEmptyState>
-                        )
-                    )}
-                </SectionContent>
+                {data.loading ? (
+                    // The chart, then the table under it.
+                    <>
+                        <CardLoading className="h-[180px]" />
+                        <CardLoading className="h-56" />
+                    </>
+                ) : (
+                    <>
+                        {data.error && (
+                            <LoadError
+                                onRetry={data.retry}
+                                paths={[ACTIVITY_SOURCES[tab].path]}
+                            >
+                                {data.error}
+                            </LoadError>
+                        )}
+                        {data.hasData ? (
+                            <>
+                                {tab === "usage" && data.exhaustions > 0 && (
+                                    <div
+                                        role="status"
+                                        className="rounded-lg border border-current/20 p-3 text-sm"
+                                    >
+                                        <strong>
+                                            Output limit reached before an
+                                            answer
+                                        </strong>
+                                        <p>
+                                            The model used reasoning tokens on{" "}
+                                            {data.exhaustions}{" "}
+                                            {data.exhaustions === 1
+                                                ? "request"
+                                                : "requests"}{" "}
+                                            that reached the output limit
+                                            without an answer or tool call.
+                                            Reasoning tokens are billed.
+                                        </p>
+                                        {data.repeatedExhaustions > 0 && (
+                                            <p>
+                                                The same key and model used the
+                                                same combined count of reasoning
+                                                and text tokens on at least four
+                                                affected requests within 24
+                                                hours.
+                                            </p>
+                                        )}
+                                        <p>
+                                            For complex tasks, raise the output
+                                            limit if your budget allows. This
+                                            can cost more. For simple tasks, try{" "}
+                                            <code>
+                                                reasoning_effort: "none"
+                                            </code>{" "}
+                                            where supported to save tokens. This
+                                            can reduce accuracy.
+                                        </p>
+                                    </div>
+                                )}
+                                <Chart
+                                    key={`${tab}:${granularity}:${periodName}`}
+                                    period={period}
+                                    label={
+                                        tab === "usage" ? "Usage" : "Earnings"
+                                    }
+                                    onSelect={(point) =>
+                                        setPeriod(
+                                            toggleActivityBucket(
+                                                period,
+                                                point.timestamp,
+                                            ),
+                                        )
+                                    }
+                                    data={data.chartData}
+                                    metric={metric}
+                                />
+                                <BreakdownTable
+                                    entries={data.entries}
+                                    totals={data.totals}
+                                    metric={metric}
+                                    header={
+                                        tab === "earnings"
+                                            ? "Source"
+                                            : group === "key"
+                                              ? "Key"
+                                              : "Model"
+                                    }
+                                    selecting={data.selecting}
+                                    icon={
+                                        tab === "earnings"
+                                            ? (entry) =>
+                                                  entry.list === "keys" ? (
+                                                      <AppIcon aria-label="App" />
+                                                  ) : (
+                                                      <BeakerIcon aria-label="Model" />
+                                                  )
+                                            : undefined
+                                    }
+                                    onToggle={toggle}
+                                />
+                            </>
+                        ) : (
+                            !data.error && (
+                                <ActivityEmptyState>
+                                    {EMPTY_STATES[tab]}
+                                </ActivityEmptyState>
+                            )
+                        )}
+                    </>
+                )}
             </Surface>
         </div>
     );
@@ -399,6 +449,11 @@ export const BreakdownTable: FC<BreakdownTableProps> = ({
                                         {icon?.(entry)}
                                         {entry.label}
                                     </button>
+                                    {Boolean(entry.repeatedExhaustions) && (
+                                        <span className="block font-medium">
+                                            Repeated reasoning cutoff
+                                        </span>
+                                    )}
                                 </TableCell>
                                 <TableCell
                                     align="right"

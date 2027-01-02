@@ -87,6 +87,8 @@ polli gen chat --model openai/gpt-5.4-nano            # interactive multi-turn
 
 `gen text` streams by default. File-output commands pick a sensible default path if `--output` is omitted.
 
+On Windows, `cmd.exe` ends a quoted argument at the first newline, so a multi-line `polli gen text "..."` prompt can lose every flag after the first line. Pipe multi-line prompts through stdin instead (`echo ... | polli gen text "question" --image <url>`), or call `polli` from a wrapper that passes an argv array without a shell.
+
 ## Discover
 
 ```bash
@@ -94,6 +96,7 @@ polli models                 # all models
 polli models --type image    # filter (text, decision, image, audio, video, 3d, embedding, realtime)
 polli models flux --source community   # search; --reliability all adds unhealthy community models
 polli models --type audio --voices     # voices per model
+polli models --quest-credit  # only models quest credit can pay for
 polli models --stats         # health + perf (last 60m)
 polli docs                   # full API reference in the terminal
 polli docs /image            # one endpoint
@@ -133,7 +136,7 @@ polli usage --daily --key polli-harness-claude --days 1   # what one harness key
 polli earnings               # developer earnings (default 30 days, --days <n>)
 polli quests --claimable     # only rewards ready to claim
 polli agents list            # managed prompt agents
-polli my-models list         # your community models: private by default, public needs publisher access
+polli my-models list         # your community models: private by default, unlisted by id, public needs publisher access
 polli my-models health <id>  # success rate, listed/hidden, 7 days, failures
 ```
 
@@ -156,6 +159,8 @@ polli agents delete <id>
   "mcpServers": ["pollinations"]
 }
 ```
+
+For a community model, use `polli my-models update <id> --required-safety privacy,secrets` to select safety checks or `--required-safety none` to clear them. For an agent, set `requiredSafetyFeatures` in the JSON passed to `--config`. Callers pay for these checks on top of the model price, at the rates on the Safety tab of the model list.
 
 Creating an agent also creates its callable model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md) for visibility, billing, and lifecycle details.
 

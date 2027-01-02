@@ -4,16 +4,17 @@ import {
     Button,
     ClockIcon,
     EditableCombobox,
+    FileIcon,
     ImageIcon,
     InlineLink,
+    NoMatches,
     Section,
+    ShieldCheckIcon,
     SparklesIcon,
-    SpeakerIcon,
     TabButton,
     TokensIcon,
-    UsageIcon,
 } from "@pollinations/ui";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
     type FC,
     type KeyboardEvent,
@@ -25,7 +26,7 @@ import {
 } from "react";
 import { genDocsUrl } from "../../config.ts";
 import { CopyDocs } from "../copy-docs.tsx";
-import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
+import { CardLoading, LoadError } from "../layout/dashboard-loading.tsx";
 import { McpServerList } from "./mcp-server-list.tsx";
 import {
     type ApiModelInfo,
@@ -37,6 +38,8 @@ import {
     ModelFilterTokens,
 } from "./model-filter-tokens.tsx";
 import {
+    catalogScopeOptions,
+    commitCatalogScope,
     ensureModelQueryDefaults,
     getExplicitModelQuerySource,
     getModelQueryDraftFilter,
@@ -53,6 +56,7 @@ import {
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
     suggestModelSearch,
+    updateModelQueryInput,
 } from "./model-query.ts";
 import type { ModelSearch, ModelSort } from "./model-search.ts";
 import { sortModels } from "./model-sort.ts";
@@ -63,6 +67,7 @@ import {
     sectionLabels,
     UnifiedModelTable,
 } from "./model-table.tsx";
+import { RequestsLegend, SafetyLegend } from "./safety-legend.tsx";
 import type { ModelPrice } from "./types.ts";
 import { useModelStats } from "./use-model-stats.ts";
 
@@ -76,6 +81,7 @@ const MODEL_SECTION_ORDER: SectionType[] = [
     "audio",
     "realtime",
     "embedding",
+    "safety",
 ];
 
 /** Catalog pages: /models, and /agents showing agents or MCP servers. */
@@ -109,6 +115,7 @@ const SEARCH_LABELS: Record<SectionType, string> = {
     agent: "agent",
     mcp: "MCP server",
     sandbox: "sandbox template",
+    safety: "safety",
 };
 
 function categorizeModels(
@@ -127,6 +134,7 @@ function categorizeModels(
         agent: [],
         mcp: [],
         sandbox: [],
+        safety: [],
     };
 
     for (const model of models) {
@@ -173,14 +181,10 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
     const [catalogModels, setCatalogModels] = useState<ApiModelInfo[]>([]);
     const [catalogLoading, setCatalogLoading] = useState(true);
     const [catalogError, setCatalogError] = useState<string | null>(null);
-    const { stats } = useModelStats();
+    const { stats, loading: statsLoading } = useModelStats();
     const allModels = useMemo(
         () => getModelPricesFromCatalog(catalogModels, stats),
         [catalogModels, stats],
-    );
-    const agentModels = useMemo(
-        () => allModels.filter((model) => model.agent),
-        [allModels],
     );
     const allFilterTokens = useMemo(
         () => getModelQueryFilterTokens(search, supportedFilterKeys),
@@ -214,43 +218,23 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
     // Keep the space while the user types the next word. The query sent to
     // the router and the filters above still use the trimmed value.
     const visibleSearch =
-        visibleSearchText && search.endsWith(" ")
+        visibleSearchText && (search.endsWith(" ") || draftFilter?.value === "")
             ? `${visibleSearchText} `
             : visibleSearchText;
-    const renderedFilterTokens = filterTokens;
-    const renderedDraftFilter = draftFilter;
-    const modelModels = useMemo(() => {
-        const statusQuery = {
-            terms: [],
-            filters: parsedQuery.filters.filter(({ key }) => key === "status"),
-        };
-        return allModels.filter(
-            (model) =>
-                !model.agent &&
-                matchesModelQuery(model, statusQuery) &&
-                (explicitModelSource === undefined ||
-                    Boolean(model.community) ===
-                        (explicitModelSource === "community")),
-        );
-    }, [allModels, explicitModelSource, parsedQuery]);
-    const modelSections = useMemo(
-        () => categorizeModels(modelModels),
-        [modelModels],
-    );
-    const activeTabModels = useMemo(() => {
-        if (activeTab === "mcp") return [];
-        if (activeTab === "agent") return agentModels;
-        return modelSections[activeTab];
-    }, [activeTab, agentModels, modelSections]);
-    const filteredModels = useMemo(
+    const sections = useMemo(() => categorizeModels(allModels), [allModels]);
+    const activeTabModels = sections[activeTab];
+    const matchingSections = useMemo(
         () =>
-            query
-                ? activeTabModels.filter((model) =>
-                      matchesModelQuery(model, parsedQuery),
-                  )
-                : activeTabModels,
-        [activeTabModels, parsedQuery, query],
+            categorizeModels(
+                allModels.filter((model) =>
+                    matchesModelQuery(model, parsedQuery),
+                ),
+            ),
+        [allModels, parsedQuery],
     );
+
+    const scopeOptions = (key: "source" | "status") =>
+        catalogScopeOptions(key, activeTabModels, parsedQuery);
     const searchOptions = useMemo(() => {
         let options = getModelQuerySuggestions(
             draftFilter
@@ -258,6 +242,12 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                 : visibleSearch,
             activeTabModels,
             supportedFilterKeys,
+            kind === "models" && draftFilter
+                ? parseModelQuery(
+                      removeModelQueryFilterToken(search, draftFilter.index),
+                      supportedFilterKeys,
+                  )
+                : undefined,
         );
         if (explicitModelSource && draftFilter?.key !== "source") {
             options = options.filter((option) => !isSourceSuggestion(option));
@@ -273,6 +263,8 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
             : options;
     }, [
         activeTabModels,
+        kind,
+        search,
         draftFilter,
         explicitModelSource,
         supportedFilterKeys,
@@ -311,8 +303,11 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
     }, [loadModelCatalog]);
 
     const sectionModels = useMemo(
-        () => categorizeModels(sortModels(filteredModels, activeSort)),
-        [activeSort, filteredModels],
+        () => ({
+            ...matchingSections,
+            [activeTab]: sortModels(matchingSections[activeTab], activeSort),
+        }),
+        [activeSort, activeTab, matchingSections],
     );
     const noMatches = Boolean(query) && sectionModels[activeTab].length === 0;
     const suggestion = useMemo(
@@ -354,28 +349,29 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
         [navigate],
     );
 
+    const commitSearch = (value: string) =>
+        kind === "models" ? commitCatalogScope(value) : value;
+
     const setVisibleSearch = (nextSearch: string) => {
         setPendingRemovalIndex(undefined);
-        const preservedFilters = filterTokens.map(({ token }) => token);
-        const editableTokens = nextSearch.trim().split(/\s+/).filter(Boolean);
-        const nextQuery = draftFilter
-            ? [
-                  ...preservedFilters,
-                  ...editableTokens.slice(0, -1),
-                  `${draftFilter.key}:${editableTokens.at(-1) ?? ""}`,
-              ]
-                  .filter(Boolean)
-                  .join(" ")
-            : [...preservedFilters, nextSearch.trimStart()]
-                  .filter(Boolean)
-                  .join(" ");
+        const nextQuery = updateModelQueryInput(
+            filterTokens,
+            draftFilter,
+            nextSearch,
+        );
 
-        const nextDraftFilter = nextSearch.endsWith(" ")
-            ? undefined
-            : getModelQueryDraftFilter(nextQuery, true, supportedFilterKeys);
+        // Clearing the text leaves an applied filter last; it is not being typed.
+        const nextDraftFilter =
+            nextSearch.endsWith(" ") || (!nextSearch && !draftFilter)
+                ? undefined
+                : getModelQueryDraftFilter(
+                      nextQuery,
+                      true,
+                      supportedFilterKeys,
+                  );
         setDraftFilter(nextDraftFilter);
         if (!nextDraftFilter) setEditingFilterToken(undefined);
-        setSearch(nextQuery);
+        setSearch(nextDraftFilter ? nextQuery : commitSearch(nextQuery));
     };
 
     const removeFilter = (filterToken: ModelQueryFilterToken) => {
@@ -430,7 +426,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
             return;
         }
 
-        const lastFilter = renderedFilterTokens.at(-1);
+        const lastFilter = filterTokens.at(-1);
         if (!draftFilter && !lastFilter) return;
 
         event.preventDefault();
@@ -525,14 +521,15 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                 {kind === "models" && (
                     <div className="flex w-full flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap gap-1.5">
-                            {MODEL_SECTION_ORDER.filter(
-                                (section) =>
-                                    section === "all" ||
-                                    modelSections[section].length > 0,
-                            ).map((section) => (
+                            {MODEL_SECTION_ORDER.map((section) => (
                                 <TabButton
                                     key={section}
                                     active={activeTab === section}
+                                    disabled={
+                                        section !== "all" &&
+                                        section !== activeTab &&
+                                        !matchingSections[section].length
+                                    }
                                     onClick={() => setActiveTab(section)}
                                     ariaLabel={sectionLabels[section]}
                                 >
@@ -560,15 +557,15 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                                     const normalizedSearch =
                                         draftFilter && !draftFilter.value
                                             ? getCancelledDraftSearch()
-                                            : search.trim();
+                                            : commitSearch(search.trim());
                                     setDraftFilter(undefined);
                                     setEditingFilterToken(undefined);
                                     setSearch(normalizedSearch);
                                     pushSearch(normalizedSearch);
                                 }}
                                 placeholder={
-                                    renderedDraftFilter
-                                        ? `${MODEL_FILTER_LABELS[renderedDraftFilter.key]} value…`
+                                    draftFilter
+                                        ? `${MODEL_FILTER_LABELS[draftFilter.key]} value…`
                                         : `Search ${searchTarget}…`
                                 }
                                 aria-label={`Search ${searchTarget}`}
@@ -576,8 +573,13 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                                 contentClassName="catalog-search-panel"
                                 startContent={
                                     <ModelFilterTokens
-                                        tokens={renderedFilterTokens}
-                                        draft={renderedDraftFilter}
+                                        tokens={filterTokens}
+                                        scopeOptions={
+                                            kind === "models"
+                                                ? scopeOptions
+                                                : undefined
+                                        }
+                                        draft={draftFilter}
                                         pendingRemovalIndex={
                                             pendingRemovalIndex
                                         }
@@ -634,72 +636,71 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                 </Alert>
             )}
             {activeTab === "mcp" ? (
-                <McpServerList query={query} models={catalogModels} />
-            ) : (
-                <SectionContent loading={catalogLoading}>
-                    {catalogError ? (
-                        <LoadError
-                            paths={["/models"]}
-                            onRetry={loadModelCatalog}
+                <McpServerList
+                    query={query}
+                    onClear={() => setVisibleSearch("")}
+                    models={catalogModels}
+                />
+            ) : // Usage stats set the default order and the estimates: without
+            // them the list would show, then reshuffle. An error needs neither.
+            catalogLoading || (statsLoading && !catalogError) ? (
+                <CardLoading className="h-40" count={5} />
+            ) : catalogError ? (
+                <LoadError paths={["/models"]} onRetry={loadModelCatalog}>
+                    {catalogError}
+                </LoadError>
+            ) : noMatches ? (
+                <NoMatches
+                    things={searchTarget.toLowerCase()}
+                    query={visibleSearch}
+                    onClear={
+                        visibleSearch.trim()
+                            ? () => setVisibleSearch("")
+                            : undefined
+                    }
+                >
+                    {suggestion && (
+                        <Button
+                            intent="neutral"
+                            onClick={() =>
+                                setActiveTab(suggestion.category, suggestion.q)
+                            }
                         >
-                            {catalogError}
-                        </LoadError>
-                    ) : noMatches ? (
-                        <p className="py-8 text-center text-sm text-theme-text-muted">
-                            No {searchTarget.toLowerCase()} match{" "}
-                            {visibleSearch.trim()
-                                ? `“${visibleSearch.trim()}”`
-                                : "the selected filters"}
-                            .
-                            {suggestion && (
-                                <span className="mt-3 block">
-                                    <Button
-                                        intent="neutral"
-                                        onClick={() =>
-                                            setActiveTab(
-                                                suggestion.category,
-                                                suggestion.q,
-                                            )
-                                        }
-                                    >
-                                        {[
-                                            "Show",
-                                            suggestion.count,
-                                            suggestion.source,
-                                            suggestion.count === 1
-                                                ? "model"
-                                                : "models",
-                                            suggestion.category === "all" &&
-                                                activeTab !== "all" &&
-                                                "in all categories",
-                                        ]
-                                            .filter(Boolean)
-                                            .join(" ")}
-                                    </Button>
-                                </span>
-                            )}
-                        </p>
-                    ) : (
-                        <div className="overflow-x-auto md:overflow-visible [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-                            <UnifiedModelTable
-                                listKey={`${explicitModelSource ?? "all-sources"}:${activeTab}:${query}:${activeSort}`}
-                                allModels={sectionModels.all}
-                                imageModels={sectionModels.image}
-                                videoModels={sectionModels.video}
-                                model3dModels={sectionModels["3d"]}
-                                audioModels={sectionModels.audio}
-                                realtimeModels={sectionModels.realtime}
-                                textModels={sectionModels.text}
-                                decisionModels={sectionModels.decision}
-                                embeddingModels={sectionModels.embedding}
-                                agentModels={sectionModels.agent}
-                                activeTab={activeTab}
-                            />
-                        </div>
+                            {[
+                                "Show",
+                                suggestion.count,
+                                suggestion.source,
+                                suggestion.count === 1 ? "model" : "models",
+                                suggestion.category === "all" &&
+                                    activeTab !== "all" &&
+                                    "in all categories",
+                            ]
+                                .filter(Boolean)
+                                .join(" ")}
+                        </Button>
                     )}
-                </SectionContent>
+                </NoMatches>
+            ) : (
+                <div className="overflow-x-auto md:overflow-visible [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+                    <UnifiedModelTable
+                        listKey={`${explicitModelSource ?? "all-sources"}:${activeTab}:${query}:${activeSort}`}
+                        allModels={sectionModels.all}
+                        imageModels={sectionModels.image}
+                        videoModels={sectionModels.video}
+                        model3dModels={sectionModels["3d"]}
+                        audioModels={sectionModels.audio}
+                        realtimeModels={sectionModels.realtime}
+                        textModels={sectionModels.text}
+                        decisionModels={sectionModels.decision}
+                        embeddingModels={sectionModels.embedding}
+                        agentModels={sectionModels.agent}
+                        safetyModels={sectionModels.safety}
+                        activeTab={activeTab}
+                    />
+                </div>
             )}
-            {activeTab !== "mcp" && (
+            {activeTab === "safety" && <SafetyLegend />}
+            {activeTab !== "mcp" && activeTab !== "safety" && (
                 <div className="space-y-2 px-1 text-[13px] leading-snug text-theme-text-muted">
                     {activeTab === "agent" && (
                         <p className="flex items-start gap-1.5">
@@ -740,20 +741,27 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         </span>
                     </p>
                     <p className="flex items-start gap-1.5">
-                        <SpeakerIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <FileIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
-                            <strong>/K chars · /K bytes:</strong> speech priced
-                            per thousand characters or UTF-8 bytes of input
-                            text.
+                            <strong>/K chars · /K bytes</strong> means per 1,000
+                            characters or 1,000 UTF-8 bytes of input text.
                         </span>
                     </p>
                     <p className="flex items-start gap-1.5">
-                        <UsageIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <ShieldCheckIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
-                            <strong>requests /$1:</strong> estimated from the
-                            median observed cost over the last 7 days.
+                            <strong>Safety:</strong> fee for the checks a
+                            publisher requires.{" "}
+                            <Link
+                                to="/models"
+                                search={{ category: "safety" }}
+                                className="underline underline-offset-2"
+                            >
+                                Check prices
+                            </Link>
                         </span>
                     </p>
+                    <RequestsLegend />
                 </div>
             )}
         </Section>

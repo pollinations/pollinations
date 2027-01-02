@@ -315,7 +315,10 @@ export async function prepareImageEditRequest(
         model: c.var.model.requested,
         quality: input.quality || "medium",
         safe: normalizeSafeValue(input.safe),
-        prompt: await applySafetyToInput(c, input.prompt, input.safe),
+        // The executor replays the prompt admission already checked.
+        prompt: c.var.generationExecution
+            ? input.prompt
+            : await applySafetyToInput(c, input.prompt, input.safe),
         image: imageUrls.map((image_url) => ({ image_url })),
     };
     // Replay the JSON edits contract even when the caller uploaded multipart files.
@@ -451,11 +454,10 @@ export const prepareOpenAIImageGeneration = createMiddleware<Env>(
         // so persist the effective size instead of only changing this local copy.
         if (ratioSize) body.size = ratioSize;
         const resolved = resolveParams(body);
-        const safePrompt = await applySafetyToInput(
-            c,
-            body.prompt,
-            body.safe as SafeValue,
-        );
+        // The executor replays the prompt admission already checked.
+        const safePrompt = c.var.generationExecution
+            ? body.prompt
+            : await applySafetyToInput(c, body.prompt, body.safe as SafeValue);
         Object.assign(body, resolved, {
             model: c.var.model.requested,
             prompt: safePrompt,

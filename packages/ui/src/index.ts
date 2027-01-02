@@ -95,6 +95,7 @@ export {
     type MultiSelectProps,
 } from "./compositions/MultiSelect.tsx";
 export { NavItem, type NavItemProps } from "./compositions/NavItem.tsx";
+export { NoMatches, type NoMatchesProps } from "./compositions/NoMatches.tsx";
 export {
     OUTAGE_MESSAGE,
     OutageNotice,
@@ -113,7 +114,11 @@ export {
     SocialCount,
     type SocialCountProps,
 } from "./compositions/SocialCount.tsx";
-export { SortMenu, type SortMenuProps } from "./compositions/SortMenu.tsx";
+export {
+    SortMenu,
+    type SortMenuProps,
+    type SortOption,
+} from "./compositions/SortMenu.tsx";
 export { StatCard, type StatCardProps } from "./compositions/StatCard.tsx";
 export {
     ToolCallDetails,
@@ -127,6 +132,7 @@ export { useOnline } from "./hooks/use-online.ts";
 export { useScrollLock } from "./hooks/use-scroll-lock.ts";
 export { cn } from "./lib/cn-app.ts";
 export { formatCount } from "./lib/format-count.ts";
+export { matchesSearch } from "./lib/matches-search.ts";
 export {
     currentPeriod,
     getPeriodBucketKeys,

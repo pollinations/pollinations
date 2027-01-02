@@ -248,7 +248,7 @@ export function responsesToChatRequest(
             "include",
         );
     }
-    const effort = request.reasoning?.effort;
+    const { effort, enabled, max_tokens } = request.reasoning ?? {};
     const format = chatResponseFormat(request.text?.format);
     const user = request.safety_identifier ?? request.user;
     const optional = {
@@ -258,6 +258,11 @@ export function responsesToChatRequest(
         frequency_penalty: request.frequency_penalty,
         presence_penalty: request.presence_penalty,
         reasoning_effort: typeof effort === "string" ? effort : undefined,
+        // OpenRouter-style controls, forwarded only when the caller sets them.
+        reasoning:
+            enabled == null && max_tokens == null
+                ? undefined
+                : { enabled, max_tokens },
         response_format: format,
         tool_choice:
             request.tool_choice === undefined

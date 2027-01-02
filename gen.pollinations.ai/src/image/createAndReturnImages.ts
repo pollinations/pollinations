@@ -1,4 +1,5 @@
 import {
+    collectUpstreamHeaders,
     ensureUpstreamOk,
     UpstreamError,
     upstreamRequestId,
@@ -26,6 +27,10 @@ import {
 } from "./models/falFallbackMediaModel.ts";
 import { callFalMiniMaxH3Image } from "./models/falMiniMaxH3Image.ts";
 import { callFalQwenImageAPI } from "./models/falQwenImageModel.ts";
+import {
+    callFlux3VercelAPI,
+    callFlux31VercelAPI,
+} from "./models/flux31VercelModel.ts";
 import { callFluxKleinAPI } from "./models/fluxKleinModel.ts";
 import { callHotshotXL } from "./models/hotshotXLModel.ts";
 import {
@@ -40,7 +45,6 @@ import { callMuseImageVercelAPI } from "./models/museImageVercelModel.ts";
 import {
     callOpenRouterFlux2MaxAPI,
     callOpenRouterFlux3API,
-    callOpenRouterFlux31API,
     callOpenRouterGeminiImageAPI,
     callOpenRouterGrokImagineImage2API,
     callOpenRouterMaiImageAPI,
@@ -50,6 +54,7 @@ import {
     callOpenRouterRecraftFlashAPI,
     callOpenRouterRecraftProVectorAPI,
     callOpenRouterRecraftVectorAPI,
+    callOpenRouterRiverflowAPI,
     callOpenRouterSeedream55API,
     callOpenRouterSeedreamFlashAPI,
     callOpenRouterSeedreamProAPI,
@@ -71,7 +76,10 @@ import {
     callSeedream5ProAPI,
     callSeedreamAPI,
 } from "./models/seedreamReplicateModel.ts";
-import { callSeedreamVercelAPI } from "./models/seedreamVercelModel.ts";
+import {
+    callSeedream45VercelAPI,
+    callSeedreamVercelAPI,
+} from "./models/seedreamVercelModel.ts";
 import { callStabilityImage } from "./models/stabilityImageModel.ts";
 import {
     callVercelGeminiImageAPI,
@@ -96,7 +104,7 @@ import {
     CONTENT_POLICY_STATUS,
 } from "./utils/contentModeration.ts";
 import { falBillableUnits } from "./utils/falBillableUnits.ts";
-import { fetchUpstream } from "./utils/fetchUpstream.ts";
+import { fetchUpstream, readImageJson } from "./utils/fetchUpstream.ts";
 import {
     base64ToBuffer,
     bufferToUint8Array,
@@ -574,16 +582,17 @@ async function callFalGPTImage(
             }),
         },
     );
-    const units = falBillableUnits(response);
-    const result = (await response.json()) as {
+    const result = (await readImageJson(response)) as {
         images?: { url?: string; content_type?: string }[];
     };
     const image = result.images?.[0];
     if (!image?.url) {
-        throw UpstreamError.fromProvider(502, {
+        throw new UpstreamError(502, {
+            upstreamStatus: response.status,
             message: "Fal GPT Image returned no image",
         });
     }
+    const units = falBillableUnits(response);
     const buffer = image.url.startsWith("data:")
         ? base64ToBuffer(image.url)
         : Buffer.from(await (await fetchUpstream(image.url)).arrayBuffer());
@@ -842,13 +851,18 @@ const callGPTImageWithEndpoint = async (
 
     await ensureUpstreamOk(response, endpoint);
 
-    const data = (await response.json()) as {
+    const data = (await readImageJson(response)) as {
         data?: Array<{ b64_json?: string }>;
         usage?: AzureGPTImageUsage;
     };
 
     if (!data.data?.[0]?.b64_json) {
-        throw new Error("Invalid response from GPT Image API");
+        throw new UpstreamError(502, {
+            message: "Invalid response from GPT Image API",
+            requestUrl: new URL(endpoint),
+            upstreamStatus: response.status,
+            upstreamHeaders: collectUpstreamHeaders(response.headers),
+        });
     }
 
     // Convert base64 to buffer
@@ -1032,11 +1046,17 @@ const generateImage = async (
         case "black-forest-labs/flux.2-max:openrouter":
             return await callOpenRouterFlux2MaxAPI(prompt, safeParams);
 
+        case "sourceful/riverflow-v2.7-pro":
+            return await callOpenRouterRiverflowAPI(prompt, safeParams);
+
         case "black-forest-labs/flux-3-image":
+            return await callFlux3VercelAPI(prompt, safeParams);
+
+        case "black-forest-labs/flux-3-image:openrouter":
             return await callOpenRouterFlux3API(prompt, safeParams);
 
         case "black-forest-labs/flux-3-1-image":
-            return await callOpenRouterFlux31API(prompt, safeParams);
+            return await callFlux31VercelAPI(prompt, safeParams);
 
         case "black-forest-labs/flux-3-1-image:fal":
             return await callFalFlux31Image(prompt, safeParams);
@@ -1113,6 +1133,8 @@ const generateImage = async (
             return await callSeedreamAPI(prompt, safeParams);
 
         case "bytedance/seedream-4.5":
+            return await callSeedream45VercelAPI(prompt, safeParams);
+        case "bytedance/seedream-4.5:openrouter":
             return await callOpenRouterSeedreamProAPI(prompt, safeParams);
 
         case "ideogram-ai/ideogram-vector-1":

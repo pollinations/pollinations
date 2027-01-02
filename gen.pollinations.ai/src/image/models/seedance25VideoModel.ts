@@ -1,5 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import debug from "debug";
+import { absorbProviderCost } from "../../model3d/modelUtils.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import type { ImageParams, MediaQuoteParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
@@ -15,9 +16,6 @@ const logOps = debug("pollinations:seedance-2.5:ops");
 const logError = debug("pollinations:seedance-2.5:error");
 const MODEL = "bytedance/seedance-2.5";
 const DURATION = 4;
-// Edits and extensions can take longer than the default 6 minutes. Stay
-// under the 15-minute Durable Object alarm limit so the result gets cached.
-const PREDICTION_DEADLINE_MINUTES = 14;
 const ASPECT_RATIOS = ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"] as const;
 
 interface Seedance25Input {
@@ -97,7 +95,6 @@ export async function callSeedance25API(
         const result = await runReplicatePrediction<Seedance25Input, string>({
             model: MODEL,
             input,
-            predictionDeadlineMinutes: PREDICTION_DEADLINE_MINUTES,
         });
         videoUrl = result.output;
         actualDurationSeconds = result.videoOutputDurationSeconds;
@@ -118,17 +115,20 @@ export async function callSeedance25API(
         throw toReplicateUpstreamError(error, "Seedance 2.5 generation failed");
     }
 
-    const videoResponse = await fetchUpstream(videoUrl, {
-        errorLabel: "Failed to download Seedance 2.5 output video",
-    });
     const billedDuration = actualDurationSeconds ?? DURATION;
+    const usage = { completionVideoSeconds: billedDuration };
+    const videoResponse = await absorbProviderCost(usage, { resolution }, () =>
+        fetchUpstream(videoUrl, {
+            errorLabel: "Failed to download Seedance 2.5 output video",
+        }),
+    );
 
     return {
         ...videoBody(videoResponse),
         durationSeconds: billedDuration,
         trackingData: {
             actualModel: "bytedance/seedance-2.5",
-            usage: { completionVideoSeconds: billedDuration },
+            usage,
         },
     };
 }

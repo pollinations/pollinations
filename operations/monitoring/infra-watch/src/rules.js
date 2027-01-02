@@ -14,6 +14,9 @@ const MIN_FAILURES = 5;
 // to a fallback, is "primary weak": left to the daily post, no card.
 const PRIMARY_MIN_SUCCESS = 0.8;
 const PLATFORM_MIN_BASELINE = 1000;
+// 429s in 10 minutes. Over Dec 15-22, 2026 normal peaks stayed under 4,000;
+// every reading above 5,000 was a flood on the Classic image API.
+const FLOOD_MIN_429S = 5000;
 
 // Final user-visible outcome per model: the rollup rows.
 function modelHealth(rows) {
@@ -202,10 +205,13 @@ export function dailyDigest(rows, official, day) {
     };
 }
 
-const totalRequests = (rows) =>
+// Requests that were not refused as client errors (rate limits, no balance,
+// bad requests). Those come in bursts, and one ending is not a traffic drop.
+export const traffic = (row) => row.total_requests - row.errors_4xx;
+const sumRollups = (rows, value) =>
     rows
         .filter((row) => row.is_rollup)
-        .reduce((sum, row) => sum + row.total_requests, 0);
+        .reduce((sum, row) => sum + value(row), 0);
 
 // Returns the conditions true right now, keyed by alert key.
 // `gen` = gen's own liveness; `analytics` = /models/status (Tinybird) reads.
@@ -238,10 +244,23 @@ export function conditions({
         });
         if (issue) found[`model:${model}`] = issue;
     }
-    const now10 = totalRequests(last10);
-    const baseline10 = (totalRequests(last60) - now10) / 5;
+    const now10 = sumRollups(last10, traffic);
+    const baseline10 = (sumRollups(last60, traffic) - now10) / 5;
     if (baseline10 >= PLATFORM_MIN_BASELINE && now10 < baseline10 / 2) {
         found.platform = { kind: "PLATFORM_DROP", now10, baseline10 };
+    }
+    const refused = sumRollups(last10, (row) => row.errors_429);
+    if (refused >= FLOOD_MIN_429S) {
+        const top = last10
+            .filter((row) => row.is_rollup)
+            .sort((a, b) => b.errors_429 - a.errors_429)[0];
+        found.flood = {
+            kind: "RATE_LIMIT_FLOOD",
+            refused,
+            // Community model names are chosen by their owners.
+            model: official.has(top.model) ? top.model : "a community model",
+            modelRefused: top.errors_429,
+        };
     }
     // Private email domains with bulk onboarding sign-ups, from Enter: open
     // while over the limit in the last 24 hours.
@@ -755,6 +774,7 @@ const CONFIRMED = new Set([
     "enter",
     "analytics",
     "platform",
+    "flood",
     "signin",
     "memoryFeed",
     "holdsFeed",
@@ -949,6 +969,7 @@ const LABEL = {
     ENTER_THROTTLED: "DEGRADED",
     ANALYTICS_DOWN: "BLIND",
     PLATFORM_DROP: "DEGRADED",
+    RATE_LIMIT_FLOOD: "429 FLOOD",
     DEGRADED: "DEGRADED",
     WATCH_DOWN: "DOWN",
     SIGNUP_BURST: "QUEST BALANCE RESTRICTED",
@@ -967,6 +988,7 @@ const SUBJECT = {
     enter: "enter.pollinations.ai",
     analytics: "model status data",
     platform: "platform-wide",
+    flood: "rate limits",
     watch: "infra-watch",
     community: "community monitor",
     payments: "payments",
@@ -1007,6 +1029,7 @@ export const COLOR = {
     D1_PRESSURE: 0xd85a30,
     ANALYTICS_DOWN: RED,
     PLATFORM_DROP: RED,
+    RATE_LIMIT_FLOOD: 0xd85a30,
     DEGRADED: 0xd85a30,
     WATCH_DOWN: RED,
     // A farm signing up stands out like an outage, without the ping.
@@ -1116,13 +1139,15 @@ export const waiting = (record, now) =>
 
 // Who an opening card pings: a model that failed a single account in the 15
 // minutes its detection looked at never (not just in its last 5-minute
-// sample), a Myceli-only hostname neither (users are fine), a lone small error
+// sample), a Myceli-only hostname neither (users are fine), a 429 flood
+// neither (the limits are holding), a lone small error
 // burst neither, a burst of mostly D1 errors neither while the D1 card, which
 // pinged for the same stall, is open; a stale job as STALE_JOBS says; every
 // other alert does.
 export function pings(incident, open = {}) {
     const { kind, info } = incident;
-    if (["UPSTREAM_DOWN", "SIGNUP_BURST"].includes(kind)) return false;
+    if (["UPSTREAM_DOWN", "SIGNUP_BURST", "RATE_LIMIT_FLOOD"].includes(kind))
+        return false;
     if (calm(incident)) return false;
     if (kind === "EARLY_ERRORS" && open.d1 && info.d1 * 2 >= info.failures)
         return false;
@@ -1378,6 +1403,14 @@ function openRows(incident) {
         return [
             ["REQS", `${info.now10} last 10m`],
             ["", `baseline ${Math.round(info.baseline10)}`],
+            ["", "client errors not counted"],
+        ];
+    if (kind === "RATE_LIMIT_FLOOD")
+        return [
+            ["429S", `${info.refused} last 10m`],
+            ["MOST", info.model],
+            ["", `${info.modelRefused} of them`],
+            ["CHECK", "Cloudflare Security Analytics"],
         ];
     return [];
 }
@@ -1480,6 +1513,7 @@ function closedStatus(incident) {
         ENTER_THROTTLED: "API key check responds",
         ANALYTICS_DOWN: "model status data available",
         PLATFORM_DROP: "traffic alert threshold cleared",
+        RATE_LIMIT_FLOOD: "429s back under the flood threshold",
         LEGACY_DOWN: "hourly traffic and reliability recovered",
         COMMUNITY_DOWN: "community cycle alert cleared",
         WATCH_DOWN: "monitor checks resumed",

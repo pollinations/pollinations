@@ -89,7 +89,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                 {error ? (
                     <Alert intent="danger">{error}</Alert>
                 ) : (
-                    <CardLoading className="h-40" />
+                    <CardLoading className="h-68" />
                 )}
             </>
         );
@@ -272,8 +272,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                     confirmLabel="Disconnect Google"
                     onCancel={() => setConfirmGoogle(false)}
                     onConfirm={() => void disconnect(google)}
-                    confirmDisabled={!!pending}
-                    cancelDisabled={!!pending}
+                    loading={!!pending}
                 >
                     <Text>
                         Use GitHub to sign in afterwards. Your account, balance

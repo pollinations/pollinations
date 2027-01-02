@@ -6,7 +6,6 @@ import { syncImageEnv } from "../../src/image/env.ts";
 import {
     callOpenRouterFlux2MaxAPI,
     callOpenRouterFlux3API,
-    callOpenRouterFlux31API,
     callOpenRouterGeminiImageAPI,
     callOpenRouterGrokImagineImage2API,
     callOpenRouterMaiImageAPI,
@@ -16,6 +15,7 @@ import {
     callOpenRouterRecraftFlashAPI,
     callOpenRouterRecraftProVectorAPI,
     callOpenRouterRecraftVectorAPI,
+    callOpenRouterRiverflowAPI,
     callOpenRouterSeedream55API,
     callOpenRouterSeedreamFlashAPI,
     callOpenRouterSeedreamProAPI,
@@ -805,33 +805,6 @@ describe("OpenRouter FLUX.3 Image", () => {
         });
     });
 
-    it("requests the FLUX 3.1 Fast variant at 4K", async () => {
-        setEnv();
-        const requests: Record<string, unknown>[] = [];
-        mockFlux3Fetch(requests);
-
-        await callOpenRouterFlux31API("test prompt", {
-            ...flux3Params,
-            model: "black-forest-labs/flux-3-1-image",
-            width: 1280,
-            height: 720,
-            resolution: "4k",
-        });
-
-        expect(requests[0]).toEqual({
-            model: "black-forest-labs/flux-3-1-image",
-            prompt: "test prompt",
-            n: 1,
-            resolution: "4K",
-            quality: "low",
-            aspect_ratio: "16:9",
-            provider: {
-                only: ["black-forest-labs"],
-                allow_fallbacks: false,
-            },
-        });
-    });
-
     it.each(["9:16", "adaptive"] as const)(
         "honors explicit %s framing over square dimensions",
         async (aspectRatio) => {
@@ -860,7 +833,7 @@ describe("OpenRouter FLUX.3 Image", () => {
             aspect_ratio: "1:1",
         });
         expect(result.trackingData).toEqual({
-            actualModel: "black-forest-labs/flux-3-image",
+            actualModel: "black-forest-labs/flux-3-image:openrouter",
             providerBilling: { units: 0.024, unitCost: 1.055 },
             usage: { completionImageTokens: 1 },
         });
@@ -1337,10 +1310,9 @@ describe("OpenRouter Seedream 4.5 Pro", () => {
         });
         expect(result.buffer).toEqual(PNG);
         expect(result.trackingData).toEqual({
-            actualModel: "bytedance/seedream-4.5",
+            actualModel: "bytedance/seedream-4.5:openrouter",
             usage: {
                 completionImageTokens: 1,
-                totalTokenCount: 1,
             },
         });
     });
@@ -1917,5 +1889,101 @@ describe("OpenRouter Qwen Image 3 Pro", () => {
         expect(result.trackingData?.usage).toEqual({
             completionImageTokens: 1,
         });
+    });
+});
+
+describe("OpenRouter Riverflow 2.7 Pro", () => {
+    const model = "sourceful/riverflow-v2.7-pro";
+    const params: ImageParams = {
+        model,
+        width: 1024,
+        height: 1024,
+        dimensionsExplicit: false,
+        seed: 42,
+        safe: false,
+        quality: "medium",
+        image: [],
+        transparent: false,
+        reasoning: "balanced",
+    } as ImageParams;
+
+    afterEach(() => vi.restoreAllMocks());
+
+    function mockRiverflow(cost?: number) {
+        syncImageEnv({ OPENROUTER_API_KEY: "test" } as CloudflareBindings, [
+            "OPENROUTER_API_KEY",
+        ]);
+        const requests: Record<string, unknown>[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+            requests.push(JSON.parse(String(init?.body)));
+            return Response.json({
+                data: [{ b64_json: PNG.toString("base64") }],
+                usage: { cost },
+            });
+        });
+        return requests;
+    }
+
+    it("passes reference URLs through and keeps their shape", async () => {
+        const requests = mockRiverflow(0.13);
+        await callOpenRouterRiverflowAPI("test prompt", {
+            ...params,
+            image: [REFERENCE_IMAGE_URL],
+        });
+        expect(requests).toEqual([
+            {
+                model,
+                prompt: "test prompt",
+                n: 1,
+                resolution: "1K",
+                aspect_ratio: "auto",
+                provider: { only: ["sourceful"], allow_fallbacks: false },
+                input_references: [
+                    {
+                        type: "image_url",
+                        image_url: { url: REFERENCE_IMAGE_URL },
+                    },
+                ],
+            },
+        ]);
+    });
+
+    it("requests a transparent 4K PNG", async () => {
+        const requests = mockRiverflow(0.17);
+        await callOpenRouterRiverflowAPI("test prompt", {
+            ...params,
+            width: 1280,
+            height: 720,
+            dimensionsExplicit: true,
+            resolution: "4k",
+            transparent: true,
+        });
+        expect(requests[0]).toMatchObject({
+            resolution: "4K",
+            aspect_ratio: "16:9",
+            background: "transparent",
+            output_format: "png",
+        });
+    });
+
+    it("bills the reported cost plus the fee, above the list price", async () => {
+        mockRiverflow(0.21);
+        const result = await callOpenRouterRiverflowAPI("test prompt", params);
+        const billing = calculateUsageBilling({
+            model,
+            usage: result.trackingData?.usage ?? {},
+            servedBy: IMAGE_SERVICES[model],
+            input: {
+                providerBilling: result.trackingData?.providerBilling,
+            },
+        });
+        expect(billing.price.totalPrice).toBeCloseTo(0.22155, 8);
+    });
+
+    it("rejects a response without a cost", async () => {
+        mockRiverflow(undefined);
+        await expect(
+            callOpenRouterRiverflowAPI("test prompt", params),
+        ).rejects.toThrow("invalid image billing usage");
     });
 });

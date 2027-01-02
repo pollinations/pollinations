@@ -54,7 +54,7 @@ interface SingleKeyInfo {
 }
 
 const MODELS_HELP =
-    "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
+    "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision, safety) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
 
 const QUEST_ONLY_HELP =
     "This key only spends Quest credit. Paid-only models are unavailable. This key skips paid-only backups when the shared daily Quest budget cannot cover them. Realtime backups always charge your paid balance, so this key skips them too.";

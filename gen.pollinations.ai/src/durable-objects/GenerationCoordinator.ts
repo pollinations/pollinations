@@ -1,9 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
+import { rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
 import type {
     AsyncJobRecord,
     GenerationCacheIdentity,
     GenerationJob,
     GenerationOutcome,
+    ProviderJob,
 } from "@/middleware/generation-deduplication.ts";
 import {
     executeGeneration,
@@ -11,10 +13,23 @@ import {
     GENERATION_HANDOFF_PATH,
     readHandoffResponse,
 } from "@/utils/execute-generation.ts";
+import { deleteSession } from "../routes/elevenRealtimeSession.ts";
+import {
+    recoverElevenSession,
+    type SavedElevenSession,
+} from "../routes/realtime.ts";
 
+// Leave a minute to hand off polling before Cloudflare ends the alarm.
+const STEP_MS = 14 * 60_000;
 const JOB_KEY = "job";
 const ASYNC_KEY = "async";
 const ASYNC_TTL_MS = 24 * 60 * 60 * 1_000;
+const REALTIME_KEY = "realtime";
+const REALTIME_CHECK_MS = 5 * 60_000;
+// Without a final record, a session is billed as measured after this long.
+const REALTIME_ESTIMATE_MS = 24 * 60 * 60_000;
+const REALTIME_DELETE_RETRY_MS = 60 * 60_000;
+const REALTIME_TTL_MS = 7 * 24 * 60 * 60_000;
 const BODY_KEY_PREFIX = "body:";
 const BODY_CHUNK_BYTES = 1_000_000;
 
@@ -98,7 +113,12 @@ function errorMessage(body: Uint8Array): string {
  */
 export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
-    private handoff?: { nonce: string; job: GenerationJob };
+    private step?: {
+        nonce: string;
+        handoff?: GenerationJob;
+        endsAt: number;
+        polling: boolean;
+    };
 
     /**
      * The body arrives as a stream: RPC streams it with flow control, while
@@ -226,13 +246,110 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
 
     /** The public execution route claims the job this alarm handed off. */
     async takeHandoff(nonce: string): Promise<GenerationJob | null> {
-        if (!this.handoff || this.handoff.nonce !== nonce) return null;
-        const { job } = this.handoff;
-        this.handoff = undefined;
-        return job;
+        if (this.step?.nonce !== nonce) return null;
+        const job = this.step.handoff;
+        this.step.handoff = undefined;
+        return job ?? null;
+    }
+
+    /** Save before polling. Clearing the handle claims settlement for this step
+     * only, even if an old origin request outlives its alarm. */
+    async updateProviderJob(
+        nonce: string,
+        expectedId: string | undefined,
+        providerJob: ProviderJob | undefined,
+    ): Promise<boolean> {
+        const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
+        if (
+            !job ||
+            this.step?.nonce !== nonce ||
+            job.providerJob?.id !== expectedId
+        )
+            return false;
+        this.step.polling = !!providerJob;
+        const writes = [this.ctx.storage.put(JOB_KEY, { ...job, providerJob })];
+        if (providerJob)
+            writes.push(this.ctx.storage.setAlarm(this.step.endsAt));
+        await Promise.all(writes);
+        return true;
+    }
+
+    /**
+     * Keeps an ElevenLabs session until it is billed and deleted. Its Worker
+     * saves it again while it runs, so the alarm waits until that stops. Such
+     * an object holds no job.
+     */
+    async watchRealtime(session: SavedElevenSession): Promise<void> {
+        const stored =
+            await this.ctx.storage.get<SavedElevenSession>(REALTIME_KEY);
+        // Nor does a save replace the exact charge of a final record.
+        if (stored && (stored.final || stored.saves >= session.saves)) return;
+        await this.ctx.storage.put(REALTIME_KEY, session);
+        await this.ctx.storage.setAlarm(Date.now() + REALTIME_CHECK_MS);
+    }
+
+    async forgetRealtime(): Promise<void> {
+        await this.ctx.storage.deleteAlarm();
+        await this.ctx.storage.deleteAll();
+    }
+
+    /**
+     * Three separate facts: the session is billed, its record is final, it is
+     * deleted. Billing may be an estimate, but only a final record lets a
+     * deletion last: ElevenLabs brings back one it is still processing.
+     */
+    private async checkRealtime(session: SavedElevenSession): Promise<void> {
+        const id = session.upstreamRequestId ?? "";
+        const age = Date.now() - session.sessionStartTime.getTime();
+        const expired = age > REALTIME_TTL_MS;
+        let billed = Boolean(session.billed);
+        let final = Boolean(session.final);
+        // Armed first, so any failure below is tried again.
+        await this.ctx.storage.setAlarm(
+            Date.now() +
+                (billed ? REALTIME_DELETE_RETRY_MS : REALTIME_CHECK_MS),
+        );
+        if (!billed || !final) {
+            ({ billed, final } = await withD1Calls(
+                "gen",
+                this.env,
+                this.ctx,
+                rpcCaller("realtime.recover"),
+                () =>
+                    recoverElevenSession(
+                        this.env,
+                        session,
+                        age > REALTIME_ESTIMATE_MS,
+                        expired,
+                        async (exact) => {
+                            session = exact;
+                            await this.ctx.storage.put(REALTIME_KEY, exact);
+                        },
+                    ),
+            ).catch(() => ({ billed, final })));
+            if (billed || final)
+                await this.ctx.storage.put(REALTIME_KEY, {
+                    ...session,
+                    billed,
+                    final,
+                });
+        }
+        const done = billed && final;
+        if (!done && !expired) return;
+        const deleted = await deleteSession(this.env.ELEVENLABS_API_KEY, id);
+        if (!deleted && !expired) return;
+        if (!done || !deleted)
+            console.error(
+                `ElevenLabs session given up after 7 days: session=${id} request=${session.requestId} hold=${session.walletHold?.id} billed=${billed} final=${final} deleted=${deleted}`,
+            );
+        await this.forgetRealtime();
     }
 
     async alarm(): Promise<void> {
+        const realtime =
+            await this.ctx.storage.get<SavedElevenSession>(REALTIME_KEY);
+        if (realtime) return this.checkRealtime(realtime);
+
         let stored: PersistedJob | undefined;
 
         await this.ctx.blockConcurrencyWhile(async () => {
@@ -242,8 +359,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 return;
             }
 
-            // The alarm provides an independent timeout, not retry semantics.
-            // Keep the previous claim state; only fresh jobs may call a provider.
+            // Only a fresh job may submit a new generation.
             stored = job;
             if (!job.started) {
                 await this.ctx.storage.put(JOB_KEY, { ...job, started: true });
@@ -259,9 +375,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 await this.finish({ status: "cached" }, bodyChunks);
                 return;
             }
-            // An interrupted execution may have saved its result before dying.
-            // Without that result, fail closed instead of generating it again.
-            if (started) {
+            if (started && !job.providerJob) {
                 await this.finish(
                     unavailable("Detached generation was interrupted"),
                     bodyChunks,
@@ -269,25 +383,48 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 return;
             }
 
+            const nonce = crypto.randomUUID();
+            const endsAt = Date.now() + STEP_MS;
+            this.step = { nonce, endsAt, polling: !!job.providerJob };
+            // Also wake after a hard cutoff, when the catch below cannot run.
+            if (job.providerJob) await this.ctx.storage.setAlarm(endsAt);
             const body = await this.restoreBody(bodyChunks);
             const origin = this.env.GENERATION_EXECUTION_ORIGIN;
             if (origin) {
+                this.step.handoff = job;
                 await this.finish(
-                    await this.executeAtOrigin(origin, job, body),
+                    await this.executeAtOrigin(origin, nonce, body),
                     bodyChunks,
                 );
                 return;
             }
-            const execution = await executeGeneration(job, body, this.env);
+            const execution = await executeGeneration(
+                job,
+                body,
+                this.env,
+                (expectedId, providerJob) =>
+                    this.updateProviderJob(nonce, expectedId, providerJob),
+            );
             settlement = execution.settlement;
             await this.finish(execution.result, bodyChunks);
         } catch {
+            this.step = undefined;
+            const pending = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
+            if (
+                pending?.providerJob &&
+                pending.admittedAt &&
+                Date.now() - pending.admittedAt < 60 * 60_000
+            ) {
+                await this.ctx.storage.setAlarm(Date.now() + 2000);
+                return;
+            }
             console.error("Detached generation failed");
             await this.finish(
                 unavailable("Detached generation failed"),
                 bodyChunks,
             );
         } finally {
+            this.step = undefined;
             if (settlement) await settlement;
         }
     }
@@ -302,11 +439,17 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
      */
     private async executeAtOrigin(
         origin: string,
-        job: GenerationJob,
+        nonce: string,
         body: ReadableStream<Uint8Array> | undefined,
     ): Promise<GenerationOutcome> {
-        const nonce = crypto.randomUUID();
-        this.handoff = { nonce, job };
+        // A single open HTTP request has no handle and cannot be handed over.
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+            if (this.step?.polling) {
+                this.step = undefined;
+                controller.abort();
+            }
+        }, STEP_MS);
         try {
             return await readHandoffResponse(
                 await fetch(
@@ -315,11 +458,12 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                         method: "POST",
                         headers: { [GENERATION_HANDOFF_HEADER]: nonce },
                         body,
+                        signal: controller.signal,
                     },
                 ),
             );
         } finally {
-            this.handoff = undefined;
+            clearTimeout(timer);
         }
     }
 
@@ -330,6 +474,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         const chunks = body ? await readBodyChunks(body) : [];
         const stored: PersistedJob = {
             ...job,
+            admittedAt: Date.now(),
             bodyChunks: chunks.length,
             started: false,
         };

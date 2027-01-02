@@ -36,6 +36,10 @@ const fetchGateway: typeof fetch = async (input, init) => {
 const SIZES: Record<string, Record<string, `${number}x${number}`>> = {
     "bytedance/seedance-2.5-flash": { "480p": "864x480", "720p": "1280x720" },
     "bytedance/seedance-2.6": { "720p": "1280x720", "1080p": "1920x1080" },
+    "bytedance/seedance-2.6-flash": {
+        "720p": "1280x720",
+        "1080p": "1920x1080",
+    },
 };
 
 export async function callVercelSeedanceAPI(

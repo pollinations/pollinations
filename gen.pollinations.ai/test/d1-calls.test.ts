@@ -328,6 +328,28 @@ describe("D1 overload retries", () => {
         },
     );
 
+    it.each([0, 0.999])(
+        "keeps the last attempt for after a 7 s queue stall (jitter %s)",
+        async (jitter) => {
+            vi.spyOn(Math, "random").mockReturnValue(jitter);
+            const { db, attempts } = refusingDb([QUEUE_FULL, OVERLOADED]);
+            const result = withD1Calls(
+                "gen",
+                { ...env, DB: db },
+                createExecutionContext(),
+                () => ({ route_path: "/v1/chat/completions", method: "POST" }),
+                () => db.prepare("SELECT 1").all(),
+            );
+            await vi.advanceTimersByTimeAsync(1_500);
+            expect(attempts).toHaveLength(2);
+            await vi.advanceTimersByTimeAsync(5_499);
+            expect(attempts).toHaveLength(2);
+            await vi.advanceTimersByTimeAsync(3_001);
+            expect(attempts).toHaveLength(3);
+            await result;
+        },
+    );
+
     it("retries writes and batches: D1 refuses before running them", async () => {
         captureIngest();
         // "" passes.
@@ -405,6 +427,38 @@ describe("D1 overload retries", () => {
         await vi.advanceTimersByTimeAsync(0);
         expect(sent.queries.flat().map((q) => q.sql)).toContain(query);
     });
+
+    it.each([
+        { elapsed: 21_000, expectedAttempts: 3 },
+        { elapsed: 26_800, expectedAttempts: 2 },
+    ])(
+        "uses a short final wait only if it fits after a disconnect ($elapsed ms)",
+        async ({ elapsed, expectedAttempts }) => {
+            vi.spyOn(Math, "random").mockReturnValue(0.5);
+            const { db, attempts } = refusingDb([QUEUE_FULL, OVERLOADED]);
+            const caller = new AbortController();
+            const request = new Request("https://gen.pollinations.ai/", {
+                signal: caller.signal,
+            });
+            const result = onDb(
+                db,
+                () =>
+                    withD1DisconnectDeadline(request, () => {
+                        caller.abort();
+                        vi.setSystemTime(clock + elapsed);
+                        return db
+                            .prepare("UPDATE wallet_hold SET amount = ?")
+                            .bind(1)
+                            .run();
+                    }),
+                env,
+            );
+            if (expectedAttempts === 3)
+                await expect(result).resolves.toBeDefined();
+            else await expect(result).rejects.toThrow("overloaded");
+            expect(attempts).toHaveLength(expectedAttempts);
+        },
+    );
 
     it("gives up after two retries, each counted", async () => {
         const sent = captureIngest();

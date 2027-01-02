@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+    catalogScopeOptions,
+    commitCatalogScope,
     ensureModelQueryDefaults,
     getModelQueryDraftFilter,
     getModelQueryDraftSuggestionValue,
@@ -241,8 +243,10 @@ it("filters community models by the catalog's listing verdict and permits show a
     expect(matches(model(), "status:healthy")).toBe(false);
     expect(getModelQuerySuggestions("status:", [])).toEqual([
         "status:all ",
+        "status:degraded ",
+        "status:down ",
         "status:healthy ",
-        "status:reliable ",
+        "status:unknown ",
     ]);
 });
 
@@ -316,6 +320,9 @@ describe("model query filter tokens", () => {
         expect(getModelQueryDraftSuggestionValue("publisher:openai ")).toBe(
             "openai ",
         );
+        expect(
+            getModelQueryDraftSuggestionValue("status:unknown ", "un", "un"),
+        ).toBe("unknown ");
     });
 
     it("treats filters unsupported by the current tab as plain text", () => {
@@ -508,6 +515,96 @@ describe("matchesModelQuery", () => {
 
     it("matches an empty query", () => {
         expect(matches(model(), "   ")).toBe(true);
+    });
+});
+
+describe("Models dashboard filter choices", () => {
+    const catalog = [
+        model({
+            name: "fox",
+            publisher: "Studio",
+            paidOnly: true,
+            health: { status: "healthy", requests: 20, success_rate: 100 },
+        }),
+        model({
+            name: "owl",
+            publisher: "Lab",
+            health: { status: "down", requests: 20, success_rate: 30 },
+        }),
+        model({ name: "alice/fox", community: true, free: true }),
+    ];
+    const suggest = (query: string, token: string) =>
+        getModelQuerySuggestions(
+            token,
+            catalog,
+            MODEL_PAGE_QUERY_FILTER_KEYS,
+            parseModelQuery(query),
+        );
+
+    it("narrows suggestions in either selection order and respects the search text", () => {
+        expect(suggest("source:official publisher:studio", "access:")).toEqual([
+            "access:paid ",
+        ]);
+        expect(suggest("source:official access:quest", "publisher:")).toEqual([
+            "publisher:lab ",
+        ]);
+        expect(suggest("source:official fox", "publisher:")).toEqual([
+            "publisher:studio ",
+        ]);
+        expect(suggest("source:official status:healthy", "id:")).toEqual([
+            "id:fox ",
+        ]);
+    });
+
+    it("checks a replacement against every other filter and keeps unavailable choices visible", () => {
+        const query = parseModelQuery(
+            "source:official status:healthy access:paid",
+        );
+        expect(catalogScopeOptions("source", catalog, query)).toEqual([
+            { value: "official", disabled: false },
+            { value: "community", disabled: true },
+        ]);
+        expect(suggest("source:official status:healthy", "status:d")).toEqual([
+            "status:down ",
+        ]);
+        expect(
+            suggest("source:official status:healthy access:paid", "status:d"),
+        ).toEqual([]);
+        expect(suggest("source:community", "status:")).toEqual([
+            "status:all ",
+            "status:unknown ",
+        ]);
+        expect(suggest("source:community", "status:no")).toEqual([
+            "status:unknown ",
+        ]);
+        expect(suggest("source:official", "status:no")).toEqual([]);
+        expect(
+            commitCatalogScope(
+                "source:official status:all fox source:community status:down",
+            ),
+        ).toBe("fox source:community status:down");
+    });
+
+    it("matches the card health states including models without measurements", () => {
+        const degraded = model({
+            health: { status: "degraded", requests: 20, success_rate: 90 },
+        });
+        expect(matches(degraded, "status:degraded")).toBe(true);
+        expect(matches(degraded, "status:healthy")).toBe(false);
+        expect(matches(catalog[1], "status:down")).toBe(true);
+        expect(matches(model(), "status:unknown")).toBe(true);
+        expect(
+            matches(
+                model({
+                    health: {
+                        status: "unknown",
+                        requests: 0,
+                        success_rate: null,
+                    },
+                }),
+                "status:unknown",
+            ),
+        ).toBe(true);
     });
 });
 

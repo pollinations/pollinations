@@ -20,6 +20,8 @@ import {
     readCache,
 } from "@/middleware/generation-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
+import type { WalletHold } from "@/utils/wallet-hold.ts";
+import { streamForm } from "../utils/stream-form.ts";
 
 export type GenerationErrorSnapshot = {
     httpStatus: number;
@@ -45,16 +47,33 @@ export type GenerationRequestSnapshot = {
     headers: [string, string][];
 };
 
+/** Resume the admitted attempt, including its original wallet reservation. */
+export type ProviderJob = {
+    id: string;
+    model: string;
+    hold?: WalletHold;
+};
+
+export type UpdateProviderJob = (
+    expectedId: string | undefined,
+    job: ProviderJob | undefined,
+) => Promise<boolean>;
+
 /**
  * Job metadata sent to the coordinator. The body travels separately as a
  * stream because serialized RPC values are capped at 32 MiB.
  */
 export type GenerationJob = {
+    admittedAt?: number;
+    providerJob?: ProviderJob;
     cache: GenerationCacheIdentity;
     request: GenerationRequestSnapshot;
     auth: GenerationAuthSnapshot;
     requestId: string;
     balanceCheckResult: BalanceCheckResult;
+    /** Server-measured attachment sizes for replaying compact Responses requests. */
+    storedInputs?: GenerationCacheEnv["Variables"]["storedInputs"];
+    safetyScanSettled?: boolean;
 };
 
 export type GenerationOutcome =
@@ -81,6 +100,7 @@ type DeduplicationEnv = {
     Variables: GenerationCacheEnv["Variables"] &
         AuthVariables & {
             balance: BalanceVariables["balance"];
+            safetyScanSettled?: boolean;
             track?: {
                 streamRequested?: boolean;
                 detachedExecutionTracked?: boolean;
@@ -126,7 +146,8 @@ async function createJob(
         replayMethod === "GET"
             ? undefined
             : (c.var.generationRequestBody ?? (await c.req.arrayBuffer()));
-    const replay = new Response(body);
+    const upload = body instanceof FormData ? streamForm(body) : undefined;
+    const replay = upload ?? new Response(body);
 
     // Detached jobs are persisted by the coordinator. They replay with the
     // authenticated identity snapshot below, so retaining request credentials
@@ -142,9 +163,7 @@ async function createJob(
         headers.delete(name);
     }
     const contentType =
-        body instanceof FormData
-            ? replay.headers.get("content-type")
-            : c.var.generationRequestContentType;
+        upload?.contentType ?? c.var.generationRequestContentType;
     if (contentType) headers.set("content-type", contentType);
 
     const replayUrl = new URL(c.var.generationRequestUrl?.href ?? c.req.url);
@@ -164,6 +183,9 @@ async function createJob(
             headers: [...headers.entries()],
         },
         auth: createAuthSnapshot(c.var.auth),
+        ...(adapter.storage === "text" &&
+            c.var.storedInputs && { storedInputs: c.var.storedInputs }),
+        safetyScanSettled: c.var.safetyScanSettled,
         requestId: c.get("requestId"),
         balanceCheckResult,
     };

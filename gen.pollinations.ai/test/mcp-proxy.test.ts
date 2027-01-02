@@ -73,6 +73,25 @@ test.for(["staging", "production"] as const)(
     },
 );
 
+test("limits FFmpeg calls per account across its keys and separately per account", async () => {
+    const first = await createTestApiKey({ user: { packBalance: 10 } });
+    const second = await createTestApiKey({ userId: first.userId });
+    const other = await createTestApiKey({ user: { packBalance: 10 } });
+    // The test environment allows 10 FFmpeg calls per minute per account.
+    for (let i = 0; i < 5; i++) {
+        expect((await toolCall("ffmpeg", first.key, "runFfmpeg")).status).toBe(
+            200,
+        );
+        expect(
+            (await toolCall("ffmpeg", second.key, "probeMedia")).status,
+        ).toBe(200);
+    }
+    const limited = await toolCall("ffmpeg", second.key, "runFfmpeg");
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("60");
+    expect((await toolCall("ffmpeg", other.key, "runFfmpeg")).status).toBe(200);
+});
+
 test("requires a funded direct key and shares the code execution limit across an account’s keys", async () => {
     const funded = await createTestApiKey({ user: { tierBalance: 1 } });
     const empty = await createTestApiKey({

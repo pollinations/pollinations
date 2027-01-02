@@ -24,6 +24,7 @@ interface UsageRecord {
     input_cache_write_tokens?: number | null;
     input_audio_tokens?: number | null;
     input_image_tokens?: number | null;
+    input_video_tokens?: number | null;
     output_text_tokens?: number | null;
     output_reasoning_tokens?: number | null;
     output_audio_tokens?: number | null;
@@ -110,7 +111,8 @@ export function tokensIn(r: Partial<UsageRecord>): number {
         (r.input_cached_tokens ?? 0) +
         (r.input_cache_write_tokens ?? 0) +
         (r.input_audio_tokens ?? 0) +
-        (r.input_image_tokens ?? 0)
+        (r.input_image_tokens ?? 0) +
+        (r.input_video_tokens ?? 0)
     );
 }
 

@@ -1043,7 +1043,7 @@ describe("Grok Replicate primary", () => {
                         "https://api.replicate.com/v1/models/xai/grok-imagine-video/predictions",
                     );
                     expect(new Headers(init?.headers).get("Cancel-After")).toBe(
-                        "30m",
+                        "60m",
                     );
                     requests.push(JSON.parse(init?.body as string));
                     return Response.json({

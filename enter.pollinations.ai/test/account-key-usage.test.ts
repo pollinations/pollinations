@@ -30,6 +30,7 @@ describe("GET /api/account/key/usage", () => {
                 input_audio_tokens: 0,
                 input_audio_seconds: 0,
                 input_image_tokens: 0,
+                input_video_tokens: 81,
                 output_text_tokens: 20,
                 output_reasoning_tokens: 0,
                 output_audio_tokens: 0,
@@ -51,6 +52,7 @@ describe("GET /api/account/key/usage", () => {
             count: number;
         };
         expect(data.count).toBe(1);
+        expect(data.usage[0].input_video_tokens).toBe(81);
 
         const calls = mocks.tinybird.state.pipeCalls.filter((call) =>
             call.url.includes("activity_usage_transactions.json"),

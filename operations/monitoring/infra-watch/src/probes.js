@@ -21,6 +21,8 @@ export function nextProbeAt(previous) {
 export function recordProbe(previous, result) {
     return {
         lastAt: result.timestamp,
+        // Absent from records saved before owner failure cards: those never ping.
+        at: result.timestamp,
         failures:
             result.ok ||
             result.status === "ERR" ||
@@ -33,6 +35,7 @@ export function recordProbe(previous, result) {
         protocolError: result.protocolError,
         modelUsed: result.modelUsed,
         before: previous && {
+            at: previous.at,
             status: previous.status,
             protocolError: previous.protocolError,
             modelUsed: previous.modelUsed,
@@ -41,7 +44,8 @@ export function recordProbe(previous, result) {
 }
 
 // The community text and image proxies to probe now: public (gen's catalog
-// lists no private model) and not agents, due by their backoff, with real
+// lists no private model), not agents and not paid-only (the probe key only
+// spends Quest credit, so gen refuses those), due by their backoff, with real
 // traffic in the last 4 hours, and either at 80% catalog health or less,
 // hidden from listings (probes help a hidden model earn its way back), or
 // at 80% final success or less over those 4 hours. A model nobody calls is
@@ -63,6 +67,7 @@ export function dueProbes(catalog, rows, schedule, now) {
         (m) =>
             m.community &&
             !m.agent &&
+            !m.paid_only &&
             ["text", "image"].includes(m.category) &&
             now >= nextProbeAt(schedule[m.name]) &&
             recent.has(m.name) &&
@@ -248,6 +253,7 @@ const decodedSize = (base64) => {
 
 // An image probe passes with a real image in `b64_json`; a successful
 // response without one is INVALID. A fallback's image is still a success.
+// `modelUsed` is the model that answered, from gen's header.
 export function imageProbeResult(response, body) {
     let parsed;
     try {
@@ -261,6 +267,7 @@ export function imageProbeResult(response, body) {
     return {
         ok: response.ok && hasImage,
         status: response.ok && !hasImage ? "INVALID" : response.status,
+        modelUsed: response.headers.get("x-model-used"),
         requestId: response.headers.get("x-request-id"),
     };
 }
@@ -279,11 +286,12 @@ export async function probe(gen, key, model, previous) {
         ? imageProbeRequest(model, marker, operation)
         : textProbeRequest(model, marker);
     const base = { model: model.name, operation };
+    let res;
     try {
         const result = await withTimeout(
             image ? IMAGE_TIMEOUT_MS : TEXT_TIMEOUT_MS,
             async (signal) => {
-                const res = await fetch(`${gen}${requestPath}`, {
+                res = await fetch(`${gen}${requestPath}`, {
                     method: "POST",
                     headers: {
                         authorization: `Bearer ${key}`,
@@ -300,7 +308,16 @@ export async function probe(gen, key, model, previous) {
         );
         return { ...base, timestamp, ...result };
     } catch {
-        return { ...base, timestamp, ok: false, status: "ERR" };
+        // A body that failed to read keeps what its headers said: a refusal
+        // stays one, and a fallback's failure stays the fallback's.
+        return {
+            ...base,
+            timestamp,
+            ok: false,
+            status: res && !res.ok ? res.status : "ERR",
+            modelUsed: res?.headers.get("x-model-used"),
+            requestId: res?.headers.get("x-request-id"),
+        };
     }
 }
 

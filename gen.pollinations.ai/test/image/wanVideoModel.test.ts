@@ -155,7 +155,7 @@ describe("wanVideoModel billing usage", () => {
         expect(calls).toHaveLength(1);
         expect(calls[0].model).toBe("wan-video/wan-2.7-t2v");
         expect(calls[0].input.resolution).toBe("720p");
-        expect(calls[0].cancelAfter).toBe("15m");
+        expect(calls[0].cancelAfter).toBe("60m");
         expect(result.mimeType).toBe("video/mp4");
         // No separate completionAudioSeconds — audio is bundled into the rate.
         expect(result.trackingData).toEqual({
@@ -176,7 +176,7 @@ describe("wanVideoModel billing usage", () => {
 
         expect(calls[0].model).toBe("wan-video/wan-2.7-t2v");
         expect(calls[0].input.resolution).toBe("1080p");
-        expect(calls[0].cancelAfter).toBe("15m");
+        expect(calls[0].cancelAfter).toBe("60m");
         expect(result.trackingData).toEqual({
             actualModel: "alibaba/wan-2.7",
             usage: { completionVideoSeconds: 5 },
@@ -198,7 +198,7 @@ describe("wanVideoModel billing usage", () => {
         // Landscape dims -> 720p landscape size.
         expect(calls[0].input.size).toBe("1280*720");
         expect(calls[0].input.duration).toBe(5);
-        expect(calls[0].cancelAfter).toBe("6m");
+        expect(calls[0].cancelAfter).toBe("60m");
         expect(result.trackingData).toEqual({
             actualModel: "alibaba/wan-2.6",
             usage: { completionVideoSeconds: 5 },
@@ -217,7 +217,7 @@ describe("wanVideoModel billing usage", () => {
 
         expect(calls[0].model).toBe("wan-video/wan-2.2-t2v-fast");
         expect(calls[0].input.resolution).toBe("480p");
-        expect(calls[0].cancelAfter).toBe("6m");
+        expect(calls[0].cancelAfter).toBe("60m");
         expect(result.trackingData).toEqual({
             actualModel: "alibaba/wan-2.2-fast:replicate",
             usage: { completionVideoSeconds: 5 },
@@ -285,12 +285,12 @@ describe("wanVideoModel image-to-video routing", () => {
 
         expect(calls[0].model).toBe("wan-video/wan-2.7-i2v");
         expect(calls[0].input.resolution).toBe("720p");
-        expect(calls[0].cancelAfter).toBe("15m");
+        expect(calls[0].cancelAfter).toBe("60m");
         expect(calls[0].input.first_frame as string).toMatch(EXPECTED_DATA_URI);
         expect(calls[0].input.last_frame as string).toMatch(EXPECTED_DATA_URI);
     });
 
-    it("wan-pro 1080p i2v keeps the Wan 2.7 deadline", async () => {
+    it("wan-pro 1080p i2v uses the shared prediction deadline", async () => {
         setReplicateEnv();
         const calls: ReplicateCall[] = [];
         mockReplicateFetch(calls, 5);
@@ -303,7 +303,7 @@ describe("wanVideoModel image-to-video routing", () => {
 
         expect(calls[0].model).toBe("wan-video/wan-2.7-i2v");
         expect(calls[0].input.resolution).toBe("1080p");
-        expect(calls[0].cancelAfter).toBe("15m");
+        expect(calls[0].cancelAfter).toBe("60m");
         expect(calls[0].input.first_frame as string).toMatch(EXPECTED_DATA_URI);
     });
 
@@ -342,7 +342,7 @@ describe("wanVideoModel reference-to-video routing", () => {
         expect(calls[0].input.reference_images).toEqual([REF_IMAGE_URL]);
         expect(calls[0].input.resolution).toBe("1080p");
         expect(calls[0].input.duration).toBe(5);
-        expect(calls[0].cancelAfter).toBe("15m");
+        expect(calls[0].cancelAfter).toBe("60m");
         expect(result.trackingData).toEqual({
             actualModel: "alibaba/wan-2.7",
             usage: { completionVideoSeconds: 5 },

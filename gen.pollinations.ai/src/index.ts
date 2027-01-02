@@ -27,6 +27,10 @@ import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin, siblingOrigin } from "@shared/public-origin.ts";
 import { isIsolatedStaging } from "@shared/public-urls.ts";
 import { recordDenial } from "@shared/rate-limit.ts";
+import {
+    getMcpOAuthScopes,
+    getMcpServerDefinition,
+} from "@shared/registry/mcp.ts";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
@@ -74,6 +78,7 @@ import {
     publicStatsRoutes,
 } from "./routes/model-status.ts";
 import { proxyRoutes } from "./routes/proxy.ts";
+import { deleteLeftoverVoices } from "./routes/qwen-voice-clone.ts";
 import { docsLandingHtml, manifestResponse } from "./routes/seo.ts";
 import { stemSeparationRoutes } from "./routes/stem-separation.ts";
 import { wellKnownRoutes } from "./routes/well-known.ts";
@@ -253,9 +258,15 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
             c.header("X-Robots-Tag", "noindex, nofollow");
         }
         if (c.res.status === 401) {
+            const metadata = `${getPublicOrigin(c)}/.well-known/oauth-protected-resource`;
+            const server = getMcpServerDefinition(
+                c.req.path.replace(/^\/mcp\//, ""),
+            );
             c.header(
                 "WWW-Authenticate",
-                `Bearer resource_metadata="${getPublicOrigin(c)}/.well-known/oauth-protected-resource"`,
+                server
+                    ? `Bearer resource_metadata="${metadata}/mcp/${server.id}", scope="${getMcpOAuthScopes(server).join(" ")}"`
+                    : `Bearer resource_metadata="${metadata}"`,
             );
         }
     })
@@ -461,6 +472,14 @@ async function runScheduled(
         }),
     );
     if (isIsolatedStaging(env)) return keepSandboxes(env, ctx);
+    ctx.waitUntil(
+        deleteLeftoverVoices(
+            env.DASHSCOPE_API_KEY,
+            controller.scheduledTime,
+        ).catch((error) => {
+            console.error("Leftover cloned voice cleanup failed", error);
+        }),
+    );
     // Every 5 minutes. The listing memory runs beside the sandbox work so
     // neither delays nor fails the other.
     ctx.waitUntil(

@@ -126,6 +126,12 @@ echo "long script" | polli gen audio --voice nova --output out.mp3
 ```
 Without `--voice`, the API uses the model's default voice. Voices differ per model: `polli models --type audio --voices` lists each model's voices, so pass the matching `--model` with `--voice`. Format defaults to mp3; `--format opus|aac|flac|wav` to change. Accepts stdin (same as `gen text`). Add `--play` to save and then play the audio back (handy for narration/demos). Playback starts after the file is fully written, and the command blocks until playback finishes — if you want fire-and-forget, wrap in a subshell: `( polli gen audio "..." --play & )`. Player on macOS: `afplay`; on Linux it tries `ffplay`, then `mpv`, then `mpg123` in that order.
 
+### Design a voice (elevenlabs/voice-design-v4)
+```bash
+polli gen audio "<100-1000 characters to read>" --model elevenlabs/voice-design-v4 --instructions "A calm older sailor with a low, gravelly voice" --output voice.mp3
+```
+An identical request returns the same cached audio; change `--seed` for another voice. `--instructions` describes the voice (20-1000 characters); `--voice` is not supported. Formats: mp3, opus, pcm.
+
 ### Generate music (elevenlabs/music-v2)
 ```bash
 polli gen audio "lofi hip-hop beat" --model elevenlabs/music-v2 --duration 30 --instrumental --output track.mp3
@@ -228,15 +234,16 @@ polli quests --claimable # only rewards ready to claim
 ```bash
 polli my-models list
 polli my-models models --base-url https://api.example.com/v1 --bearer-token "$UPSTREAM_KEY"
-polli my-models create --name my-model --title "My Model" --api chat_completions --url https://api.example.com/v1/chat/completions --bearer-token "$UPSTREAM_KEY" --upstream-model gpt-4.1-mini --required-safety privacy,secrets,sexual,violence,shield
+polli my-models create --name my-model --title "My Model" --api chat_completions --url https://api.example.com/v1/chat/completions --bearer-token "$UPSTREAM_KEY" --upstream-model gpt-4.1-mini
 polli my-models create --name my-image --title "My Image" --modality image --image-pricing request --completion-image-price 0.01 --base-url https://api.example.com/v1 --bearer-token "$UPSTREAM_KEY" --upstream-model flux
 polli my-models update <id> --description "Updated description"
 polli my-models update <id> --paid-only            # only accept the paid balance; --no-paid-only reverts
-polli my-models update <id> --required-safety privacy,secrets,sexual,violence,shield
+polli my-models update <id> --required-safety privacy,secrets
+polli my-models update <id> --required-safety none
 polli my-models delete <id>
 polli my-models health <id>                        # success rate, listed/hidden, 7 days, failures
 ```
-`my-models` manages owned community text, image, video, transcription, speech, and embedding models. Any account can create private models (the default); `communityEndpointsAllowed: true` is required only to publish them. Public models are listed while their latest 50 final calls succeed over 80% of the time; `health` shows that verdict, the last 7 days per day, and failure groups (status, code, host, last message). A `usage_missing` failure means the endpoint did not report `usage` at the end of an answer; report it on every answer, also when streaming. API keys require `account:keys`. Use `account:usage` for narrow read-only usage and `polli quests`; use both permissions when a client needs both read-only account state and admin operations. Quest claiming is dashboard-only; `polli quests` is read-only and account-aware.
+`my-models` manages owned community text, image, video, transcription, speech, and embedding models. Any account can create private models (the default) and unlisted ones (callable by id, not listed); `communityEndpointsAllowed: true` is required only to publish them. Public models are listed while their latest 50 final calls succeed over 80% of the time; `health` shows that verdict, the last 7 days per day, and failure groups (status, code, host, last message). A `usage_missing` failure means the endpoint did not report `usage` at the end of an answer; report it on every answer, also when streaming. API keys require `account:keys`. Use `account:usage` for narrow read-only usage and `polli quests`; use both permissions when a client needs both read-only account state and admin operations. Quest claiming is dashboard-only; `polli quests` is read-only and account-aware.
 
 ### Register an image my-model
 ```bash
@@ -247,7 +254,7 @@ Test before creating. The probe reports the pricing mode it detected and the inp
 
 Two billing modes: `--image-pricing request` charges `--completion-image-price` per generated image, while `--image-pricing tokens` bills returned token usage per 1M through `--prompt-text-price`, `--prompt-image-price`, and `--completion-image-price`.
 
-Prices only apply to `--visibility public` models. A private model is owner-only and always free, so every price flag above is stored as `0` until you publish — and making a published model private clears its prices again.
+Owner-set generation prices apply to public models. Private models are owner-only and unlisted models are callable by anyone with the id, both with $0 generation. Callers pay for publisher-selected safety checks on every listing, on top of the model price, at the rates on the Safety tab of the model list, including blocked prompts. Fully reused checks cost $0.
 
 `--modality` is fixed at creation — `update` cannot change it.
 
@@ -264,7 +271,7 @@ polli agents delete <id>
 ```
 Prompt-agent config contains `systemPrompt`, `baseModel`, and optional `mcpServers` (add `composio` to act in the caller's own accounts, such as a GitHub commit; each caller connects their apps for that agent when it asks); create also requires `--name` and `--title`. Code-agent config contains `type: "code_agent"` and a public GitHub `repository` with `agent.ts` at its root; its model ID, title, and description come from GitHub. Use server IDs from the MCP catalog. Updates are partial: send only the fields to change; the rest keep their values. `sync` deploys the latest GitHub revision of a code agent.
 
-Creating an agent also creates its callable model listing. Managed agents are text-only and free, with no fallbacks or per-user RPM. Deleting the agent also deletes its model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md).
+Creating an agent also creates its callable model listing. Managed agents are text-only, with no owner-set generation price, fallbacks, or per-user RPM. Set `requiredSafetyFeatures` in the agent config JSON to select paid safety checks, or pass `[]` for that field to clear the selection. Deleting the agent also deletes its model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md).
 
 ### Publish a static site
 ```bash
@@ -290,7 +297,7 @@ polli keys update <id> --budget 5 --expires-in 86400  # set remaining budget ($)
 polli keys update <id> --no-budget --no-expiry  # unlimited budget, never expires (needs a caller key without budget or expiry)
 polli keys revoke <id>                                             # id comes from `keys list --verbose`
 ```
-`--models` takes categories (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime`, `decision`) and model IDs from `polli models`. A category includes models added later; a model ID allows only that model.
+`--models` takes categories (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime`, `decision`, `safety`) and model IDs from `polli models`. A category includes models added later; a model ID allows only that model.
 `--permissions <perms...>` scopes what the new key can do on the account (e.g. `profile usage` lets it call `polli --key <new> usage`). **Without `--permissions`, new scoped keys can generate media but cannot read account state** — `polli --key <new> usage` will 403. Include `keys` to let the new key create, list, and revoke keys itself. Existing keys with `account:keys` can manage my-models, but still need `account:usage` for read-only account state. Publishable app keys default developer earnings off; pass `--earnings` to enable them. To inspect a specific key other than the current one, use `polli keys list --json | jq '.[] | select(.id == "<id>")'`. `keys info` is intentionally scoped to the caller's own key. `keys update` changes only the options you pass: `--name`, `--description`, `--budget`/`--no-budget`, `--expires-in`/`--no-expiry`, `--models`/`--all-models`/`--no-models` (no models, like turning off Generate in the dashboard), `--permissions`/`--no-permissions` (replaces the list) and `--quest-pollen-only`/`--no-quest-pollen-only`. A key cannot update itself. An expiring caller key can't remove or extend past its own expiry (403), so `--no-expiry` from an expiring `polli auth login` key fails. A budgeted caller key pays for budget it adds from its own, and extending a key's expiry takes that key's whole budget again.
 
 ### Connect a coding harness

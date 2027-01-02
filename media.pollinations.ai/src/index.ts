@@ -1,7 +1,7 @@
 import { AGENT_RUN_TOKEN_PREFIX } from "@shared/auth/agent-run-token.ts";
 import { extractApiKey } from "@shared/auth/api-key.ts";
 import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
-import { bytesToHex } from "@shared/client-ip.ts";
+import { bytesToHex, clientBucket } from "@shared/client-ip.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { DELETABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import {
@@ -61,6 +61,7 @@ import {
     removeFromLibrary,
 } from "./library.ts";
 import {
+    mediaExpiresAt,
     mediaUrl,
     rawUploadFileName,
     readMedia,
@@ -211,7 +212,7 @@ async function checkCallerKey(
     c: Context<{ Bindings: Env }>,
     apiKey: string,
 ): Promise<AuthResult | null> {
-    const ip = c.req.header("cf-connecting-ip");
+    const ip = clientBucket(c.req.raw.headers);
     if (!ip) return verifyApiKey(c.env.ENTER, apiKey);
 
     const cache = await caches.open("key-guessing");
@@ -347,6 +348,11 @@ const UploadResponseSchema = z.object({
     url: z.string().describe("Public retrieval URL"),
     contentType: z.string(),
     size: z.number().int().describe("File size in bytes"),
+    expiresAt: z
+        .string()
+        .describe(
+            "ISO-8601 time the file expires unless renewed. A GET (without `download=1`) of a file at least 15 days old restarts its 30 days. An upload made with a user-owned key can also be renewed in its last 15 days: POST /media/{id}/extend, or the dashboard's Media page.",
+        ),
     tags: z
         .array(z.string())
         .optional()
@@ -531,7 +537,7 @@ api.post(
         tags: ["media.pollinations.ai"],
         summary: "Upload media",
         description:
-            "Upload a file of any type via multipart/form-data (field `file`), application/json (base64 `data`), or a raw file body with its MIME type and Content-Length headers. Files are served with `X-Content-Type-Options: nosniff` and a sandboxing Content-Security-Policy, so HTML, SVG and scripts never run on the media origin. A raw body with `Content-Type: application/json` is read as the base64 upload request, not as a file: upload a `.json` file as multipart field `file`. Multipart and raw uploads stream to storage up to 400 MiB; JSON uploads are limited to 25 MiB of decoded file data because base64 decoding buffers in Worker memory; send larger files as multipart or raw. Raw uploads receive a random, unlisted ID. Each account can upload up to 100 files a minute. Returns an id and its retrieval URL. Image metadata is stripped only when requested with `safe=privacy` or the `Pollinations-Safe: privacy` header; `safe=true` also enables privacy. Without it, uploaded bytes are preserved. Privacy processing supports image uploads up to 32 MiB and returns an error for larger or unparseable images. Omit `id` for a new random ID, or supply a case-sensitive ID scoped to your account. Custom IDs require a user-owned API key; the returned id includes an opaque account prefix. Existing files or gallery entries return 409 without being replaced, including on retries. Uploads made with a user-owned API key can be deleted with DELETE /media/{id}. Files expire after 30 days; GET refreshes retention once a file is at least 15 days old.\n\n**Tags publish.** An optional `tags` field publishes the upload into each tag's public gallery (GET /media?tag=…), where anyone can see it. Untagged uploads stay unlisted, but all retrieval URLs are public. Knowing one custom URL makes other predictable names in that account guessable.\n\n**Private list.** With a user-owned API key, every upload (tagged or not) is added to your private list (GET /media/mine). Anonymous or app-only keys are not tracked. **Alpha:** the publish tagging and private list are new and may still change.",
+            "Upload a file of any type via multipart/form-data (field `file`), application/json (base64 `data`), or a raw file body with its MIME type and Content-Length headers. Files are served with `X-Content-Type-Options: nosniff` and a sandboxing Content-Security-Policy, so HTML, SVG and scripts never run on the media origin. A raw body with `Content-Type: application/json` is read as the base64 upload request, not as a file: upload a `.json` file as multipart field `file`. Multipart and raw uploads stream to storage up to 400 MiB; JSON uploads are limited to 25 MiB of decoded file data because base64 decoding buffers in Worker memory; send larger files as multipart or raw. Raw uploads receive a random, unlisted ID. Each account can upload up to 100 files a minute. Returns an id, its retrieval URL and `expiresAt`. Image metadata is stripped only when requested with `safe=privacy` or the `Pollinations-Safe: privacy` header; `safe=true` also enables privacy. Without it, uploaded bytes are preserved. Privacy processing supports image uploads up to 32 MiB and returns an error for larger or unparseable images. Omit `id` for a new random ID, or supply a case-sensitive ID scoped to your account. Custom IDs require a user-owned API key; the returned id includes an opaque account prefix. Existing files or gallery entries return 409 without being replaced, including on retries. Uploads made with a user-owned API key can be deleted with DELETE /media/{id}. Files expire after 30 days; GET refreshes retention once a file is at least 15 days old.\n\n**Tags publish.** An optional `tags` field publishes the upload into each tag's public gallery (GET /media?tag=…), where anyone can see it. Untagged uploads stay unlisted, but all retrieval URLs are public. Knowing one custom URL makes other predictable names in that account guessable.\n\n**Private list.** With a user-owned API key, every upload (tagged or not) is added to your private list (GET /media/mine). Anonymous or app-only keys are not tracked. **Alpha:** the publish tagging and private list are new and may still change.",
         parameters: [
             {
                 in: "query",
@@ -727,37 +733,32 @@ api.post(
         let requestedId: string | undefined;
 
         const requestContentType = c.req.header("content-type") || "";
+        // Media types are case-insensitive and may carry parameters. Compare
+        // the essence so `Application/JSON` is parsed as JSON while
+        // `application/json-patch+json` stays a raw file upload.
+        const mediaType = requestContentType.split(";")[0].trim().toLowerCase();
+        const isMultipart = mediaType === "multipart/form-data";
+        const isJson = mediaType === "application/json";
         const rawTags: string[] = [];
 
         // Reject clearly oversized requests early. The multipart parser also
         // counts file bytes as it streams, including when this header is absent.
         const requestSize = Number(c.req.header("content-length"));
-        const bufferedWireLimit = requestContentType.includes(
-            "application/json",
-        )
+        const bufferedWireLimit = isJson
             ? Math.ceil((jsonMaxSize * 4) / 3) + 1024 * 1024
             : uploadMaxSize + 1024 * 1024;
         if (
-            (requestContentType.includes("multipart/form-data") ||
-                requestContentType.includes("application/json")) &&
+            (isMultipart || isJson) &&
             Number.isSafeInteger(requestSize) &&
             requestSize > bufferedWireLimit
         ) {
             return c.json(
-                fileTooLargeError(
-                    requestContentType.includes("application/json")
-                        ? jsonMaxSize
-                        : uploadMaxSize,
-                ),
+                fileTooLargeError(isJson ? jsonMaxSize : uploadMaxSize),
                 413,
             );
         }
 
-        if (
-            requestContentType &&
-            !requestContentType.includes("multipart/form-data") &&
-            !requestContentType.includes("application/json")
-        ) {
+        if (requestContentType && !isMultipart && !isJson) {
             const size = Number(c.req.header("content-length"));
             if (!Number.isSafeInteger(size) || size <= 0 || !c.req.raw.body) {
                 return c.json(
@@ -841,7 +842,7 @@ api.post(
         }
 
         try {
-            if (requestContentType.includes("multipart/form-data")) {
+            if (isMultipart) {
                 stagedUpload = await stageMultipartUpload(
                     c.req.raw,
                     c.env.MEDIA_BUCKET,
@@ -871,7 +872,7 @@ api.post(
                         : stagedUpload.contentType;
                 fileName = stagedUpload.fileName;
                 rawTags.push(...splitTags(stagedUpload.rawTags));
-            } else if (requestContentType.includes("application/json")) {
+            } else if (isJson) {
                 // Counted while reading, as Content-Length can be absent.
                 // Each chunk is decoded as it arrives and then dropped.
                 const decoder = new TextDecoder();
@@ -912,9 +913,11 @@ api.post(
                 const body = parsedBody.data;
                 requestedId = body.id;
 
-                const base64Data = body.data.includes(",")
-                    ? body.data.split(",")[1]
-                    : body.data;
+                const commaIndex = body.data.indexOf(",");
+                const base64Data =
+                    commaIndex >= 0
+                        ? body.data.slice(commaIndex + 1)
+                        : body.data;
                 contentType =
                     body.contentType ||
                     body.data.match(/^data:(image\/[^;,]+)/i)?.[1] ||
@@ -1085,7 +1088,8 @@ api.post(
             } else {
                 throw new Error("Missing decoded upload body");
             }
-            if (requestedId !== undefined && stored === null) {
+            // Only the custom-ID precondition makes R2 refuse a put.
+            if (!stored) {
                 await dropUploadMarker(c.env, marker);
                 return c.json({ error: "Media ID already exists" }, 409);
             }
@@ -1102,6 +1106,7 @@ api.post(
                     url: mediaUrl(id, c.env.MEDIA_ORIGIN),
                     contentType,
                     size: fileSize,
+                    expiresAt: mediaExpiresAt(stored),
                     ...(tags.length > 0 ? { tags } : {}),
                 },
                 !indexed && tags.length ? 202 : 200,

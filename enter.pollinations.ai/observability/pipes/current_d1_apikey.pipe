@@ -1,4 +1,4 @@
-TOKEN tinybird_read READ
+TOKEN tinybird_support_read READ
 
 DESCRIPTION >
     Latest complete d1_apikey snapshot. Ignore partial uploads and expired rows awaiting cleanup.

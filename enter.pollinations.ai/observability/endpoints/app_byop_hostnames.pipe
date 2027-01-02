@@ -4,7 +4,6 @@ DESCRIPTION >
     app_key_listings: its URL and owner's GitHub ID. Requests without an App
     Key name the key's hostname (key name heuristic) with an empty GitHub ID.
 
-TOKEN tinybird_read READ
 TOKEN tinybird_app_metrics_read READ
 
 NODE app_byop_hostnames_node

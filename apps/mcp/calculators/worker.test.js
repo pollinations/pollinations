@@ -65,6 +65,7 @@ for (const modern of [false, true])
                 "currency_rates",
                 "check_contrast",
                 "compare_versions",
+                "semver_satisfies",
                 "to_fraction",
                 "convert_number_base",
                 "check_digit",
@@ -971,6 +972,73 @@ test("compare_versions orders by SemVer precedence, not string order", async (t)
             (
                 await client.callTool({
                     name: "compare_versions",
+                    arguments: args,
+                })
+            ).isError,
+            true,
+            JSON.stringify(args),
+        );
+});
+
+test("semver_satisfies evaluates ranges and prerelease rules", async (t) => {
+    const client = await clientFor(t);
+    for (const [version, range, satisfies] of [
+        ["1.2.3", "^1.0.0", true],
+        ["1.9.9", "^1.0.0", true],
+        ["2.0.0", "^1.0.0", false],
+        ["2.0.0-alpha", "^1.0.0", false],
+        ["0.2.5", "^0.2.3", true],
+        ["0.3.0", "^0.2.3", false],
+        ["0.0.3", "^0.0.3", true],
+        ["0.0.4", "^0.0.3", false],
+        ["1.2.9", "~1.2.3", true],
+        ["1.3.0", "~1.2.3", false],
+        ["1.9.0", "~1", true],
+        ["2.0.0", "~1", false],
+        ["1.5.0", ">=1.2.0 <2.0.0", true],
+        ["2.0.0", ">=1.2.0 <2.0.0", false],
+        ["2.0.0", "^1.0.0 || ^2.0.0", true],
+        ["3.0.0", "^1.0.0 || ^2.0.0", false],
+        ["0.0.1", "*", true],
+        ["1.9.9", "1.x", true],
+        ["2.0.0", "1.x", false],
+        ["1.2.9", "1.2.x", true],
+        ["1.3.0", "1.2.x", false],
+        ["1.2.3", "1.2.3 - 2.3.4", true],
+        ["2.3.4", "1.2.3 - 2.3.4", true],
+        ["2.3.5", "1.2.3 - 2.3.4", false],
+        ["2.3.9", "1.2 - 2.3", true],
+        ["2.4.0", "1.2 - 2.3", false],
+        ["1.2.9", ">1.2", false],
+        ["1.3.0", ">1.2", true],
+        ["1.2.9", "<=1.2", true],
+        ["1.3.0", "<=1.2", false],
+        ["1.2.3-beta.2", "^1.2.3-beta.1", true],
+        ["1.2.4-beta.1", "^1.2.3", false],
+        ["1.2.3-alpha.1", ">1.0.0", false],
+        ["1.2.4-beta.1", ">=1.2.4-beta.0", true],
+        ["1.2.3+build.7", "=1.2.3", true],
+        ["1.2.3", "1.2.3", true],
+        ["1.2.3", ">1.2.3", false],
+    ]) {
+        assert.deepEqual(
+            await call(client, "semver_satisfies", { version, range }),
+            { version, range, satisfies },
+            `${version} ${range}`,
+        );
+    }
+    for (const args of [
+        { version: "1.2", range: "^1.0.0" },
+        { version: "1.2.3", range: "^1.2.3.4" },
+        { version: "1.2.3", range: "^" },
+        { version: "1.2.3", range: "1.x.3" },
+        { version: "1.2.3", range: "1.2.03" },
+        { version: "1.2.3", range: "1.2.3 ||" },
+    ])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "semver_satisfies",
                     arguments: args,
                 })
             ).isError,

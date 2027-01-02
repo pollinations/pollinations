@@ -9,7 +9,7 @@ export const SANDBOX_AUTO_IDLE_SECONDS = 600;
 // What each provider charges us per running second, in US dollars:
 // E2B's list prices, and Azure's for a running box, which our Azure credits
 // pay. Callers pay `share` of them: a launch promo on both providers, review
-// by 2026-12-31.
+// by 2027-03-31.
 export const SANDBOX_PROVIDERS: Record<
     SandboxProvider,
     { name: string; vcpuSecond: number; gibSecond: number; share: number }

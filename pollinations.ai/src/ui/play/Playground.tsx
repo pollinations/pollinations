@@ -2404,11 +2404,14 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             });
         }
     }
+    function clearAgentAttachments() {
+        setReferenceImages([]);
+        setReferenceQueue([]);
+    }
     function sendToAgent() {
         if (agentChat.busy) return agentChat.stop();
         agentChat.send(agentChat.draft.trim(), agentFiles);
-        setReferenceImages([]);
-        setReferenceQueue([]);
+        clearAgentAttachments();
     }
     const run = needsSignIn ? connect : isAgent ? sendToAgent : generate;
     const modelStats = stats?.find((stat) => stat.model === currentModel?.id);
@@ -3362,7 +3365,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 <NewChatButton
                                     agentTitle={currentModel.title}
                                     disabled={agentChat.busy}
-                                    onClear={agentChat.clear}
+                                    onClear={() => {
+                                        agentChat.clear();
+                                        clearAgentAttachments();
+                                    }}
                                 />
                             )}
                         <Text

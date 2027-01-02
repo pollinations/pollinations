@@ -65,6 +65,7 @@ for (const modern of [false, true])
             "inspect_cidr",
             "inspect_mac",
             "ip_whois",
+            "peeringdb_network",
             "reverse_dns",
             "subnet_ops",
             "tor_relays",
@@ -82,6 +83,7 @@ for (const modern of [false, true])
                 "email_domain_check",
                 "http_probe",
                 "ip_whois",
+                "peeringdb_network",
                 "reverse_dns",
                 "tor_relays",
             ],
@@ -1357,4 +1359,109 @@ test("Tor relays reject bad inputs before I/O and expose upstream errors without
     });
     assert.equal(malformed.isError, true);
     assert.match(malformed.content[0].text, /unexpected response/);
+});
+
+test("peeringdb_network maps a network profile and caches successful lookups", async (t) => {
+    let requests = 0;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        requests += 1;
+        const url = new URL(String(input));
+        const headers = new Headers(init.headers);
+        assert.equal(url.origin, "https://www.peeringdb.com");
+        assert.equal(url.pathname, "/api/net");
+        assert.equal(url.searchParams.get("asn"), "13335");
+        assert.equal(
+            headers.get("user-agent"),
+            "Pollinations-Network/0.1 (hello@pollinations.ai)",
+        );
+        assert.equal(headers.get("authorization"), null);
+        assert.equal(headers.get("cookie"), null);
+        assert.equal(init.redirect, "follow");
+        assert.ok(init.signal instanceof AbortSignal);
+        return Response.json({
+            data: [
+                {
+                    id: 4224,
+                    asn: 13335,
+                    name: "Cloudflare",
+                    website: "https://www.cloudflare.com",
+                    info_type: "Content",
+                    info_types: ["Content", "Enterprise"],
+                    info_traffic: "20-50Tbps",
+                    info_ratio: "Mostly Outbound",
+                    info_scope: "Global",
+                    info_ipv6: true,
+                    ix_count: 357,
+                    fac_count: 223,
+                    notes: `  ${"Peering notes. ".repeat(100)}  `,
+                },
+            ],
+        });
+    });
+    const c = await clientFor(t);
+    const read = async (asn) => {
+        const result = await c.callTool({
+            name: "peeringdb_network",
+            arguments: { asn },
+        });
+        assert.notEqual(result.isError, true, JSON.stringify(result));
+        return JSON.parse(result.content[0].text);
+    };
+    const first = await read("AS13335");
+    assert.equal(first.asn, 13335);
+    assert.equal(first.networks.length, 1);
+    const [network] = first.networks;
+    assert.equal(network.id, 4224);
+    assert.equal(network.name, "Cloudflare");
+    assert.equal(network.website, "https://www.cloudflare.com");
+    assert.equal(network.info_type, "Content");
+    assert.deepEqual(network.info_types, ["Content", "Enterprise"]);
+    assert.equal(network.traffic, "20-50Tbps");
+    assert.equal(network.ratio, "Mostly Outbound");
+    assert.equal(network.scope, "Global");
+    assert.equal(network.ipv6, true);
+    assert.equal(network.ix_count, 357);
+    assert.equal(network.fac_count, 223);
+    assert.equal(network.notes.length, 1000);
+    assert.equal(network.notes_truncated, true);
+    assert.equal(network.url, "https://www.peeringdb.com/asn/13335");
+    const second = await read(13335);
+    assert.equal(second.asn, 13335);
+    assert.equal(requests, 1);
+});
+
+test("peeringdb_network rejects invalid ASNs before I/O and reports upstream errors", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(null, {
+                status: 429,
+                headers: { "retry-after": "60" },
+            }),
+    );
+    const c = await clientFor(t);
+    for (const asn of [0, 4294967296, "AS0", "AS 13335", "not-an-asn"]) {
+        const result = await c.callTool({
+            name: "peeringdb_network",
+            arguments: { asn },
+        });
+        assert.equal(result.isError, true, String(asn));
+    }
+    assert.equal(stub.mock.callCount(), 0);
+    const limited = await c.callTool({
+        name: "peeringdb_network",
+        arguments: { asn: 64500 },
+    });
+    assert.equal(limited.isError, true);
+    assert.match(limited.content[0].text, /429.*60/);
+    assert.equal(stub.mock.callCount(), 1);
+    stub.mock.mockImplementation(async () => Response.json({ data: {} }));
+    const malformed = await c.callTool({
+        name: "peeringdb_network",
+        arguments: { asn: 64501 },
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /unexpected response/);
+    assert.equal(stub.mock.callCount(), 2);
 });

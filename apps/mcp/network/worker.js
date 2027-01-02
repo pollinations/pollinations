@@ -5,6 +5,7 @@ import { dnsTools } from "./tools/dns.js";
 import { emailTools } from "./tools/email.js";
 import { httpTools } from "./tools/http.js";
 import { macTools } from "./tools/mac.js";
+import { peeringDbTools } from "./tools/peeringdb.js";
 import { rdapTools } from "./tools/rdap.js";
 import { reverseDnsTools } from "./tools/reverse-dns.js";
 import { subnetTools } from "./tools/subnet.js";
@@ -23,6 +24,7 @@ const handler = createMcpHandler(
             ...cidrTools,
             ...rdapTools,
             ...macTools,
+            ...peeringDbTools,
             ...reverseDnsTools,
             ...subnetTools,
             ...torTools,

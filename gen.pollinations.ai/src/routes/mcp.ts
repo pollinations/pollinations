@@ -33,6 +33,10 @@ import {
     mcpUserId,
 } from "@shared/registry/mcp.ts";
 import {
+    FIXED_MCP_TOOLS,
+    type McpToolDefinition,
+} from "@shared/registry/mcp-tools.ts";
+import {
     priceToEventParams,
     type TinybirdEvent,
     usageToEventParams,
@@ -282,23 +286,138 @@ function mcpToolCallHoldPrice(
     return undefined;
 }
 
+const TOOL_LIST_TIMEOUT_MS = 3_000;
+const TOOL_LIST_TTL_MS = 5 * 60 * 1000;
+const toolLists = new Map<
+    string,
+    { tools: McpToolDefinition[]; expiresAt: number }
+>();
+
+// A server's own tools/list keeps the catalog in sync with what it serves.
+// Servers whose tools/list needs a signed-in user use their fixed definitions.
+// A placeholder bearer token satisfies servers that require the header before
+// reading tools; it is only sent to the private service bindings.
+function parseToolList(text: string): McpToolDefinition[] | undefined {
+    const messages = text.trimStart().startsWith("{")
+        ? [text]
+        : text
+              .replace(/\r\n?/g, "\n")
+              .split("\n\n")
+              .map((event) =>
+                  event
+                      .split("\n")
+                      .filter((line) => line.startsWith("data:"))
+                      .map((line) => line.slice(5).trimStart())
+                      .join("\n"),
+              );
+    for (const message of messages) {
+        if (!message || message === "[DONE]") continue;
+        let parsed: { result?: { tools?: unknown } };
+        try {
+            parsed = JSON.parse(message);
+        } catch {
+            continue;
+        }
+        const tools = parsed.result?.tools;
+        if (
+            !Array.isArray(tools) ||
+            tools.some(
+                (tool) =>
+                    !tool ||
+                    typeof tool !== "object" ||
+                    typeof (tool as { name?: unknown }).name !== "string",
+            )
+        ) {
+            continue;
+        }
+        return tools.map((raw) => {
+            const tool = raw as {
+                name: string;
+                description?: unknown;
+                inputSchema?: unknown;
+            };
+            return {
+                name: tool.name,
+                ...(typeof tool.description === "string"
+                    ? { description: tool.description }
+                    : {}),
+                inputSchema:
+                    tool.inputSchema &&
+                    typeof tool.inputSchema === "object" &&
+                    !Array.isArray(tool.inputSchema)
+                        ? (tool.inputSchema as Record<string, unknown>)
+                        : { type: "object" },
+            };
+        });
+    }
+    return undefined;
+}
+
+async function listServerTools(
+    c: Context<Env>,
+    server: McpServerDefinition,
+): Promise<readonly McpToolDefinition[] | undefined> {
+    const fixed = FIXED_MCP_TOOLS[server.id];
+    if (fixed) return fixed;
+    const cached = toolLists.get(server.id);
+    if (cached && cached.expiresAt > Date.now()) return cached.tools;
+    try {
+        const response = await (c.env[server.binding] as Fetcher).fetch(
+            new Request("https://mcp.internal/", {
+                method: "POST",
+                headers: {
+                    accept: "application/json, text/event-stream",
+                    "content-type": "application/json",
+                    authorization: "Bearer catalog",
+                },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/list",
+                }),
+                signal: AbortSignal.timeout(TOOL_LIST_TIMEOUT_MS),
+            }),
+        );
+        if (!response.ok) throw new Error(`status ${response.status}`);
+        const tools = parseToolList(await response.text());
+        if (!tools) throw new Error("no tools in response");
+        toolLists.set(server.id, {
+            tools,
+            expiresAt: Date.now() + TOOL_LIST_TTL_MS,
+        });
+        return tools;
+    } catch (error) {
+        c.var.log.error("MCP tool list failed for {server}: {error}", {
+            server: server.id,
+            error: String(error),
+        });
+        return undefined;
+    }
+}
+
 const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
 
 export const mcpRoutes = new Hono<Env>()
     .use("/mcp", edgeRateLimit)
     .use("/mcp/*", edgeRateLimit)
-    .get("/mcp", (c) =>
-        c.json({
-            data: MCP_SERVERS.map((server) => ({
-                id: server.id,
-                name: server.name,
-                description: server.description,
-                alpha: server.alpha,
-                url: `${getPublicOrigin(c)}/mcp/${server.id}`,
-                pricing: getMcpPricingInfo(server),
-            })),
-        }),
-    )
+    .get("/mcp", async (c) => {
+        const data = await Promise.all(
+            MCP_SERVERS.map(async (server) => {
+                const tools = await listServerTools(c, server);
+                return {
+                    id: server.id,
+                    name: server.name,
+                    description: server.description,
+                    alpha: server.alpha,
+                    url: `${getPublicOrigin(c)}/mcp/${server.id}`,
+                    pricing: getMcpPricingInfo(server),
+                    ...(tools ? { tools } : {}),
+                };
+            }),
+        );
+        c.header("Cache-Control", "public, max-age=300");
+        return c.json({ data });
+    })
     .use("/mcp/:serverId", auth())
     // The cap must cover every method that can carry a body, not only POST:
     // the proxy handler below forwards request.body for PUT/PATCH/DELETE too

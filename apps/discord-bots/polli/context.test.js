@@ -4,9 +4,11 @@ import {
     chatMessages,
     hourlyLimit,
     isReply,
+    replyTargets,
     splitImages,
     splitReply,
     threadName,
+    withoutThread,
     withoutToolCalls,
     withTrigger,
 } from "./context.js";
@@ -191,6 +193,33 @@ test("the question being answered comes last, even past 50 newer replies", () =>
     assert.equal(withTrigger(replies, trigger, { id: "1" }), replies);
 });
 
+test("after a safety block only the new message is left, and nothing when it opened the thread", () => {
+    const flagged = { id: "1", author: ana, content: "flagged" };
+    const trigger = {
+        id: "2",
+        author: ana,
+        content: `<@${BOT}> hola`,
+        reference: { messageId: "1" },
+    };
+    const opening = {
+        threadName: "flagged",
+        starter: trigger,
+        history: [],
+        botId: BOT,
+        repliedTo: () => undefined,
+    };
+    assert.equal(withoutThread(opening, trigger), undefined);
+    for (const older of [
+        { starter: flagged, history: [trigger] },
+        // Only the title is older: the thread's first message is gone.
+        { starter: undefined, history: [trigger] },
+        { repliedTo: () => flagged },
+    ])
+        assert.deepEqual(withoutThread({ ...opening, ...older }, trigger), [
+            { role: "user", content: "Ana (@ana): hola" },
+        ]);
+});
+
 test("long replies split at line breaks into Discord-sized messages", () => {
     const text = `${"a".repeat(1500)}\n\n${"b".repeat(1500)}`;
     assert.deepEqual(splitReply(text), ["a".repeat(1500), "b".repeat(1500)]);
@@ -275,6 +304,24 @@ test("a reply carries the message it answers, and images reach the model as pict
         botId: "999",
     });
     assert.equal(plain.content, "Ana (@ana): hi");
+});
+
+test("a thread's starter keeps the message it replied to on later questions", async () => {
+    const screenshot = { id: "1" };
+    const reply = (id, target) => ({
+        id,
+        reference: { type: 0, messageId: "1" },
+        fetchReference: async () => {
+            if (!target) throw new Error("Unknown Message");
+            return target;
+        },
+    });
+    const starter = reply("2", screenshot);
+    const followUp = { id: "3" };
+    assert.deepEqual(await replyTargets(followUp, starter), [screenshot]);
+    // The first question is the starter itself: one lookup is enough.
+    assert.deepEqual(await replyTargets(starter, starter), [screenshot]);
+    assert.deepEqual(await replyTargets(reply("4"), null), []);
 });
 
 test("a request sends at most ten images, newest first, each once, with the replied-to message's files", () => {

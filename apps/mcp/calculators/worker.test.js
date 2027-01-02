@@ -100,6 +100,7 @@ for (const modern of [false, true])
                 "url_parse",
                 "levenshtein",
                 "transform_encoding",
+                "subtitle_shift",
                 "text_stats",
                 "time_math",
             ].sort(),
@@ -111,6 +112,109 @@ for (const modern of [false, true])
         assert.equal(converted.utc, "2026-01-01T00:00:00Z");
         assert.match(converted.zones["Asia/Kathmandu"], /\+05:45/);
     });
+test("subtitle_shift advances SRT cues without reformatting the file", async (t) => {
+    const client = await clientFor(t);
+    const text =
+        "\uFEFF7\r\n00:00:01,250  -->\t00:00:02,000 X1:40\r\n<i>سلام</i>\r\n12:34 on the clock\r\n\r\n9\n01:00:00,000 --> 01:00:03,001\n🎬";
+    const result = await call(client, "subtitle_shift", {
+        text,
+        offset_ms: -1250,
+    });
+    assert.deepEqual(result, {
+        format: "srt",
+        cueCount: 2,
+        text: "\uFEFF7\r\n00:00:00,000  -->\t00:00:00,750 X1:40\r\n<i>سلام</i>\r\n12:34 on the clock\r\n\r\n9\n00:59:58,750 --> 01:00:01,751\n🎬",
+    });
+});
+
+test("subtitle_shift preserves dialogue with time-like text on either side of an arrow", async (t) => {
+    const client = await clientFor(t);
+    const dialogue =
+        "1.000 --> Exit\n00:00:02,000 --> Exit\n1.000 --> 00:00:03,000";
+    const result = await call(client, "subtitle_shift", {
+        text: `00:00:01,000 --> 00:00:04,000\n${dialogue}`,
+        offset_ms: 500,
+    });
+    assert.equal(result.text, `00:00:01,500 --> 00:00:04,500\n${dialogue}`);
+});
+
+test("subtitle_shift keeps WebVTT metadata and moves word timestamps with their cue", async (t) => {
+    const client = await clientFor(t, true);
+    const header = `WEBVTT demo
+Kind: captions
+
+STYLE
+::cue { color: lime }
+
+REGION
+id:top
+
+NOTE Keep <00:01.000>
+unchanged
+
+verse 1
+`;
+    const result = await call(client, "subtitle_shift", {
+        text: `${header}59:59.500 --> 01:00:02.000 align:start region:top
+<v Ali>Ready <59:59.750>set
+<01:00:01.010>go!
+
+23:59:59.999 --> 24:00:03.000
+done
+`,
+        offset_ms: 500,
+    });
+    assert.deepEqual(result, {
+        format: "vtt",
+        cueCount: 2,
+        text: `${header}01:00:00.000 --> 01:00:02.500 align:start region:top
+<v Ali>Ready <01:00:00.250>set
+<01:00:01.510>go!
+
+24:00:00.499 --> 24:00:03.500
+done
+`,
+    });
+});
+
+test("subtitle_shift rejects invalid input without returning a partial file", async (t) => {
+    const client = await clientFor(t);
+    const cue = "00:00:01,000 --> 00:00:02,000\nHello";
+    for (const args of [
+        { text: cue, offset_ms: -1001 },
+        { text: cue, offset_ms: 0.5 },
+        { text: cue, offset_ms: Number.MAX_SAFE_INTEGER },
+        { text: "WEBVTT\n\nNOTE no cues" },
+        {
+            text: "WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n\nNOTE glued\n00:03.000 --> 00:04.000\nBye",
+        },
+        {
+            text: "WEBVTT\n\n00:00.000 --> 00:01.000\na\n00:02.000 --> 00:03.000 align:start\nb",
+        },
+        {
+            text: "WEBVTT\n00:00.000 --> 00:01.000\na\n\n00:02.000 --> 00:03.000\nb",
+        },
+        { text: "WEBVTT\n\n00:00.001 --> 00:01.000\n<00:01.000>too late" },
+        {
+            text: "WEBVTT\n\n00:00.001 --> 00:01.000\n<00:00.200>a\n<00:00.100>b",
+        },
+        { text: `${cue}\n\n2\n00:00:60,000 --> 00:01:01,000\nWorld` },
+        { text: `${cue}\n2\n${cue}` },
+        { text: "00:00:01,000 --> 00:00:01,000\nInvalid" },
+        { text: "00:00:02,000 --> 00:00:01,000\nBackwards" },
+        { text: "00:00:01,000 --> 00:00:01,002oops\nTypo" },
+        { text: "WEBVTT\n\n00:00.000 --> 00:00,001\nWrong separator" },
+        { text: `${cue}\n\ninvalid` },
+        { text: cue + "x".repeat(100000) },
+    ]) {
+        const result = await client.callTool({
+            name: "subtitle_shift",
+            arguments: { offset_ms: 0, ...args },
+        });
+        assert.equal(result.isError, true, args.text.slice(0, 80));
+    }
+});
+
 test("time conversion handles DST, fractional offsets and invalid dates", async (t) => {
     const client = await clientFor(t);
     const winter = await call(client, "time_convert", {

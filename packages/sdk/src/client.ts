@@ -950,12 +950,13 @@ export class Pollinations {
     /** Submit a media request without waiting for the provider to finish. */
     private async submitMedia(
         url: string,
+        timeoutMs: number,
         signal?: AbortSignal,
     ): Promise<MediaJobSubmission> {
         return fetchWithTimeout(
             url,
             { headers: { ...this.getHeaders(), Prefer: "respond-async" } },
-            this.textTimeout,
+            timeoutMs,
             signal,
             async (response) => {
                 if (response.status === 202) {
@@ -1007,6 +1008,7 @@ export class Pollinations {
     ): Promise<MediaJobSubmission> {
         return this.submitMedia(
             this.buildImageUrl(prompt, options),
+            this.imageTimeout,
             options.signal,
         );
     }
@@ -1017,6 +1019,7 @@ export class Pollinations {
     ): Promise<MediaJobSubmission> {
         return this.submitMedia(
             this.buildVideoUrl(prompt, options),
+            this.videoTimeout,
             options.signal,
         );
     }
@@ -1027,6 +1030,7 @@ export class Pollinations {
     ): Promise<MediaJobSubmission> {
         return this.submitMedia(
             this.buildAudioUrl(text, options),
+            this.textTimeout,
             options.signal,
         );
     }
@@ -1037,6 +1041,7 @@ export class Pollinations {
     ): Promise<MediaJobSubmission> {
         return this.submitMedia(
             this.buildModel3dUrl(prompt, options),
+            this.videoTimeout,
             options.signal,
         );
     }
@@ -1490,6 +1495,7 @@ export class Pollinations {
             max_output_tokens: options.maxOutputTokens,
             temperature: options.temperature,
             top_p: options.topP,
+            safe: options.safe,
             stream,
         });
     }
@@ -2204,7 +2210,11 @@ export class Pollinations {
         if (options.permissions?.length)
             params.set("scope", options.permissions.join(" "));
 
-        return `${options.authBaseUrl ?? AUTH_BASE_URL}/authorize?${params.toString()}`;
+        const authBase = (options.authBaseUrl ?? AUTH_BASE_URL).replace(
+            /\/$/,
+            "",
+        );
+        return `${authBase}/authorize?${params.toString()}`;
     }
 
     authorizeUrl(options: AuthorizeOptions): string {

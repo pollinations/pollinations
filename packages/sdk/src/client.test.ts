@@ -2211,6 +2211,22 @@ describe("Pollinations model discovery", () => {
     });
 });
 
+describe("Pollinations.authorizeUrl", () => {
+    it.each(["https://enter.example", "https://enter.example/"])(
+        "builds one slash before authorize from %s",
+        (authBaseUrl) => {
+            const url = Pollinations.authorizeUrl({
+                appKey: "pk_test",
+                redirectUrl: "https://app.example/callback",
+                authBaseUrl,
+            });
+            expect(url.startsWith("https://enter.example/authorize?")).toBe(
+                true,
+            );
+        },
+    );
+});
+
 describe("Pollinations.authorizeDevice", () => {
     const deviceCode = {
         device_code: "dev",
@@ -2944,6 +2960,45 @@ describe("async media jobs", () => {
         });
         expect(fetchMock).toHaveBeenCalledTimes(3);
     });
+
+    it.each([
+        ["image", 50, (client: Pollinations) => client.imageAsync("test")],
+        ["video", 40, (client: Pollinations) => client.videoAsync("test")],
+        ["audio", 20, (client: Pollinations) => client.audioAsync("test")],
+        ["model3d", 40, (client: Pollinations) => client.model3dAsync("test")],
+    ] as const)(
+        "uses the media-specific timeout for async %s",
+        async (_kind, timeout, call) => {
+            vi.useFakeTimers();
+            fetchMock.mockImplementation(
+                (_url: string, init: RequestInit) =>
+                    new Promise<Response>((_resolve, reject) => {
+                        init.signal?.addEventListener("abort", () =>
+                            reject(new DOMException("Aborted", "AbortError")),
+                        );
+                    }),
+            );
+            const client = new Pollinations({
+                apiKey: "test",
+                baseUrl: "https://example.test",
+                textTimeout: 20,
+                imageTimeout: 50,
+                videoTimeout: 40,
+            });
+            let settled = false;
+            const result = call(client).catch((err) => {
+                settled = true;
+                return err;
+            });
+            await vi.advanceTimersByTimeAsync(timeout - 1);
+            expect(settled).toBe(false);
+            await vi.advanceTimersByTimeAsync(1);
+            await expect(result).resolves.toMatchObject({
+                code: "TIMEOUT",
+                status: 408,
+            });
+        },
+    );
 });
 
 describe("stored media URL response cleanup", () => {
@@ -3166,7 +3221,24 @@ describe("refusal-only completions", () => {
     });
 });
 
-describe("buffered chat completion errors", () => {
+describe("buffered chat completions", () => {
+    it("chat() preserves provider-specific, null and omitted finish reasons", async () => {
+        const message = { role: "assistant", content: "hello" };
+        const choices = [
+            { index: 0, message, finish_reason: "max_tokens" },
+            { index: 1, message, finish_reason: null },
+            { index: 2, message },
+        ];
+        fetchMock.mockResolvedValueOnce(makeResponse({ choices }));
+        const response = await newClient().chat([
+            { role: "user", content: "hi" },
+        ]);
+        expect(response.choices).toStrictEqual(choices);
+        expectTypeOf(response.choices[0].finish_reason).toEqualTypeOf<
+            string | null | undefined
+        >();
+    });
+
     it("rejects partial completions with finish_reason=error", async () => {
         fetchMock.mockResolvedValue(
             makeResponse({

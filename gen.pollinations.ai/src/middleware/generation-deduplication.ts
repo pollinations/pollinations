@@ -71,7 +71,7 @@ export type GenerationJob = {
     auth: GenerationAuthSnapshot;
     requestId: string;
     balanceCheckResult: BalanceCheckResult;
-    /** Server-measured attachment sizes for replaying compact Responses requests. */
+    /** Media's upload identities for checked edits and attachment sizes for Responses. */
     storedInputs?: GenerationCacheEnv["Variables"]["storedInputs"];
     safetyScanSettled?: boolean;
 };
@@ -183,7 +183,9 @@ async function createJob(
             headers: [...headers.entries()],
         },
         auth: createAuthSnapshot(c.var.auth),
-        ...(adapter.storage === "text" &&
+        ...((adapter.storage === "text" ||
+            (c.var.model?.definition.category === "image" &&
+                c.env.TERMS_FILTER_IMAGES === "block")) &&
             c.var.storedInputs && { storedInputs: c.var.storedInputs }),
         safetyScanSettled: c.var.safetyScanSettled,
         requestId: c.get("requestId"),

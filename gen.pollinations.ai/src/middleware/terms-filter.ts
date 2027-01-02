@@ -240,11 +240,13 @@ async function checkSources(c: Context<Env>, sources: string[], pin: boolean) {
     let remaining = MAX_IMAGE_SIZE;
     const signal = AbortSignal.timeout(IMAGE_TIMEOUT_MS);
     for (const source of sources) {
+        // Media already pins uploads by content and owner. Keep its immutable
+        // URL so large multipart edits don't accumulate base64 copies in Gen.
+        const stored = c.var.storedInputs?.has(source);
         const { bytes } = await fetchUserImage(source, {
             signal,
-            maxBytes: remaining,
+            maxBytes: stored ? MAX_IMAGE_SIZE : remaining,
         });
-        remaining -= bytes.byteLength;
         const mime = detectImageMimeType(bytes);
         if (!mime)
             throw new UpstreamError(400, {
@@ -256,7 +258,13 @@ async function checkSources(c: Context<Env>, sources: string[], pin: boolean) {
             bytes.byteLength,
         );
         await refuseBannedImage(c, image, "input");
-        if (pin) pinned.push(`data:${mime};base64,${image.toString("base64")}`);
+        if (!stored) remaining -= bytes.byteLength;
+        if (pin)
+            pinned.push(
+                stored
+                    ? source
+                    : `data:${mime};base64,${image.toString("base64")}`,
+            );
     }
     return pinned;
 }

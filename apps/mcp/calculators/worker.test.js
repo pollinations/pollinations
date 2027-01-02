@@ -3702,6 +3702,37 @@ test("levenshtein calculates exact edit distance and normalized similarity", asy
     assert.equal(caseInsensitive.similarity, 1.0);
 });
 
+test("levenshtein normalizes Greek final sigma when case-insensitive", async (t) => {
+    const client = await clientFor(t);
+
+    for (const [a, b, case_sensitive, expectedDistance] of [
+        ["ΟΣΑ", "ΟΣ", false, 1],
+        ["ΟΣ", "ΟΣΑ", false, 1],
+        ["ΟΣΑ", "ΟΣ", true, 1],
+        ["σ", "ς", false, 0],
+        ["Σ", "ς", false, 0],
+        ["σ", "ς", true, 1],
+        ["ΟΔΥΣΣΕΥΣ", "οδυσσευσ", false, 0],
+        ["ΟΣ!", "οσ!", false, 0],
+    ]) {
+        const res = await call(client, "levenshtein", { a, b, case_sensitive });
+        assert.equal(
+            res.distance,
+            expectedDistance,
+            `${a} vs ${b} (case_sensitive=${case_sensitive})`,
+        );
+    }
+
+    const repro = await call(client, "levenshtein", {
+        a: "ΟΣΑ",
+        b: "ΟΣ",
+        case_sensitive: false,
+    });
+    assert.equal(repro.similarity, 0.6667);
+    assert.equal(repro.length_a, 3);
+    assert.equal(repro.length_b, 2);
+});
+
 test("levenshtein rejects input past the string cap", async (t) => {
     const client = await clientFor(t);
     const oversized = "a".repeat(10001);

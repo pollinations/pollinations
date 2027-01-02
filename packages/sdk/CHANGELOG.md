@@ -4,9 +4,9 @@ All notable changes to `@pollinations/sdk` will be documented in this file.
 
 ## [5.1.0-alpha.72] - 2027-01-02
 
-### Fixed
+### Added
 
-- `authorizeDevice()` uses `authBaseUrl` for its device code and token requests (#23418 by @kreggscode).
+- `authorizeDevice()` accepts `authBaseUrl` for its device code and token requests (#23418 by @kreggscode).
 
 ## [5.1.0-alpha.67] - 2026-12-30
 

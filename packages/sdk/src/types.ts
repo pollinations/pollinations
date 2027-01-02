@@ -1611,6 +1611,8 @@ export interface AuthorizeDeviceOptions extends RequestOptions {
     clientId?: string;
     /** Space-separated scope string (default: "generate keys usage") */
     scope?: string;
+    /** Authorization host (defaults to https://enter.pollinations.ai) */
+    authBaseUrl?: string;
 }
 
 /**

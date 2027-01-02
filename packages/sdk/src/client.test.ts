@@ -2266,7 +2266,7 @@ describe("Pollinations.authorizeDevice", () => {
                 Response.json({ access_token: "sk_device" }),
             );
         const auth = await Pollinations.authorizeDevice({
-            authBaseUrl: "https://auth.example.test",
+            authBaseUrl: "https://auth.example.test/",
         });
         const result = auth.poll();
         result.catch(() => {});

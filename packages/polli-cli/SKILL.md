@@ -1,12 +1,12 @@
 ---
 name: polli
-description: Generate images, text, audio, video, and transcribe speech via the Pollinations API using the polli CLI. Use when asked to generate media, call pollinations.ai, check account balance, list models, manage API keys, inspect quests, manage agents or my-models, publish a static site, or run polli commands.
+description: Generate images, text, audio, video, and transcribe speech via the Pollinations API using the polli CLI. Use when asked to generate media, call pollinations.ai, check account balance, list models, manage API keys, inspect quests, manage agents, my-models or your media library, publish a static site, or run polli commands.
 allowed-tools: Bash(polli *)
 ---
 
 # polli — Pollinations CLI
 
-Thin wrapper around `gen.pollinations.ai`. Generates images, text, audio, video; transcribes speech; manages API keys, usage, quests, agents, and your own community models (my-models).
+Thin wrapper around `gen.pollinations.ai`. Generates images, text, audio, video; transcribes speech; manages API keys, usage, quests, agents, your media library, and your own community models (my-models).
 
 If `polli` is not installed, run `npm i -g @pollinations/cli@latest` (provides the `polli` binary; requires Node.js 20.12 or newer).
 
@@ -20,6 +20,7 @@ When reporting balances or charges, use **credits**, **paid credit** and **quest
 - User asks about their **balance, usage, or API keys**
 - User wants to **browse or filter available models**
 - User wants to inspect **quests** or manage or check the health of their own community models (**my-models**)
+- User wants to **list, extend, or delete uploaded/generated media** (`polli media`)
 - User wants to create or update a hosted prompt **agent**
 - User wants to **publish a website or web app** they built
 
@@ -50,6 +51,9 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Speech + character timings | `polli gen audio "<text>" --timestamps` (also writes `speech.mp3.json`) |
 | Transcribe audio | `polli gen transcribe path/to.mp3` |
 | Upload a local file | `polli upload path/to.png` (prints public URL) |
+| List your media library | `polli media list` (`--source uploaded\|generated`, `--type image\|video\|audio\|other`, `--search <text>`, `--limit <1-25>`, `--cursor <cursor>`, `--all`) |
+| Extend a media file | `polli media extend <id-or-url>` (prints the confirmed expiry; looks up `storedAt`, or pass `--stored-at <iso>`) |
+| Delete or hide media | `polli media delete <id-or-url>` (uploads are deleted; generated files are removed from your library and stay at their URL) |
 | List all models | `polli models` |
 | Search models | `polli models <query>` (`--source official\|community`, `--reliability all`) |
 | Discover voices | `polli models --type audio --voices` (one line per model) |
@@ -91,6 +95,17 @@ URL=$(polli upload cat.png)
 polli gen image "make the cat purple" --image "$URL" --output purple.png
 ```
 `polli upload <file>` streams one raw-file request to `media.pollinations.ai` (400 MiB max; 30-day lifecycle, refreshed by GETs once the object is at least 15 days old). Each upload receives a unique id. Human mode: URL on stdout and id/size/contentType on stderr. `--json`: full upload response on stdout. The returned URL is public (no auth to fetch) and works anywhere `--image` is accepted — `gen image`, `gen video`, etc.
+
+### Manage your media library
+```bash
+polli media list
+polli media list --source uploaded --search cat --json
+polli media list --all --json
+polli media extend <id>                        # or its media.pollinations.ai URL
+polli media extend <id> --stored-at 2027-01-02T14:57:54.351Z
+polli media delete <id>
+```
+`media list` lists uploads and generated files, newest first, with id, source, content type, expiry and name/model. Options: `--search <text>` (upload name/tag or generated model), `--source uploaded|generated`, `--type image|video|audio|other`, `--limit <1-25>`, `--cursor <cursor>`, `--all`. `--json` prints the API page object `{"items":[...],"nextCursor":...,"hasMore":...}` (with `--all`, all items and `hasMore:false`). Human mode prints a `More items:` command preserving filters when more pages exist. `extend` renews a file in its last 15 days; without `--stored-at` it finds the current version in your library. `delete` removes uploads permanently (`DELETE /media/{id}`) and generated files only from your library (`DELETE /media/mine/{id}`; the public URL stays active until expiry). Both accept the file id or its `media.pollinations.ai` URL. The CLI waits for `Retry-After` on `429` and retries up to three times.
 
 ### Generate text
 ```bash

@@ -2,7 +2,7 @@ import { act, create } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthContextValue } from "./contexts.js";
 import { AuthContext } from "./contexts.js";
-import { useEmbeddings } from "./use-embeddings.js";
+import { useEmbeddings } from "./hooks.js";
 
 function jsonResponse(body: unknown): Response {
     return {

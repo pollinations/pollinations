@@ -26,6 +26,7 @@ export {
     useAuth,
     useAuthActions,
     useAuthState,
+    useEmbeddings,
     useImageGeneration,
     useModelCatalog,
     useRealtime,
@@ -39,7 +40,3 @@ export {
     type PolliProviderProps,
 } from "./PolliProvider.js";
 export type { StorageAdapter, StorageOption } from "./storage.js";
-export {
-    useEmbeddings,
-    useEmbeddingsGeneration,
-} from "./use-embeddings.js";

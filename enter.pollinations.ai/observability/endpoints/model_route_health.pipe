@@ -180,6 +180,9 @@ SQL >
     AND ({{String(traffic, 'all')}} = 'all' OR traffic_group = {{String(traffic, 'all')}})
     -- Owner-only models stay out of this public listing.
     AND NOT private_model
+    -- Our own Terms check was down. Community models are unpublished on this
+    -- pipe's failures, so ours must not count.
+    AND error_response_code != 'safety_check_unavailable'
     AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
     -- provider is deliberately not a key: a route id already determines it, and
     -- keying on it would make it unaggregatable and leave rollup rows blank.

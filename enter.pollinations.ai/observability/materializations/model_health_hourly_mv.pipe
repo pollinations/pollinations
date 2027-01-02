@@ -31,6 +31,8 @@ SQL >
         AND start_time >= now() - INTERVAL 8 DAY
         -- Feeds public catalog health; owner-only models stay out.
         AND NOT private_model
+        -- Our own Terms check was down; that says nothing about the model.
+        AND error_response_code != 'safety_check_unavailable'
     GROUP BY hour, model, event_type
 
 TYPE MATERIALIZED

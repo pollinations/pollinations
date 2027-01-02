@@ -35,6 +35,7 @@ SQL >
         FROM generation_events_classified
         WHERE start_time >= window_start - INTERVAL 2 HOUR
             AND end_time >= window_start
+            AND error_response_code != 'safety_check_unavailable'
             AND is_final
             AND resolved_model_requested = {{String(model, required=True)}}
         GROUP BY user_id

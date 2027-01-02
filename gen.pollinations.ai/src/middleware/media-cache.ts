@@ -14,6 +14,12 @@ import {
     hashGenerationCacheIdentity,
 } from "./generation-cache.ts";
 import { getRequiredSafetyFeatures, type ModelVariables } from "./model.ts";
+import {
+    acceptsStoredImage,
+    filterMode,
+    TERMS_FILTER_VERSION,
+    TERMS_HEADER,
+} from "./terms-filter.ts";
 
 type MediaCacheConfig = {
     /** Content types to cache, e.g. ["image/", "video/"] or ["audio/"] */
@@ -35,6 +41,7 @@ const CACHED_HEADERS = new Set([
     IMAGE_DIMENSIONS_HEADER.toLowerCase(),
     "x-fallback-target",
     "x-model-used",
+    TERMS_HEADER,
     "x-tts-voice",
     "x-voice-changer-voice",
 ]);
@@ -96,12 +103,26 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                 cacheUrl,
                 c.req.header(SAFETY_HEADER_NAME),
                 getRequiredSafetyFeatures(variables.model),
-                variables.model?.definition.cacheVersion,
+                [
+                    variables.model?.definition.cacheVersion,
+                    // An image stored before the Terms filter refused
+                    // anything was never checked: do not serve it under it.
+                    variables.model?.definition.category === "image" &&
+                    filterMode(c) === "block"
+                        ? `terms-${TERMS_FILTER_VERSION}`
+                        : undefined,
+                ]
+                    .filter(Boolean)
+                    .join(":") || undefined,
             );
         },
         async get(c, cacheKey) {
             const response = await c.env.MEDIA.get(cacheKey);
             if (!response) return null;
+            if (!acceptsStoredImage(c, response)) {
+                await response.body?.cancel();
+                return null;
+            }
             if (!c.var.generationExecution) {
                 recordMediaDelivery(c, cacheKey, response);
             }

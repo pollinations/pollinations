@@ -410,17 +410,29 @@ describe("GenerationCoordinator", () => {
     );
 
     it.each([
-        ["url", "in the alarm"],
-        ["b64_json", "in the alarm"],
-        ["url", "behind the public origin"],
-        ["url", "with exhausted handoff writes"],
+        ["url", "in the alarm", false],
+        ["b64_json", "in the alarm", false],
+        ["url", "behind the public origin", false],
+        ["url", "behind the public origin", true],
+        ["url", "with exhausted handoff writes", false],
     ] as const)(
-        "executes Seedream uploads once through the real coordinator (%s, %s)",
-        async (responseFormat, execution) => {
+        "executes Seedream uploads once through the real coordinator (%s, %s, checked=%s)",
+        async (responseFormat, execution, checked) => {
             const { key, userId } = await createTestApiKey({
                 user: { packBalance: 100 },
             });
             env.REPLICATE_API_TOKEN = "not-a-secret-workers-test-only";
+            const checkedSizes: number[] = [];
+            if (checked) {
+                env.TERMS_FILTER_IMAGES = "block";
+                env.TERMS_CHECK_URL = "https://terms-check.test";
+                env.TERMS_CHECK_TOKEN = "test-only";
+                onTestFinished(() => {
+                    env.TERMS_FILTER_IMAGES = undefined;
+                    env.TERMS_CHECK_URL = undefined;
+                    env.TERMS_CHECK_TOKEN = undefined;
+                });
+            }
             const handoffs: ExecutionContext[] = [];
             const retryLog = vi.spyOn(console, "warn");
             let handoffWriteAttempts = 0;
@@ -454,6 +466,21 @@ describe("GenerationCoordinator", () => {
                     const url = new URL(
                         input instanceof Request ? input.url : String(input),
                     );
+                    if (url.host === "terms-check.test") {
+                        if (url.pathname === "/health")
+                            return Response.json({ images: true });
+                        expect(url.pathname).toBe("/image");
+                        checkedSizes.push(
+                            (await new Request(input, init).arrayBuffer())
+                                .byteLength,
+                        );
+                        return Response.json({ nsfw: 0.02, label: "not_run" });
+                    }
+                    if (url.searchParams.get("name") === "terms_check_event")
+                        return Response.json(
+                            { successful_rows: 1 },
+                            { status: 202 },
+                        );
                     if (url.host === "api.replicate.com") {
                         expect(url.pathname).toBe(
                             "/v1/models/bytedance/seedream-4/predictions",
@@ -692,6 +719,9 @@ describe("GenerationCoordinator", () => {
             expect(executions).toBe(1);
             // Replicate's Seedream still receives both images inline.
             expect(requestBytes).toBeGreaterThan(29_700_000);
+            expect(checkedSizes).toEqual(
+                checked ? [9_992_143, 12_285_506, output.byteLength] : [],
+            );
             if (execution === "behind the public origin") {
                 expect(handoffWriteAttempts).toBe(2);
                 expect(retryLog).toHaveBeenCalledWith(

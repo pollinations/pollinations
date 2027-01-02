@@ -1,0 +1,11 @@
+# Tested together on vllm/vllm-openai:v0.35.0-x86_64 with an RTX A4000.
+# That image pins an older NCCL for uv, which breaks this torch. Install with:
+#   env -u UV_OVERRIDE uv pip install --python /root/venv/bin/python -r requirements.txt
+fastapi==0.170.9
+httpx==0.29.0
+pillow==13.0.0
+timm==1.0.32
+torch==2.16.0
+torchvision==0.29.2
+transformers==5.27.1
+uvicorn==0.58.0

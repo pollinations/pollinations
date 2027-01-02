@@ -18,7 +18,7 @@ before changing an Actions secret. Matching names alone don't prove two values a
 | `PLN_GPU_TOKEN` | Gen SOPS and the [GPU workers](#gpu-workers). Enter's dev and staging SOPS files also hold copies. |
 | `TINYBIRD_INGEST_TOKEN` | Enter, Gen and Media SOPS |
 | `TINYBIRD_READ_TOKEN` | Enter dev and staging use the staging `tinybird_enter_read` (14 endpoints). Production uses its own `tinybird_enter_read` with the same grants. Observability SOPS uses `tinybird_grafana_read`. KPI uses its own reader below. |
-| `TINYBIRD_PROD_SQL_READ_TOKEN` | Supply `tinybird_developer_read` for `pollinations_enter` from your secret manager to `tb-prod.sh`. READ only on `generation_event_v2` and `generation_usage_hourly`. Keep it out of Worker bindings. |
+| `TINYBIRD_PROD_SQL_READ_TOKEN` | Supply `tinybird_developer_read` for `pollinations_enter` from your secret manager to `tb-prod.sh`. READ only on `generation_event_v2`, `generation_usage_hourly` and `terms_check_event`. Keep it out of Worker bindings. |
 
 For the two internal `PLN_*` tokens, generate a fresh 32-byte random value
 privately. Coordinate both sides so receivers accept the new value before

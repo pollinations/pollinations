@@ -42,7 +42,8 @@ test("a prompt is refused only when it matches every group", () => {
         "purple, 17m",
         "p u r p l e   h o u s e",
         "p u r p l e   t r e e   f r o g",
-        "s t r e e t, purple",
+        "A.B.C. streets, purple",
+        "a street\nin purple",
         "a b c, purple",
     ])
         expect(allowed(prompt), prompt).toBe(true);
@@ -80,6 +81,12 @@ test("the same words written differently are still read", () => {
         "a p u r p l e tree",
         "n i c e   p u r p l e tree",
         "p a l m g r o v e p u r p l e",
+        // Loose letters and ordinary words beside them
+        "x y p u r p l e tree",
+        "purple t r e e x y",
+        "p u r p l e p a l m grove",
+        "purple palm g r o v e x",
+        "purple, 7 m x",
         "pur\u200Bple\u200Btree",
     ])
         expect(allowed(prompt), JSON.stringify(prompt)).toBe(false);

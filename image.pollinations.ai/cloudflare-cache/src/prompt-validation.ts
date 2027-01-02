@@ -11,7 +11,8 @@ const RulesSchema = z.object({
             z.object({
                 // Regex of whole words, read from the normalized prompt
                 words: pattern,
-                // Regex read with digits and punctuation kept
+                // Regex read with digits and punctuation kept, and spelled-out
+                // letters as capitals (see SPELLED)
                 text: pattern,
             }),
         )
@@ -20,23 +21,29 @@ const RulesSchema = z.object({
     ignore: pattern,
 });
 
-const wholeWords = (source: string, flags = "u") =>
-    new RegExp(`(?<!\\p{L})(?:${source})(?!\\p{L})`, flags);
+// Spelled-out letters ("t r e e") are read as capitals ("TREE"), and the rest
+// as lower case. Where a word starts and ends among them is unknown, so there a
+// word matches anywhere and its spaces are optional.
+const SPELLED = "(?-i:\\p{Lu})";
+const TYPED = "(?-i:[\\p{Ll}\\p{Lo}\\p{Lm}])";
+const wordsOf = (source: string) =>
+    new RegExp(
+        `(?<!${TYPED})(?:${source.replaceAll(
+            " ",
+            `(?: |(?<=${SPELLED})(?=${SPELLED}))`,
+        )})(?!${TYPED})`,
+        "iu",
+    );
 
 /** Throws when the rules are missing or invalid */
 function compile(json: string) {
     const { groups, ignore } = RulesSchema.parse(JSON.parse(json));
     return {
         groups: groups.map(({ words, text }) => ({
-            words: wholeWords(words),
-            text: new RegExp(text, "u"),
-            // For text that lost its spaces
-            anywhere: new RegExp(
-                `(?:${words})|(?:${text})`.replaceAll(" ", " ?"),
-                "u",
-            ),
+            words: wordsOf(words),
+            text: new RegExp(text, "iu"),
         })),
-        ignore: wholeWords(ignore, "gu"),
+        ignore: new RegExp(`(?<!\\p{L})(?:${ignore})(?!\\p{L})`, "giu"),
     };
 }
 
@@ -80,17 +87,26 @@ const readings = (prompt: string) =>
     ).map((text) => text.normalize("NFKC").toLowerCase());
 
 const GAPS = /[^\p{L}\p{M}]+/gu;
-// Letters spelled out one by one: with one separator, which keeps the words
-// of "t r e e   h o u s e" apart, or with any
-const SPELLED_WORD =
-    /(?<!\p{L})\p{L}([^\p{L}\p{M}]+)\p{L}(?:\1\p{L}(?!\p{L}))+/gu;
-const SPELLED_RUN = /(?<!\p{L})\p{L}(?:[^\p{L}\p{M}]+\p{L}(?!\p{L}))+/gu;
+// Letters spelled out one by one, with anything between them or with digits
+// kept, as in "7 m e t e r s"
+const SPELLED_OUT = /(?<!\p{L})\p{L}(?:[^\p{L}\p{M}]+\p{L}(?!\p{L}))+/gu;
+const SPELLED_TEXT = /(?<!\p{L})\p{L}(?:[^\p{L}\p{M}\p{N}]+\p{L}(?!\p{L}))+/gu;
+// Words that hidden characters, other than line breaks and tabs, run through
+const HIDDEN_WORD =
+    /[^\p{L}\p{M}\p{N}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]|[\t-\r]/u;
+const HIDDEN_INSIDE =
+    /[\p{L}\p{N}][\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]+[\p{L}\p{M}\p{N}]/u;
 
-/** "t r e e" as "tree", and "a t r e e" as "atree tree" */
-const join = (spelled: string) => {
-    const letters = spelled.replace(GAPS, "");
-    return letters.startsWith("a") ? `${letters} ${letters.slice(1)}` : letters;
-};
+const join = (spelled: string) => spelled.replace(GAPS, "").toUpperCase();
+
+/** Each text, and with its digits read as letters ("tr33") */
+const lettered = (texts: string[]) =>
+    unique(
+        texts.flatMap((text) => [
+            text,
+            text.replace(/[013457@$]/g, (char) => LETTERS[char]),
+        ]),
+    );
 
 /**
  * Whether the rules allow the prompt. Throws when they are missing or invalid,
@@ -99,36 +115,24 @@ const join = (spelled: string) => {
 export function validatePrompt(prompt: string, json: string) {
     const { groups, ignore } = rulesOf(json);
     const texts = readings(prompt);
-    // Digits read twice: dropped ("tree2"), and as letters ("tr33")
-    const lettered = unique(
-        texts.flatMap((text) => [
-            text,
-            text.replace(/[013457@$]/g, (char) => LETTERS[char]),
-        ]),
-    );
-    const words = lettered
-        .flatMap((text) => [
-            text.replace(SPELLED_WORD, join),
-            text.replace(SPELLED_RUN, join),
-        ])
+    const hidden = prompt
+        .split(HIDDEN_WORD)
+        .filter((word) => HIDDEN_INSIDE.test(word))
+        .map((word) => readings(word)[0]);
+    const words = [
+        ...lettered(texts).map((text) => text.replace(SPELLED_OUT, join)),
+        // Dropping the hidden characters may have joined two words
+        ...lettered(hidden).map(join),
+    ]
         .join(" ")
         .replace(GAPS, " ")
         .replace(ignore, " ");
-    if (
-        groups.every(
-            (group) =>
-                group.words.test(words) ||
-                texts.some((text) => group.text.test(text)),
-        )
-    )
-        return false;
-    // A whole phrase spelled out evenly has no word boundaries left, nor has
-    // one whose words only hidden characters kept apart
-    const phrases = lettered
-        .flatMap((text) => text.match(SPELLED_RUN) ?? [])
-        .map((run) => run.replace(GAPS, ""));
-    if (texts.length > 1) phrases.push(...texts[0].split(GAPS));
-    return !phrases.some((phrase) =>
-        groups.every((group) => group.anywhere.test(phrase)),
+    const typed = unique(
+        texts.flatMap((text) => [text, text.replace(SPELLED_TEXT, join)]),
+    );
+    return !groups.every(
+        (group) =>
+            group.words.test(words) ||
+            typed.some((text) => group.text.test(text)),
     );
 }

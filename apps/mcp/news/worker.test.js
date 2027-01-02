@@ -452,6 +452,24 @@ test("feed_discover reports a prefixed Atom feed root that feed_read accepts", a
     assert.deepEqual(requests, ["https://example.com/feed.xml"]);
 });
 
+test("feed_discover does not take a longer element name for an Atom feed", async (t) => {
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response('<x:feed-other xmlns:x="https://example.com/x"/>', {
+                headers: { "content-type": "application/xml" },
+            }),
+    );
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://example.com/other.xml" },
+    });
+    assert.doesNotMatch(result.content[0].text, /"type":\s*"atom"/);
+});
+
 test("feed_discover asks for HTML so a strict site answers instead of 406", async (t) => {
     t.mock.method(globalThis, "fetch", async (input, init) => {
         const url = String(input);

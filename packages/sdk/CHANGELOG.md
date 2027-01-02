@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.78] - 2027-01-02
+
+### Fixed
+
+- README and JSDoc show the default image and video seed, 42 (#23346 by @patbing).
+
 ## [5.1.0-alpha.77] - 2027-01-02
 
 ### Fixed

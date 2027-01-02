@@ -25,7 +25,7 @@ async function client(options = {}) {
     return connection;
 }
 
-test("private worker exposes fourteen tools using the MCP transport", async () => {
+test("private worker exposes fifteen tools using the MCP transport", async () => {
     const c = await client();
     assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), [
         "earthquake_event",
@@ -38,6 +38,7 @@ test("private worker exposes fourteen tools using the MCP transport", async () =
         "hn_search",
         "hn_stories",
         "lobsters_stories",
+        "spaceflight_news",
         "wayback_snapshots",
         "weather_alert",
         "weather_alerts",
@@ -63,8 +64,108 @@ test("private worker exposes fourteen tools using the MCP transport", async () =
 test("modern MCP clients work without server-side sessions", async () => {
     const c = await client({ versionNegotiation: { mode: "auto" } });
     assert.equal(c.getProtocolEra(), "modern");
-    assert.equal((await c.listTools()).tools.length, 14);
+    assert.equal((await c.listTools()).tools.length, 15);
     await c.close();
+});
+
+test("spaceflight_news searches recent articles through a fixed endpoint and compact projection", async (t) => {
+    let seen;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        seen = { url, request };
+        assert.equal(url.origin, "https://api.spaceflightnewsapi.net");
+        assert.equal(url.pathname, "/v4/articles/");
+        assert.equal(url.searchParams.get("limit"), "2");
+        assert.equal(url.searchParams.get("ordering"), "-published_at");
+        assert.equal(url.searchParams.get("search"), "artemis iii");
+        assert.equal(url.searchParams.get("news_site"), "NASA");
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(request.headers.get("user-agent"), /Pollinations-News/);
+        return Response.json({
+            count: 12,
+            results: [
+                {
+                    id: 41630,
+                    title: "Artemis III test",
+                    url: "https://example.com/artemis",
+                    image_url: "https://example.com/image.jpg",
+                    news_site: "NASA",
+                    summary: `  ${"Long summary. ".repeat(80)}  `,
+                    published_at: "2026-12-30T19:21:39Z",
+                    updated_at: "2026-12-30T19:40:08Z",
+                    featured: true,
+                    authors: [{ name: "NASA" }, { name: null }, { name: 7 }],
+                },
+                {
+                    id: 41629,
+                    title: "Short note",
+                    url: "https://example.com/short",
+                    image_url: null,
+                    news_site: "SpaceNews",
+                    summary: " Short  summary.\nNext line. ",
+                    published_at: "2026-12-29T10:00:00Z",
+                    updated_at: null,
+                    featured: false,
+                    authors: [],
+                },
+            ],
+        });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "spaceflight_news",
+        arguments: { query: "artemis iii", news_site: "NASA", limit: 2 },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = JSON.parse(result.content[0].text);
+    assert.equal(payload.query, "artemis iii");
+    assert.equal(payload.news_site, "NASA");
+    assert.equal(payload.total, 12);
+    assert.equal(payload.returned, 2);
+    assert.equal(payload.articles[0].news_site, "NASA");
+    assert.deepEqual(payload.articles[0].authors, ["NASA"]);
+    assert.equal(payload.articles[0].featured, true);
+    assert.equal(payload.articles[0].summary_truncated, true);
+    assert.equal(payload.articles[0].summary.length, 600);
+    assert.equal(payload.articles[1].summary, "Short summary. Next line.");
+    assert.equal(payload.articles[1].summary_truncated, false);
+    assert.equal(payload.articles[1].updated_at, null);
+    assert.equal(seen.url.searchParams.get("search"), "artemis iii");
+});
+
+test("spaceflight_news rejects invalid filters before any request", async (t) => {
+    let requests = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({ count: 0, results: [] });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    for (const args of [{ limit: 0 }, { limit: 21 }, { query: "   " }]) {
+        const result = await c.callTool({
+            name: "spaceflight_news",
+            arguments: args,
+        });
+        assert.equal(result.isError, true);
+    }
+    assert.equal(requests, 0);
+});
+
+test("spaceflight_news reports a malformed upstream instead of an empty list", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({ results: null }),
+    );
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "spaceflight_news",
+        arguments: {},
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /article list/);
 });
 
 test("earthquakes use inclusive UTC dates, GeoJSON coordinates, fixed USGS egress and no credentials", async (t) => {
@@ -156,6 +257,42 @@ test("earthquake invalid dates and ranges fail before I/O; missing events are to
     });
     assert.equal(missing.isError, true);
     assert.match(missing.content[0].text, /No earthquake/);
+});
+
+test("earthquake no-data answers are an empty search and a missing event, not parse errors", async (t) => {
+    // USGS `nodata` answers a valid query with no matches by status alone:
+    // 204 by default, 404 when asked. Neither carries a body to parse.
+    let status = 204;
+    t.mock.method(globalThis, "fetch", async () =>
+        status === 204
+            ? new Response(null, { status })
+            : new Response("no data", { status }),
+    );
+    const c = await client();
+    t.after(() => c.close());
+    for (const noData of [204, 404]) {
+        status = noData;
+        const search = await c.callTool({
+            name: "earthquake_search",
+            arguments: {},
+        });
+        assert.notEqual(search.isError, true, JSON.stringify(search));
+        assert.deepEqual(JSON.parse(search.content[0].text), []);
+        const event = await c.callTool({
+            name: "earthquake_event",
+            arguments: { id: "us6000none" },
+        });
+        assert.equal(event.isError, true);
+        assert.match(event.content[0].text, /No earthquake/);
+    }
+    // A genuine upstream failure is still an error, never an empty list.
+    status = 500;
+    const failed = await c.callTool({
+        name: "earthquake_search",
+        arguments: {},
+    });
+    assert.equal(failed.isError, true);
+    assert.match(failed.content[0].text, /HTTP 500/);
 });
 
 test("HN lists omit deleted items; requests never forward auth/cookies", async (t) => {
@@ -356,6 +493,37 @@ test("feed_discover resolves declared links against the document base", async (t
         requests.indexOf("https://example.com/blog/feed.xml") <
             requests.indexOf("https://example.com/feed.xml"),
     );
+    await c.close();
+});
+
+test("feed_discover reads declared links whose quoted attributes contain >", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = String(input);
+        if (url === "https://example.com/post")
+            return new Response(
+                '<html><head><base title="Site > Blog" href="/blog/"><link rel="alternate" type="application/rss+xml" title="News > World" href="feed.xml"></head></html>',
+                { headers: { "content-type": "text/html" } },
+            );
+        if (url === "https://example.com/blog/feed.xml")
+            return new Response(
+                '<rss version="2.0"><channel><title>Quoted</title></channel></rss>',
+                { headers: { "content-type": "application/rss+xml" } },
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://example.com/post" },
+    });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text).feeds, [
+        {
+            url: "https://example.com/blog/feed.xml",
+            type: "rss",
+            title: "Quoted",
+        },
+    ]);
     await c.close();
 });
 
@@ -773,9 +941,27 @@ test("feed summaries are cut at 2000 characters, not surrogate halves", () => {
     assert.equal(parsed.entries[0].summary.isWellFormed(), true);
 });
 
+test("feed parser accepts DOCTYPE and ENTITY text inside CDATA and comments", () => {
+    const rss = parseFeed(
+        '<!-- <!DOCTYPE html> <![CDATA[ <!ENTITY x "y"> ]]> --><rss version="2.0"><channel><title>T</title><!-- <!ENTITY x "y"> --><item><title>E</title><description><![CDATA[<!DOCTYPE html><p>Hello</p><!-- <!ENTITY x "y"> -->]]></description></item></channel></rss>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(
+        rss.entries[0].summary,
+        '<!DOCTYPE html><p>Hello</p><!-- <!ENTITY x "y"> -->',
+    );
+});
+
 test("feed parser rejects DTD, entities, malformed XML, and non-feeds", () => {
     for (const xml of [
         '<!DOCTYPE rss [<!ENTITY x "abc">]><rss/>',
+        '<!DOCTYPE rss><rss version="2.0"><channel><title>T</title></channel></rss>',
+        '<!-- <!DOCTYPE html> --><!DOCTYPE rss [<!ENTITY x "abc">]><rss version="2.0"><channel><title>&x;</title></channel></rss>',
+        '<!-- <![CDATA[ --><!DOCTYPE rss [<!ENTITY x "abc">]><rss version="2.0"><channel><title>&x;</title></channel></rss><!-- ]]> -->',
+        '<?pi <![CDATA[ ?><!DOCTYPE rss [<!ENTITY x "abc">]><rss version="2.0"><channel><title>&x;</title></channel></rss><!-- ]]> -->',
+        '<?pi <!DOCTYPE html ?><rss version="2.0"><channel><title>T</title></channel></rss>',
+        "<rss><channel><item><description><![CDATA[<!DOCTYPE html></description></item></channel></rss>",
         "<rss><channel></rss>",
         "<html>not a feed</html>",
     ]) {
@@ -975,6 +1161,15 @@ test("RSS 1.0 links resolve against the RDF root xml:base", () => {
     assert.equal(result.entries[0].link, "https://example.com/base/post");
 });
 
+test("empty pubDate does not hide dc:date in feed_read", () => {
+    const result = parseFeed(
+        `<rss xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>Example</title><item><title>Post</title><pubDate/><dc:date>2026-10-24</dc:date></item></channel></rss>`,
+        "https://example.com/feed",
+        1,
+    );
+    assert.equal(result.entries[0].published, "2026-10-24");
+});
+
 test("history_on_this_day reads each offered type under its own key", async (t) => {
     const paths = [];
     t.mock.method(globalThis, "fetch", async (url) => {
@@ -1088,6 +1283,30 @@ test("weather alerts come from NWS, stay compact and honour the cap", async (t) 
     // The long prose is what weather_alert is for, so the list leaves it out.
     assert.equal("description" in first, false);
     assert.equal("instruction" in first, false);
+});
+
+test("weather distinguishes an empty alert list from an unavailable list", async (t) => {
+    const fetch = t.mock.method(globalThis, "fetch", async () =>
+        Response.json({ type: "FeatureCollection", features: [] }),
+    );
+    const c = await client();
+    try {
+        const call = () =>
+            c.callTool({ name: "weather_alerts", arguments: { area: "CA" } });
+        assert.deepEqual(JSON.parse((await call()).content[0].text), []);
+
+        fetch.mock.mockImplementation(async () =>
+            Response.json({ message: "Unavailable" }),
+        );
+        assert.equal((await call()).isError, true);
+
+        fetch.mock.mockImplementation(
+            async () => new Response(null, { status: 404 }),
+        );
+        assert.equal((await call()).isError, true);
+    } finally {
+        await c.close();
+    }
 });
 
 test("weather alert detail adds the prose and an expired id becomes a tool error", async (t) => {
@@ -1546,4 +1765,20 @@ test("RSS links fall back to a permalink GUID only", () => {
             "https://example.org/f",
         ],
     );
+});
+
+test("feed links skip empty or non-http candidates", () => {
+    const atom = parseFeed(
+        "<feed xmlns='http://www.w3.org/2005/Atom'><title>Atom</title><link rel='alternate'/><link rel='alternate' href=''/><link rel='alternate' href='/ok'/><entry><title>First</title><link/><link href='/first'/></entry></feed>",
+        "https://example.com/feed",
+        1,
+    );
+    assert.equal(atom.link, "https://example.com/ok");
+    assert.equal(atom.entries[0].link, "https://example.com/first");
+    const rss = parseFeed(
+        '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>RSS</title><link/><atom:link rel="alternate" href="/ok"/><item><title>One</title><link/></item></channel></rss>',
+        "https://example.com/feed",
+        1,
+    );
+    assert.equal(rss.link, "https://example.com/ok");
 });

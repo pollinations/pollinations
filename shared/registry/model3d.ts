@@ -7,11 +7,116 @@ export const DEFAULT_3D_MODEL = "microsoft/trellis-2" as const;
 
 export type Model3dName = keyof typeof MODEL3D_SERVICES;
 
+const sandflow = {
+    provider: "sandflow",
+    publisher: "Sandflow",
+    category: "3d",
+    addedDate: new Date("2026-12-15").getTime(),
+    priceMultiplier: 1,
+    inputModalities: ["text", "image"],
+    outputModalities: ["3d"],
+} satisfies Partial<ModelDefinition>;
+const freeSandflow = {
+    ...sandflow,
+    perUserRpm: 1,
+    aliases: [],
+    paidOnly: false,
+    flatRate: true,
+    maxReferenceImages: 1,
+    cost: { completionImageTokens: 0 },
+} satisfies Partial<ModelDefinition>;
+const paidSandflow = {
+    ...sandflow,
+    perUserRpm: 2,
+    aliases: [],
+    paidOnly: true,
+    flatRate: false,
+    maxReferenceImages: 4,
+    cost: {},
+    billing: {
+        resolveTotalCost: (_output, input) => input?.providerBilling?.units,
+    },
+} satisfies Partial<ModelDefinition>;
+
 // completionImageTokens is reused here as a flat per-generation charge (not
 // literal tokens) — same convention as image models — to avoid introducing a
 // new UsageType, which would require new fields in
 // shared/schemas/generation-event.ts and a Tinybird schema change.
 const MODEL3D_BASE_SERVICES = {
+    "inferenceport-ai/ip3d-v1.0": {
+        aliases: [],
+        provider: "inferenceport",
+        publisher: "InferencePort AI",
+        category: "3d",
+        addedDate: new Date("2026-12-27").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        flatRate: true,
+        cost: {
+            // One output mesh plus $0.03 per optional reference image.
+            completionImageTokens: 0.49,
+            promptImageTokens: 0.03,
+        },
+        ...defineCostVariants(
+            {
+                low: { completionImageTokens: 0.45 },
+                high: { completionImageTokens: 0.59 },
+            },
+            matchResolution("low", "high"),
+            {
+                low: {
+                    label: "Low resolution",
+                    description: "Lower-cost output detail.",
+                },
+                high: {
+                    label: "High resolution",
+                    description: "Higher output detail.",
+                },
+            },
+            "Medium resolution",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "Medium",
+                        "low": "Low",
+                        "high": "High",
+                    },
+                },
+            ],
+        ),
+        title: "IP3D v1.0",
+        description:
+            "Generate a textured GLB from text and optional reference images with image planning and visual review.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["3d"],
+        maxReferenceImages: 4,
+        resolutions: ["medium", "low", "high"],
+    },
+    "sandflow/dust-v1-9b": {
+        ...freeSandflow,
+        title: "Dust 9B",
+        description:
+            "Build a procedural mesh from text or one reference image.",
+    },
+    "sandflow/sand3d-instant-v1": {
+        ...freeSandflow,
+        title: "Sand3D Instant",
+        description: "Create a GLB from text or one image at free effort.",
+    },
+    "sandflow/sand3d-instant-v1:paid": {
+        ...paidSandflow,
+        title: "Sand3D Instant (Paid)",
+        description:
+            "Guide a mesh with text and up to four images. Cost varies with usage.",
+    },
+    "sandflow/sand3d-object-v1": {
+        ...paidSandflow,
+        title: "Sand3D Object",
+        description:
+            "Iteratively refine a 3D object from text or reference images. Cost varies with usage.",
+    },
     "stability-ai/triposr": {
         aliases: [],
         publisher: "Stability AI",
@@ -32,6 +137,25 @@ const MODEL3D_BASE_SERVICES = {
         inputModalities: ["image"],
         outputModalities: ["3d"],
         maxReferenceImages: 1,
+    },
+    "meshy/meshy-7.5": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Meshy",
+        category: "3d",
+        addedDate: new Date("2026-12-16").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        alpha: true,
+        flatRate: true,
+        cost: {
+            // fal reports usage in $0.80 units for the text-to-3D endpoint.
+            completionImageTokens: 0.8,
+        },
+        title: "Meshy 7.5",
+        description: "Generate an untextured GLB mesh from a text prompt.",
+        inputModalities: ["text"],
+        outputModalities: ["3d"],
     },
     "tripo3d/p2": {
         aliases: [],

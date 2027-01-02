@@ -1,4 +1,10 @@
 export interface PollinationsConfig {
+    /** Called for each empty completion that uses reasoning tokens and reaches its output limit. By default the SDK warns once per client. */
+    onWarning?: (warning: {
+        code: "reasoning_exhausted";
+        message: string;
+        reasoningTokens: number;
+    }) => void;
     /** API key for authentication (get one at https://enter.pollinations.ai/keys) */
     apiKey?: string;
     /** Base URL for the API (defaults to https://gen.pollinations.ai) */
@@ -343,6 +349,8 @@ export interface ChatOptions extends RequestOptions {
     repetitionPenalty?: number;
     /** Stop sequences (max 4) */
     stop?: string | string[];
+    /** Safety filters (default: off). `true` turns on `privacy,secrets`; a comma-separated feature list such as `"privacy,sexual"` picks them. */
+    safe?: boolean | string;
     /** Seed for reproducible generation */
     seed?: number;
     /** @deprecated Ignored. Use `chatStream()` for streaming. */
@@ -412,6 +420,7 @@ export interface ToolCall {
 export interface CompletionUsage {
     prompt_tokens: number;
     completion_tokens: number;
+    reasoning_tokens?: number;
     total_tokens: number;
     prompt_tokens_details?: {
         cached_tokens?: number;
@@ -530,12 +539,16 @@ export interface AudioGenerateOptions extends RequestOptions {
     duration?: number;
     /** Seed for reproducibility */
     seed?: number;
+    /** Safety filters (default: off). `true` turns on `privacy,secrets`; a comma-separated feature list such as `"privacy,sexual"` picks them. */
+    safe?: boolean | string;
     /** Output format; defaults and supported formats depend on the model */
     responseFormat?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
     /** Music without vocals (ElevenLabs Music v2 and v2.5) */
     instrumental?: boolean;
     /** Emotion or style for models that follow one, such as Gemini TTS */
     instructions?: string;
+    /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */
+    referenceVideo?: string;
 }
 
 /** Options for POST /v1/audio/speech */
@@ -544,8 +557,6 @@ export interface AudioSpeechOptions extends AudioGenerateOptions {
     speed?: number;
     /** Public audio URL for models that support reference audio */
     referenceAudio?: string;
-    /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */
-    referenceVideo?: string;
 }
 
 export interface AudioSpeechWithTimestampsOptions extends RequestOptions {
@@ -942,6 +953,8 @@ export type ResponsesEvent =
               | "response.function_call_arguments.delta";
           item_id: string;
           output_index: number;
+          /** Which content part of the item the text belongs to */
+          content_index?: number;
           delta: string;
       }
     | {
@@ -1092,6 +1105,10 @@ export interface AccountProfile {
     name?: string | null;
     /** Only returned when the API key has the `profile` permission */
     email?: string | null;
+    /** Whether the account may manage community endpoints */
+    communityEndpointsAllowed: boolean;
+    /** Whether Discord account connections are available */
+    discordAvailable: boolean;
 }
 
 /** Account balance */
@@ -1144,6 +1161,7 @@ export interface AccountQuestsResponse {
 
 /** Usage record */
 export interface UsageRecord {
+    warning?: "reasoning_exhausted" | null;
     /** API key id for this request, if returned by the server. */
     api_key_id?: string | null;
     timestamp: string;
@@ -1160,6 +1178,8 @@ export interface UsageRecord {
     input_audio_tokens: number;
     input_audio_seconds: number;
     input_image_tokens: number;
+    /** Provider-reported video input tokens. Older servers may omit this field. */
+    input_video_tokens?: number;
     output_text_tokens: number;
     output_reasoning_tokens: number;
     output_audio_tokens: number;
@@ -1194,8 +1214,8 @@ export interface UsageOptions {
     period?: string;
 }
 
-/** Options for fetching current-key usage. CSV export is not supported here. */
-export type KeyUsageOptions = Omit<UsageOptions, "format">;
+/** Options for fetching current-key usage */
+export type KeyUsageOptions = UsageOptions;
 
 /** Options for fetching daily usage */
 export interface DailyUsageOptions {
@@ -1213,6 +1233,9 @@ export interface DailyUsageOptions {
 
 /** Daily usage summary */
 export interface DailyUsageRecord {
+    reasoning_exhaustions?: number;
+    /** After three prior cases on the same key and model with the same combined count of reasoning and text tokens within 24 hours. */
+    repeated_reasoning_exhaustions?: number;
     /** API key id for this usage bucket, if returned by the server. */
     api_key_id?: string;
     /** Display name of the API key, or null for an unnamed key. */
@@ -1255,10 +1278,10 @@ export interface DeveloperEarningsResponse {
     perEntity: DeveloperEarningsRow[];
 }
 
-/** Options for fetching developer earnings (time-window selection) */
+/** Options for fetching developer earnings (response format and time window) */
 export type EarningsOptions = Pick<
     DailyUsageOptions,
-    "days" | "granularity" | "period"
+    "format" | "days" | "granularity" | "period"
 >;
 
 /** API key validation response */
@@ -1404,6 +1427,7 @@ export const MODEL_CATEGORIES = [
     "3d",
     "embedding",
     "realtime",
+    "safety",
 ] as const;
 
 /** Model category */

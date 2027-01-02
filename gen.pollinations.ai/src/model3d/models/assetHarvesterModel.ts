@@ -1,6 +1,7 @@
+import type { Buffer } from "node:buffer";
 import { base64ToBuffer } from "../../image/utils/imageDownload.ts";
 import type { Model3dGenerationResult } from "../createAndReturnModel3d.ts";
-import { requireImages, toUpstreamError } from "../modelUtils.ts";
+import { chargedError, requireImages, toUpstreamError } from "../modelUtils.ts";
 import type { Model3dParams } from "../params.ts";
 import { InferenceportError, runInferenceport } from "./inferenceportClient.ts";
 
@@ -16,19 +17,26 @@ export async function callAssetHarvester(
             model: ASSET_HARVESTER_INFERENCEPORT_MODEL_ID,
             imageUrls: [params.image[0]],
         });
-        if (!result.plyBase64) {
-            throw new InferenceportError(
-                "nvidia/asset-harvester returned no PLY output",
-            );
+        const providerBilling =
+            result.cost !== undefined
+                ? { units: result.cost, unitCost: 1 }
+                : undefined;
+        let buffer: Buffer;
+        try {
+            buffer = base64ToBuffer(result.plyBase64 ?? "");
+            if (!buffer.length)
+                throw new InferenceportError(
+                    "nvidia/asset-harvester returned no PLY output",
+                );
+        } catch (error) {
+            throw chargedError(error, providerBilling);
         }
         return {
-            buffer: base64ToBuffer(result.plyBase64),
+            buffer,
             contentType: "model/ply",
             trackingData: {
                 usage: { completionImageTokens: 1 },
-                ...(result.cost !== undefined
-                    ? { providerBilling: { units: result.cost, unitCost: 1 } }
-                    : {}),
+                ...(providerBilling ? { providerBilling } : {}),
             },
         };
     } catch (err) {

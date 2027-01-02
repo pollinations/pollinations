@@ -61,6 +61,7 @@ export async function generate3dResponse(
                 const result = await createAndReturnModel3d(
                     originalPrompt,
                     params,
+                    c,
                 );
                 assertNonEmptyMedia(result);
                 return new Response(bufferToUint8Array(result.buffer), {
@@ -92,7 +93,6 @@ export function parseModel3dParams(
 ): Model3dParams {
     const queryParams = Object.fromEntries(new URL(c.req.url).searchParams);
     const mergedParams = {
-        resolution: "low",
         ...queryParams,
         ...body,
         model: c.var.model.resolved,

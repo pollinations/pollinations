@@ -7,6 +7,8 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { createElement } from "react";
 import { defineConfig } from "vite";
+import { STAGING_WORKERS } from "../shared/public-urls";
+import { parseHelp } from "./frontend/src/components/help/parse-help.ts";
 import {
     NOT_FOUND_META,
     PAGE_TITLES,
@@ -30,7 +32,7 @@ const rootReactDom = fileURLToPath(
 // (content identity). `.env` is gitignored here, so this lives in the config.
 const publicOrigin = (mode: string) =>
     mode === "staging"
-        ? "https://staging.enter.myceli.ai"
+        ? STAGING_WORKERS.enter
         : "https://enter.pollinations.ai";
 
 // Account emails load these from fixed URLs, so the build copies them from the
@@ -40,6 +42,21 @@ const EMAIL_BRAND = {
         "@pollinations/ui/brand/polli/polli-lockup-horizontal-black.png",
     "email/mark.png": "@pollinations/ui/brand/mark-black.png",
 };
+
+// Make the same answers and deep links available before the dashboard loads.
+async function staticHelp() {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { StaticHelp } = await import(
+        "./frontend/src/components/help/help-layout.tsx"
+    );
+    const markdown = readFileSync(
+        new URL("./HELP.md", import.meta.url),
+        "utf8",
+    );
+    return renderToStaticMarkup(
+        createElement(StaticHelp, { sections: parseHelp(markdown) }),
+    );
+}
 
 export default defineConfig(({ command, mode }) => ({
     root: "frontend",
@@ -106,7 +123,7 @@ export default defineConfig(({ command, mode }) => ({
             applyToEnvironment: (environment) => environment.name === "client",
             generateBundle: {
                 order: "post",
-                handler(_, bundle) {
+                async handler(_, bundle) {
                     const index = bundle["index.html"];
                     if (index?.type !== "asset")
                         throw new Error("index.html is missing");
@@ -117,7 +134,13 @@ export default defineConfig(({ command, mode }) => ({
                         this.emitFile({
                             type: "asset",
                             fileName: `${path.slice(1)}.html`,
-                            source: pageHtml(html, meta),
+                            source: pageHtml(
+                                html,
+                                meta,
+                                path === "/help"
+                                    ? await staticHelp()
+                                    : undefined,
+                            ),
                         });
                     }
                     this.emitFile({

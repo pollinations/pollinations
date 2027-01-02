@@ -36,6 +36,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
+      id-token: write
       contents: write  # the delivery record on the news branch
       actions: read
       pull-requests: read
@@ -77,11 +78,11 @@ jobs:
       - name: Pollinations bot token
         # Reads each PR's Area and Source from the Dev project.
         id: bot
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ secrets.POLLY_BOT_APP_ID }}
-          private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
-          owner: pollinations
+          client-id: ${{ vars.POLLINATIONS_NEWS_APP_CLIENT_ID }}
+          permission-organization-projects: read
+          permission-pull-requests: read
 
       - name: Post the shipped PRs
         env:

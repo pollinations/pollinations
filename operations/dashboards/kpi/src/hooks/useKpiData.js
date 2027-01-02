@@ -142,6 +142,17 @@ export function useKpiData(weeks = DEFAULT_WEEKS) {
                     .filter(([key]) => key in raw && !raw[key]?.length)
                     .map(([, label]) => label);
 
+                // Optional sources may be empty, but a failed read is unavailable.
+                for (const { key, label } of SOURCES) {
+                    if (
+                        !(key in REQUIRED) &&
+                        key !== "github" &&
+                        raw[key] === null
+                    ) {
+                        missing.push(label);
+                    }
+                }
+
                 const weekMap = new Map();
                 if ("github" in raw && !raw.github?.data?.length) {
                     missing.push("GitHub (star snapshots)");
@@ -164,6 +175,7 @@ export function useKpiData(weeks = DEFAULT_WEEKS) {
                     googleSignups: row.google,
                     totalAccounts: row.total_accounts,
                     unbannedAccounts: row.unbanned_accounts,
+                    unheldAccounts: row.unheld_accounts,
                 }));
                 // WAU counts users we actually served. A 402 is an out-of-credit
                 // rejection — no provider ran, nothing was billed — so counting it

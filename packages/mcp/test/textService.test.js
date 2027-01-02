@@ -279,3 +279,143 @@ for (const [name, assistant] of [
         assert.deepEqual(sent.messages, messages);
     });
 }
+
+test("generateText forwards the documented completion token limit", async (t) => {
+    const original = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = original;
+    });
+    let sent;
+    globalThis.fetch = async (input, init) => {
+        if (String(input).endsWith("/text/models"))
+            return Response.json([{ name: "test-model" }]);
+        sent = JSON.parse(init.body);
+        return Response.json({ choices: [{ message: { content: "OK" } }] });
+    };
+    const [, , shape, generateText] = textTools.find(
+        ([name]) => name === "generateText",
+    );
+    const schema = z.object(shape);
+    const params = {
+        model: "test-model",
+        messages: [{ role: "user", content: "Hi" }],
+    };
+    const context = { http: { authInfo: { token: "sk_test" } } };
+    for (const limit of [128, 0]) {
+        await generateText(
+            schema.parse({ ...params, max_completion_tokens: limit }),
+            context,
+        );
+        assert.equal(sent.max_completion_tokens, limit);
+    }
+    assert.equal(
+        schema.safeParse({ ...params, max_completion_tokens: -1 }).success,
+        false,
+    );
+});
+
+test("generateText forwards safe", async (t) => {
+    const original = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = original;
+    });
+    let sent;
+    globalThis.fetch = async (input, init) => {
+        if (String(input).endsWith("/text/models"))
+            return Response.json([{ name: "test-model" }]);
+        sent = JSON.parse(init.body);
+        return Response.json({ choices: [{ message: { content: "OK" } }] });
+    };
+    const [, , shape, generateText] = textTools.find(
+        ([name]) => name === "generateText",
+    );
+    await generateText(
+        z.object(shape).parse({
+            model: "test-model",
+            messages: [{ role: "user", content: "Hi" }],
+            safe: true,
+        }),
+        { http: { authInfo: { token: "sk_test" } } },
+    );
+    assert.equal(sent.safe, true);
+});
+
+test("generateText forwards system and prompt cache fields", async (t) => {
+    const original = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = original;
+    });
+    let sent;
+    globalThis.fetch = async (input, init) => {
+        if (String(input).endsWith("/text/models"))
+            return Response.json([{ name: "test-model" }]);
+        sent = JSON.parse(init.body);
+        return Response.json({ choices: [{ message: { content: "OK" } }] });
+    };
+    const [, , shape, generateText] = textTools.find(
+        ([name]) => name === "generateText",
+    );
+    const fields = {
+        system: "Answer in French.",
+        prompt_cache_key: "docs-v1",
+        prompt_cache_options: { mode: "explicit", ttl: "30m" },
+        prompt_cache_retention: "24h",
+    };
+    await generateText(
+        z.object(shape).parse({
+            model: "test-model",
+            messages: [{ role: "user", content: "Hi" }],
+            ...fields,
+        }),
+        { http: { authInfo: { token: "sk_test" } } },
+    );
+    for (const [key, value] of Object.entries(fields)) {
+        assert.deepEqual(sent[key], value);
+    }
+});
+
+test("generateText accepts max_tokens 0 like max_completion_tokens", () => {
+    const shape = textTools.find(([name]) => name === "generateText")[2];
+    const messages = [{ role: "user", content: "Hi" }];
+    assert.equal(
+        z.object(shape).safeParse({ messages, max_tokens: 0 }).success,
+        true,
+    );
+    assert.equal(
+        z.object(shape).safeParse({ messages, max_tokens: -1 }).success,
+        false,
+    );
+});
+
+test("generateText preserves caller metadata for endpoint agents", async (t) => {
+    const original = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = original;
+    });
+    const [, , shape, generateText] = textTools.find(
+        ([name]) => name === "generateText",
+    );
+    const requests = [];
+    globalThis.fetch = async (input, init) => {
+        if (String(input).endsWith("/text/models")) {
+            return Response.json([{ name: "test-model" }]);
+        }
+        requests.push(JSON.parse(init.body));
+        return Response.json({ choices: [{ message: { content: "Hi" } }] });
+    };
+    const schema = z.object(shape);
+    const params = {
+        model: "test-model",
+        messages: [{ role: "user", content: "Hi" }],
+    };
+    const context = { http: { authInfo: { token: "sk_test" } } };
+    const metadata = { task: "summary", locale: "pt-BR", extra: "" };
+    await generateText(schema.parse({ ...params, metadata }), context);
+    await generateText(schema.parse(params), context);
+    assert.deepEqual(requests[0].metadata, metadata);
+    assert.equal(Object.hasOwn(requests[1], "metadata"), false);
+    assert.equal(
+        schema.safeParse({ ...params, metadata: { task: 3 } }).success,
+        false,
+    );
+});

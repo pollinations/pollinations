@@ -15,7 +15,7 @@ then choose a server:
 | Server | Endpoint | Use it for | Details |
 | --- | --- | --- | --- |
 | Pollinations | `https://gen.pollinations.ai/mcp/pollinations` | Discover and use models, generate text and media, create embeddings and 3D models, and inspect model status and account balance | [README](https://github.com/pollinations/pollinations/blob/main/packages/mcp/README.md) |
-| Code Mode | `https://gen.pollinations.ai/mcp/pollinations-code` | Run JavaScript that combines model discovery and image generation | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/code-mode) |
+| Code Mode | `https://gen.pollinations.ai/mcp/pollinations-code` | Run JavaScript that combines the tools of every other hosted MCP server | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/code-mode) |
 | Ask Jev | `https://gen.pollinations.ai/mcp/ask-jev` | Evaluate state with typed choice, score, and probability questions | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ask-jev) |
 | FFmpeg | `https://gen.pollinations.ai/mcp/ffmpeg` | Trim, convert, resize, compress, and remix audio and video | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ffmpeg) |
 | Exa Search | `https://gen.pollinations.ai/mcp/exa` | Search the live web and fetch clean page content | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/exa) |
@@ -107,7 +107,9 @@ are left untouched.
 ### Use with hosted agents
 
 Add MCP servers to an agent in
-[My listings](https://enter.pollinations.ai/my-models).
+[My listings](https://enter.pollinations.ai/my-models). Connectors and Computer
+keep separate state for each agent: a person running an agent connects
+accounts and keeps files for that agent only, apart from their own.
 
 ### Connect a client
 
@@ -138,7 +140,26 @@ const { tools } = await client.listTools();
 Other clients use the same endpoint and bearer header; only their configuration
 format differs.
 
+#### Claude
+
+1. Open [Add custom connector](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Pollinations&connectorUrl=https%3A%2F%2Fgen.pollinations.ai%2Fmcp%2Fpollinations)
+   in Claude. The name and address are filled in.
+2. Add the connector and select **Connect**.
+3. Sign in to Pollinations, set a budget and expiry, and approve.
+
+Calls use your own credits, up to the budget you set. Sign in again when the
+access expires.
+
 #### Claude Code
+
+Add the server, then run `/mcp` in Claude Code and sign in to Pollinations:
+
+```bash
+claude mcp add --transport http pollinations \
+  https://gen.pollinations.ai/mcp/pollinations
+```
+
+Or send an API key instead of signing in:
 
 ```bash
 claude mcp add --transport http pollinations \
@@ -204,10 +225,20 @@ MCP fee.
 ### FFmpeg MCP
 
 `runFfmpeg` accepts public HTTPS media inputs and ordinary FFmpeg arguments. It
-supports multiple inputs and returns the output as a hosted MCP resource link.
+supports multiple inputs and returns the output as a hosted MCP resource link,
+with its `expiresAt` time in the text result.
 Pollinations saves sources as `input0`, `input1`, and so on. Reference those
 exact names in arguments, such as `["-i", "input0", "-vf", "scale=1280:-2"]`.
 Omit the `ffmpeg` executable, source URLs, and output path.
+
+Limits per call: each input and the output can be at most 100 MiB, and combined
+inputs must fit in 3,895,142,400 bytes (4,000,000,000 bytes minus one output
+slot). A call accepts at most 128 sources and 512 argument entries (each up to
+1024 characters). Source downloads and processing share a 110-second deadline;
+the call fails with `504 FFmpeg deadline exceeded` when it expires. The call
+returns no progress events, partial output, or job ID, so split large renders
+into smaller runs. Output links are unlisted, expire after 30 days, and refresh
+when read during their last 15 days, like other hosted media links.
 
 `probeMedia` accepts one public HTTPS media URL and returns its `ffprobe`
 format and stream metadata (duration, codec, resolution, bitrate, frame rate)
@@ -226,7 +257,7 @@ of guessing them.
 The Connectors MCP uses Composio to discover and run tools in each user's own
 accounts. Connect the MCP endpoint, then ask for a specific task, such as
 “Summarize my unread Gmail”, “Find open issues in my GitHub repository” or
-“Commit this fix to a new branch in my fork.” Hosted agents can't use it. GitHub
+“Commit this fix to a new branch in my fork.” GitHub
 commits go through Composio's tools, such as `GITHUB_COMMIT_MULTIPLE_FILES`,
 which commits several files at once and can create the branch. `git` in the
 Computer shell can't use the connection.
@@ -257,8 +288,8 @@ layout (`memory/facts.md` plus a dated `memory/log/`). Keep one folder per
 project. Nothing is shared between accounts. Files come in with `curl` or
 `git clone` and go out with `assets publish <path>`, which copies a file to
 [media.pollinations.ai](https://media.pollinations.ai) and prints an unlisted
-URL that expires after 30 days. Every call costs the same flat rate; see the
-catalog.
+URL that expires after 30 days, followed by an `expiresAt:` line. Every call
+costs the same flat rate; see the catalog.
 
 #### Collective memory
 
@@ -283,17 +314,22 @@ Before a long command, extend the paid lease with `connect_sandbox`; a command's
 
 ### Code Mode MCP
 
-The Code Mode server runs one JavaScript async function in a sandbox. The
-function can call `pollinations.listModels` and `pollinations.generateImage`;
-each execution allows four tool calls, including failures. It needs a funded
-API key, and image calls bill the selected model normally. Endpoint
+The Code Mode server runs one JavaScript async function in a sandbox. Each
+other hosted server is a global whose methods are its tools, such as
+`exa.web_search_exa(...)` or `pollinations.generateImage(...)`;
+`codemode.describe("exa")` lists a server's tools and
+`codemode.describe("exa.web_search_exa")` returns one tool's types. Each
+execution allows 20 calls, describe calls and failures included, within
+240 seconds. It needs a funded API key, and each call is billed and limited
+like a direct call to that server. Endpoint
 `https://gen.pollinations.ai/mcp/pollinations-code`.
 
 ### Visuals MCP
 
 The Visuals server renders `renderChart` (Vega-Lite), `renderDiagram` (Mermaid)
 and `renderTable` to PNG files hosted on
-[media.pollinations.ai](https://media.pollinations.ai). Data must be inline:
+[media.pollinations.ai](https://media.pollinations.ai), and returns each link's
+`expiresAt`. Data must be inline:
 the renderer has no network access. Browser time is billed per second; see the
 catalog for the current rate. Endpoint
 `https://gen.pollinations.ai/mcp/visuals`.

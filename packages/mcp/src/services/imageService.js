@@ -70,8 +70,14 @@ async function prepareVideoRequest(params, context) {
         duration,
         aspectRatio,
         resolution,
+        width,
+        height,
         audio,
         image,
+        reference_images,
+        reference_videos,
+        reference_audios,
+        task_type,
         seed,
         safe,
     } = params;
@@ -91,8 +97,14 @@ async function prepareVideoRequest(params, context) {
             duration,
             aspectRatio,
             resolution,
+            width,
+            height,
             audio,
             image,
+            reference_images,
+            reference_videos,
+            reference_audios,
+            task_type,
             seed,
             safe,
         },
@@ -205,6 +217,23 @@ const videoParamsSchema = {
         .optional()
         .describe("Aspect ratio, for example 16:9 or 9:16"),
     resolution: resolutionSchema,
+    // Match Gen GET /video/{prompt}: width/height derive aspect ratio when omitted.
+    width: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(
+            "Video width in pixels. With height, Gen derives the aspect ratio when aspectRatio is omitted",
+        ),
+    height: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(
+            "Video height in pixels. With width, Gen derives the aspect ratio when aspectRatio is omitted",
+        ),
     audio: z
         .boolean()
         .optional()
@@ -212,7 +241,29 @@ const videoParamsSchema = {
     image: z
         .union([z.string(), z.array(z.string())])
         .optional()
-        .describe("Reference image URL or URLs for image-to-video generation"),
+        .describe("Reference image URL or URLs for first/last video frames"),
+    reference_images: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "Public HTTP(S) image URLs for visual guidance where supported",
+        ),
+    reference_videos: z
+        .array(z.string())
+        .optional()
+        .describe("Public HTTP(S) video URLs for motion or style guidance"),
+    reference_audios: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "Public HTTP(S) audio URLs for audio-driven video generation",
+        ),
+    task_type: z
+        .enum(["auto", "reference", "edit", "extend"])
+        .optional()
+        .describe(
+            "How to use the reference media: auto (default), reference, edit or extend. Gen rejects a value the model does not accept",
+        ),
     seed: z.number().int().optional().describe("Random seed"),
     safe: z
         .union([z.string(), z.boolean()])

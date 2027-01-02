@@ -12,9 +12,12 @@ async function generateText(params, context) {
 
     const {
         messages,
+        system,
+        metadata,
         model = "openai",
         temperature,
         max_tokens,
+        max_completion_tokens,
         top_p,
         frequency_penalty,
         presence_penalty,
@@ -34,6 +37,10 @@ async function generateText(params, context) {
         top_logprobs,
         logit_bias,
         user,
+        safe,
+        prompt_cache_key,
+        prompt_cache_options,
+        prompt_cache_retention,
     } = params;
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -50,9 +57,12 @@ async function generateText(params, context) {
 
     const requestBody = {
         messages,
+        system,
+        metadata,
         model,
         temperature,
         max_tokens,
+        max_completion_tokens,
         top_p,
         frequency_penalty,
         presence_penalty,
@@ -72,6 +82,10 @@ async function generateText(params, context) {
         top_logprobs,
         logit_bias,
         user,
+        safe,
+        prompt_cache_key,
+        prompt_cache_options,
+        prompt_cache_retention,
     };
 
     const result = await postChatCompletion(requestBody, context);
@@ -299,6 +313,10 @@ const chatParamsSchema = {
         .describe(
             "Canonical text model or agent name returned by listModels with type=text",
         ),
+    metadata: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe("Caller metadata for endpoint agents, using documented keys"),
     temperature: z
         .number()
         .min(0)
@@ -310,9 +328,15 @@ const chatParamsSchema = {
     max_tokens: z
         .number()
         .int()
-        .min(1)
+        .min(0)
         .optional()
         .describe("Maximum tokens to generate"),
+    max_completion_tokens: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe("Maximum completion tokens, including reasoning"),
     top_p: z
         .number()
         .min(0)
@@ -355,6 +379,12 @@ const chatParamsSchema = {
         .optional()
         .describe(
             "Response format. Use 'json_object' for JSON output, 'json_schema' for structured data",
+        ),
+    safe: z
+        .union([z.string(), z.boolean()])
+        .optional()
+        .describe(
+            "Enable safety filters: true, or a comma-separated list of features",
         ),
     reasoning_effort: z
         .enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"])
@@ -434,6 +464,26 @@ const chatParamsSchema = {
         .string()
         .optional()
         .describe("Unique user identifier for tracking/abuse prevention"),
+    system: z
+        .string()
+        .optional()
+        .describe("System prompt prepended before messages"),
+    prompt_cache_key: z
+        .string()
+        .optional()
+        .describe("Key that groups requests sharing a cached prompt prefix"),
+    prompt_cache_options: z
+        .object({
+            mode: z.enum(["implicit", "explicit"]).optional(),
+            ttl: z.literal("30m").optional(),
+        })
+        .strict()
+        .optional()
+        .describe("Prompt caching mode and lifetime"),
+    prompt_cache_retention: z
+        .enum(["in_memory", "24h"])
+        .optional()
+        .describe("How long the provider keeps the cached prompt"),
 };
 
 export const textTools = [

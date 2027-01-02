@@ -1821,6 +1821,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                   clipDurations,
                   videoReferences.image.length + videoReferences.video.length >
                       0,
+                  // Only Avatar 6 takes the first frame as its photo; Seedance
+                  // still needs a reference image or video with the audio.
+                  hasFrames &&
+                      !!currentModel?.id.startsWith("heygen/heygen-avatar-6"),
               )
             : null;
     const inputError =

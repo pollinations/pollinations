@@ -61,8 +61,11 @@ export const levenshteinTools = [
                 ),
         },
         ({ a, b, case_sensitive }) => {
-            const s1 = Array.from(case_sensitive ? a : a.toLowerCase());
-            const s2 = Array.from(case_sensitive ? b : b.toLowerCase());
+            // Fold Greek final sigma (ς) to medial sigma (σ) so Σ/σ/ς match when case-insensitive.
+            const normalize = (s) =>
+                case_sensitive ? s : s.toLowerCase().replaceAll("ς", "σ");
+            const s1 = Array.from(normalize(a));
+            const s2 = Array.from(normalize(b));
             const MAX_DP_CELLS = 2_000_000;
             if (s1.length * s2.length > MAX_DP_CELLS) {
                 throw new Error(

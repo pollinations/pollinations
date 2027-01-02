@@ -683,6 +683,110 @@ test("Maven rejects unknown versions, bad coordinates and missing artifacts", as
         /Maven Central has no artifact no\.such:missing/,
     );
 });
+test("CocoaPods reads trunk versions and the pinned podspec", async (t) => {
+    const versions = JSON.stringify({
+        versions: [
+            { name: "5.9.1", created_at: "2024-01-01 00:00:00 UTC" },
+            { name: "5.10.2", created_at: "2024-11-01 00:00:00 UTC" },
+            { name: "6.0.0-beta.1", created_at: "2025-02-01 00:00:00 UTC" },
+            { name: "1.0", created_at: "2015-01-01 00:00:00 UTC" },
+        ],
+        owners: [
+            { name: "Mattt", email: "m@example.com" },
+            { name: "Mattt", email: "m@example.com" },
+            { name: "Kevin", email: "k@example.com" },
+        ],
+    });
+    const spec = JSON.stringify({
+        name: "Alamofire",
+        version: "5.10.2",
+        summary: "Elegant HTTP Networking in Swift",
+        license: { type: "MIT", file: "LICENSE" },
+        homepage: "https://github.com/Alamofire/Alamofire",
+        platforms: { ios: "10.0", osx: "10.13" },
+        swift_versions: ["5.5", "5.6"],
+        dependencies: { AlamofireImage: "~> 5.0" },
+    });
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(String(url));
+        return String(url).includes("/specs/")
+            ? new Response(spec, { status: 200 })
+            : new Response(versions, { status: 200 });
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "package_lookup", {
+        ecosystem: "cocoapods",
+        name: "Alamofire",
+    });
+    // A beta published after the stable release must not become the default.
+    assert.equal(data.version, "5.10.2");
+    assert.equal(data.summary, "Elegant HTTP Networking in Swift");
+    assert.equal(data.license, "MIT");
+    assert.equal(data.homepage, "https://github.com/Alamofire/Alamofire");
+    assert.deepEqual(data.platforms, { ios: "10.0", osx: "10.13" });
+    assert.deepEqual(data.swiftVersions, ["5.5", "5.6"]);
+    assert.deepEqual(data.dependencies, { AlamofireImage: ["~> 5.0"] });
+    assert.deepEqual(data.owners, ["Mattt", "Kevin"]);
+    assert.equal(data.versionCount, 4);
+    assert.deepEqual(data.recentVersions, [
+        "6.0.0-beta.1",
+        "5.10.2",
+        "5.9.1",
+        "1.0",
+    ]);
+    assert.equal(data.registryUrl, "https://cocoapods.org/pods/Alamofire");
+    assert.deepEqual(urls, [
+        "https://trunk.cocoapods.org/api/v1/pods/Alamofire",
+        "https://trunk.cocoapods.org/api/v1/pods/Alamofire/specs/5.10.2",
+    ]);
+    const pinned = await call(client, "package_lookup", {
+        ecosystem: "cocoapods",
+        name: "Alamofire",
+        version: "6.0.0-beta.1",
+    });
+    assert.equal(pinned.version, "5.10.2");
+    assert.equal(
+        urls.at(-1),
+        "https://trunk.cocoapods.org/api/v1/pods/Alamofire/specs/6.0.0-beta.1",
+    );
+});
+test("CocoaPods rejects unknown versions, bad names and missing pods", async (t) => {
+    const versions = JSON.stringify({
+        versions: [{ name: "5.10.2", created_at: "2024-11-01 00:00:00 UTC" }],
+        owners: [],
+    });
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async (url) => {
+        calls += 1;
+        if (String(url).includes("/specs/"))
+            return new Response('{"error":"missing"}', { status: 404 });
+        if (String(url).endsWith("/NoSuchPod"))
+            return new Response('{"error":"missing"}', { status: 404 });
+        return new Response(versions, { status: 200 });
+    });
+    await assert.rejects(
+        lookup({ ecosystem: "cocoapods", name: "Alamofire", version: "9.9.9" }),
+        /lists 1 versions of Alamofire and none is 9\.9\.9/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "cocoapods", name: "bad name" }),
+        /Invalid cocoapods package name/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "cocoapods", name: "Firebase/Core" }),
+        /Invalid cocoapods package name/,
+    );
+    assert.equal(calls, 1);
+    await assert.rejects(
+        lookup({ ecosystem: "cocoapods", name: "NoSuchPod" }),
+        /CocoaPods has no pod named NoSuchPod/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "cocoapods", name: "Alamofire" }),
+        /CocoaPods has no podspec for Alamofire 5\.10\.2/,
+    );
+});
 test("OSV preserves advisories, affected ranges and pagination without claiming safety", async (t) => {
     const advisory = {
         id: "GHSA-example",

@@ -27,6 +27,8 @@ export async function lookup({ ecosystem, name, version }) {
         golang: /^[A-Za-z0-9][-A-Za-z0-9_.]*(?:\/[-A-Za-z0-9_~][-A-Za-z0-9_.~]*)*$/,
         // groupId:artifactId, with no empty or traversal segment in the group path.
         maven: /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*)*:[A-Za-z0-9][A-Za-z0-9._-]*$/,
+        // Root pod names; subspecs live in the same podspec and are not separate pods.
+        cocoapods: /^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$/,
         packagist:
             /^[a-z0-9]+(?:[_.-][a-z0-9]+)*\/[a-z0-9]+(?:[_.-][a-z0-9]+)*$/,
         pubdev: /^[a-z_][a-z0-9_]{0,63}$/,
@@ -368,6 +370,93 @@ export async function lookup({ ecosystem, name, version }) {
             registryUrl: `https://central.sonatype.com/artifact/${encodeURIComponent(group)}/${encodeURIComponent(artifact)}/${encodeURIComponent(resolved)}`,
         };
     }
+    if (ecosystem === "cocoapods") {
+        const trunk = `https://trunk.cocoapods.org/api/v1/pods/${encodeURIComponent(name)}`;
+        // Trunk (CocoaPods' own registry, not the lagging CDN shards) lists every
+        // published version of the pod and its owners.
+        let index;
+        try {
+            index = await fetchJson(trunk);
+        } catch (error) {
+            if (/HTTP 404/.test(String(error?.message)))
+                throw new Error(`CocoaPods has no pod named ${name}.`);
+            throw error;
+        }
+        const releases = (index.versions ?? []).filter((entry) => entry?.name);
+        if (!releases.length)
+            throw new Error(`CocoaPods lists no versions for ${name}.`);
+        // Pod versions are publish-ordered; semver sorting finds the newest stable
+        // release even when a beta was pushed after it.
+        const newestStable = releases
+            .map((entry) => entry.name)
+            .filter((candidate) => valid(candidate) && !prerelease(candidate))
+            .sort(rcompare)[0];
+        const publishedLast = [...releases]
+            .sort((a, b) =>
+                String(a.created_at).localeCompare(String(b.created_at)),
+            )
+            .at(-1).name;
+        const resolved = version ?? newestStable ?? publishedLast;
+        if (!releases.some((entry) => entry.name === resolved))
+            throw new Error(
+                `CocoaPods lists ${releases.length} versions of ${name} and none is ${resolved}.`,
+            );
+        let spec;
+        try {
+            // Trunk answers with a redirect to the pinned podspec in the Specs repo,
+            // which fetchText follows.
+            spec = await fetchJson(
+                `${trunk}/specs/${encodeURIComponent(resolved)}`,
+            );
+        } catch (error) {
+            if (/HTTP 404/.test(String(error?.message)))
+                throw new Error(
+                    `CocoaPods has no podspec for ${name} ${resolved}.`,
+                );
+            throw error;
+        }
+        const license =
+            typeof spec.license === "string"
+                ? spec.license
+                : (spec.license?.type ?? spec.license?.name);
+        const dependencies = spec.dependencies
+            ? Object.fromEntries(
+                  Object.entries(spec.dependencies).map(([pod, constraint]) => [
+                      pod,
+                      Array.isArray(constraint) ? constraint : [constraint],
+                  ]),
+              )
+            : undefined;
+        return {
+            ecosystem,
+            name: spec.name ?? name,
+            version: spec.version ?? resolved,
+            summary: spec.summary,
+            license,
+            homepage: spec.homepage ?? spec.source?.http ?? spec.source?.git,
+            platforms: spec.platforms,
+            swiftVersions:
+                spec.swift_versions ??
+                (spec.swift_version ? [spec.swift_version] : undefined),
+            dependencies,
+            deprecated: spec.deprecated === true ? true : undefined,
+            deprecatedInFavorOf: spec.deprecated_in_favor_of,
+            owners: [
+                ...new Set((index.owners ?? []).map((owner) => owner.name)),
+            ]
+                .filter(Boolean)
+                .slice(0, 10),
+            versionCount: releases.length,
+            recentVersions: [...releases]
+                .sort((a, b) =>
+                    String(a.created_at).localeCompare(String(b.created_at)),
+                )
+                .slice(-10)
+                .reverse()
+                .map((entry) => entry.name),
+            registryUrl: `https://cocoapods.org/pods/${encodeURIComponent(spec.name ?? name)}`,
+        };
+    }
     // crates.io asks clients to prefer its unlimited sparse index to the 1 rps API.
     const lower = name.toLowerCase();
     const index = (crate) => {
@@ -419,7 +508,7 @@ export async function lookup({ ecosystem, name, version }) {
 export const packageTools = [
     [
         "package_lookup",
-        "Read live npm/PyPI/RubyGems/Packagist (PHP)/pub.dev (Dart)/Homebrew formula/Clojars (Clojure)/CRAN (R)/Hex.pm (Elixir/Erlang) metadata, Maven Central versions for Java/Kotlin/Java artifacts, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Maven Central release version, Go latest, Rust highest non-yanked stable version, PHP highest stable version, pub.dev latest, Homebrew current formula version (version parameter not supported for homebrew), Clojars latest release and recent versions (omit version), CRAN latest version, Hex latest stable version. Rust descriptive metadata (license/homepage) is at registryUrl. Maven artifacts are named groupId:artifactId. Does not install or execute packages.",
+        "Read live npm/PyPI/RubyGems/Packagist (PHP)/pub.dev (Dart)/Homebrew formula/Clojars (Clojure)/CRAN (R)/Hex.pm (Elixir/Erlang) metadata, Maven Central versions for Java/Kotlin/Java artifacts, CocoaPods podspecs for Apple platforms, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Maven Central release version, CocoaPods newest stable version, Go latest, Rust highest non-yanked stable version, PHP highest stable version, pub.dev latest, Homebrew current formula version (version parameter not supported for homebrew), Clojars latest release and recent versions (omit version), CRAN latest version, Hex latest stable version. Rust descriptive metadata (license/homepage) is at registryUrl. Maven artifacts are named groupId:artifactId. CocoaPods takes root pod names, not subspecs. Does not install or execute packages.",
         {
             ecosystem: z
                 .enum([
@@ -428,6 +517,7 @@ export const packageTools = [
                     "crates",
                     "rubygems",
                     "maven",
+                    "cocoapods",
                     "golang",
                     "packagist",
                     "pubdev",

@@ -1,5 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
+import { isTokenCount } from "@shared/registry/usage-headers.ts";
 import debug from "debug";
 import type {
     AuthResult,
@@ -13,6 +14,10 @@ import {
     closestRatioLogSpace,
 } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import {
+    GROK_IMAGE_2_ASPECT_RATIOS,
+    resolveGrokImageAspectRatio,
+} from "../utils/grokImageAspectRatio.ts";
 import {
     base64ToBuffer,
     detectMimeType,
@@ -187,10 +192,6 @@ async function postOpenRouterImage(
         errorLabel,
     });
     return (await response.json()) as OpenRouterImageResponse;
-}
-
-function isTokenCount(value: unknown): value is number {
-    return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
 function invalidOpenRouterImageUsage(
@@ -732,7 +733,10 @@ export async function callOpenRouterGrokImagineImage2API(
         },
     };
 
-    const aspectRatio = closestAspectRatio(safeParams.width, safeParams.height);
+    const aspectRatio = resolveGrokImageAspectRatio(
+        safeParams,
+        GROK_IMAGE_2_ASPECT_RATIOS,
+    );
     if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
     if (inputReferences.length > 0) {
         requestBody.input_references = inputReferences;

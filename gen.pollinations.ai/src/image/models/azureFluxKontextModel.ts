@@ -459,8 +459,9 @@ export async function callAzureFlux2(
             const { buffer } = await downloadUserImage(imageUrl);
             const imageSafetyResult = await analyzeImageSafety(buffer);
             if (!imageSafetyResult.safe) {
-                throw UpstreamError.fromProvider(400, {
+                throw new UpstreamError(CONTENT_POLICY_STATUS, {
                     message: `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`,
+                    errorCode: CONTENT_POLICY_ERROR_CODE,
                 });
             }
             return buffer;

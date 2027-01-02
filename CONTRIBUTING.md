@@ -111,4 +111,14 @@ Document Your Changes Well: Add comments to your code where needed to explain ho
 
 Test Your Work: If you can, write and run tests to check that your changes work correctly and do not break anything else.
 
+### One open item at a time
+
+- We review one open issue or PR per person at a time, oldest first. That one gets the `REVIEW` label.
+- Your other items wait unlabelled. Within a day of your active one being merged or closed, the next one gets `REVIEW`, so put your best work first.
+- A PR that fixes your own open issue counts together with that issue.
+- Quest work is exempt.
+- A PR with the `READY-TO-MERGE` label is exempt too. People with triage access add it once a PR is tested; ElliotEtag or voodoohop then reviews and merges it.
+- An item that has waited more than 30 days is closed. Open it again once your earlier one is done.
+- You can have at most 5 open PRs here at a time, drafts included. GitHub blocks a sixth until one is merged or closed.
+
 Thank you for contributing.

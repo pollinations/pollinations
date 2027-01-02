@@ -107,21 +107,37 @@ test.for([
     },
 );
 
+const reference =
+    "https://res.cloudinary.com/demo/image/upload/w_512,h_512/sample.jpg";
 test.each([
-    undefined,
-    "https://res.cloudinary.com/demo/image/upload/w_512,h_512/sample.jpg",
+    { image: undefined, outage: false },
+    { image: reference, outage: false },
+    { image: undefined, outage: "502" },
+    { image: reference, outage: "ProxyError: destination_unavailable" },
+    { image: reference, outage: "ProxyError: destination_not_found" },
+    { image: undefined, outage: "HandshakeTimeoutError: handshake timeout" },
 ])(
-    "Klein output with reference %s is charged once and cached",
-    async (image) => {
+    "Klein output with reference $image and VPC outage $outage is charged once and cached",
+    async ({ image, outage }) => {
         const { key, userId } = await createTestApiKey({
             user: { packBalance: 100 },
         });
         const downloads: string[] = [];
+        const backup = vi.fn(async (request: Request) => {
+            expect(request.url).toBe("https://klein-backup.test/generate");
+            expect(request.headers.get("x-backend-token")).toBe(
+                "gpu-test-token",
+            );
+            expect(await request.text()).toBe(originalBody);
+            return Response.json([{ image: png }]);
+        });
+        let originalBody: string | undefined;
         const mocks = createFetchMock({
             tinybird: createMockTinybird(),
             reference: {
                 state: downloads,
                 handlerMap: {
+                    "klein-backup.test": backup,
                     "res.cloudinary.com": async (request: Request) => {
                         downloads.push(request.url);
                         return new Response(Buffer.from(png, "base64"), {
@@ -138,10 +154,18 @@ test.each([
         const backend = vi.fn(async (_url: string, init: RequestInit) => {
             const body = JSON.parse(init.body as string);
             expect(body.images).toEqual(image ? [png] : undefined);
+            originalBody = init.body as string;
+            if (outage === "502")
+                return new Response("ProxyError: destination_unavailable", {
+                    status: 502,
+                });
+            if (typeof outage === "string") throw new Error(outage);
             return Response.json([{ image: png }]);
         });
         const bindings = withInlineGenerationCoordinator({
             ...env,
+            PLN_GPU_TOKEN: "gpu-test-token",
+            GPU_BACKUP_ROUTES: { klein: "https://klein-backup.test" },
             KLEIN_VPC: { fetch: backend } as unknown as Fetcher,
         });
         const before = await getUserBalance(drizzle(env.DB), userId);
@@ -165,6 +189,7 @@ test.each([
             await waitOnExecutionContext(ctx);
         }
         expect(backend).toHaveBeenCalledTimes(1);
+        expect(backup).toHaveBeenCalledTimes(outage ? 1 : 0);
         expect([...new Set(downloads)]).toEqual(image ? [image] : []);
         const billed = mocks.tinybird.state.events.filter(
             (event) => event.isBilledUsage,

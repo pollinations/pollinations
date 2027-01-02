@@ -96,7 +96,7 @@ test("eight failed cards are recorded without a webhook account ban", async ({
 });
 
 import { createExecutionContext, env, SELF } from "cloudflare:test";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import {
     stripeCardFingerprintAttempt as stripeCardFingerprintAttemptTable,
     stripeCheckoutCredits as stripeCheckoutCreditsTable,
@@ -2640,6 +2640,37 @@ test("POST /api/stripe/auto-top-up/trigger credits stale paid pending invoices",
     expect(updatedUser?.packBalance).toBe(11);
     expect(attempt?.status).toBe("paid");
     expect(attempt?.completedAt).toBeTypeOf("number");
+});
+
+test("automatic top-ups reject the previous token even with stale bindings", async () => {
+    const previous = "previous-top-up-test-token".repeat(2);
+    const current = "current-top-up-test-token".repeat(2);
+    const bindings = {
+        ...env,
+        ENVIRONMENT: "production" as const,
+        PLN_ENTER_TOKEN: current,
+        AUTO_TOP_UP_PREVIOUS_TOKEN_SHA256: createHash("sha256")
+            .update(previous)
+            .digest("hex"),
+        AUTO_TOP_UP_PREVIOUS_TOKEN_UNTIL: new Date(
+            Date.now() + 60_000,
+        ).toISOString(),
+    };
+    const post = (token: string) =>
+        worker.fetch(
+            new Request(`${base}/auto-top-up/trigger`, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}` },
+                body: "{}",
+            }),
+            bindings,
+            createExecutionContext(),
+        );
+
+    expect((await post(previous)).status).toBe(401);
+    const response = await post(current);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Missing userId" });
 });
 
 test("POST /api/stripe/auto-top-up/trigger rejects environment mismatch", async () => {

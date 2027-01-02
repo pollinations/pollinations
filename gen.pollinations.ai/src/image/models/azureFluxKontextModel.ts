@@ -227,9 +227,10 @@ export async function callAzureFluxKontext(
             const imageSafetyResult = await analyzeImageSafety(buffer);
 
             if (!imageSafetyResult.safe) {
-                throw new Error(
-                    `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`,
-                );
+                throw new UpstreamError(CONTENT_POLICY_STATUS, {
+                    message: `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`,
+                    errorCode: CONTENT_POLICY_ERROR_CODE,
+                });
             }
             requestBody.input_image = buffer.toString("base64");
         } catch (error) {

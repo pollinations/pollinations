@@ -12,12 +12,12 @@ const PROVIDER_NAMES: Record<string, string> = {
     assemblyai: "AssemblyAI",
     aws: "Amazon Bedrock",
     azure: "Microsoft Azure",
+    cloudflare: "Cloudflare",
     deepinfra: "DeepInfra",
     elevenlabs: "ElevenLabs",
     fal: "fal.ai",
     fireworks: "Fireworks AI",
     google: "Google",
-    inception: "Inception Labs",
     inferenceport: "InferencePort",
     mistral: "Mistral AI",
     novita: "Novita AI",
@@ -31,7 +31,6 @@ const PROVIDER_NAMES: Record<string, string> = {
     stability: "Stability AI",
     vast: "Vast.ai",
     vercel: "Vercel AI Gateway",
-    "vllm-sr": "vLLM Semantic Router",
     xai: "xAI",
 };
 

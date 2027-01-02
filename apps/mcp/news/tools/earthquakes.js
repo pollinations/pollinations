@@ -61,7 +61,10 @@ async function usgs(params) {
         },
     );
     try {
-        if (response.status === 404) return null;
+        // USGS answers a valid query with no matches by status alone: the
+        // `nodata` parameter (204 by default, 404 when asked). Both mean
+        // "no data"; neither carries a body to parse.
+        if (response.status === 204 || response.status === 404) return null;
         if (!response.ok)
             throw new Error(`USGS answered HTTP ${response.status}`);
         return JSON.parse(
@@ -103,7 +106,7 @@ function toEvent(feature) {
 export const earthquakeTools = [
     [
         "earthquake_search",
-        "Search USGS earthquakes, newest first by default. Defaults: magnitude 4.5 and up, the last 7 days up to today (UTC). end_date is inclusive and the range is at most 366 days. An optional near point with radius_km limits results by distance. Returns id, time (ISO UTC), magnitude, magnitude_type, place, depth_km, latitude, longitude, tsunami, felt and url. Read one event with earthquake_event.",
+        "Search USGS earthquakes, newest first by default. Defaults: magnitude 4.5 and up, the last 7 days up to today (UTC). end_date is inclusive and the range is at most 366 days. Returns an empty list when USGS has no matches. An optional near point with radius_km limits results by distance. Returns id, time (ISO UTC), magnitude, magnitude_type, place, depth_km, latitude, longitude, tsunami, felt and url. Read one event with earthquake_event.",
         z.object({
             min_magnitude: z.number().min(-2).max(10).default(4.5),
             start_date: isoDay.optional(),
@@ -132,7 +135,7 @@ export const earthquakeTools = [
                 orderby: order,
                 limit,
             });
-            return collection.features.map(toEvent);
+            return collection ? collection.features.map(toEvent) : [];
         },
     ],
     [

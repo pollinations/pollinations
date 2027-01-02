@@ -154,4 +154,34 @@ export const integerTools = [
             return { result: apply(operator, left, right).toString() };
         },
     ],
+    [
+        "allocate_units",
+        "Split a whole total (e.g. cents, seats or stock) in proportion to integer weights. Returns shares in input order that add up to the total. Largest fractional remainders get the extra units, with ties going to earlier entries. Use equal weights for an even split.",
+        {
+            total: z.number().int().nonnegative(),
+            weights: z.array(z.number().int().nonnegative()).min(1).max(100),
+        },
+        ({ total, weights }) => {
+            const sum = weights.reduce(
+                (acc, weight) => acc + BigInt(weight),
+                0n,
+            );
+            if (sum === 0n)
+                throw new Error("At least one weight must be positive.");
+
+            // Products can exceed the safe integer range even when every share fits.
+            const products = weights.map(
+                (weight) => BigInt(total) * BigInt(weight),
+            );
+            const shares = products.map((value) => Number(value / sum));
+            const left = total - shares.reduce((acc, share) => acc + share, 0);
+            const order = products.map((value, index) => ({
+                index,
+                remainder: value % sum,
+            }));
+            order.sort((a, b) => Number(b.remainder - a.remainder));
+            for (let i = 0; i < left; i++) shares[order[i].index]++;
+            return { shares };
+        },
+    ],
 ];

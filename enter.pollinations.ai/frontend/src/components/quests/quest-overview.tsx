@@ -37,6 +37,7 @@ import {
     type FC,
     type ReactNode,
     useEffect,
+    useId,
     useMemo,
     useRef,
     useState,
@@ -1533,6 +1534,9 @@ function QuestOverviewContent({
         ) ?? tabs[0];
     const activeTab = tabs.find((tab) => tab.key === openTab) ?? defaultTab;
     const expanded = activeTab && expandedTabs.includes(activeTab.key);
+    const extraRowsId = useId();
+    const extraRows = activeTab?.cards.slice(SECTION_PAGE_SIZE) ?? [];
+
     // Pin that default once the quests load, so a claim or the quest check
     // can't move the view to another tab under the reader.
     const defaultTabKey = defaultTab?.key;
@@ -1541,6 +1545,34 @@ function QuestOverviewContent({
             setOpenTab(defaultTabKey);
         }
     }, [state.loading, openTab, defaultTabKey]);
+
+    function toggleRows(tab: CategoryKey) {
+        setExpandedTabs((keys) =>
+            keys.includes(tab)
+                ? keys.filter((key) => key !== tab)
+                : [...keys, tab],
+        );
+    }
+
+    const renderQuest = (card: QuestCard) => (
+        <QuestRow
+            key={card.key}
+            card={card}
+            claiming={
+                card.rewardIds?.some((id) =>
+                    state.claimingRewardIds.includes(id),
+                ) ?? false
+            }
+            onClaim={handleClaimRewards}
+        >
+            {card.key === "invite_friends" && !state.anonymous && (
+                <InviteLink githubId={githubId} />
+            )}
+            {card.key === EVENT_CODES.id && (
+                <RedeemCode onRedeemed={() => void refreshRewards()} />
+            )}
+        </QuestRow>
+    );
 
     return (
         <>
@@ -1637,51 +1669,38 @@ function QuestOverviewContent({
                     </div>
                     {claimError && <Alert intent="danger">{claimError}</Alert>}
                     <div className="flex flex-col gap-2">
-                        {(expanded
-                            ? activeTab.cards
-                            : activeTab.cards.slice(0, SECTION_PAGE_SIZE)
-                        ).map((card) => (
-                            <QuestRow
-                                key={card.key}
-                                card={card}
-                                claiming={
-                                    card.rewardIds?.some((id) =>
-                                        state.claimingRewardIds.includes(id),
-                                    ) ?? false
-                                }
-                                onClaim={handleClaimRewards}
-                            >
-                                {card.key === "invite_friends" &&
-                                    !state.anonymous && (
-                                        <InviteLink githubId={githubId} />
-                                    )}
-                                {card.key === EVENT_CODES.id && (
-                                    <RedeemCode
-                                        onRedeemed={() => void refreshRewards()}
-                                    />
-                                )}
-                            </QuestRow>
-                        ))}
+                        {activeTab.cards
+                            .slice(0, SECTION_PAGE_SIZE)
+                            .map(renderQuest)}
                     </div>
-                    {!expanded &&
-                        activeTab.cards.length > SECTION_PAGE_SIZE && (
+                    {extraRows.length > 0 && (
+                        <>
                             <div
                                 data-theme="neutral"
                                 className="flex justify-center"
                             >
                                 <Button
                                     size="sm"
-                                    onClick={() =>
-                                        setExpandedTabs((keys) => [
-                                            ...keys,
-                                            activeTab.key,
-                                        ])
-                                    }
+                                    aria-expanded={expanded}
+                                    aria-controls={extraRowsId}
+                                    className="gap-1.5"
+                                    onClick={() => toggleRows(activeTab.key)}
                                 >
-                                    Show more
+                                    {expanded
+                                        ? "Show fewer"
+                                        : `Show ${extraRows.length} more`}
+                                    <ChevronIcon expanded={expanded} />
                                 </Button>
                             </div>
-                        )}
+                            <div
+                                id={extraRowsId}
+                                hidden={!expanded}
+                                className="flex flex-col gap-2"
+                            >
+                                {expanded && extraRows.map(renderQuest)}
+                            </div>
+                        </>
+                    )}
                     {/* Progress carries it for signed-in visitors. */}
                     {(state.anonymous || !showSummary) && <AlphaNote />}
                 </Section>

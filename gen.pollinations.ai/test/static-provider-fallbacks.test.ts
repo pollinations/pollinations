@@ -16,6 +16,8 @@ import {
 import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import { TEXT_FALLBACKS } from "@shared/registry/text-fallbacks.ts";
 import { describe, expect, it, vi } from "vitest";
+import { skipsModel, withModelFallback } from "../src/fallback.ts";
+import { resolveModelDefinition } from "../src/middleware/model.ts";
 import { findModelByName } from "../src/text/availableModels.ts";
 import { createBedrockNativeConfig } from "../src/text/configs/providerConfigs.ts";
 import { syncTextEnvironment } from "../src/text/environment.ts";
@@ -23,8 +25,48 @@ import {
     supportsTextFallbackRequest,
     supportsTextRouteRequest,
     textCapabilityError,
+    textRouteCandidates,
 } from "../src/text/fallbackCompatibility.ts";
 import { resolveDirectResponsesTarget } from "../src/text/responses/client.ts";
+
+it("keeps Kimi K3.1 Pro on Azure and uses Fireworks credits before Vercel", () => {
+    const model = "moonshotai/kimi-k3.1-pro";
+    const route = "moonshotai/kimi-k3.1-pro:fireworks";
+    const quotedBy = TEXT_SERVICES[model];
+    const servedBy = TEXT_SERVICES[route];
+    expect(quotedBy.provider).toBe("azure");
+    expect(quotedBy.fallbacks).toEqual([route, `${model}:vercel`]);
+    expect(servedBy.paidOnly).toBe(false);
+    expect(findModelByName(route)?.config()).toMatchObject({
+        model: "accounts/fireworks/models/kimi-k3p1-pro",
+        "custom-host": "https://api.fireworks.ai/inference/v1",
+    });
+    const request = {
+        messages: [
+            {
+                role: "user",
+                content: "Hi",
+                cache_control: { type: "ephemeral" },
+            },
+        ],
+    };
+    expect(supportsTextFallbackRequest(servedBy, request)).toBe(false);
+    expect(
+        supportsTextFallbackRequest(TEXT_SERVICES[`${model}:vercel`], request),
+    ).toBe(true);
+    const { cost, price } = calculateUsageBilling({
+        model,
+        servedBy,
+        quotedBy,
+        usage: {
+            promptTextTokens: 1000,
+            promptCachedTokens: 1000,
+            completionTextTokens: 100,
+        },
+    });
+    expect(cost.totalCost).toBeCloseTo(0.0032, 10);
+    expect(price.totalPrice).toBeCloseTo(0.00276, 10);
+});
 
 describe("Jev 1.16 pricing", () => {
     it.each([
@@ -499,6 +541,82 @@ function expectInheritedRoute(
         ).toHaveProperty(usageType);
     }
 }
+
+describe("Qwen 4 Max route compatibility", () => {
+    const model = "qwen/qwen4-max";
+    const alibaba = "qwen/qwen4-max:alibaba";
+    const vercel = "qwen/qwen4-max:vercel";
+
+    it("keeps a listed Qwen eligible after the first named model is unavailable", async () => {
+        const listed = await resolveModelDefinition(
+            `openai,${model}`,
+            "generate.text",
+            env,
+        );
+        const routes = textRouteCandidates(listed, {
+            presence_penalty: 0.1,
+            repetition_penalty: 1.1,
+        });
+        const { candidate } = await withModelFallback(
+            routes,
+            async (route) => route.id,
+            undefined,
+            async (route) => {
+                if (route.originalIndex === 0)
+                    throw skipsModel(new Error("rate limited"));
+            },
+        );
+        expect(candidate.id).toBe(alibaba);
+    });
+
+    it("keeps Fireworks first for either penalty on its own", async () => {
+        const resolved = await resolveModelDefinition(
+            model,
+            "generate.text",
+            env,
+        );
+        for (const request of [
+            { presence_penalty: 1 },
+            { repetition_penalty: 1.1 },
+        ]) {
+            expect(
+                textRouteCandidates(resolved, request).map((route) => route.id),
+            ).toEqual([model, alibaba, vercel]);
+        }
+    });
+
+    it.each([
+        { presence_penalty: 0.1, repetition_penalty: 1.1 },
+        { prompt_cache_options: { mode: "explicit" } },
+        {
+            input: [
+                {
+                    content: [
+                        { prompt_cache_breakpoint: { mode: "explicit" } },
+                    ],
+                },
+            ],
+        },
+        { messages: [{ content: [{ cache_control: { type: "ephemeral" } }] }] },
+    ])("preserves Alibaba-only options for %j", async (request) => {
+        const resolved = await resolveModelDefinition(
+            model,
+            "generate.text",
+            env,
+        );
+        const routes = textRouteCandidates(resolved, request);
+        expect(routes.map((route) => route.id)).toEqual([alibaba, vercel]);
+        expect(routes[0].originalIndex).toBe(1);
+        const listed = await resolveModelDefinition(
+            `${model},openai`,
+            "generate.text",
+            env,
+        );
+        expect(
+            textRouteCandidates(listed, request).map((route) => route.id),
+        ).toEqual([alibaba, "openai/gpt-5.4-nano"]);
+    });
+});
 
 describe("Qwen Image 3 backup pricing", () => {
     it.each([
@@ -1663,8 +1781,33 @@ describe("static provider fallbacks", () => {
             servedBy: TEXT_SERVICES["openai/gpt-5.6-sol:aws"],
             quotedBy: TEXT_SERVICES[model],
         });
-        expect(billed.cost.totalCost).toBeCloseTo(0.00633, 12);
-        expect(billed.price.totalPrice).toBe(0.0047475);
+        expect(billed.cost.totalCost).toBeCloseTo(0.0084125, 12);
+        expect(billed.price.totalPrice).toBe(0.00630938);
+    });
+
+    it("prices GPT-5.6 Sol at the long-context rate above 272,000 prompt tokens", () => {
+        const model = "openai/gpt-5.6-sol";
+        const primary = TEXT_SERVICES[model];
+        const awsFallback = TEXT_SERVICES["openai/gpt-5.6-sol:aws"];
+        for (const servedBy of [primary, awsFallback]) {
+            const bill = (promptTextTokens: number) =>
+                calculateUsageBilling({
+                    model,
+                    usage: {
+                        promptTextTokens,
+                        promptCachedTokens: 100,
+                        promptCacheWriteTokens: 100,
+                        completionTextTokens: 10,
+                    },
+                    servedBy,
+                    quotedBy: primary,
+                });
+            expect(bill(271_800).costVariant).toBeUndefined();
+            const long = bill(271_801);
+            expect(long.costVariant).toBe("long_context");
+            expect(long.price.totalPrice).toBeCloseTo(2.0398575, 8);
+            expect(long.cost.totalCost).toBeCloseTo(2.71981, 8);
+        }
     });
 
     it("quotes Muse Wonder at Vercel base rates and absorbs the OpenRouter fee on fallback", () => {
@@ -2262,7 +2405,7 @@ describe("static provider fallbacks", () => {
             TEXT_SERVICES["google/gemini-3.7-flash:openrouter:vertex-global"]
                 .cost,
         ).toMatchObject({
-            promptCacheWriteTokens: (0.75 / 1_000_000) * 1.055,
+            promptCacheWriteTokens: (1.5 / 1_000_000) * 1.055,
         });
         expect(
             TEXT_SERVICES[

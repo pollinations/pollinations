@@ -16,7 +16,9 @@ import {
     withModelFallback,
 } from "../fallback.ts";
 import { fetchUserImage, UserImageError } from "../userImage.ts";
+import { firstIssueMessage } from "../util.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
+import { filenameBase } from "../utils/media-response.ts";
 import {
     getRegisteredServers,
     isValidType,
@@ -159,7 +161,7 @@ export function parseImageParams(
             : null;
     if (communityReferences && !communityReferences.success) {
         throw new UpstreamError(400, {
-            message: `Invalid parameters: ${communityReferences.error.issues[0]?.message || "validation failed"}`,
+            message: `Invalid parameters: ${firstIssueMessage(communityReferences.error.issues)}`,
             cause: communityReferences.error.issues,
         });
     }
@@ -175,7 +177,7 @@ export function parseImageParams(
     const parseResult = ImageParamsSchema.safeParse(mergedParams);
     if (!parseResult.success) {
         throw new UpstreamError(400, {
-            message: `Invalid parameters: ${parseResult.error.issues[0]?.message || "validation failed"}`,
+            message: `Invalid parameters: ${firstIssueMessage(parseResult.error.issues)}`,
             cause: parseResult.error.issues,
         });
     }
@@ -211,14 +213,7 @@ export function parseImageParams(
 }
 
 function contentDisposition(prompt: string, extension: string): string {
-    const baseFilename = prompt
-        .slice(0, 100)
-        .replace(/[^a-z0-9\s-]/gi, "")
-        .replace(/\s+/g, "-")
-        .replace(/-+/g, "-")
-        .replace(/^-|-$/g, "")
-        .toLowerCase();
-    return `inline; filename="${baseFilename || "generated-media"}.${extension}"`;
+    return `inline; filename="${filenameBase(prompt, "generated-media")}.${extension}"`;
 }
 
 function mediaHeaders(
@@ -435,7 +430,7 @@ async function generateMediaWithFallback(
                     }),
                 );
             }
-            await requireModelAttemptAccess(c, attempt);
+            return requireModelAttemptAccess(c, attempt);
         },
         shouldFallback,
     );

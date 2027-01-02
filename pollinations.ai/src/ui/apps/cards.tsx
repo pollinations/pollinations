@@ -147,11 +147,11 @@ export function SpotlightTile({
             ) : (
                 image
             )}
-            <div className="flex h-[8.5rem] items-start justify-between gap-3 px-5 py-4">
+            <div className="flex min-h-[8.5rem] items-start justify-between gap-3 px-5 py-4">
                 <div
                     key={`${appIdentity(app)}-copy`}
                     className={cn(
-                        "flex min-w-0 flex-1 flex-col gap-1.5",
+                        "flex min-w-0 flex-1 flex-col gap-1 sm:gap-1.5",
                         slideClassName,
                     )}
                 >
@@ -160,16 +160,16 @@ export function SpotlightTile({
                             href={href}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="truncate rounded-sm font-body text-lg font-semibold text-theme-text-strong hover:text-theme-text-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-border"
+                            className="line-clamp-2 wrap-anywhere rounded-sm font-body text-lg font-semibold leading-tight text-theme-text-strong hover:text-theme-text-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-border sm:line-clamp-1"
                         >
                             {app.name}
                         </a>
                     ) : (
-                        <span className="truncate font-body text-lg font-semibold text-theme-text-strong">
+                        <span className="line-clamp-2 wrap-anywhere font-body text-lg font-semibold leading-tight text-theme-text-strong sm:line-clamp-1">
                             {app.name}
                         </span>
                     )}
-                    <p className="line-clamp-3 text-sm leading-relaxed text-theme-text-base">
+                    <p className="line-clamp-3 text-sm leading-[1.3] text-theme-text-base sm:leading-relaxed">
                         {app.description}
                     </p>
                 </div>

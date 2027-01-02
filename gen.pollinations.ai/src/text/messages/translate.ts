@@ -200,13 +200,13 @@ function chatMessages(
 
 // Chat's reasoning_effort is normalized per model downstream, so a thinking
 // request only needs to become the nearest effort level.
+// Anthropic's effort also applies when the request leaves `thinking` out.
 function reasoningEffort(
     request: CreateMessageRequest,
 ): CreateChatCompletionRequest["reasoning_effort"] {
     const { thinking, output_config } = request;
-    if (!thinking) return undefined;
-    if (thinking.type === "disabled") return "none";
-    if (thinking.type === "enabled") {
+    if (thinking?.type === "disabled") return "none";
+    if (thinking?.type === "enabled") {
         const budget = thinking.budget_tokens ?? 0;
         if (budget <= 1024) return "low";
         if (budget <= 2048) return "medium";
@@ -345,6 +345,7 @@ export function messagesToChatRequest(
             temperature: request.temperature,
         }),
         ...(request.top_p !== undefined && { top_p: request.top_p }),
+        ...(request.safe !== undefined && { safe: request.safe }),
         ...(effort
             ? { reasoning_effort: effort }
             : // Leaves the level to the model that runs.

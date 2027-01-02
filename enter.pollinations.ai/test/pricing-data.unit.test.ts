@@ -110,6 +110,10 @@ test("health indicators show the current reliability sample", () => {
     expect(indicator("unknown", 4, false)).toContain(
         'aria-label="Low sample · 90% success · 4 requests · last 24 hours"',
     );
+    // The indicator is a tooltip button; py-1 keeps it a 24px touch target.
+    expect(indicator("healthy", 12)).toMatch(
+        /aria-label="Healthy[^"]*" class="[^"]*py-1/,
+    );
 });
 
 test("community agents show the community health window", () => {
@@ -1066,7 +1070,7 @@ test("Gemini search cost follows each route's provider metadata", () => {
     // costs include its 5.5% fee while keeping the same public quote.
     expect(gemini3FlashCost.totalCost).toBeCloseTo(3.528, 8);
     expect(geminiSearchFastCost.totalCost).toBeCloseTo(2.828, 8);
-    expect(geminiSearchLargeCost.totalCost).toBeCloseTo(4.528, 8);
+    expect(geminiSearchLargeCost.totalCost).toBeCloseTo(9.028, 8);
     expect(ungroundedGeminiSearchFastCost.totalCost).toBeCloseTo(2.8, 8);
     expect(gemini3FlashFallbackCost.totalCost).toBeCloseTo(3.528 * 1.055, 8);
 });
@@ -1603,10 +1607,10 @@ test("OpenRouter Gemini adjustments use provider-reported cache and search usage
     );
     expect(geminiCacheWrite).toHaveLength(1);
     expect(geminiCacheWrite[0].unitCost).toBeCloseTo(
-        (0.5 / 12_000_000) * 1.055,
+        (1 / 12_000_000) * 1.055,
         15,
     );
-    expect(geminiCacheWrite[0].cost).toBeCloseTo((0.5 / 12) * 1.055, 15);
+    expect(geminiCacheWrite[0].cost).toBeCloseTo((1 / 12) * 1.055, 15);
 
     for (const model of [
         "google/gemini-3-flash-preview:openrouter:vertex-global",
@@ -2167,8 +2171,8 @@ test("audio cards distinguish clips, audio tokens, characters, and UTF-8 bytes",
         },
     ]);
     expect(get("google/gemini-3.8-flash-tts")).toEqual([
-        { direction: "input", kind: "text", price: "0.5", unit: "token" },
-        { direction: "output", kind: "audioOut", price: "9.0", unit: "token" },
+        { direction: "input", kind: "text", price: "1.0", unit: "token" },
+        { direction: "output", kind: "audioOut", price: "18.0", unit: "token" },
     ]);
     expect(get("elevenlabs/eleven-v3")).toEqual([
         {

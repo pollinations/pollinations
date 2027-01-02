@@ -333,21 +333,20 @@ const TEXT_BASE_SERVICES = {
         // Provider retires this route on 2028-01-11.
         priceMultiplier: 0.75,
         paidOnly: false,
-        // Azure Global Standard rates (retail prices API and billed meters,
-        // 2026-10-12).
+        // Azure Global Standard pre-promotion rates return on 2027-01-01.
         cost: {
-            promptTextTokens: perMillion(4.0),
-            promptCachedTokens: perMillion(0.4),
-            promptCacheWriteTokens: perMillion(5.0),
-            completionTextTokens: perMillion(20.0),
+            promptTextTokens: perMillion(5.0),
+            promptCachedTokens: perMillion(0.5),
+            promptCacheWriteTokens: perMillion(6.25),
+            completionTextTokens: perMillion(30.0),
         },
         ...defineCostVariants(
             {
                 long_context: {
-                    promptTextTokens: perMillion(8.0),
-                    promptCachedTokens: perMillion(0.8),
-                    promptCacheWriteTokens: perMillion(10.0),
-                    completionTextTokens: perMillion(30.0),
+                    promptTextTokens: perMillion(10.0),
+                    promptCachedTokens: perMillion(1.0),
+                    promptCacheWriteTokens: perMillion(12.5),
+                    completionTextTokens: perMillion(45.0),
                 },
             },
             longContextAbove(272_000),
@@ -963,54 +962,6 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1050000,
         isSpecialized: false,
     },
-    "inception/mercury-2": {
-        supportedParameters: CHAT_PARAMETERS.mercury,
-        aliases: ["mercury-2", "inception", "inception-mercury", "mercury"],
-        provider: "inception",
-        publisher: "Inception",
-        category: "text",
-        addedDate: new Date("2026-06-23").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        cost: {
-            promptTextTokens: perMillion(0.25),
-            promptCachedTokens: perMillion(0.025),
-            completionTextTokens: perMillion(0.75),
-        },
-        title: "Mercury 2",
-        description:
-            "Get short text replies quickly enough for an interactive app.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: true,
-        contextLength: 128000,
-        isSpecialized: false,
-    },
-    "inception/mercury-3": {
-        supportedParameters: CHAT_PARAMETERS.mercury3,
-        aliases: [],
-        provider: "inception",
-        publisher: "Inception",
-        category: "text",
-        addedDate: new Date("2026-10-19").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        // Inception's 50% launch rate. Recheck when the promotion ends.
-        cost: {
-            promptTextTokens: perMillion(0.1),
-            promptCachedTokens: perMillion(0.01),
-            completionTextTokens: perMillion(0.35),
-        },
-        title: "Mercury 3",
-        description:
-            "Generate fast text replies for a search assistant or a voice app.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: true,
-        reasoning: true,
-        contextLength: 1000000,
-        isSpecialized: false,
-    },
     "cohere/command-a-plus": {
         supportedParameters: CHAT_PARAMETERS.openRouterCohere,
         aliases: [
@@ -1296,18 +1247,18 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-05-19").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Google's promotional pricing runs through 2026-12-31; list rates
-        // double on 2027-01-01 and need another update then.
+        // Vertex list rates from 2027-01-01, after Google's promotional
+        // pricing ended on 2026-12-31.
         cost: {
-            promptTextTokens: perMillion(0.75),
-            promptCachedTokens: perMillion(0.075),
-            promptCacheWriteTokens: perMillion(0.75),
-            promptAudioTokens: perMillion(0.75),
-            promptImageTokens: perMillion(0.75),
-            promptVideoTokens: perMillion(0.75),
-            completionTextTokens: perMillion(3.75),
+            promptTextTokens: perMillion(1.5),
+            promptCachedTokens: perMillion(0.15),
+            promptCacheWriteTokens: perMillion(1.5),
+            promptAudioTokens: perMillion(1.5),
+            promptImageTokens: perMillion(1.5),
+            promptVideoTokens: perMillion(1.5),
+            completionTextTokens: perMillion(7.5),
         },
-        billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 0.5),
+        billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 1),
         title: "Gemini 3.7 Flash",
         description:
             "Ask about a recording, image, or video clip and check details with a web search.",
@@ -1329,17 +1280,18 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-09-02").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Google's introductory pricing ends 2026-12-31.
+        // Vertex list rates from 2027-01-01, after Google's promotional
+        // pricing ended on 2026-12-31.
         cost: {
-            promptTextTokens: perMillion(0.75),
-            promptCachedTokens: perMillion(0.075),
-            promptCacheWriteTokens: perMillion(0.75),
-            promptAudioTokens: perMillion(0.75),
-            promptImageTokens: perMillion(0.75),
-            promptVideoTokens: perMillion(0.75),
-            completionTextTokens: perMillion(3.75),
+            promptTextTokens: perMillion(1.5),
+            promptCachedTokens: perMillion(0.15),
+            promptCacheWriteTokens: perMillion(1.5),
+            promptAudioTokens: perMillion(1.5),
+            promptImageTokens: perMillion(1.5),
+            promptVideoTokens: perMillion(1.5),
+            completionTextTokens: perMillion(7.5),
         },
-        billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 0.5),
+        billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 1),
         title: "Gemini 3.8 Flash",
         description:
             "Work through a coding task with quick feedback from screenshots, audio, or video.",
@@ -3772,8 +3724,7 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 0.75,
         cost: {
             // Azure Fireworks Models, Data Zone Standard (Azure retail prices,
-            // 2026-11-09): $0.66/$0.13/$2.64 per million. Fireworks drops its
-            // own serverless endpoint on 2026-11-07.
+            // 2026-11-09): $0.66/$0.13/$2.64 per million.
             promptTextTokens: perMillion(0.66),
             promptCachedTokens: perMillion(0.13),
             completionTextTokens: perMillion(2.64),
@@ -3800,8 +3751,7 @@ const TEXT_BASE_SERVICES = {
         perUserRpm: 60,
         cost: {
             // Azure Fireworks Models, Data Zone Standard (Azure retail prices,
-            // 2026-11-09): $0.06/$0.01/$0.22 per million. Fireworks drops its
-            // own serverless endpoint on 2026-11-07.
+            // 2026-11-09): $0.06/$0.01/$0.22 per million.
             promptTextTokens: perMillion(0.06),
             promptCachedTokens: perMillion(0.01),
             completionTextTokens: perMillion(0.22),
@@ -4361,14 +4311,14 @@ const TEXT_BASE_SERVICES = {
     "minimax/minimax-m4": {
         supportedParameters: CHAT_PARAMETERS.vercelReasoningSampled,
         aliases: ["minimax-m4"],
-        provider: "vercel",
+        provider: "fireworks",
         publisher: "MiniMax",
         category: "text",
         addedDate: new Date("2026-12-03").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // Vercel AI Gateway list rates (2026-12-03), with no added fee.
+            // Fireworks Standard and Vercel AI Gateway share these rates (2026-12-29).
             promptTextTokens: perMillion(0.8),
             promptCachedTokens: perMillion(0.05),
             completionTextTokens: perMillion(3.1),
@@ -4914,16 +4864,17 @@ const TEXT_BASE_SERVICES = {
     "qwen/qwen4-max": {
         supportedParameters: CHAT_PARAMETERS.alibabaQwenReasoning,
         aliases: [],
-        provider: "alibaba",
+        provider: "fireworks",
+        supportsExplicitPromptCache: false,
+        supportsCombinedPenalties: false,
         publisher: "Qwen",
         category: "text",
         addedDate: new Date("2026-11-16").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // Alibaba Model Studio pay-as-you-go list rates, 0-1M tier (CNY 10 in,
-            // CNY 0.5 cached, CNY 12.5 5-minute write, CNY 30 out per 1M tokens),
-            // converted at the rate Vercel's listing implies (6.67 CNY per USD).
+            // Fireworks Standard matches Alibaba's input, cache read and output
+            // rates. Only the Alibaba and Vercel routes charge for cache writes.
             promptImageTokens: perMillion(1.5),
             promptTextTokens: perMillion(1.5),
             promptCachedTokens: perMillion(0.075),

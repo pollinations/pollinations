@@ -46,6 +46,19 @@ export const isReply = (message) =>
     Boolean(message.reference?.messageId) &&
     (message.reference.type ?? 0) === 0;
 
+// The messages that the question and the thread's starter reply to. Both can
+// sit in the parent channel, outside the thread's own history.
+export async function replyTargets(trigger, starter) {
+    const replies = [
+        trigger,
+        ...(starter && starter.id !== trigger.id ? [starter] : []),
+    ].filter(isReply);
+    const targets = await Promise.all(
+        replies.map((message) => message.fetchReference().catch(() => null)),
+    );
+    return targets.filter(Boolean);
+}
+
 // Formats vision models accept; other images (SVG, HEIC, ...) go as links.
 const PICTURE_TYPES = new Set([
     "image/jpeg",
@@ -139,6 +152,21 @@ export function chatMessages({
         { role: "user", content: `Discord thread title: ${threadName}` },
         ...thread.toReversed().map(fromMessage).toReversed(),
     ];
+}
+
+// The question on its own, to ask again after a safety block, without the
+// title, history or quoted reply. Undefined when there was nothing older: the
+// question opened the thread, so even the title is its own text.
+export function withoutThread(request, trigger) {
+    const { starter, botId, botRoleId, repliedTo } = request;
+    const quotes = isReply(trigger) && repliedTo(trigger);
+    if (starter?.id === trigger.id && !quotes) return undefined;
+    return chatMessages({
+        threadName: "",
+        history: [trigger],
+        botId,
+        botRoleId,
+    }).slice(1);
 }
 
 // Gen adds a <details type="tool_calls"> block per tool call for chat UIs that

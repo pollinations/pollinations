@@ -256,7 +256,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "minimax/minimax-m4": {
-        // Same model through OpenRouter; covers gateway failures. Fallback cost includes the credit fee.
+        "minimax/minimax-m4:vercel": {
+            provider: "vercel",
+            paidOnly: true,
+        },
+        // OpenRouter adds its 5.5% credit fee.
         "minimax/minimax-m4:openrouter": {
             provider: "openrouter",
             paidOnly: true,
@@ -497,11 +501,19 @@ export const TEXT_FALLBACKS = {
         },
     },
     "qwen/qwen4-max": {
+        "qwen/qwen4-max:alibaba": {
+            provider: "alibaba",
+            paidOnly: true,
+            supportsExplicitPromptCache: true,
+            supportsCombinedPenalties: true,
+        },
         // Vercel AI Gateway lists the same Alibaba rates, with no gateway fee.
         "qwen/qwen4-max:vercel": {
             supportedParameters: CHAT_PARAMETERS.vercelQwen4Max,
             provider: "vercel",
             paidOnly: true,
+            supportsExplicitPromptCache: true,
+            supportsCombinedPenalties: true,
             addedDate: new Date("2026-11-16").getTime(),
             cost: {
                 promptTextTokens: perMillion(1.5),
@@ -1049,6 +1061,17 @@ export const TEXT_FALLBACKS = {
         },
     },
     "moonshotai/kimi-k3.1-pro": {
+        "moonshotai/kimi-k3.1-pro:fireworks": {
+            provider: "fireworks",
+            paidOnly: false,
+            supportsExplicitPromptCache: false,
+            addedDate: new Date("2026-12-29").getTime(),
+            cost: {
+                promptTextTokens: perMillion(2),
+                promptCachedTokens: perMillion(0.2),
+                completionTextTokens: perMillion(10),
+            },
+        },
         "moonshotai/kimi-k3.1-pro:vercel": {
             supportedParameters: CHAT_PARAMETERS.vercelKimiK31,
             provider: "vercel",
@@ -1410,6 +1433,16 @@ export const TEXT_FALLBACKS = {
         },
     },
     "nvidia/nemotron-3.5-lightning": {
+        "nvidia/nemotron-3.5-lightning:fireworks": {
+            provider: "fireworks",
+            paidOnly: false,
+            // Fireworks Standard https://docs.fireworks.ai/serverless/pricing
+            cost: {
+                promptTextTokens: perMillion(0.05),
+                promptCachedTokens: perMillion(0.01),
+                completionTextTokens: perMillion(0.2),
+            },
+        },
         "nvidia/nemotron-3.5-lightning:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraNemotron,
             provider: "deepinfra",
@@ -1439,6 +1472,16 @@ export const TEXT_FALLBACKS = {
         },
     },
     "nvidia/nemotron-3-ultra": {
+        "nvidia/nemotron-3-ultra:fireworks": {
+            provider: "fireworks",
+            paidOnly: false,
+            // Fireworks Standard https://docs.fireworks.ai/serverless/pricing
+            cost: {
+                promptTextTokens: perMillion(0.6),
+                promptCachedTokens: perMillion(0.12),
+                completionTextTokens: perMillion(2.4),
+            },
+        },
         "nvidia/nemotron-3-ultra:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraNemotron,
             provider: "deepinfra",
@@ -1534,17 +1577,17 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
             addedDate: new Date("2026-09-21").getTime(),
             cost: {
-                promptTextTokens: perMillion(0.75) * 1.055,
-                promptCachedTokens: perMillion(0.075) * 1.055,
-                promptCacheWriteTokens: perMillion(0.75) * 1.055,
-                promptAudioTokens: perMillion(0.75) * 1.055,
-                promptImageTokens: perMillion(0.75) * 1.055,
-                promptVideoTokens: perMillion(0.75) * 1.055,
-                completionTextTokens: perMillion(3.75) * 1.055,
+                promptTextTokens: perMillion(1.5) * 1.055,
+                promptCachedTokens: perMillion(0.15) * 1.055,
+                promptCacheWriteTokens: perMillion(1.5) * 1.055,
+                promptAudioTokens: perMillion(1.5) * 1.055,
+                promptImageTokens: perMillion(1.5) * 1.055,
+                promptVideoTokens: perMillion(1.5) * 1.055,
+                completionTextTokens: perMillion(7.5) * 1.055,
             },
             billing: openRouterGeminiBilling({
                 searchCostPerThousandRequests: 14 * 1.055,
-                storageCostPerMillionTokenHours: 0.5 * 1.055,
+                storageCostPerMillionTokenHours: 1 * 1.055,
             }),
         },
     },
@@ -1556,17 +1599,17 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
             addedDate: new Date("2026-09-21").getTime(),
             cost: {
-                promptTextTokens: perMillion(0.75) * 1.055,
-                promptCachedTokens: perMillion(0.075) * 1.055,
-                promptCacheWriteTokens: perMillion(0.75) * 1.055,
-                promptAudioTokens: perMillion(0.75) * 1.055,
-                promptImageTokens: perMillion(0.75) * 1.055,
-                promptVideoTokens: perMillion(0.75) * 1.055,
-                completionTextTokens: perMillion(3.75) * 1.055,
+                promptTextTokens: perMillion(1.5) * 1.055,
+                promptCachedTokens: perMillion(0.15) * 1.055,
+                promptCacheWriteTokens: perMillion(1.5) * 1.055,
+                promptAudioTokens: perMillion(1.5) * 1.055,
+                promptImageTokens: perMillion(1.5) * 1.055,
+                promptVideoTokens: perMillion(1.5) * 1.055,
+                completionTextTokens: perMillion(7.5) * 1.055,
             },
             billing: openRouterGeminiBilling({
                 searchCostPerThousandRequests: 14 * 1.055,
-                storageCostPerMillionTokenHours: 0.5 * 1.055,
+                storageCostPerMillionTokenHours: 1 * 1.055,
             }),
         },
     },

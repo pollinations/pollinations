@@ -48,6 +48,53 @@ afterEach(() => {
 });
 
 describe("Featured Apps rotation", () => {
+    it("keeps rotation stopped until explicitly resumed", () => {
+        vi.useFakeTimers();
+        vi.stubGlobal("window", {
+            matchMedia: () => ({ matches: false }),
+            setInterval: globalThis.setInterval,
+            clearInterval: globalThis.clearInterval,
+        });
+        const render = () => {
+            hooks.position = 0;
+            const carousel = SpotlightCarousel({ apps });
+            if (!carousel) throw new Error("Expected featured apps");
+            return carousel.props;
+        };
+        const control = (label: string) => {
+            const actions = render().children.props.action.props.children;
+            const button = actions.find(
+                (action: { props: Record<string, unknown> }) =>
+                    action.props["aria-label"] === label,
+            );
+            if (!button) throw new Error(`Missing ${label} control`);
+            return button.props;
+        };
+        control("Pause featured apps").onClick();
+        render();
+        vi.advanceTimersByTime(11_000);
+        expect(render().children.props.app.name).toBe("First");
+
+        const outside = { currentTarget: { contains: () => false } };
+        render().onMouseEnter();
+        render().onMouseLeave();
+        render().onFocusCapture();
+        render().onBlurCapture(outside);
+        render();
+        vi.advanceTimersByTime(11_000);
+        expect(render().children.props.app.name).toBe("First");
+
+        control("Next featured app").onClick();
+        expect(render().children.props.app.name).toBe("Second");
+        vi.advanceTimersByTime(5_500);
+        expect(render().children.props.app.name).toBe("Second");
+
+        control("Resume featured apps").onClick();
+        render();
+        vi.advanceTimersByTime(5_500);
+        expect(render().children.props.app.name).toBe("First");
+    });
+
     it.each([
         [
             "focus, then hover/leave",

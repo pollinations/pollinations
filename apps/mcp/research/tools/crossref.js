@@ -5,6 +5,7 @@ import { stripMarkupTags } from "./markup.js";
 const API_ROOT = "https://api.crossref.org/works";
 const MAILTO = "mailto=hello@pollinations.ai";
 const ABSTRACT_LIMIT = 8_000;
+const REFERENCES_PER_PAGE = 20;
 
 function normalizeDoi(input) {
     const doi = input.trim();
@@ -108,7 +109,7 @@ export const crossRefTools = [
     ],
     [
         "crossref_work",
-        "Retrieve bibliographic metadata and citation metrics for a specific scholarly publication by DOI.",
+        "Retrieve a publication's metadata and citation count by DOI, optionally including a page of works it cites.",
         {
             doi: z
                 .string()
@@ -117,13 +118,35 @@ export const crossRefTools = [
                 .describe(
                     "Bare DOI or doi.org URL (e.g. '10.1038/s41586-020-2649-2')",
                 ),
+            referencePage: z
+                .number()
+                .int()
+                .positive()
+                .optional()
+                .describe(
+                    `Start at 1 for the deposited bibliography (${REFERENCES_PER_PAGE} entries per page). Follow references.nextPage until null. Some entries lack a DOI.`,
+                ),
         },
-        async ({ doi }, fetchJson) => {
+        async ({ doi, referencePage }, fetchJson) => {
             const normalizedDoi = normalizeDoi(doi);
             const url = `${API_ROOT}/${encodeURIComponent(normalizedDoi)}?${MAILTO}`;
             const data = await fetchJson(url);
+            const work = formatWork(data.message);
+            if (referencePage === undefined) return { work };
+
+            // The reported count can exceed the entries available to page through.
+            const entries = Array.isArray(data.message.reference)
+                ? data.message.reference
+                : [];
+            const start = (referencePage - 1) * REFERENCES_PER_PAGE;
+            const end = start + REFERENCES_PER_PAGE;
             return {
-                work: formatWork(data.message),
+                work,
+                references: {
+                    total: entries.length,
+                    nextPage: end < entries.length ? referencePage + 1 : null,
+                    items: entries.slice(start, end),
+                },
             };
         },
     ],

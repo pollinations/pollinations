@@ -1827,6 +1827,68 @@ test("CrossRef resolves encoded DOI links and preserves literal percent signs in
     assert.equal(requests.length, 4);
 });
 
+test("CrossRef pages the deposited bibliography without fetching cited works", async (t) => {
+    const doi = "10.1000/example";
+    const reference = Array.from({ length: 20 }, (_, i) => ({
+        DOI: `10.1000/cited-${i}`,
+    }));
+    reference.push({ unstructured: "A book without a DOI (1918)" });
+    const requests = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        requests.push(new URL(input).pathname);
+        return Response.json({
+            message: {
+                DOI: doi,
+                "is-referenced-by-count": 7,
+                reference,
+            },
+        });
+    });
+    const c = await client(t);
+    const summary = value(await call(c, "crossref_work", { doi }));
+    assert.equal(summary.references, undefined);
+    const first = value(
+        await call(c, "crossref_work", {
+            doi: "https://doi.org/10.1000%2Fexample",
+            referencePage: 1,
+        }),
+    );
+    assert.deepEqual(first.work, summary.work);
+    assert.equal(first.work.citations, 7);
+    assert.equal(first.references.total, 21);
+    assert.equal(first.references.nextPage, 2);
+    assert.deepEqual(first.references.items, reference.slice(0, 20));
+    const last = value(
+        await call(c, "crossref_work", {
+            doi,
+            referencePage: first.references.nextPage,
+        }),
+    );
+    assert.deepEqual(last.references.items, [reference[20]]);
+    assert.equal(last.references.nextPage, null);
+    assert.deepEqual(requests, Array(3).fill("/works/10.1000%2Fexample"));
+});
+
+test("CrossRef rejects invalid reference pages and handles a count without entries", async (t) => {
+    const fetch = mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            message: { DOI: "10.1000/example", "references-count": 32 },
+        }),
+    );
+    const c = await client(t);
+    const page = (referencePage) =>
+        call(c, "crossref_work", { doi: "10.1000/example", referencePage });
+    for (const invalid of [0, -1, 1.5]) {
+        assert.equal((await page(invalid)).isError, true);
+    }
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.deepEqual(value(await page(1)).references, {
+        total: 0,
+        nextPage: null,
+        items: [],
+    });
+});
+
 test("CrossRef abstracts are cut on character boundaries", async (t) => {
     const abstract = `${"a".repeat(7999)}😀`;
     mock.method(globalThis, "fetch", async () =>

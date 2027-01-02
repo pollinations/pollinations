@@ -23,7 +23,7 @@ const USAGE = `Score every text model on gen.pollinations.ai with the same eval 
   --scope all|official|community   which models to score (default all)
   --models a,b,c                   only these names or aliases (overrides --scope)
   --eval id                        only this eval (default: all of ${EVALS.map((e) => e.id).join(", ")})
-  --samples N                      questions per family and model (default 10)
+  --samples N                      questions per family and model (1-1000, default 10)
   --budget N                       stop asking questions when estimated spend reaches this budget in USD (default $12)
   --concurrency N                  models scored at once (default 8)
   --timeout SECONDS                per-question time limit, a timeout counts as a failed answer (default 180)

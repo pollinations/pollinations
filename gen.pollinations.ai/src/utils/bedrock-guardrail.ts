@@ -26,6 +26,7 @@ interface RegexFilter {
 }
 
 interface ContentFilter {
+    detected?: boolean;
     action: "BLOCKED" | "NONE";
     confidence?: "LOW" | "NONE" | "MEDIUM" | "HIGH";
     type: string;
@@ -102,6 +103,7 @@ export async function applyGuardrail(
     text: string | string[],
     source: "INPUT" | "OUTPUT",
     env: BedrockGuardrailEnv,
+    outputScope?: "FULL" | "INTERVENTIONS",
 ): Promise<BedrockResponse> {
     const { ApplyGuardrailCommand, BedrockRuntimeClient } = await import(
         "@aws-sdk/client-bedrock-runtime"
@@ -121,6 +123,7 @@ export async function applyGuardrail(
             guardrailIdentifier: env.guardrailIdentifier,
             guardrailVersion: env.guardrailVersion,
             source,
+            outputScope,
             content: (Array.isArray(text) ? text : [text]).map((entry) => ({
                 text: { text: entry },
             })),

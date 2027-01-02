@@ -1,0 +1,26 @@
+TOKEN tinybird_economics_stripe_read READ
+
+DESCRIPTION >
+    Successful live payment identities for the Economics staging mirror.
+    The UTC interval includes start and excludes end.
+
+NODE payment_identities
+SQL >
+    %
+    SELECT
+        timestamp,
+        event_type,
+        event_id,
+        livemode,
+        if(event_type = 'charge.succeeded',
+            JSONExtractString(payload, 'data', 'object', 'id'),
+            JSONExtractString(payload, 'data', 'object', 'latest_charge')) AS charge_id,
+        count() OVER () AS expected
+    FROM stripe_event
+    WHERE livemode = 1
+        AND event_type IN ('charge.succeeded', 'payment_intent.succeeded')
+        AND timestamp >= toDateTime({{UInt32(start, required=True)}}, 'UTC')
+        AND timestamp < toDateTime({{UInt32(end, required=True)}}, 'UTC')
+    ORDER BY timestamp
+
+TYPE endpoint

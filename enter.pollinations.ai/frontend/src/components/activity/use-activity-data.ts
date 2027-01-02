@@ -38,12 +38,15 @@ export type ActivityRow = ActivityAmounts & {
     date: string;
     key?: string;
     keyName?: string;
+    exhaustions?: number;
+    repeatedExhaustions?: number;
     model?: string;
     modelName?: string;
 };
 
 /** A table row: one key, model or app, and the pick list it toggles. */
 export type BreakdownEntry = ActivityAmounts & {
+    repeatedExhaustions?: number;
     id: string;
     label: string;
     list: PickList;
@@ -88,6 +91,8 @@ export function usageRow(row: DailyUsageRecord): ActivityRow {
     return {
         date: row.date,
         key: row.api_key_id,
+        exhaustions: row.reasoning_exhaustions,
+        repeatedExhaustions: row.repeated_reasoning_exhaustions,
         keyName: row.api_key || "Unnamed key",
         model: row.model ?? "",
         modelName: row.model || "Unknown model",
@@ -309,7 +314,14 @@ export function useActivityData({
 
     const rows = loaded?.rows;
     const download = loaded?.download;
-    const { chartData, totals, entries, selecting } = useMemo(() => {
+    const {
+        chartData,
+        totals,
+        entries,
+        selecting,
+        exhaustions,
+        repeatedExhaustions,
+    } = useMemo(() => {
         const allRows = rows ?? [];
         const labels = keyLabels(allRows);
         const picked = allRows.filter((row) =>
@@ -341,8 +353,14 @@ export function useActivityData({
         );
 
         const totals = emptyAmounts();
-        for (const row of picked)
-            if (isInActivityBucket(row.date, period)) addAmounts(totals, row);
+        let exhaustions = 0;
+        let repeatedExhaustions = 0;
+        for (const row of picked) {
+            if (!isInActivityBucket(row.date, period)) continue;
+            addAmounts(totals, row);
+            exhaustions += Number(row.exhaustions ?? 0);
+            repeatedExhaustions += Number(row.repeatedExhaustions ?? 0);
+        }
 
         // Usage tables list one dimension and stay narrowed by the other one's
         // picks; the earnings table lists everything that earned.
@@ -376,6 +394,11 @@ export function useActivityData({
                 ...emptyAmounts(),
             };
             addAmounts(entry, row);
+            if (row.repeatedExhaustions) {
+                entry.repeatedExhaustions =
+                    (entry.repeatedExhaustions ?? 0) +
+                    Number(row.repeatedExhaustions);
+            }
             byEntry.set(id, entry);
         }
         const entries = Array.from(byEntry.values()).sort(
@@ -384,7 +407,14 @@ export function useActivityData({
         const listed: PickList[] =
             tab === "usage" ? [shownList] : ["keys", "models"];
         const selecting = listed.some((list) => picks[list].length > 0);
-        return { chartData, totals, entries, selecting };
+        return {
+            chartData,
+            totals,
+            entries,
+            selecting,
+            exhaustions,
+            repeatedExhaustions,
+        };
     }, [rows, tab, picks, metric, period, granularity, group]);
 
     return {
@@ -394,6 +424,8 @@ export function useActivityData({
         retry,
         download: download && (() => download(picks)),
         hasData: Boolean(rows?.length),
+        exhaustions,
+        repeatedExhaustions,
         chartData,
         totals,
         entries,

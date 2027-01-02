@@ -14,9 +14,16 @@ All 3D models except the two free Sandflow options require a paid balance.
 A Quest-only account receives HTTP 402 on Trellis 2.
 Check `/3d/models` for current pricing and input requirements.
 
+### IP3D v1.0
+
+`inferenceport-ai/ip3d-v1.0` requires a text prompt and accepts up to four optional PNG or JPEG reference image URLs. It returns a textured GLB.
+Set `resolution` to `low`, `high`, `medium`; `medium` is the default.
+See `/3d/models` for tier prices and the per-reference-image charge.
+
 ### Sandflow
 
-Each account can start two generations per minute and run two at once across these models.
+Each account can start one generation per minute and run one at a time on each free Sandflow model.
+Across all Sandflow models, each account can start two generations per minute and run two at once.
 Shared capacity may also return HTTP 429.
 
 - `sandflow/dust-v1-9b` and `sandflow/sand3d-instant-v1` are free. A single reference image replaces the prompt.

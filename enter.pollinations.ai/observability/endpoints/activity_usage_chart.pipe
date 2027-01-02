@@ -1,7 +1,36 @@
 DESCRIPTION >
     Activity API usage chart data grouped by date/hour, API key, model, and meter source.
 
-TOKEN "tinybird_read" READ
+TOKEN "tinybird_enter_read" READ
+
+NODE repeated_exhaustions
+SQL >
+    %
+    -- Group by total reported reasoning and text tokens. The requested cap is unknown.
+    -- Keep the preceding day out of the chart totals.
+    SELECT event_id
+    FROM (
+        SELECT
+            event_id,
+            count() OVER (
+                PARTITION BY api_key_id, resolved_model, output_tokens
+                ORDER BY toUInt32(timestamp)
+                RANGE BETWEEN 86400 PRECEDING AND 1 PRECEDING
+            ) AS prior
+        FROM (
+            SELECT event_id, timestamp, api_key_id, resolved_model,
+                output_reasoning_tokens + output_text_tokens AS output_tokens
+            FROM activity_usage_events
+            WHERE user_id = {{ String(user_id, '') }}
+              AND reasoning_exhausted
+              AND api_key_id NOT IN ('', 'undefined')
+              {% if defined(since) %} AND timestamp >= toDateTime({{ String(since) }}, {{ String(timezone, 'UTC') }}) - INTERVAL 24 HOUR {% end %}
+              {% if defined(until) %} AND timestamp < toDateTime({{ String(until) }}, {{ String(timezone, 'UTC') }}) {% end %}
+              {% if defined(api_key_ids) %} AND api_key_id IN {{ Array(api_key_ids, 'String') }} {% end %}
+            LIMIT 1 BY event_id
+        )
+    )
+    WHERE prior >= 3
 
 NODE activity_usage_chart_node
 SQL >
@@ -18,15 +47,21 @@ SQL >
         nullIf(nullIf(api_key, ''), 'undefined') as api_key,
         resolved_model as model,
         meter_source,
-        count() as requests,
-        sum(price_usd) as cost_usd
+        -- A safety fee's receipt adds cost, not a request.
+        countIf(type != 'safety.scan') as requests,
+        sum(price_usd) as cost_usd,
+        toUInt32(countIf(reasoning_exhausted)) AS reasoning_exhaustions,
+        toUInt32(countIf(reasoning_exhausted AND event_id IN (SELECT event_id FROM repeated_exhaustions))) AS repeated_reasoning_exhaustions
     FROM (
         SELECT
             timestamp,
+            event_id,
+            reasoning_exhausted,
             api_key_id,
             api_key,
             resolved_model,
             meter_source,
+            type,
             price_usd
         FROM activity_usage_events
         WHERE

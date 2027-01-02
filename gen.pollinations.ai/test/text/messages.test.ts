@@ -17,6 +17,7 @@ import {
     toolUseInput,
 } from "@/text/messages/translate.ts";
 import { responsesToChatCompletion } from "@/text/responses/chatResponse.ts";
+import { limitInputImages } from "@/text/responses/request.ts";
 import worker from "../../src/index.ts";
 import { createMessagesRoutes } from "../../src/routes/messages.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
@@ -119,6 +120,16 @@ describe("Messages request translation", () => {
                 },
             ],
         });
+    });
+
+    it("forwards stop sequences to the chat request", () => {
+        const chat = messagesToChatRequest(
+            request({
+                stop_sequences: ["STOP"],
+                messages: [{ role: "user", content: "hi" }],
+            }),
+        );
+        expect(chat.stop).toEqual(["STOP"]);
     });
 
     it("turns tool use into tool calls and tool results into tool messages", () => {
@@ -847,10 +858,11 @@ describe("Messages stream translation", () => {
         });
     });
 
+    const call = (index: number, fields: object) => ({
+        choices: [{ delta: { tool_calls: [{ index, ...fields }] } }],
+    });
+
     it("emits interleaved parallel tool calls as separate blocks", async () => {
-        const call = (index: number, fields: object) => ({
-            choices: [{ delta: { tool_calls: [{ index, ...fields }] } }],
-        });
         const events = await translateStream([
             call(0, {
                 id: "call_a",
@@ -884,6 +896,89 @@ describe("Messages stream translation", () => {
             delta: { stop_reason: "tool_use" },
         });
     });
+
+    function toolBlock(index: number, id: string, name: string, input: string) {
+        return [
+            {
+                type: "content_block_start",
+                index,
+                content_block: { type: "tool_use", id, name },
+            },
+            {
+                type: "content_block_delta",
+                index,
+                delta: { type: "input_json_delta", partial_json: input },
+            },
+            { type: "content_block_stop", index },
+        ];
+    }
+
+    it.each([
+        ["whole", ['{"path":"b.txt"}']],
+        ["fragmented", ['{"path":', '"b.txt"}']],
+    ] as const)(
+        "keeps distinct calls at index 0 with %s arguments",
+        async (_, parts) => {
+            const events = await translateStream([
+                call(0, {
+                    id: "call_a",
+                    function: {
+                        name: "save_file",
+                        arguments: '{"path":"a.txt"}',
+                        thought_signature: "AY8/+=",
+                    },
+                }),
+                call(0, {
+                    id: "call_b",
+                    function: { name: "save_file", arguments: parts[0] },
+                }),
+                ...parts
+                    .slice(1)
+                    .map((args) => call(0, { function: { arguments: args } })),
+                { choices: [{ delta: {}, finish_reason: "stop" }], usage },
+                "[DONE]",
+            ]);
+            expect(events.slice(1, -2)).toMatchObject([
+                { index: 0, content_block: { type: "thinking" } },
+                {
+                    index: 0,
+                    delta: {
+                        type: "signature_delta",
+                        signature: "gemini:AY8/+=",
+                    },
+                },
+                { index: 0, type: "content_block_stop" },
+                ...toolBlock(1, "call_a", "save_file", '{"path":"a.txt"}'),
+                ...toolBlock(2, "call_b", "save_file", '{"path":"b.txt"}'),
+            ]);
+            expect(events.at(-2)).toMatchObject({
+                delta: { stop_reason: "tool_use" },
+            });
+            expect(events.at(-1)?.type).toBe("message_stop");
+        },
+    );
+
+    it.each([
+        ["late", "call_a", "call_a"],
+        ["absent", undefined, "toolu_0"],
+    ] as const)(
+        "keeps argument fragments together when the ID is %s",
+        async (_, id, expectedId) => {
+            const events = await translateStream([
+                call(0, { function: { name: "Read", arguments: '{"x":' } }),
+                call(0, { id, function: { arguments: "1}" } }),
+                {
+                    choices: [{ delta: {}, finish_reason: "tool_calls" }],
+                    usage,
+                },
+                "[DONE]",
+            ]);
+            expect(events.slice(1, -2)).toMatchObject(
+                toolBlock(0, expectedId, "Read", '{"x":1}'),
+            );
+            expect(events.at(-1)?.type).toBe("message_stop");
+        },
+    );
 
     it("streams a Gemini tool-call signature in a thinking block", async () => {
         const events = await translateStream([
@@ -1033,6 +1128,7 @@ describe("POST /v1/messages", () => {
             withUsage?: boolean;
             withThinking?: boolean;
             failCompletion?: boolean;
+            failModel?: string;
         } = {},
     ): {
         events: TinybirdEvent[];
@@ -1054,13 +1150,14 @@ describe("POST /v1/messages", () => {
                     return Response.json({});
                 }
                 const body = (await upstream.json().catch(() => null)) as {
+                    model?: string;
                     messages?: unknown;
                     input?: unknown;
                     stream?: boolean;
                 } | null;
                 if (body?.input) {
                     providerBodies.push(body);
-                    return Response.json({
+                    const result = {
                         id: "resp_test",
                         object: "response",
                         model,
@@ -1073,10 +1170,17 @@ describe("POST /v1/messages", () => {
                                 total_tokens: 150,
                             },
                         }),
-                    });
+                    };
+                    if (!body.stream) return Response.json(result);
+                    return new Response(
+                        sse([{ type: "response.completed", response: result }]),
+                        { headers: { "content-type": "text/event-stream" } },
+                    );
                 }
                 if (!body?.messages) return Response.json({ data: [] });
                 providerBodies.push(body);
+                if (options.failModel && body.model === options.failModel)
+                    return new Response("unavailable", { status: 503 });
                 const finishReason = options.failCompletion ? "error" : "stop";
                 if (body.stream) {
                     return new Response(
@@ -1159,6 +1263,66 @@ describe("POST /v1/messages", () => {
         await waitOnExecutionContext(ctx);
         return { response, text };
     }
+
+    const hy41 = "accounts/fireworks/models/hy4p1-flash";
+    const hy4 = "accounts/fireworks/models/hy4-flash";
+    it.each([
+        ["alone", "tencent/hy4.1-flash", undefined, [[hy41, "high"]]],
+        [
+            // Hy4 takes paid balance only, so this caller's list skips it.
+            "after a skipped model",
+            "tencent/hy4,tencent/hy4.1-flash",
+            undefined,
+            [[hy41, "high"]],
+        ],
+        [
+            "after a failed model",
+            "tencent/hy4-flash,tencent/hy4.1-flash",
+            hy4,
+            [
+                [hy4, undefined],
+                [hy41, "high"],
+            ],
+        ],
+        [
+            "before another model",
+            "tencent/hy4.1-flash,tencent/hy4-flash",
+            hy41,
+            [
+                [hy41, "high"],
+                [hy4, undefined],
+            ],
+        ],
+    ])(
+        "turns adaptive thinking on for Hy4.1 Flash only: %s",
+        async (_label, models, failModel, expected) => {
+            const caller = await createTestApiKey({
+                user: { tierBalance: 100 },
+            });
+            const { providerBodies } = mockUpstream({ failModel });
+            const { response, text } = await call(
+                "/v1/messages",
+                {
+                    model: models,
+                    max_tokens: 256,
+                    messages: [{ role: "user", content: `adaptive ${models}` }],
+                    thinking: { type: "adaptive" },
+                },
+                caller.key,
+            );
+            expect(response.status, text).toBe(200);
+            expect(
+                providerBodies.map((body) => [
+                    body.model,
+                    body.reasoning_effort,
+                ]),
+            ).toEqual(expected);
+            for (const body of providerBodies) {
+                expect(body).not.toHaveProperty("thinking");
+                expect(body).not.toHaveProperty("adaptiveThinking");
+            }
+        },
+    );
 
     it.each([false, true])(
         "bills like Chat Completions with stream=%s",
@@ -1585,16 +1749,200 @@ describe("POST /v1/messages", () => {
             caller.key,
         );
         expect(response.status, text).toBe(200);
-        // The two oldest become notes; the newest `limit` stay, in order.
+        // Two over the limit drops one block of the oldest; the rest stay.
+        const dropped = Math.ceil(limit / 5);
         const sent = JSON.stringify(providerBodies[0].messages);
         const note = `[image omitted: over the ${limit}-image limit]`;
-        expect(sent.split(note)).toHaveLength(3);
+        expect(sent.split(note)).toHaveLength(dropped + 1);
         expect(sent.match(/data:image\/png;base64,\d+/g)).toEqual(
             Array.from(
-                { length: limit },
-                (_, n) => `data:image/png;base64,${n + 2}`,
+                { length: limit + 2 - dropped },
+                (_, n) => `data:image/png;base64,${n + dropped}`,
             ),
         );
+    });
+
+    it.each([
+        // One old image cannot fill a block, so the new turn stays whole.
+        ["keeps the newest turn whole when it fits", 1, 10, 1],
+        ["trims a newest turn over the limit to the limit", 1, 12, 3],
+    ])("%s", (_, old, fresh, dropped) => {
+        const images = (from: number, count: number) => ({
+            role: "user" as const,
+            content: Array.from({ length: count }, (_, n) => ({
+                type: "image" as const,
+                source: {
+                    type: "base64" as const,
+                    media_type: "image/png",
+                    data: `${from + n}`,
+                },
+            })),
+        });
+        const chat = messagesToChatRequest(
+            {
+                model,
+                max_tokens: 32,
+                messages: [
+                    images(0, old),
+                    { role: "assistant", content: "Seen." },
+                    images(old, fresh),
+                ],
+            },
+            10,
+        );
+        const kept = JSON.stringify(chat.messages).match(/base64,\d+/g);
+        expect(kept).toEqual(
+            Array.from(
+                { length: old + fresh - dropped },
+                (_, n) => `base64,${n + dropped}`,
+            ),
+        );
+    });
+
+    describe("images in a resent Responses conversation", () => {
+        const astra = "openai/gpt-6.3-astra";
+        const limit = TEXT_SERVICES[astra].maxReferenceImages as number;
+        const image = (n: number) => ({
+            type: "input_image",
+            image_url: `data:image/png;base64,${n}`,
+        });
+        const user = (...content: unknown[]) => ({ role: "user", content });
+        const ask = { type: "input_text", text: "Continue." };
+        const toolImages = (count: number, type = "custom_tool_call") =>
+            Array.from({ length: count }, (_, n) => [
+                {
+                    type,
+                    call_id: `call_${n}`,
+                    name: "view_image",
+                    ...(type === "function_call"
+                        ? { arguments: "{}" }
+                        : { input: `shot${n}.png` }),
+                },
+                {
+                    type: `${type}_output`,
+                    call_id: `call_${n}`,
+                    output: [image(n)],
+                },
+            ]).flat();
+        const reply = {
+            role: "assistant",
+            content: [{ type: "output_text", text: "Seen." }],
+        };
+        const userImages = (count: number) =>
+            Array.from({ length: count }, (_, n) => [
+                user(image(n)),
+                reply,
+            ]).flat();
+
+        async function send(input: unknown[], packBalance = 100) {
+            const caller = await createTestApiKey({ user: { packBalance } });
+            const { providerBodies } = mockUpstream();
+            const { response, text } = await call(
+                "/v1/responses",
+                { model: astra, input, max_output_tokens: 100 },
+                caller.key,
+            );
+            const sent = JSON.stringify(providerBodies[0]?.input ?? []);
+            return {
+                status: response.status,
+                text,
+                providerBodies,
+                images: (sent.match(/base64,\d+/g) ?? []).map((url) =>
+                    Number(url.slice("base64,".length)),
+                ),
+                notes:
+                    sent.split(`[image omitted: over the ${limit}-image limit]`)
+                        .length - 1,
+            };
+        }
+        const range = (from: number, to: number) =>
+            Array.from({ length: to - from }, (_, n) => from + n);
+
+        it("keeps all 11 tool images before a text-only turn", async () => {
+            const result = await send([...toolImages(11), user(ask)]);
+            expect(result.status, result.text).toBe(200);
+            expect(result.images).toEqual(range(0, 11));
+            expect(result.notes).toBe(0);
+        });
+
+        it.each([
+            ["custom tool outputs", toolImages(limit + 2)],
+            ["function outputs", toolImages(limit + 2, "function_call")],
+            ["user messages", userImages(limit + 2)],
+        ])("replaces the oldest images in %s", async (_, history) => {
+            const result = await send([...history, user(ask)]);
+            expect(result.status, result.text).toBe(200);
+            expect(result.images).toEqual(range(10, limit + 2));
+            expect(result.notes).toBe(10);
+        });
+
+        it.each([
+            [1, 10],
+            [10, 10],
+            [11, 20],
+        ])(
+            "moves the cut once per block: %i over drops %i",
+            (over, dropped) => {
+                const { input } = limitInputImages(
+                    { input: toolImages(limit + over) },
+                    limit,
+                );
+                expect(JSON.stringify(input).match(/base64,\d+/g)).toEqual(
+                    range(dropped, limit + over).map((n) => `base64,${n}`),
+                );
+            },
+        );
+
+        it("makes room for every image in the newest turn", async () => {
+            const newest = range(100, 100 + limit).map(image);
+            const result = await send([
+                ...toolImages(3),
+                reply,
+                user(...newest, ask),
+            ]);
+            expect(result.status, result.text).toBe(200);
+            expect(result.images).toEqual(range(100, 100 + limit));
+            expect(result.notes).toBe(3);
+        });
+
+        it("treats a compaction item as model output", async () => {
+            const history = range(0, limit).map((n) => user(image(n)));
+            const compaction = {
+                type: "compaction",
+                encrypted_content: "opaque",
+            };
+            const result = await send([
+                ...history,
+                compaction,
+                user(image(limit), ask),
+            ]);
+            expect(result.status, result.text).toBe(200);
+            expect(result.images).toEqual(range(10, limit + 1));
+        });
+
+        it("sets aside credit only for the images it sends", async () => {
+            // At most $0.0615 an image: 41 fit in $3, 50 do not.
+            const result = await send(
+                [...toolImages(limit + 1), reply, user(ask)],
+                3,
+            );
+            expect(result.status, result.text).toBe(200);
+            expect(result.images).toEqual(range(10, limit + 1));
+        });
+
+        it("rejects a newest turn that alone exceeds the limit", async () => {
+            const newest = range(100, 101 + limit).map(image);
+            const result = await send([
+                ...toolImages(3),
+                reply,
+                user(...newest, ask),
+            ]);
+            expect(result.status, result.text).toBe(400);
+            expect(result.text).toContain(
+                `This model supports at most ${limit} reference images`,
+            );
+            expect(result.providerBodies).toEqual([]);
+        });
     });
 
     it("preserves thinking signatures through response validation", async () => {

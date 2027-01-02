@@ -30,25 +30,18 @@ jobs:
           node-version: 24
           check-latest: true
 
-      - name: Resolve registry version
-        id: version
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            version="${{ inputs.version }}"
-          else
-            # Run-numbered so every push-triggered publish gets a unique
-            # version; published versions are immutable.
-            version="$(date -u +%Y.%-m).${{ github.run_number }}"
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
       - name: Test registry generation
         run: node --test operations/infrastructure/mcp-registry/generate-server-json.test.ts
 
       - name: Generate server.json entries from shared/registry/mcp.ts
         env:
-          REGISTRY_VERSION: ${{ steps.version.outputs.version }}
-        run: node operations/infrastructure/mcp-registry/generate-server-json.ts "$RUNNER_TEMP/mcp-registry" "$REGISTRY_VERSION"
+          REGISTRY_VERSION: ${{ inputs.version }}
+        run: |
+          # Published versions are immutable. Give each push a unique version.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            REGISTRY_VERSION="$(date -u +%Y.%-m).$GITHUB_RUN_NUMBER"
+          fi
+          node operations/infrastructure/mcp-registry/generate-server-json.ts "$RUNNER_TEMP/mcp-registry" "$REGISTRY_VERSION"
 
       - name: Install mcp-publisher
         working-directory: ${{ runner.temp }}

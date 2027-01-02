@@ -288,6 +288,21 @@ describe("imageUrlToBase64Transform", () => {
         });
     });
 
+    it("shares the conversion limit with PDFs already restored for this attempt", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response(PNG_BYTES, {
+                headers: { "content-type": "image/png" },
+            }),
+        );
+        await expect(
+            transform(
+                imageMessage(["https://example.com/image.png"]),
+                bedrockOptions,
+                20 * 1024 * 1024 - 1,
+            ),
+        ).rejects.toMatchObject({ status: 400, errorCode: "image_too_large" });
+    });
+
     it("rejects an image larger than the request budget", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(new Uint8Array([1, 2, 3]), {

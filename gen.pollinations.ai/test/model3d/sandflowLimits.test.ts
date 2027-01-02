@@ -1,4 +1,8 @@
-import { env, evictDurableObject } from "cloudflare:test";
+import {
+    env,
+    evictDurableObject,
+    runDurableObjectAlarm,
+} from "cloudflare:test";
 import { expect, it } from "vitest";
 import {
     applySandflowLimit,
@@ -7,10 +11,89 @@ import {
     type SandflowQuota,
 } from "../../src/model3d/sandflowLimits.ts";
 
-it("reserves starts atomically and persists the shared provider cooldown across eviction", async () => {
+const dust = "sandflow/dust-v1-9b";
+const instant = "sandflow/sand3d-instant-v1";
+const paidInstant = "sandflow/sand3d-instant-v1:paid";
+
+// Both integration tests share the same provider-wide Durable Object.
+async function clearQuota() {
+    const namespace = env.COMMUNITY_MODEL_RATE_LIMITER;
+    await runDurableObjectAlarm(
+        namespace.get(namespace.idFromName("provider:sandflow")),
+    );
+}
+
+it("admits only one simultaneous Dust request and leaves room for free Instant", async ({
+    onTestFinished,
+}) => {
+    onTestFinished(clearQuota);
+    const jobs = [dust, dust].map((model) =>
+        createSandflowLimits(env, "one", model),
+    );
+    const results = await Promise.allSettled(jobs.map((job) => job.start()));
+    expect(
+        results.filter((result) => result.status === "rejected"),
+    ).toMatchObject([{ reason: { status: 429 } }]);
+    await createSandflowLimits(env, "one", instant).start();
+});
+
+it.each([dust, instant])(
+    "limits %s per account even after completion or minute rollover",
+    (model) => {
+        const quota: SandflowQuota = { jobs: [], calls: [], pauseUntil: 0 };
+        const start = (ticket: string, now: number, user = "one") =>
+            applySandflowLimit(
+                quota,
+                { kind: "start", user, paid: false, model, ticket },
+                now,
+                true,
+            );
+        expect(start("first", 0)).toBe(0);
+        expect(start("other", 0, "another")).toBe(0);
+        expect(start("second", 60_000)).toBeGreaterThan(0);
+        applySandflowLimit(
+            quota,
+            { kind: "finish", ticket: "first" },
+            61_000,
+            true,
+        );
+        expect(start("second", 61_000)).toBe(0);
+        applySandflowLimit(
+            quota,
+            { kind: "finish", ticket: "second" },
+            62_000,
+            true,
+        );
+        expect(start("third", 120_999)).toBe(1);
+        expect(start("third", 121_000)).toBe(0);
+    },
+);
+
+it("keeps two paid starts per account and the combined Sandflow cap", () => {
+    const quota: SandflowQuota = { jobs: [], calls: [], pauseUntil: 0 };
+    const job = {
+        kind: "start",
+        user: "one",
+        model: paidInstant,
+        paid: true,
+        ticket: "first",
+    } as const;
+    expect(applySandflowLimit(quota, job, 0, true)).toBe(0);
+    expect(
+        applySandflowLimit(quota, { ...job, ticket: "second" }, 0, true),
+    ).toBe(0);
+    const free = { ...job, model: instant, paid: false, ticket: "third" };
+    expect(applySandflowLimit(quota, free, 0, true)).toBe(60_000);
+    expect(applySandflowLimit(quota, free, 60_000, true)).toBeGreaterThan(0);
+});
+
+it("reserves starts atomically and persists the shared provider cooldown across eviction", async ({
+    onTestFinished,
+}) => {
+    onTestFinished(clearQuota);
     let delay = 0;
     const jobs = Array.from({ length: 3 }, (_, i) =>
-        createSandflowLimits(env, String(i), (seconds) => {
+        createSandflowLimits(env, String(i), dust, (seconds) => {
             delay = seconds;
         }),
     );
@@ -30,7 +113,7 @@ it("reserves starts atomically and persists the shared provider cooldown across 
         namespace.get(namespace.idFromName("provider:sandflow")),
     );
     await expect(
-        createSandflowLimits(env, "another", (seconds) => {
+        createSandflowLimits(env, "another", dust, (seconds) => {
             delay = seconds;
         }).start(),
     ).rejects.toMatchObject({ status: 429 });
@@ -42,6 +125,7 @@ it("reserves uploads through submission, and releasing twice never refunds start
     const user = "one";
     const start = {
         kind: "start",
+        model: dust,
         paid: false,
         user,
         ticket: "first",
@@ -58,7 +142,12 @@ it("reserves uploads through submission, and releasing twice never refunds start
         ),
     ).toBe(0);
     expect(
-        applySandflowLimit(quota, { ...start, ticket: "second" }, 90_000, true),
+        applySandflowLimit(
+            quota,
+            { ...start, model: instant, ticket: "second" },
+            90_000,
+            true,
+        ),
     ).toBe(0);
     const finish = { kind: "finish", ticket: "first" } as const;
     applySandflowLimit(quota, finish, 91_000, true);
@@ -91,6 +180,7 @@ it("bounds production starts and active jobs across accounts and counts polls ag
     const quota: SandflowQuota = { jobs: [], calls: [], pauseUntil: 0 };
     const start = (i: number) => ({
         kind: "start" as const,
+        model: paidInstant,
         paid: true,
         ticket: String(i),
         user: String(i),
@@ -116,7 +206,13 @@ it("reserves four production starts for paid jobs and never renews a stalled job
     const start = (i: number, paid: boolean) =>
         applySandflowLimit(
             quota,
-            { kind: "start", ticket: String(i), user: String(i), paid },
+            {
+                kind: "start",
+                model: paid ? paidInstant : instant,
+                paid,
+                ticket: String(i),
+                user: String(i),
+            },
             0,
             true,
         );

@@ -76,7 +76,7 @@ test("200 accounts can each read from one app IP while one account's keys share 
     );
 });
 
-test("account mutations and the public sync webhook reject bursts before D1", async () => {
+test("account mutations reject bursts before D1", async () => {
     const prepare = vi.fn(() => {
         throw new Error("Rejected requests must not reach D1");
     });
@@ -102,6 +102,11 @@ test("account mutations and the public sync webhook reject bursts before D1", as
         ["POST", "/my-models/endpoint-agents"],
         ["POST", "/agents"],
         ["POST", "/agents/example/sync"],
+        [
+            "POST",
+            "/agents/example/sync",
+            { Authorization: "Bearer sk_example" },
+        ],
         ["POST", "/sites/example/upload"],
         ["PUT", "/sites/example"],
         ["DELETE", "/sites/example"],

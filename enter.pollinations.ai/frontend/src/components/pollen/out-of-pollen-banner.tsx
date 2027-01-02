@@ -2,7 +2,10 @@ import { Alert, InlineLink } from "@pollinations/ui";
 import { Link } from "@tanstack/react-router";
 import type { FC } from "react";
 import type { AccountBalance } from "../../hooks/use-account-balance.ts";
-import { RequestLimitText } from "./request-limit-banner.tsx";
+import {
+    CREDIT_BANNER_PLACEMENT,
+    RequestLimitText,
+} from "./request-limit-banner.tsx";
 
 /** Neither balance has credit to spend. Locked Quest balance cannot be spent. */
 export const isOutOfCredit = ({
@@ -17,15 +20,7 @@ export const OutOfPollenBanner: FC<AccountBalance> = (balance) => {
     const { questPollenRestricted, requestLimit } = balance;
     if (!isOutOfCredit(balance)) return null;
     return (
-        // Folded, it shares the menu button's row (top-3, h-10) instead of
-        // sitting under it, so the page starts higher too; only as the
-        // page's first item, or it would cover the outage banner above it.
-        // Not a card, so on phones it keeps the button's 12px from the right
-        // edge too.
-        <Alert
-            intent="advisory"
-            className="max-lg:first:-mt-[3.25rem] max-lg:first:ml-14 max-sm:mr-3"
-        >
+        <Alert intent="advisory" className={CREDIT_BANNER_PLACEMENT}>
             {/* One line per point, each with its own bold lead. */}
             <p>
                 <Lead>

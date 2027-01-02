@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🖼️",
+    "name": "Polli Try-On",
+    "url": "https://robloxscripter23.github.io/try-on-extension",
+    "description": "Browser extension and web fitting room to try on clothes from any product image using MAI Image 2.7 Flash (quest credit, multi-image) and Pollinations Pay.",
+    "language": "en",
+    "category": "image",
+    "platform": "browser-ext",
+    "githubUsername": "RobloxScripter23",
+    "githubUserId": "89650383",
+    "repositoryUrl": "https://github.com/RobloxScripter23/try-on-extension",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-29",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24592",
+    "approvedDate": "2027-01-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/838c5b2d-bf72-4ee6-97fc-ab64cbab3e81"
+  },
+  {
+    "emoji": "🖼️",
     "name": "Paint Along",
     "url": "https://paintalong-mmbm.surge.sh",
     "description": "Give it a subject and watch an AI paint it stroke by stroke. After each round it looks at its own canvas and decides what to add or fix. Sign in with Pollinations; runs on a free model.",

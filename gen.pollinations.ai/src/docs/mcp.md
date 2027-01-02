@@ -72,7 +72,9 @@ Send the key with every request:
 Authorization: Bearer YOUR_KEY
 ```
 
-Get current endpoints and pricing from the live catalog:
+Get current endpoints, pricing and each server's tools (name, description
+and input schema) from the live catalog; no key is needed for the catalog, but
+tool calls still require one and are billed as usual:
 
 ```bash
 curl https://gen.pollinations.ai/mcp

@@ -18,6 +18,7 @@ import {
     MCP_USAGE_HEADERS,
     type McpServerDefinition,
 } from "@shared/registry/mcp.ts";
+import { FIXED_MCP_TOOLS } from "@shared/registry/mcp-tools.ts";
 import {
     createTestApiKey,
     createTestUser,
@@ -301,6 +302,7 @@ test("lists the MCP servers exposed through Gen", async () => {
                         },
                     ],
                 },
+                tools: FIXED_MCP_TOOLS.composio,
             },
             {
                 id: "computer",
@@ -323,6 +325,7 @@ test("lists the MCP servers exposed through Gen", async () => {
                         },
                     ],
                 },
+                tools: FIXED_MCP_TOOLS.computer,
             },
             {
                 id: "machines",

@@ -230,6 +230,24 @@ export const CreateMessageRequestSchema = z
                 // Anthropic adds effort levels over time and unknown values
                 // fall through gracefully instead of failing the request.
                 effort: z.string().optional(),
+                format: z
+                    .object({
+                        type: z.string(),
+                        schema: z.unknown().optional(),
+                    })
+                    .passthrough()
+                    .refine(
+                        ({ type, schema }) =>
+                            type !== "json_schema" ||
+                            z.record(z.string(), z.unknown()).safeParse(schema)
+                                .success,
+                        {
+                            path: ["schema"],
+                            message:
+                                "schema must be an object when format.type is json_schema",
+                        },
+                    )
+                    .nullish(),
             })
             .passthrough()
             .optional(),

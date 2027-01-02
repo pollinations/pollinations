@@ -223,6 +223,67 @@ function reasoningEffort(
         : undefined;
 }
 
+// OpenAI's strict mode needs an object at the root and rejects optional or
+// undeclared fields, these keywords, and more than 10 levels.
+const NOT_IN_STRICT_MODE = [
+    "oneOf",
+    "allOf",
+    "not",
+    "if",
+    "prefixItems",
+    "patternProperties",
+    "dependentRequired",
+    "dependentSchemas",
+];
+
+function fitsStrictMode(schema: unknown, depth = 0): boolean {
+    if (!schema || typeof schema !== "object") return true;
+    const node = schema as Record<string, unknown>;
+    if (
+        depth > 10 ||
+        (depth === 0 && node.type !== "object") ||
+        Array.isArray(schema) ||
+        NOT_IN_STRICT_MODE.some((keyword) => keyword in node)
+    )
+        return false;
+    if (node.properties || [node.type].flat().includes("object")) {
+        const required = new Set(
+            Array.isArray(node.required) ? node.required : [],
+        );
+        if (
+            node.additionalProperties !== false ||
+            !Object.keys(node.properties ?? {}).every((key) =>
+                required.has(key),
+            )
+        )
+            return false;
+    }
+    return [
+        node.items,
+        ...[node.properties, node.anyOf, node.$defs, node.definitions].flatMap(
+            (children) => Object.values(children ?? {}),
+        ),
+    ].every((child) => fitsStrictMode(child, depth + 1));
+}
+
+// Anthropic guarantees the schema and has no name for it; OpenAI needs `strict`
+// for that guarantee and rejects a schema without a name. Schemas that strict
+// mode would reject are sent without the guarantee.
+function responseFormat(request: CreateMessageRequest) {
+    const format = request.output_config?.format;
+    if (format?.type !== "json_schema" || !format.schema) return {};
+    return {
+        response_format: {
+            type: "json_schema",
+            json_schema: {
+                name: "response",
+                strict: fitsStrictMode(format.schema),
+                schema: format.schema,
+            },
+        },
+    };
+}
+
 function toolChoice(choice: CreateMessageRequest["tool_choice"]) {
     if (!choice) return {};
     const parallel =
@@ -333,6 +394,7 @@ export function messagesToChatRequest(
             ? { reasoning_effort: effort }
             : // Leaves the level to the model that runs.
               request.thinking && { thinking: { type: "adaptive" } }),
+        ...responseFormat(request),
         ...tools(request),
         ...toolChoice(request.tool_choice),
     } as CreateChatCompletionRequest;

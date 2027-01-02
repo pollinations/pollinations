@@ -103,7 +103,11 @@ export function ingestInputs(limits: {
     });
 }
 
-export type StoredInput = { sha256: string; contentType: string };
+export type StoredInput = {
+    sha256: string;
+    contentType: string;
+    byteLength?: number;
+};
 
 /** Raises Media's refusal of the request's inputs, if it refused them. */
 export const raiseInputError = createMiddleware<Env>(async (c, next) => {

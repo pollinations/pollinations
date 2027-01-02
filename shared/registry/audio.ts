@@ -300,6 +300,29 @@ export const QWEN_AUDIO_TTS_VOICES = [
     "longchuanshu_v3.6",
 ] as const;
 
+// A tested selection; Alibaba lists more for Flash.
+export const QWEN_AUDIO_31_FLASH_VOICES = [
+    "Abby_v3.1",
+    "Andy_v3.1",
+    "Ava_v3.1",
+    "Beth_v3.1",
+    "Brian_v3.1",
+    "David_v3.1",
+    "Donna_v3.1",
+    "Emily_v3.1",
+    "Eric_v3.1",
+    "Luca_v3.1",
+    "Luna_v3.1",
+    "longanhuan_v3.1",
+] as const;
+
+export const QWEN_AUDIO_31_PLUS_VOICES = [
+    "longanhuan_v3.1",
+    "longanlingxin_v3.1",
+    "longanfengyue_v3.1",
+    "xunanchuan_v3.1",
+] as const;
+
 export const AUDIO_VOICES = [
     ...ELEVENLABS_VOICES,
     ...CSM_VOICES,
@@ -308,6 +331,7 @@ export const AUDIO_VOICES = [
     ...GEMINI_TTS_VOICES,
     ...MAI_VOICE_21_VOICES,
     ...QWEN_AUDIO_TTS_VOICES,
+    ...new Set([...QWEN_AUDIO_31_FLASH_VOICES, ...QWEN_AUDIO_31_PLUS_VOICES]),
 ];
 
 // Requests without a model must work on Quest balance, so the default stays
@@ -368,6 +392,7 @@ const AUDIO_BASE_SERVICES = {
             // https://elevenlabs.io/pricing/api — regular rate after the launch offer.
             completionAudioTokens: 0.08 / 1000,
         },
+        billsUnicodeCharacters: true,
         title: "Eleven v4",
         description:
             "Read a script in over 90 languages, using cues in the text to shape the performance.",
@@ -392,6 +417,7 @@ const AUDIO_BASE_SERVICES = {
             // https://elevenlabs.io/pricing/api — regular rate after the launch offer.
             completionAudioTokens: 0.04 / 1000,
         },
+        billsUnicodeCharacters: true,
         title: "Eleven v4 Turbo",
         description:
             "Generate speech quickly in over 90 languages, with cues in the script to guide delivery.",
@@ -428,6 +454,32 @@ const AUDIO_BASE_SERVICES = {
             "/v1/audio/speech/with-timestamps",
         ],
     },
+    "elevenlabs/eleven-v3-conversational": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: {
+            // https://elevenlabs.io/pricing/api — $0.04 per 1K characters
+            // (2026-12-28); a 500-character probe metered 0.24 credits/char.
+            completionAudioTokens: 0.04 / 1000,
+        },
+        billsUnicodeCharacters: true,
+        title: "Eleven v3 Conversational",
+        description:
+            "Give voice agents lively, natural speech in over 70 languages, with cues in the script to guide delivery.",
+        inputModalities: ["text"],
+        outputModalities: ["audio"],
+        voices: ELEVENLABS_VOICES as string[],
+        supportedEndpoints: [
+            "/audio/{text}",
+            "/v1/audio/speech",
+            "/v1/audio/speech/with-timestamps",
+        ],
+    },
     "elevenlabs/eleven-flash-v2.5": {
         aliases: ["tts-flash", "eleven-flash", "flash", "elevenflash"],
         provider: "elevenlabs",
@@ -445,6 +497,33 @@ const AUDIO_BASE_SERVICES = {
         title: "Eleven Flash v2.5",
         description:
             "Read text aloud with little delay in any of 32 languages.",
+        inputModalities: ["text"],
+        outputModalities: ["audio"],
+        voices: ELEVENLABS_VOICES as string[],
+        supportedEndpoints: [
+            "/audio/{text}",
+            "/v1/audio/speech",
+            "/v1/audio/speech/with-timestamps",
+        ],
+    },
+    "elevenlabs/eleven-flash-v2": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        paidOnly: true,
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        cost: {
+            // https://elevenlabs.io/pricing/api — Flash/Turbo $0.04 per 1K
+            // characters (2026-12-28); a 500-character probe metered 0.24
+            // credits/char.
+            completionAudioTokens: 0.04 / 1000,
+        },
+        billsUnicodeCharacters: true,
+        title: "Eleven Flash v2",
+        description:
+            "Read English text aloud with little delay, and set exact pronunciations with phoneme tags.",
         inputModalities: ["text"],
         outputModalities: ["audio"],
         voices: ELEVENLABS_VOICES as string[],
@@ -523,6 +602,47 @@ const AUDIO_BASE_SERVICES = {
         outputModalities: ["audio"],
         voices: ELEVENLABS_VOICES as string[],
         supportedEndpoints: ["/v1/audio/voice-changer"],
+    },
+    "elevenlabs/eleven-voice-changer-v2": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        paidOnly: true,
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        cost: {
+            // ElevenLabs Voice Changer: $0.12 per input minute.
+            promptAudioSeconds: 0.12 / 60,
+        },
+        title: "Voice Changer v2",
+        description:
+            "Change the voice in a recording while keeping its delivery. For sung vocals, `mode=singing` in the API keeps the melody.",
+        inputModalities: ["audio"],
+        outputModalities: ["audio"],
+        voices: ELEVENLABS_VOICES as string[],
+        supportedEndpoints: ["/v1/audio/voice-changer"],
+    },
+    "elevenlabs/voice-design-v4": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        paidOnly: true,
+        addedDate: new Date("2026-12-28").getTime(),
+        priceMultiplier: 1,
+        cost: {
+            // No price is published. Workspace analytics (2026-12-28): 1 credit
+            // per character of spoken text, $0.1661 per 1K credits.
+            completionAudioTokens: 0.1661 / 1000,
+        },
+        title: "Voice Design v4",
+        description: "Describe a voice and hear it read your text.",
+        requiresInstructions: true,
+        billsUnicodeCharacters: true,
+        inputModalities: ["text"],
+        outputModalities: ["audio"],
+        supportedEndpoints: ["/audio/{text}", "/v1/audio/speech"],
     },
     "elevenlabs/voice-isolator": {
         aliases: ["voice-isolator", "audio-cleanup", "eleven-voice-isolator"],
@@ -1286,6 +1406,48 @@ const AUDIO_BASE_SERVICES = {
         inputModalities: ["text"],
         outputModalities: ["audio"],
         voices: [...QWEN_AUDIO_TTS_VOICES],
+    },
+    "qwen/qwen-audio-3.1-tts-flash": {
+        aliases: [],
+        provider: "alibaba",
+        publisher: "Qwen",
+        category: "audio",
+        addedDate: new Date("2026-12-23").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // DashScope Singapore, verified 2026-12-23: $0.23 per 1M input and $1.87 per 1M output tokens.
+            promptTextTokens: 0.23 / 1_000_000,
+            completionAudioTokens: 1.87 / 1_000_000,
+        },
+        priceUnits: { completionAudioTokens: { unit: "token" } },
+        title: "Qwen-Audio 3.1 TTS Flash",
+        description:
+            "Read text aloud in a preset voice or clone one from a short recording, at low cost.",
+        inputModalities: ["text", "audio"],
+        maxReferenceAudios: 1, // One reference_audio URL.
+        outputModalities: ["audio"],
+        voices: [...QWEN_AUDIO_31_FLASH_VOICES],
+    },
+    "qwen/qwen-audio-3.1-tts-plus": {
+        aliases: [],
+        provider: "alibaba",
+        publisher: "Qwen",
+        category: "audio",
+        addedDate: new Date("2026-12-23").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // DashScope Singapore, verified 2026-12-23: $0.30 per 10K characters.
+            completionAudioTokens: 0.03 / 1000,
+        },
+        title: "Qwen-Audio 3.1 TTS Plus",
+        description:
+            "Clone a voice from a short recording and direct its tone and emotion with instructions.",
+        inputModalities: ["text", "audio"],
+        maxReferenceAudios: 1, // One reference_audio URL.
+        outputModalities: ["audio"],
+        voices: [...QWEN_AUDIO_31_PLUS_VOICES],
     },
     "sesame/csm-1b": {
         aliases: ["csm", "sesame-csm", "sesame-csm-1b", "csm-1b"],

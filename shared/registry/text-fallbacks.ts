@@ -256,7 +256,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "minimax/minimax-m4": {
-        // Same model through OpenRouter; covers gateway failures. Fallback cost includes the credit fee.
+        "minimax/minimax-m4:vercel": {
+            provider: "vercel",
+            paidOnly: true,
+        },
+        // OpenRouter adds its 5.5% credit fee.
         "minimax/minimax-m4:openrouter": {
             provider: "openrouter",
             paidOnly: true,
@@ -497,11 +501,19 @@ export const TEXT_FALLBACKS = {
         },
     },
     "qwen/qwen4-max": {
+        "qwen/qwen4-max:alibaba": {
+            provider: "alibaba",
+            paidOnly: true,
+            supportsExplicitPromptCache: true,
+            supportsCombinedPenalties: true,
+        },
         // Vercel AI Gateway lists the same Alibaba rates, with no gateway fee.
         "qwen/qwen4-max:vercel": {
             supportedParameters: CHAT_PARAMETERS.vercelQwen4Max,
             provider: "vercel",
             paidOnly: true,
+            supportsExplicitPromptCache: true,
+            supportsCombinedPenalties: true,
             addedDate: new Date("2026-11-16").getTime(),
             cost: {
                 promptTextTokens: perMillion(1.5),
@@ -607,7 +619,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-6.2-astra": {
-        "openai/gpt-6.2-astra:aws": { provider: "aws", paidOnly: true },
+        "openai/gpt-6.2-astra:aws": {
+            provider: "aws",
+            paidOnly: true,
+            priceMultiplier: 1,
+        },
         "openai/gpt-6.2-astra:openai": {
             provider: "openai",
             paidOnly: true,
@@ -615,7 +631,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-6.2-sol": {
-        "openai/gpt-6.2-sol:aws": { provider: "aws", paidOnly: true },
+        "openai/gpt-6.2-sol:aws": {
+            provider: "aws",
+            paidOnly: true,
+            priceMultiplier: 1,
+        },
         "openai/gpt-6.2-sol:openai": {
             provider: "openai",
             paidOnly: true,
@@ -1025,7 +1045,33 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "moonshotai/kimi-k3.2-flash": {
+        "moonshotai/kimi-k3.2-flash:openrouter": {
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-25").getTime(),
+            // OpenRouter's Moonshot AI rates (2026-12-25) plus its 5.5% fee.
+            cost: {
+                promptTextTokens: perMillion(0.3) * 1.055,
+                promptCachedTokens: perMillion(0.006) * 1.055,
+                promptCacheWriteTokens: perMillion(0.3) * 1.055,
+                promptImageTokens: perMillion(0.3) * 1.055,
+                completionTextTokens: perMillion(1.2) * 1.055,
+            },
+        },
+    },
     "moonshotai/kimi-k3.1-pro": {
+        "moonshotai/kimi-k3.1-pro:fireworks": {
+            provider: "fireworks",
+            paidOnly: false,
+            supportsExplicitPromptCache: false,
+            addedDate: new Date("2026-12-29").getTime(),
+            cost: {
+                promptTextTokens: perMillion(2),
+                promptCachedTokens: perMillion(0.2),
+                completionTextTokens: perMillion(10),
+            },
+        },
         "moonshotai/kimi-k3.1-pro:vercel": {
             supportedParameters: CHAT_PARAMETERS.vercelKimiK31,
             provider: "vercel",
@@ -1055,6 +1101,21 @@ export const TEXT_FALLBACKS = {
                 promptCachedTokens: perMillion(0.2),
                 promptCacheWriteTokens: perMillion(4),
                 completionTextTokens: perMillion(20),
+            },
+        },
+    },
+    "tencent/hy4.1-flash": {
+        "tencent/hy4.1-flash:deepinfra": {
+            supportedParameters: CHAT_PARAMETERS.deepinfraNemotron,
+            provider: "deepinfra",
+            paidOnly: true,
+            contextLength: 1048576,
+            // List rates; DeepInfra was discounting them 20% on 2026-12-28.
+            // https://deepinfra.com/tencent/Hy4.1-flash/api
+            cost: {
+                promptTextTokens: perMillion(0.07),
+                promptCachedTokens: perMillion(0.003),
+                completionTextTokens: perMillion(0.281),
             },
         },
     },
@@ -1372,6 +1433,16 @@ export const TEXT_FALLBACKS = {
         },
     },
     "nvidia/nemotron-3.5-lightning": {
+        "nvidia/nemotron-3.5-lightning:fireworks": {
+            provider: "fireworks",
+            paidOnly: false,
+            // Fireworks Standard https://docs.fireworks.ai/serverless/pricing
+            cost: {
+                promptTextTokens: perMillion(0.05),
+                promptCachedTokens: perMillion(0.01),
+                completionTextTokens: perMillion(0.2),
+            },
+        },
         "nvidia/nemotron-3.5-lightning:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraNemotron,
             provider: "deepinfra",
@@ -1401,6 +1472,16 @@ export const TEXT_FALLBACKS = {
         },
     },
     "nvidia/nemotron-3-ultra": {
+        "nvidia/nemotron-3-ultra:fireworks": {
+            provider: "fireworks",
+            paidOnly: false,
+            // Fireworks Standard https://docs.fireworks.ai/serverless/pricing
+            cost: {
+                promptTextTokens: perMillion(0.6),
+                promptCachedTokens: perMillion(0.12),
+                completionTextTokens: perMillion(2.4),
+            },
+        },
         "nvidia/nemotron-3-ultra:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraNemotron,
             provider: "deepinfra",

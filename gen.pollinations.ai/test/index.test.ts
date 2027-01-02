@@ -265,6 +265,7 @@ describe("gen worker routing", () => {
         ["/v1/audio/speech", 1024 * 1024, "polli upload"],
         ["/v1/audio/speech/with-timestamps", 1024 * 1024, "polli upload"],
         ["/alpha/audio/stem-separation", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/responses", 100 * 1024 * 1024, "100 MiB"],
         ["/v1/images/edits", 32 * 1024 * 1024, "polli upload"],
         ["/v1/images/generations", 32 * 1024 * 1024, "polli upload"],
         ["/3d/cube", 1024 * 1024, "polli upload"],
@@ -288,6 +289,16 @@ describe("gen worker routing", () => {
             expect(await refused.text()).toContain(hint);
         },
     );
+
+    it("keeps the 32 MiB Responses limit without Content-Length", async () => {
+        const response = await fetchWorker("/v1/responses", env, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: new Blob([new Uint8Array(32 * 1024 * 1024 + 1)]).stream(),
+        });
+        expect(response.status).toBe(413);
+        expect(await response.text()).toContain("32 MiB");
+    });
 
     it("refuses an oversized upload streamed without Content-Length", async () => {
         const response = await fetchWorker("/v1/images/edits", env, {

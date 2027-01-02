@@ -31,8 +31,11 @@ describe("transcribeWithGpt", () => {
         expect(url).toBe(
             "https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/test-gpt-transcribe/audio/transcriptions?api-version=2025-04-01-preview",
         );
-        expect(init.headers).toEqual({ "api-key": "test-key" });
-        const form = init.body as FormData;
+        expect(init.headers).toEqual({
+            "api-key": "test-key",
+            "Content-Type": expect.stringContaining("multipart/form-data"),
+        });
+        const form = await new Response(init.body, init).formData();
         expect(form.get("model")).toBe("gpt-transcribe");
         expect(form.get("language")).toBe("en");
         expect(form.get("prompt")).toBe("Pollinations");
@@ -66,8 +69,11 @@ describe("transcribeWithGpt", () => {
         });
         const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
         expect(url).toBe("https://api.openai.com/v1/audio/transcriptions");
-        expect(init.headers).toEqual({ Authorization: "Bearer test-key" });
-        const form = init.body as FormData;
+        expect(init.headers).toEqual({
+            Authorization: "Bearer test-key",
+            "Content-Type": expect.stringContaining("multipart/form-data"),
+        });
+        const form = await new Response(init.body, init).formData();
         expect(form.get("model")).toBe("gpt-transcribe");
         expect(form.get("response_format")).toBe("json");
         expect(response.headers.get("x-model-used")).toBe(
@@ -94,7 +100,8 @@ describe("transcribeWithGpt", () => {
         });
 
         const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-        expect((init.body as FormData).get("response_format")).toBe("json");
+        const form = await new Response(init.body, init).formData();
+        expect(form.get("response_format")).toBe("json");
         expect(response.headers.get("content-type")).toBe(
             "text/plain; charset=utf-8",
         );
@@ -190,10 +197,12 @@ describe("MAI 2.5 transcription routing", () => {
         );
         expect(init.headers).toEqual({
             "Ocp-Apim-Subscription-Key": "test-key",
+            "Content-Type": expect.stringContaining("multipart/form-data"),
         });
-        expect(
-            JSON.parse((init.body as FormData).get("definition") as string),
-        ).toMatchObject({ enhancedMode: { model: "MAI-Transcribe-2.5" } });
+        const form = await new Response(init.body, init).formData();
+        expect(JSON.parse(form.get("definition") as string)).toMatchObject({
+            enhancedMode: { model: "MAI-Transcribe-2.5" },
+        });
         expect(response.headers.get("x-usage-prompt-audio-seconds")).toBe(
             "3.87",
         );

@@ -43,3 +43,14 @@ export async function fetchUpstream(
 
     return ensureUpstreamOk(response, url);
 }
+
+// A successful HTTP exchange can still lack an image. Let each adapter
+// report its own missing-output error while preserving body read failures.
+export async function readImageJson(response: Response): Promise<unknown> {
+    try {
+        return (await response.json()) ?? {};
+    } catch (error) {
+        if (error instanceof SyntaxError) return {};
+        throw error;
+    }
+}

@@ -1075,6 +1075,7 @@ test("lists and retrieves the same audio input contracts", async () => {
         ["elevenlabs/music-v2.5", musicFields],
         // The Voice Changer API accepted a clip over the documented five minutes.
         ["elevenlabs/eleven-multilingual-sts-v2", audioFields()],
+        ["elevenlabs/eleven-voice-changer-v2", audioFields()],
         // Rejects language and prompt.
         [
             "microsoft/mai-transcribe-2",
@@ -1089,6 +1090,14 @@ test("lists and retrieves the same audio input contracts", async () => {
             { ...audioFields(), transcription_options: ["language"] },
         ],
         ["zyphra/zonos3-mini", { ...audioFields(), max_reference_audios: 1 }],
+        [
+            "qwen/qwen-audio-3.1-tts-flash",
+            { ...audioFields(), max_reference_audios: 1 },
+        ],
+        [
+            "qwen/qwen-audio-3.1-tts-plus",
+            { ...audioFields(), max_reference_audios: 1 },
+        ],
     ] as const;
     const expected = [
         ...audioModels,

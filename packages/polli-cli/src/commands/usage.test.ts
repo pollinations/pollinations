@@ -196,14 +196,15 @@ describe("token totals", () => {
         input_cache_write_tokens: 7,
         input_audio_tokens: 2,
         input_image_tokens: 1,
+        input_video_tokens: 13,
         output_text_tokens: 20,
         output_reasoning_tokens: 4,
         output_audio_tokens: 0,
         output_image_tokens: 6,
     };
 
-    it("sums all input token columns, including cache writes", () => {
-        expect(tokensIn(row)).toBe(23);
+    it("sums all input token columns, including cache writes and video", () => {
+        expect(tokensIn(row)).toBe(36);
     });
 
     it("sums all output token columns including reasoning", () => {

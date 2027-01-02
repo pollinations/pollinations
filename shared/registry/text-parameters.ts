@@ -152,14 +152,6 @@ export const CHAT_PARAMETERS = {
     vertexGemini35: [...TOOL_CHAT, "seed", "reasoning_effort", "stop"],
     vertexGeminiSearch: [...SAMPLED_CHAT, "seed", "reasoning_effort"],
     nova: [...CHAT, ...SAMPLING, ...TOOLS, "stop"],
-    mercury: [...TOOL_CHAT, ...OPENROUTER_REASONING, "temperature"],
-    mercury3: [
-        ...TOOL_CHAT,
-        ...OPENROUTER_REASONING,
-        "temperature",
-        "reasoning_effort",
-        "stop",
-    ],
     // Azure Llama and Mistral Large 3 answer tools and tool_choice: required.
     azureOpenModels: [
         ...CHAT,
@@ -228,6 +220,13 @@ export const CHAT_PARAMETERS = {
         "parallel_tool_calls",
         "logit_bias",
     ],
+    // Fireworks ignores `parallel_tool_calls: false` on Hy4 Flash and Hy4.1 Flash.
+    fireworksHyFlash: [
+        ...EXTENDED_CHAT,
+        "reasoning_effort",
+        "logit_bias",
+        "prediction",
+    ],
     // Azure Baseten GLM-5.3-Flash accepts logprobs but returns none.
     azureGlmFlash: [
         ...SAMPLED_CHAT,
@@ -254,6 +253,7 @@ export const CHAT_PARAMETERS = {
         "n",
     ],
     // DeepInfra's Nemotron routes return no logprobs and ignore logit_bias.
+    // Hy4.1 Flash returns no logprobs either.
     deepinfraNemotron: [
         ...SAMPLED_CHAT,
         ...PENALTIES,

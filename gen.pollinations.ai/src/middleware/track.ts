@@ -32,6 +32,7 @@ import {
     getDefaultErrorMessage,
     getErrorCode,
     remapUpstreamStatus,
+    responseErrorCode,
     UPSTREAM_REQUEST_ID_HEADER,
     UpstreamError,
     upstreamRequestId,
@@ -63,6 +64,7 @@ import {
     PROMPT_CACHE_TYPE_HEADER,
     PROVIDER_BILLING_HEADERS,
     parseUsageHeaders,
+    responsesUsageToUsage,
     USAGE_MISSING_HEADER,
 } from "@shared/registry/usage-headers.ts";
 import type {
@@ -80,6 +82,7 @@ import {
     type ContentFilterResult,
     ContentFilterResultSchema,
     ContentFilterSeveritySchema,
+    ResponseUsageSchema,
 } from "@shared/schemas/openai.ts";
 import { getRoutePath, removeUnset } from "@shared/util.ts";
 import { eq } from "drizzle-orm";
@@ -121,6 +124,7 @@ import {
     type FallbackAttempt,
     type FallbackCandidate,
     fallbackCandidates,
+    upstreamStatus,
 } from "../fallback.ts";
 import { cloudflare530Code } from "../utils/upstream-response.ts";
 import { releaseRequestHold } from "../utils/wallet-hold.ts";
@@ -873,6 +877,11 @@ function withFinalResponseHeaders(
     if (contentType) {
         headers.set("content-type", contentType);
     }
+    // A route can keep usage out of the reply and hand it only to tracking.
+    for (const [name, value] of override.headers) {
+        if (name.startsWith("x-usage-") && !headers.has(name))
+            headers.set(name, value);
+    }
     return new Response(override.body, {
         status: override.status,
         headers,
@@ -904,6 +913,10 @@ function quotedModel(
         : request.modelDefinition;
 }
 
+const FailedTextUsageSchema = CompletionUsageSchema.transform(
+    openaiUsageToUsage,
+).or(ResponseUsageSchema.transform(responsesUsageToUsage));
+
 function trackUnbilledTextUsage(
     eventType: EventType,
     request: RequestTrackingData,
@@ -913,18 +926,27 @@ function trackUnbilledTextUsage(
 ): Partial<ResponseTrackingData> {
     if (eventType !== "generate.text" || !(error instanceof Error)) return {};
 
-    // A failed attempt's body can report usage. Keep its cost off the bill.
-    if (!("responseBody" in error) || typeof error.responseBody !== "string")
-        return {};
+    // Retried attempts carry the service error directly. The final failure
+    // wraps it as the cause of an UpstreamError.
+    const cause = error instanceof UpstreamError ? error.cause : error;
     let output: { usage?: unknown } | undefined;
-    try {
-        output = JSON.parse(error.responseBody);
-    } catch {
+    if (cause instanceof Error && "unbilledUsage" in cause) {
+        output = { usage: cause.unbilledUsage };
+    } else if (
+        "responseBody" in error &&
+        typeof error.responseBody === "string"
+    ) {
+        try {
+            output = JSON.parse(error.responseBody);
+        } catch {
+            return {};
+        }
+    } else {
         return {};
     }
-    const parsed = CompletionUsageSchema.safeParse(output?.usage);
+    const parsed = FailedTextUsageSchema.safeParse(output?.usage);
     if (!parsed.success) return {};
-    const usage = openaiUsageToUsage(parsed.data);
+    const usage = parsed.data;
     return {
         usage,
         ...calculateUsageBilling({
@@ -979,7 +1001,23 @@ export async function trackResponse(
         // reported.
         const billed = error instanceof UpstreamError ? error : undefined;
         const usage = billed?.billedUsage;
-        if (!usage || isImplausibleProxyUsage(eventType, candidate, usage)) {
+        const billing =
+            usage && !isImplausibleProxyUsage(eventType, candidate, usage)
+                ? calculateUsageBilling({
+                      model: resolvedModelRequested,
+                      usage,
+                      servedBy:
+                          candidate.definition ??
+                          requestTracking.modelDefinition,
+                      quotedBy,
+                      output: billed?.billedOutput,
+                      input: {
+                          ...pricingInput,
+                          ...billed?.billedPricingInput,
+                      },
+                  })
+                : undefined;
+        if (!billing || isOverProxyCallPrice(eventType, candidate, billing)) {
             return notBilled({
                 modelUsed,
                 ...trackUnbilledTextUsage(
@@ -996,15 +1034,7 @@ export async function trackResponse(
             cacheHit,
             isBilledUsage: true,
             fallbackUsed,
-            ...calculateUsageBilling({
-                model: resolvedModelRequested,
-                usage,
-                servedBy:
-                    candidate.definition ?? requestTracking.modelDefinition,
-                quotedBy,
-                output: billed?.billedOutput,
-                input: { ...pricingInput, ...billed?.billedPricingInput },
-            }),
+            ...billing,
             modelUsed,
             modelProviderUsed,
             usage,
@@ -1086,6 +1116,14 @@ export async function trackResponse(
         // A provider that reset before its terminal failed; the hold estimate
         // is only for one still silent at the deadline.
         if (requestTracking.disconnect?.deadline.aborted && !upstreamReset) {
+            const price = { totalPrice: requestTracking.disconnect.held };
+            if (isOverProxyCallPrice(eventType, candidate, { price })) {
+                return notBilled({
+                    responseStatus: CLIENT_CLOSED_REQUEST,
+                    modelUsed,
+                    errorTracking: { errorResponseCode: "client_disconnected" },
+                });
+            }
             return {
                 responseStatus: CLIENT_CLOSED_REQUEST,
                 cacheHit,
@@ -1093,7 +1131,7 @@ export async function trackResponse(
                 fallbackUsed,
                 modelUsed,
                 modelProviderUsed,
-                price: { totalPrice: requestTracking.disconnect.held },
+                price,
                 errorTracking: { errorResponseCode: "client_disconnected" },
             };
         }
@@ -1155,7 +1193,22 @@ export async function trackResponse(
             modelUsed,
         });
     }
-    if (isImplausibleProxyUsage(eventType, candidate, modelUsage.usage)) {
+    // Provider cost follows the serving route; price follows its caller choice.
+    const billing = isImplausibleProxyUsage(
+        eventType,
+        candidate,
+        modelUsage.usage,
+    )
+        ? undefined
+        : calculateUsageBilling({
+              model: resolvedModelRequested,
+              usage: modelUsage.usage,
+              servedBy: candidate.definition ?? requestTracking.modelDefinition,
+              quotedBy,
+              output: modelUsage.output,
+              input: billingInput,
+          });
+    if (!billing || isOverProxyCallPrice(eventType, candidate, billing)) {
         return notBilled({
             responseStatus: 502,
             modelUsed,
@@ -1167,7 +1220,6 @@ export async function trackResponse(
             },
         });
     }
-    // Provider cost follows the serving route; price follows its caller choice.
     const {
         cost,
         price,
@@ -1175,14 +1227,7 @@ export async function trackResponse(
         servedPrice,
         priceDefinition,
         costVariant,
-    } = calculateUsageBilling({
-        model: resolvedModelRequested,
-        usage: modelUsage.usage,
-        servedBy: candidate.definition ?? requestTracking.modelDefinition,
-        quotedBy,
-        output: modelUsage.output,
-        input: billingInput,
-    });
+    } = billing;
     return {
         responseStatus: response.status,
         cacheHit,
@@ -1211,21 +1256,38 @@ export async function trackResponse(
 
 // A community proxy reports its own usage and its owner earns from it, so a
 // text call that claims more than this, summed over every prompt and every
-// completion bucket, is never charged.
+// completion bucket, or that costs more than this in dollars, is never charged.
 const MAX_PROXY_PROMPT_TOKENS = 2_000_000;
 const MAX_PROXY_COMPLETION_TOKENS = 200_000;
+const MAX_PROXY_CALL_PRICE = 5;
+
+const isProxyText = (eventType: EventType, candidate: FallbackCandidate) =>
+    eventType === "generate.text" &&
+    candidate.communityEndpoint?.type === "proxy";
+
+// The caller pays the quoted price, and the owner's reward follows the served
+// one. After a fallback they differ, so both are checked. An app's markup goes to
+// the app's owner and comes on top.
+function isOverProxyCallPrice(
+    eventType: EventType,
+    candidate: FallbackCandidate,
+    {
+        price,
+        servedPrice = 0,
+    }: { price: { totalPrice: number }; servedPrice?: number },
+): boolean {
+    return (
+        isProxyText(eventType, candidate) &&
+        Math.max(price.totalPrice, servedPrice) > MAX_PROXY_CALL_PRICE
+    );
+}
 
 function isImplausibleProxyUsage(
     eventType: EventType,
     candidate: FallbackCandidate,
     usage: Usage,
 ): boolean {
-    if (
-        eventType !== "generate.text" ||
-        candidate.communityEndpoint?.type !== "proxy"
-    ) {
-        return false;
-    }
+    if (!isProxyText(eventType, candidate)) return false;
     let prompt = 0;
     let completion = 0;
     for (const [type, amount] of Object.entries(usage)) {
@@ -1336,7 +1398,11 @@ function zeroUsageNote(
         reportedUsage = event?.usage ?? reportedUsage;
     }
     return {
-        errorResponseCode: "usage_zero",
+        // A provider can answer a refused prompt with its own apology, uncharged.
+        errorResponseCode:
+            finishReason === "content_filter"
+                ? CONTENT_POLICY_ERROR_CODE
+                : "usage_zero",
         errorMessage: JSON.stringify({
             streamEvents: Array.isArray(stream?.streamEvents)
                 ? stream.streamEvents.length
@@ -1390,13 +1456,13 @@ function streamError(raw: unknown): StreamError {
     };
     if (
         code === "agent_error" &&
-        (agentStatus === 400 || agentStatus === 429)
+        (agentStatus === 400 || agentStatus === 402 || agentStatus === 429)
     ) {
         return { status: agentStatus, code };
     }
     const classification = classifyTextApiError(raw ?? {}, 502);
     const { status } = classification;
-    if ("errorCode" in classification) {
+    if ("errorCode" in classification && status !== CONTENT_POLICY_STATUS) {
         return { status, code: classification.errorCode };
     }
     if (
@@ -1409,7 +1475,8 @@ function streamError(raw: unknown): StreamError {
     ) {
         return { status, code };
     }
-    return { status };
+    if (status === CONTENT_POLICY_STATUS) return { status };
+    return { status, code: responseErrorCode(raw) };
 }
 
 function finishReasonError(
@@ -1969,8 +2036,16 @@ async function extractUsageAndContentFilterResultsStream(
         }
         const parseResult = EventSchema.safeParse(event);
         // Optional choice/filter metadata must not invalidate genuine usage.
+        const chunk = event as {
+            usage?: unknown;
+            error?: unknown;
+            unbilledUsage?: unknown;
+        } | null;
         const usageResult = EventSchema.shape.usage.safeParse(
-            (event as { usage?: unknown } | null)?.usage,
+            chunk?.usage ??
+                (chunk?.error && typeof chunk.error === "object"
+                    ? chunk.unbilledUsage
+                    : undefined),
         );
         if (doneSeen) {
             billingOutput ??= { streamEvents: streamEvents.slice(), doneSeen };
@@ -2213,6 +2288,6 @@ function failedAttemptStatus(error: unknown): number {
         | { status?: unknown; upstreamStatus?: unknown }
         | null
         | undefined;
-    const status = failure?.upstreamStatus ?? failure?.status;
+    const status = failure && upstreamStatus(failure);
     return typeof status === "number" ? remapUpstreamStatus(status) : 500;
 }

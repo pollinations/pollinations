@@ -51,23 +51,24 @@ export function createCodeAgentAI(
     mcp.tools = async (server) => {
         const tools: ToolSet = {};
         for (const definition of await mcp.listTools(server)) {
-            tools[`mcp__${server}__${definition.name}`] = tool({
-                description: definition.description,
-                inputSchema: jsonSchema<Record<string, unknown>>(
-                    definition.inputSchema,
-                ),
-                toModelOutput: safeMcpModelOutput,
-                execute: (input, { abortSignal }) => {
-                    if ((toolCallCounts.mcp_call ?? 0) >= 16) {
-                        throw new Error(
-                            "Agent exceeded the maximum of 16 tool calls",
-                        );
-                    }
-                    toolCallCounts.mcp_call =
-                        (toolCallCounts.mcp_call ?? 0) + 1;
-                    return mcp(server, definition.name, input, abortSignal);
-                },
-            });
+            tools[`mcp__${server.replace("/", "_")}__${definition.name}`] =
+                tool({
+                    description: definition.description,
+                    inputSchema: jsonSchema<Record<string, unknown>>(
+                        definition.inputSchema,
+                    ),
+                    toModelOutput: safeMcpModelOutput,
+                    execute: (input, { abortSignal }) => {
+                        if ((toolCallCounts.mcp_call ?? 0) >= 16) {
+                            throw new Error(
+                                "Agent exceeded the maximum of 16 tool calls",
+                            );
+                        }
+                        toolCallCounts.mcp_call =
+                            (toolCallCounts.mcp_call ?? 0) + 1;
+                        return mcp(server, definition.name, input, abortSignal);
+                    },
+                });
         }
         return tools;
     };

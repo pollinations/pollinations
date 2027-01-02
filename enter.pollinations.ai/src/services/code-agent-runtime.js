@@ -1,36 +1,9 @@
 import { agentResponsesError } from "../../../shared/agents/responses.ts";
+import { readMcpResult } from "../../../shared/mcp-result.ts";
 import { createCodeAgentAI } from "./code-agent-ai.ts";
 
 function jsonError(message) {
     return Response.json({ error: { message } }, { status: 500 });
-}
-
-async function readMcpResult(response, id) {
-    const text = await response.text();
-    const messages = response.headers
-        .get("content-type")
-        ?.includes("text/event-stream")
-        ? text
-              .replace(/\r\n?/g, "\n")
-              .split("\n\n")
-              .map((event) =>
-                  event
-                      .split("\n")
-                      .filter((line) => line.startsWith("data:"))
-                      .map((line) => line.slice(5).trimStart())
-                      .join("\n"),
-              )
-        : [text];
-    for (const data of messages) {
-        if (!data || data === "[DONE]") continue;
-        const message = JSON.parse(data);
-        if (message.id !== id) continue;
-        if (message.error) {
-            throw new Error(message.error.message || "MCP tool call failed");
-        }
-        if ("result" in message) return message.result;
-    }
-    throw new Error("MCP tool call returned no result");
 }
 
 function createAgentContext(request, baseUrl) {
@@ -69,11 +42,12 @@ function createAgentContext(request, baseUrl) {
         }
         return response;
     };
-    // Composio uses session-based MCP; the other hosted servers are stateless.
-    let composioSession;
-    const initializeComposio = async () => {
+    // Composio and saved servers (my/<name>) may use sessions; the other
+    // hosted servers are stateless.
+    const sessions = new Map();
+    const initialize = async (server) => {
         const id = crypto.randomUUID();
-        const response = await sendMcp("composio", {
+        const response = await sendMcp(server, {
             id,
             method: "initialize",
             params: {
@@ -92,7 +66,7 @@ function createAgentContext(request, baseUrl) {
         const sessionId = response.headers.get("mcp-session-id");
         if (sessionId) sessionHeaders["mcp-session-id"] = sessionId;
         const initialized = await sendMcp(
-            "composio",
+            server,
             { method: "notifications/initialized" },
             sessionHeaders,
         );
@@ -104,9 +78,9 @@ function createAgentContext(request, baseUrl) {
             throw new Error("MCP requires a server name");
         }
         let sessionHeaders = {};
-        if (server === "composio") {
-            composioSession ??= initializeComposio();
-            sessionHeaders = await composioSession;
+        if (server === "composio" || server.startsWith("my/")) {
+            if (!sessions.has(server)) sessions.set(server, initialize(server));
+            sessionHeaders = await sessions.get(server);
         }
         const id = crypto.randomUUID();
         const response = await sendMcp(

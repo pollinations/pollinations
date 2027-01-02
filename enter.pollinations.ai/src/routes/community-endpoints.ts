@@ -49,6 +49,7 @@ import {
     testCommunityVideoEndpoint,
 } from "../services/community-endpoint-openai.ts";
 import { noSuccessSince } from "../services/community-model-health.ts";
+import { requirePrivateForMyMcp } from "../services/prompt-agent.ts";
 import {
     fetchTinybirdRows,
     requireTinybirdReadToken,
@@ -1169,6 +1170,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     agent.baseModel,
                     input.visibility,
                 );
+                requirePrivateForMyMcp(agent.mcpServers, input.visibility);
             }
             if (
                 endpoint.type === "proxy" &&

@@ -8,7 +8,7 @@ export default defineConfig({
     clean: true,
     dts: true,
     sourcemap: true,
-    splitting: false,
+    splitting: true,
     loader: { ".md": "text", ".sh": "text" },
     noExternal: [],
     external: ["@modelcontextprotocol/sdk", "zod"],

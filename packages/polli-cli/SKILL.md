@@ -59,6 +59,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Developer earnings | `polli earnings` (`--days <n>`) |
 | List your quests + claim state | `polli quests` (filters: `--open --claimable --claimed --closed --coming-soon`) |
 | Manage prompt agents | `polli agents list` |
+| Run a code agent locally | `polli agents run agent.ts "Hello"` (`--json` for raw Responses; Node.js 22.18+) |
 | Manage your community models | `polli my-models list` |
 | Check a model's success rate, listing status, and failures | `polli my-models health <id>` |
 | Update the CLI | `polli update` (global installs only; npx/local get instructions) |
@@ -267,6 +268,7 @@ polli agents create --config agent.json --name my-agent --title "My Agent"
 polli agents create --config code-agent.json
 polli agents update <id> --config agent.json
 polli agents sync <id>
+polli agents run agent.ts "Hello"          # local, Node.js 22.18+
 polli agents delete <id>
 ```
 Prompt-agent config contains `systemPrompt`, `baseModel`, and optional `mcpServers` (add `composio` to act in the caller's own accounts, such as a GitHub commit; each caller connects their apps for that agent when it asks); create also requires `--name` and `--title`. Code-agent config contains `type: "code_agent"` and a public GitHub `repository` with `agent.ts` at its root; its model ID, title, and description come from GitHub. Use server IDs from the MCP catalog. Updates are partial: send only the fields to change; the rest keep their values. `sync` deploys the latest GitHub revision of a code agent.

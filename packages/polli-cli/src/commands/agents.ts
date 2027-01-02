@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import chalk from "chalk";
 import { Command } from "commander";
 import { gen, requireKey } from "../lib/api.js";
+import { BASE_URL } from "../lib/config.js";
 import {
     ExitSignal,
     getOutputMode,
@@ -10,6 +11,7 @@ import {
     printResult,
     printSuccess,
     printTable,
+    setOutputMode,
 } from "../lib/output.js";
 
 type AgentBase = {
@@ -294,6 +296,53 @@ const sync = new Command("sync")
         }
     });
 
+const run = new Command("run")
+    .description("Run a code agent locally against the real API")
+    .argument("<file>", "Path to agent.ts")
+    .argument("<prompt>", "Message to send to the agent")
+    .option("--json", "Print the raw Responses JSON")
+    .action(async (file, prompt, opts, command) => {
+        if (opts.json || command.optsWithGlobals().json) {
+            setOutputMode("json");
+        }
+        const key = requireKey();
+        try {
+            const { runAgentFile } = await import("../lib/agent-runner.js");
+            const response = await runAgentFile(file, prompt, BASE_URL, key);
+            const body = await response.text();
+            if (!response.ok) {
+                printError(`Agent failed (${response.status}): ${body}`);
+                throw new ExitSignal(1);
+            }
+            let result: {
+                output?: { content?: { text?: string }[] }[];
+            };
+            try {
+                result = JSON.parse(body);
+            } catch {
+                printError("Agent returned invalid JSON");
+                throw new ExitSignal(1);
+            }
+            if (getOutputMode() === "json") {
+                printResult(result);
+                return;
+            }
+            console.log(
+                result.output
+                    ?.flatMap((item) =>
+                        (item.content ?? []).map((part) => part.text ?? ""),
+                    )
+                    .join(""),
+            );
+        } catch (error) {
+            if (error instanceof ExitSignal) throw error;
+            printError(
+                `Failed to run agent: ${error instanceof Error ? error.message : "unknown"}`,
+            );
+            throw new ExitSignal(1);
+        }
+    });
+
 export const agentsCommand = new Command("agents")
     .description("Manage agents")
     .addCommand(list)
@@ -301,4 +350,5 @@ export const agentsCommand = new Command("agents")
     .addCommand(create)
     .addCommand(update)
     .addCommand(sync)
+    .addCommand(run)
     .addCommand(remove);

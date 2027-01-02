@@ -76,9 +76,24 @@ export default async function ({ model, respond, mcp }) {
 }
 ```
 
+The published types describe the callback without installing the CLI's source. Add them to any project that type-checks or edits an agent:
+
+```ts
+import type { Agent } from "@pollinations/cli/agent";
+```
+
 `model(id)` creates an SDK language model already connected to Pollinations; select IDs from [the model catalog](https://gen.pollinations.ai/v1/models). `respond(config)` runs the SDK tool loop and returns Responses JSON or SSE, including tool results and usage. It accepts SDK agent settings such as `instructions`, `tools`, and `stopWhen`, defaults to eight steps, and does not retry model requests. `mcp.tools(server)` provides executable SDK tools, limited to sixteen calls per request. Each request also gets 5 seconds of CPU time, which excludes waiting for model and tool responses, and at most 64 outgoing requests, including model, MCP and `pollinations()` calls.
 
 The callback also receives `request`, `pollinations(path, init)`, `mcp.listTools(server)`, and `mcp(server, tool, arguments)` for direct request and tool handling. It must return a `Response`; ordinary Worker APIs, including timers and streams, remain available. Platform model and MCP helpers use the caller's permissions without exposing a reusable API key. Charges for these calls come from the caller's balance. `request` carries only the `Content-Type` header, so never ask callers to paste tokens into messages. `respond` does not emit the Vercel UI protocol or introduce a separate endpoint.
+
+Run the same file locally before deploying (Node.js 22.18 or newer). The command uses your logged-in key, bills your balance, and enforces the production request limits, including 16 MCP tool calls per request, eight agent steps by default, and 64 outgoing requests:
+
+```bash
+polli agents run agent.ts "Hello"
+polli agents run agent.ts "Hello" --json   # raw Responses JSON
+```
+
+The local runner uses the bundled runtime, not the CLI's `package.json`; deployment still strips TypeScript syntax, so type errors do not block it.
 
 `pollinations("/v1/images/generations", init)` returns base64 by default; send `response_format: "url"` to get a media URL that later steps, such as ffmpeg on `computer`, can download. The `pollinations` MCP image tool already returns a URL. Identical image and video requests return the cached result, and `seed: -1` is a fixed seed, not a random one: pass a new seed for a new result.
 

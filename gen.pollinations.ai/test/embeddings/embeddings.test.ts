@@ -1289,6 +1289,44 @@ describe("POST /v1/embeddings", () => {
         await wait();
     });
 
+    // The dispatcher validates input_type, so a fallback route that also
+    // speaks Cohere must accept it instead of returning 400.
+    test("keeps Cohere input_type on the Vercel fallback", async ({
+        paidApiKey: apiKey,
+        mocks,
+    }) => {
+        await mocks.enable(
+            "tinybird",
+            "tinybirdStats",
+            "cohereAzure",
+            "vercel",
+        );
+        mocks.cohereAzure.state.failPrimary = 429;
+        const { response, wait } = await fetchWorker("/v1/embeddings", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${apiKey}`,
+            },
+            body: buildEmbeddingsBody({
+                model: "cohere/embed-v5.0-fast",
+                input_type: "query",
+            }),
+        });
+        expect(response.status).toBe(200);
+        await response.arrayBuffer();
+        expect(mocks.vercel.state.requests).toEqual([
+            {
+                model: "cohere/embed-v5.0-fast",
+                input: [TEST_EMBEDDING_INPUT],
+                providerOptions: {
+                    cohere: { inputType: "search_query", truncate: "NONE" },
+                },
+            },
+        ]);
+        await wait();
+    });
+
     test("supports Cohere combined text and image embeddings through Azure", async ({
         paidApiKey: apiKey,
         mocks,

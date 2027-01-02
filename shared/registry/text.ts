@@ -333,21 +333,20 @@ const TEXT_BASE_SERVICES = {
         // Provider retires this route on 2028-01-11.
         priceMultiplier: 0.75,
         paidOnly: false,
-        // Azure Global Standard rates (retail prices API and billed meters,
-        // 2026-10-12).
+        // Azure Global Standard pre-promotion rates return on 2027-01-01.
         cost: {
-            promptTextTokens: perMillion(4.0),
-            promptCachedTokens: perMillion(0.4),
-            promptCacheWriteTokens: perMillion(5.0),
-            completionTextTokens: perMillion(20.0),
+            promptTextTokens: perMillion(5.0),
+            promptCachedTokens: perMillion(0.5),
+            promptCacheWriteTokens: perMillion(6.25),
+            completionTextTokens: perMillion(30.0),
         },
         ...defineCostVariants(
             {
                 long_context: {
-                    promptTextTokens: perMillion(8.0),
-                    promptCachedTokens: perMillion(0.8),
-                    promptCacheWriteTokens: perMillion(10.0),
-                    completionTextTokens: perMillion(30.0),
+                    promptTextTokens: perMillion(10.0),
+                    promptCachedTokens: perMillion(1.0),
+                    promptCacheWriteTokens: perMillion(12.5),
+                    completionTextTokens: perMillion(45.0),
                 },
             },
             longContextAbove(272_000),
@@ -1248,18 +1247,18 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-05-19").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Google's promotional pricing runs through 2026-12-31; list rates
-        // double on 2027-01-01 and need another update then.
+        // Vertex list rates from 2027-01-01, after Google's promotional
+        // pricing ended on 2026-12-31.
         cost: {
-            promptTextTokens: perMillion(0.75),
-            promptCachedTokens: perMillion(0.075),
-            promptCacheWriteTokens: perMillion(0.75),
-            promptAudioTokens: perMillion(0.75),
-            promptImageTokens: perMillion(0.75),
-            promptVideoTokens: perMillion(0.75),
-            completionTextTokens: perMillion(3.75),
+            promptTextTokens: perMillion(1.5),
+            promptCachedTokens: perMillion(0.15),
+            promptCacheWriteTokens: perMillion(1.5),
+            promptAudioTokens: perMillion(1.5),
+            promptImageTokens: perMillion(1.5),
+            promptVideoTokens: perMillion(1.5),
+            completionTextTokens: perMillion(7.5),
         },
-        billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 0.5),
+        billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 1),
         title: "Gemini 3.7 Flash",
         description:
             "Ask about a recording, image, or video clip and check details with a web search.",
@@ -1281,17 +1280,18 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-09-02").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Google's introductory pricing ends 2026-12-31.
+        // Vertex list rates from 2027-01-01, after Google's promotional
+        // pricing ended on 2026-12-31.
         cost: {
-            promptTextTokens: perMillion(0.75),
-            promptCachedTokens: perMillion(0.075),
-            promptCacheWriteTokens: perMillion(0.75),
-            promptAudioTokens: perMillion(0.75),
-            promptImageTokens: perMillion(0.75),
-            promptVideoTokens: perMillion(0.75),
-            completionTextTokens: perMillion(3.75),
+            promptTextTokens: perMillion(1.5),
+            promptCachedTokens: perMillion(0.15),
+            promptCacheWriteTokens: perMillion(1.5),
+            promptAudioTokens: perMillion(1.5),
+            promptImageTokens: perMillion(1.5),
+            promptVideoTokens: perMillion(1.5),
+            completionTextTokens: perMillion(7.5),
         },
-        billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 0.5),
+        billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 1),
         title: "Gemini 3.8 Flash",
         description:
             "Work through a coding task with quick feedback from screenshots, audio, or video.",

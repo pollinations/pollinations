@@ -38,6 +38,28 @@ describe("streamForm", () => {
         );
     });
 
+    it("sends a generated file across chunk boundaries", async () => {
+        const file = {
+            name: "clip.wav",
+            type: "audio/wav",
+            size: 4,
+            async *chunks() {
+                yield new Uint8Array([0, 1]);
+                yield new Uint8Array([254, 255]);
+            },
+        };
+        const { body, contentType } = streamForm([["file", file]]);
+        const form = await new Response(body, {
+            headers: { "content-type": contentType },
+        }).formData();
+        const received = form.get("file") as File;
+        expect(received.name).toBe(file.name);
+        expect(received.type).toBe(file.type);
+        expect(new Uint8Array(await received.arrayBuffer())).toEqual(
+            new Uint8Array([0, 1, 254, 255]),
+        );
+    });
+
     it.each([
         ["part\\", "clip.wav"],
         ["file", "clip\\\\"],

@@ -42,7 +42,15 @@ export function ContentHeader({
         >
             <div className="polli:flex polli:max-w-2xl polli:flex-col polli:gap-3">
                 {eyebrow ? <Eyebrow size="page">{eyebrow}</Eyebrow> : null}
-                <Title className={titleClasses[variant]}>{title}</Title>
+                {/* A page change sends keyboard focus to the page heading
+                    (tabIndex only makes it programmatically focusable, never a
+                    tab stop). */}
+                <Title
+                    tabIndex={variant === "page" ? -1 : undefined}
+                    className={titleClasses[variant]}
+                >
+                    {title}
+                </Title>
                 {subtitle && (
                     <p
                         className={cn(

@@ -127,6 +127,22 @@ describe("POST /api/oauth/token (authorization_code + PKCE)", () => {
         expect(replayBody.error).toBe("invalid_grant");
     });
 
+    // MCP clients send the server address as an RFC 8707 resource indicator.
+    test("accepts a resource parameter", async () => {
+        const code = crypto.randomUUID();
+        await putCode(code);
+        const res = await SELF.fetch(
+            `${BASE}/api/oauth/token`,
+            formPost({
+                ...validTokenParams(code),
+                resource: "https://gen.pollinations.ai/mcp/pollinations",
+            }),
+        );
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as { access_token: string };
+        expect(body.access_token).toBe("sk_test_access_token");
+    });
+
     test("accepts a JSON body as well as form encoding", async () => {
         const code = crypto.randomUUID();
         await putCode(code);
@@ -387,6 +403,30 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
         ).toHaveLength(0);
     }, 30000);
 
+    test("refuses an App Key whose owner was banned after the grant was minted", async ({
+        sessionToken,
+        accountToken,
+    }) => {
+        const app = await createTestApiKey({
+            type: "publishable",
+            metadata: { redirectUris: [REDIRECT_URI] },
+        });
+        const grant = await createApiKeyViaApi(accountToken, {
+            name: "banned-app-grant",
+            consent: { requestedClientId: app.key, redirectUri: REDIRECT_URI },
+        });
+        await env.DB.prepare("UPDATE user SET banned = 1 WHERE id = ?")
+            .bind(app.userId)
+            .run();
+
+        const response = await requestCode(sessionToken, grant.key, app.key);
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain("Unknown client_id");
+        expect(
+            (await env.KV.list({ prefix: "oauth-code:" })).keys,
+        ).toHaveLength(0);
+    }, 30000);
+
     test("full flow: register client, create code, exchange for token", async ({
         sessionToken,
         mocks,
@@ -473,6 +513,14 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
         expect(token.token_type).toBe("bearer");
         expect(token.expires_in).toBe(3600);
         expect(token.scope).toBe("profile");
+
+        // The client_id names the app; signing in doesn't use it as a key.
+        const clientRow = await drizzle(env.DB, {
+            schema,
+        }).query.apikey.findFirst({
+            where: (key, { eq }) => eq(key.id, client.id),
+        });
+        expect(clientRow?.lastRequest).toBeNull();
 
         await mocks.clear();
         expect(

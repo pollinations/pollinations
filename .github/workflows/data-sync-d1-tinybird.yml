@@ -15,6 +15,8 @@ concurrency:
 
 jobs:
   sync:
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    environment: production-d1-export
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -31,11 +33,12 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Sync ${{ matrix.datasource }}
         env:
           DATASOURCE: ${{ matrix.datasource }}
           EXPORT_TOKEN: ${{ secrets.D1_EXPORT_TOKEN }}
-          TINYBIRD_TOKEN: ${{ secrets.TINYBIRD_SYNC_TOKEN }}
-          TINYBIRD_READ_TOKEN: ${{ secrets.TINYBIRD_READ_TOKEN }}
+          TINYBIRD_D1_APPEND_TOKEN: ${{ secrets.TINYBIRD_D1_APPEND_TOKEN }}
         run: bash operations/data-sync/d1-to-tinybird.sh

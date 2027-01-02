@@ -1,6 +1,16 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { byopLookup } = require("./update-metrics.js");
+const { byopLookup, metricRows } = require("./update-metrics.js");
+
+test("a failed Tinybird read cannot clear existing app metrics", () => {
+    for (const result of [null, {}, { error: "denied", data: [] }]) {
+        assert.throws(
+            () => metricRows("app_request_counts", result),
+            /app_request_counts/,
+        );
+    }
+    assert.deepEqual(metricRows("app_request_counts", { data: [] }), []);
+});
 
 const ONE_LINE_ARENA = {
     url: "https://drjacky.github.io/one-line-arena",

@@ -3,6 +3,7 @@ import {
     getModelPricesFromCatalog,
     parseModelCatalogResponse,
 } from "@frontend/components/models/model-catalog.ts";
+import { SAFETY_GROUPS, safetyPrice } from "@frontend/lib/safety-options.ts";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../frontend/src/config.ts", () => ({
@@ -240,6 +241,7 @@ it("does not label provider-cost-only pricing as free", () => {
         },
     ]);
     expect(paid.free).toBe(false);
+    expect(paid.freeGeneration).toBe(false);
     expect(paid.prices).toEqual([]);
     expect(paid.priceAdjustments).toEqual([adjustment]);
     expect(free.free).toBe(true);
@@ -261,4 +263,36 @@ it("preserves a community author's capabilities description when its separator d
     expect(model.description).toBe(
         "Multilingual translation - preserves formatting and tone",
     );
+});
+
+it("prices each safety group as one charge, whichever of its checks run", () => {
+    expect(
+        SAFETY_GROUPS.map(({ features }) => [
+            safetyPrice(features),
+            ...features.map((feature) => safetyPrice([feature])),
+        ]),
+    ).toEqual([
+        [0.1, 0.1, 0.1],
+        [0.15, 0.15, 0.15],
+        [0.15, 0.15],
+    ]);
+});
+
+it("does not label a zero-price model with required checks as free", () => {
+    const [checked, free, withTools] = getModelPricesFromCatalog([
+        { name: "checked", pricing: {}, required_safety: ["privacy"] },
+        { name: "unchecked", pricing: {} },
+        {
+            name: "with-tools",
+            pricing: {},
+            capabilities: ["pollinations_models"],
+        },
+    ]);
+    expect(checked).toMatchObject({
+        free: false,
+        freeGeneration: true,
+        requiredSafety: ["privacy"],
+    });
+    expect(free.free).toBe(true);
+    expect(withTools.free).toBe(false);
 });

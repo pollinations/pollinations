@@ -1,4 +1,5 @@
 import {
+    SearchInput,
     TabButton,
     TableBody,
     TableCell,
@@ -183,15 +184,13 @@ export function ReconciliationTab({
                     </button>
                 </div>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <input
-                    aria-label="Search vendors"
-                    placeholder="Search vendor or account…"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    className="w-64 rounded-lg border border-theme-text-soft/20 bg-transparent px-3 py-2 text-sm"
-                />
-            </div>
+            <SearchInput
+                label="Search vendors"
+                placeholder="Search vendor or account…"
+                value={query}
+                onChange={setQuery}
+                className="w-full max-w-64"
+            />
             <fieldset className="flex flex-wrap gap-2" aria-label="Issue type">
                 <TabButton
                     active={type === ""}

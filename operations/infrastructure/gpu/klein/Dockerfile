@@ -1,21 +1,14 @@
-FROM nvidia/cuda:12.4.0-runtime-ubuntu22.04
+FROM pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime@sha256:1262abc856a428933c0477b4be87079173a0b087b7691c47fcb396b7b5775c56
 
-ENV DEBIAN_FRONTEND=noninteractive
 ENV HF_HUB_CACHE=/workspace/hf-cache
 ENV HF_XET_HIGH_PERFORMANCE=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    software-properties-common && \
-    add-apt-repository ppa:deadsnakes/ppa && \
-    apt-get update && apt-get install -y --no-install-recommends \
-    python3.11 python3.11-venv python3.11-dev \
-    git libglib2.0-0 libgl1 \
+    python3-venv libglib2.0-0 libgl1 \
     && rm -rf /var/lib/apt/lists/*
 
-RUN ln -sf /usr/bin/python3.11 /usr/local/bin/python && \
-    ln -sf /usr/bin/python3.11 /usr/local/bin/python3
-
-RUN python -m ensurepip --upgrade && python -m pip install --no-cache-dir --upgrade pip
+RUN python -m venv --system-site-packages /opt/klein
+ENV PATH="/opt/klein/bin:${PATH}"
 
 COPY requirements.txt /requirements.txt
 RUN python -m pip install --no-cache-dir -r /requirements.txt

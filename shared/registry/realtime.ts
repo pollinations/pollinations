@@ -1,6 +1,7 @@
 import { mergeFallbacks } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
 import {
+    ELEVEN_REALTIME_BILLING,
     OPENAI_REALTIME_2_1_MINI_CACHE_BILLING,
     OPENAI_REALTIME_CACHE_BILLING,
 } from "./realtime-billing";
@@ -29,6 +30,38 @@ const OPENAI_REALTIME_COST = {
     completionTextTokens: 0.000024,
     completionAudioTokens: 0.000064,
 } satisfies ModelDefinition["cost"];
+
+const ELEVEN_REALTIME_BASE = {
+    aliases: [],
+    provider: "elevenlabs",
+    publisher: "ElevenLabs",
+    category: "realtime",
+    addedDate: new Date("2026-12-28").getTime(),
+    paidOnly: true,
+    priceMultiplier: 1,
+    billing: ELEVEN_REALTIME_BILLING,
+    inputModalities: ["text", "audio"],
+    outputModalities: ["text", "audio"],
+    tools: true,
+    voices: [
+        "default",
+        "brian",
+        "chris",
+        "george",
+        "jessica",
+        "liam",
+        "lily",
+        "matilda",
+        "michael",
+        "sarah",
+        "will",
+    ],
+    supportedEndpoints: ["/realtime", "/v1/realtime"],
+} satisfies Partial<ModelDefinition>;
+
+// https://elevenlabs.io/pricing/api: $0.08 per connected minute, silence
+// included, plus tokens. Cache rates come from ElevenLabs' session records.
+const ELEVEN_REALTIME_CONNECTED_SECOND = 0.08 / 60;
 
 const REALTIME_BASE_SERVICES = {
     "google/gemini-3.8-live": {
@@ -122,6 +155,33 @@ const REALTIME_BASE_SERVICES = {
             "cedar",
         ],
     },
+    "elevenlabs/eleven-realtime-v1-mini": {
+        ...ELEVEN_REALTIME_BASE,
+        cost: {
+            promptTextTokens: perMillion(0.2),
+            promptCachedTokens: perMillion(0.02),
+            promptCacheWriteTokens: perMillion(0.2),
+            promptAudioSeconds: ELEVEN_REALTIME_CONNECTED_SECOND,
+            completionTextTokens: perMillion(6),
+        },
+        title: "Eleven Realtime v1 Mini",
+        description:
+            "Hold a natural voice conversation with fast replies, interruptions, and tool calls.",
+    },
+    "elevenlabs/eleven-realtime-v1-max": {
+        ...ELEVEN_REALTIME_BASE,
+        reasoning: true,
+        cost: {
+            promptTextTokens: perMillion(1.8),
+            promptCachedTokens: perMillion(0.18),
+            promptCacheWriteTokens: perMillion(1.8),
+            promptAudioSeconds: ELEVEN_REALTIME_CONNECTED_SECOND,
+            completionTextTokens: perMillion(9),
+        },
+        title: "Eleven Realtime v1 Max",
+        description:
+            "Build voice agents that reason through complex instructions and multi-step tool use.",
+    },
     "elevenlabs/scribe-v3-live": {
         aliases: [],
         provider: "elevenlabs",
@@ -185,26 +245,35 @@ export const REALTIME_SERVICES = mergeFallbacks(REALTIME_BASE_SERVICES, {
     [DEFAULT_REALTIME_MODEL]: {
         "openai/gpt-realtime-2.1:openai": {
             provider: "openai",
+            paidOnly: true,
             priceMultiplier: 1,
         },
     },
     "openai/gpt-realtime-2.1-mini": {
         "openai/gpt-realtime-2.1-mini:openai": {
             provider: "openai",
+            paidOnly: true,
             priceMultiplier: 1,
         },
     },
     "openai/gpt-live-transcribe": {
         "openai/gpt-live-transcribe:openai": {
             provider: "openai",
+            paidOnly: true,
             priceMultiplier: 1,
         },
     },
     "google/gemini-3.5-transcribe-live": {
-        "google/gemini-3.5-transcribe-live:google:us": { provider: "google" },
+        "google/gemini-3.5-transcribe-live:google:us": {
+            provider: "google",
+            paidOnly: true,
+        },
     },
     "google/gemini-3.8-live": {
-        "google/gemini-3.8-live:google:us": { provider: "google" },
+        "google/gemini-3.8-live:google:us": {
+            provider: "google",
+            paidOnly: true,
+        },
     },
 });
 

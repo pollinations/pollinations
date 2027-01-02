@@ -7,7 +7,7 @@ import {
     Skeleton,
     useOnline,
 } from "@pollinations/ui";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import {
     useOutage,
     useOutageRetry,
@@ -15,37 +15,35 @@ import {
 } from "../../lib/outage.ts";
 
 /**
- * Holds a card's place while its content loads: a quiet block about the size
- * of what replaces it (`className` sets the size), so nothing jumps.
+ * The one sign that content is loading: pulsing blocks about the size of
+ * what replaces them (`className` sets the size, `count` how many a list
+ * shows), so nothing jumps. Keep headings, tabs and controls outside it.
+ * Actions use Button's `loading`; work behind visible content, LoadingStatus.
  */
-export function CardLoading({ className = "h-24" }: { className?: string }) {
+export function CardLoading({
+    className,
+    count = 1,
+}: {
+    className: string;
+    count?: number;
+}) {
     return (
-        <output className="block">
-            <Skeleton className={className} />
+        <output className="flex flex-col gap-3">
+            {Array.from({ length: count }, (_, index) => (
+                <Skeleton key={index} className={className} />
+            ))}
             <span className="sr-only">Loading…</span>
         </output>
     );
 }
 
-/** Keep section headings and controls outside the content that waits for data. */
-export function SectionContent({
-    loading,
-    className,
-    children,
-}: {
-    loading: boolean;
-    /** The loading block's size. */
-    className?: string;
-    children?: ReactNode;
-}) {
-    return loading ? <CardLoading className={className} /> : children;
-}
+/** A page's cards before its code or the session is there: title and height. */
+export type PageCard = readonly [title: string, className: string];
 
-/** Every card of a page that is still loading, each holding its place. */
-export function PageLoading({ titles }: { titles: readonly string[] }) {
-    return titles.map((title) => (
+export function PageLoading({ cards }: { cards: readonly PageCard[] }) {
+    return cards.map(([title, className]) => (
         <Section key={title} title={title}>
-            <CardLoading />
+            <CardLoading className={className} />
         </Section>
     ));
 }
@@ -98,7 +96,7 @@ export function LoadError({
                         intent="neutral"
                         icon={<RefreshIcon />}
                         onClick={retry}
-                        disabled={retrying}
+                        loading={retrying}
                     >
                         {retrying ? "Retrying…" : "Try again"}
                     </Button>

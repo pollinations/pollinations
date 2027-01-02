@@ -140,6 +140,9 @@ polli quests --claimable     # only rewards ready to claim
 polli agents list            # managed prompt agents
 polli my-models list         # your community models: private by default, unlisted by id, public needs publisher access
 polli my-models health <id>  # success rate, listed/hidden, 7 days, failures
+polli media list             # uploaded and generated media (--limit <n> to cap)
+polli media extend <id>      # extend expiry for media with 15 days or less left
+polli media delete <id>      # delete an upload, or remove a generated file from your list
 ```
 
 Manage agents with API-shaped JSON config files:

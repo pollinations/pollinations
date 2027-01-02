@@ -50,6 +50,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Speech + character timings | `polli gen audio "<text>" --timestamps` (also writes `speech.mp3.json`) |
 | Transcribe audio | `polli gen transcribe path/to.mp3` |
 | Upload a local file | `polli upload path/to.png` (prints public URL) |
+| Manage your media | `polli media list` (`--limit <n>`), `extend <id>`, `delete <id>` |
 | List all models | `polli models` |
 | Search models | `polli models <query>` (`--source official\|community`, `--reliability all`) |
 | Discover voices | `polli models --type audio --voices` (one line per model) |
@@ -91,6 +92,14 @@ URL=$(polli upload cat.png)
 polli gen image "make the cat purple" --image "$URL" --output purple.png
 ```
 `polli upload <file>` streams one raw-file request to `media.pollinations.ai` (400 MiB max; 30-day lifecycle, refreshed by GETs once the object is at least 15 days old). Each upload receives a unique id. Human mode: URL on stdout and id/size/contentType on stderr. `--json`: full upload response on stdout. The returned URL is public (no auth to fetch) and works anywhere `--image` is accepted — `gen image`, `gen video`, etc.
+
+### Manage uploaded and generated media
+```bash
+polli media list             # list uploads and generated files (--limit <n> to cap)
+polli media extend <id>      # extend expiry when 15 days or less remain
+polli media delete <id>      # delete an upload, or remove a generated file from your list
+```
+`polli media list` follows pagination automatically and prints `id`, `name`, `source`, `size`, and `expires` (`--json` returns the combined raw items array). `extend` looks up the item's `storedAt` automatically. `delete` removes uploaded files via `DELETE /media/:id` and hides shared generated files from your list via `DELETE /media/mine/:id` (the file stays at its URL until expiry). Requires a secret `sk_` key.
 
 ### Generate text
 ```bash

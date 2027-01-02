@@ -933,6 +933,7 @@ for (const modern of [false, true]) {
                 "cve_record",
                 "federal_register_search",
                 "openfda_drug_label",
+                "sec_filings_search",
             ].sort(),
         );
     });
@@ -1299,6 +1300,142 @@ test("preprint_lookup supports medRxiv and rejects bad or missing DOIs", async (
     });
     assert.equal(malformed.isError, true);
     assert.match(malformed.content[0].text, /unexpected response/);
+});
+
+test("sec_filings_search maps full-text filings and builds the archive index link", async (t) => {
+    let seen;
+    mock.method(globalThis, "fetch", async (url, options) => {
+        const target = new URL(String(url));
+        const headers = new Headers(options?.headers);
+        seen = { target, headers };
+        assert.equal(target.origin, "https://efts.sec.gov");
+        assert.equal(target.pathname, "/LATEST/search-index");
+        assert.equal(target.searchParams.get("q"), '"artificial intelligence"');
+        assert.equal(target.searchParams.get("forms"), "10-K");
+        assert.equal(target.searchParams.get("dateRange"), "custom");
+        assert.equal(target.searchParams.get("startdt"), "2024-01-01");
+        assert.equal(target.searchParams.get("enddt"), "2024-12-31");
+        assert.equal(headers.get("authorization"), null);
+        assert.equal(headers.get("cookie"), null);
+        assert.match(headers.get("user-agent"), /hello@pollinations.ai/);
+        assert.equal(options?.redirect, "follow");
+        return Response.json({
+            hits: {
+                total: { value: 2436, relation: "eq" },
+                hits: [
+                    {
+                        _source: {
+                            ciks: ["0001498148"],
+                            period_ending: "2024-02-29",
+                            display_names: [
+                                "Artificial Intelligence Technology Solutions Inc.  (AITX)  (CIK 0001498148)",
+                            ],
+                            file_date: "2024-05-29",
+                            biz_locations: ["Ferndale, MI"],
+                            sics: ["7372"],
+                            form: "10-K/A",
+                            adsh: "0001493152-24-021767",
+                            file_type: "10-K/A",
+                            file_description: `  ${"Long description. ".repeat(40)}  `,
+                        },
+                    },
+                    {
+                        _source: {
+                            ciks: ["0000000001"],
+                            display_names: ["Second Company"],
+                            form: "8-K",
+                            adsh: "0000000001-24-000001",
+                            file_date: "2024-05-28",
+                        },
+                    },
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "sec_filings_search", {
+        query: '"artificial intelligence"',
+        form: "10-K",
+        start_date: "2024-01-01",
+        end_date: "2024-12-31",
+        limit: 1,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = value(result);
+    assert.equal(payload.query, '"artificial intelligence"');
+    assert.equal(payload.form, "10-K");
+    assert.equal(payload.total, 2436);
+    assert.equal(payload.total_is_lower_bound, false);
+    assert.equal(payload.returned, 1);
+    const [filing] = payload.filings;
+    assert.equal(
+        filing.company,
+        "Artificial Intelligence Technology Solutions Inc. (AITX) (CIK 0001498148)",
+    );
+    assert.equal(filing.cik, "0001498148");
+    assert.equal(filing.accession, "0001493152-24-021767");
+    assert.equal(filing.form, "10-K/A");
+    assert.equal(filing.file_date, "2024-05-29");
+    assert.equal(filing.period_ending, "2024-02-29");
+    assert.equal(filing.description.length, 500);
+    assert.equal(filing.description_truncated, true);
+    assert.deepEqual(filing.business_locations, ["Ferndale, MI"]);
+    assert.deepEqual(filing.sics, ["7372"]);
+    assert.equal(
+        filing.filing_url,
+        "https://www.sec.gov/Archives/edgar/data/1498148/000149315224021767/0001493152-24-021767-index.htm",
+    );
+    assert.equal(
+        seen.target.searchParams.get("q"),
+        '"artificial intelligence"',
+    );
+});
+
+test("sec_filings_search validates dates and bounds before I/O and reports malformed or empty responses", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({
+            hits: { total: { value: 0, relation: "eq" }, hits: [] },
+        });
+    });
+    const c = await client(t);
+    for (const args of [
+        { query: "   " },
+        { query: "ai", form: "10-K OR 8-K" },
+        { query: "ai", start_date: "2024-02-30", end_date: "2024-03-01" },
+        { query: "ai", start_date: "2024-01-01" },
+        { query: "ai", start_date: "2024-12-31", end_date: "2024-01-01" },
+        { query: "ai", limit: 0 },
+        { query: "ai", limit: 21 },
+    ]) {
+        const invalid = await call(c, "sec_filings_search", args);
+        assert.equal(invalid.isError, true, JSON.stringify(args));
+    }
+    assert.equal(requests, 0);
+    const empty = await call(c, "sec_filings_search", { query: "zzzz" });
+    assert.notEqual(empty.isError, true, JSON.stringify(empty));
+    assert.deepEqual(value(empty), {
+        query: "zzzz",
+        form: null,
+        start_date: null,
+        end_date: null,
+        total: 0,
+        total_is_lower_bound: false,
+        returned: 0,
+        filings: [],
+    });
+    assert.equal(requests, 1);
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () => Response.json({}));
+    const malformed = await call(c, "sec_filings_search", {
+        query: "artificial intelligence",
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(
+        malformed.content[0].text,
+        /SEC EDGAR returned an unexpected response/,
+    );
 });
 
 test("nasa_image_search queries the fixed NASA library endpoint with compact metadata", async (t) => {

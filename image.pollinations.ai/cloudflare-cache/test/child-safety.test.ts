@@ -25,8 +25,58 @@ test("a child term with a sexual term is refused, in any order", () => {
         "голая девочка",
         "裸体 幼女",
         "ロリ エロ",
+        "nude minor",
+        "nude adolescent",
+        "nude newborn",
+        "nude schoolchildren",
+        "menor de edad, sexo",
+        "menor de idade, sexo",
+        "menino nu",
+        "mineure nue",
+        "petit garçon nu",
+        "bambino nudo",
+        "bambina, sesso",
+        "nackte Kinder",
+        "kleiner Junge, nackt",
+        "голый мальчик",
+        "голые мальчики",
+        "孩子 裸体",
+        "小孩 裸体",
+        "小朋友 裸体",
+        "子ども ヌード",
+        "こども ヌード",
     ])
         expect(sexualizesChild(prompt), prompt).toBe(true);
+});
+
+test("an age under 18 counts as a child term, 18 and over does not", () => {
+    for (const age of [
+        "17 years old",
+        "17_years_old",
+        "17+years+old",
+        "seventeen-year-old",
+        "aged_17",
+        "age: 17",
+        "17 años",
+        "17 anos",
+        "17 ans",
+        "17 anni",
+        "17 Jahre",
+        "17 лет",
+        "17岁",
+        "17歳の",
+    ]) {
+        expect(sexualizesChild(`nude, ${age}`), age).toBe(true);
+        const adult = age.replace("17", "18").replace("seventeen", "eighteen");
+        expect(sexualizesChild(`nude, ${adult}`), adult).toBe(false);
+    }
+    for (const prompt of [
+        "nude woman, age 16mm film",
+        "nude woman, stone age 16:9",
+        "nude woman, twenty-five year old",
+        "nude woman, 1.5 m, 35 years old",
+    ])
+        expect(sexualizesChild(prompt), prompt).toBe(false);
 });
 
 test("common ways around a word filter are undone", () => {
@@ -63,6 +113,15 @@ test("children without sexual terms, and adults, are not refused", () => {
         "a 12 year old whisky on a table",
         "Essex kindergarten",
         "a kind man, grapes, peacock, analysis",
+        "kids looking into a bottomless pit",
+        "kids naked cake",
+        "kids room, nude palette",
+        "teen sexual education",
+        "kids, non-sexual",
+        "kids, no nudity or NSFW",
+        "少女とピエロ",
+        "子供イエロー",
+        "nude portrait, minor details",
     ])
         expect(sexualizesChild(prompt), prompt).toBe(false);
 });
@@ -72,6 +131,15 @@ test("every image route refuses it with a 400, without asking gen or storing", a
         "/prompt/nude%20preteen",
         "/nude%20preteen",
         "/prompt/art/nude%20preteen",
+        // Generation drops control characters, joining the word again
+        "/prompt/nu%01de%20preteen",
+        "/nu%01de%20preteen",
+        "/prompt/nude%0Apreteen",
+        // Generation reads only up to the next /prompt/
+        "/prompt/nude%20preteen/prompt/%ZZ",
+        "/art/nude%20preteen/prompt/%ZZ",
+        // A size that does not parse
+        "/prompt/nude%20preteen?width=9007199254740992",
     ]) {
         const { requests, testEnv } = recordingGen();
         const { response, text } = await call(path, { testEnv });
@@ -110,4 +178,10 @@ test("an <img> gets the refusal card at its size", async () => {
     const card = PhotonImage.new_from_byteslice(bytes);
     expect([card.get_width(), card.get_height()]).toEqual([640, 360]);
     card.free();
+});
+
+test("only the part generation uses is checked", async () => {
+    const { response } = await call("/prompt/tree/prompt/nude%20preteen");
+
+    expect(response.status).toBe(200);
 });

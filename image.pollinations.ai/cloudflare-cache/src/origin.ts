@@ -194,6 +194,16 @@ function urldecode(text: string): string | number {
     }
 }
 
+/** A path the Worker has no other answer for generates as /prompt{path} */
+export const promptPath = (pathname: string) =>
+    pathname.startsWith("/prompt") || pathname.startsWith("/delete")
+        ? pathname
+        : `/prompt${pathname}`;
+
+/** The prompt a /prompt path generates, or -1 if it is malformed */
+const promptOf = (pathname: string) =>
+    urldecode(pathname.split("/prompt/")[1] || "random_prompt");
+
 /** Removes control characters, keeping every other character */
 const sanitizeString = (text: string) =>
     // biome-ignore lint/suspicious/noControlCharactersInRegex: the VM's rule
@@ -258,7 +268,8 @@ async function withCard(
 export const childSafety: MiddlewareHandler = async (c, next) => {
     const request = c.req.raw;
     const url = new URL(request.url);
-    const prompt = urldecode(url.pathname);
+    const prompt = promptOf(promptPath(url.pathname));
+    // generate() refuses a malformed prompt itself
     if (typeof prompt !== "string" || !sexualizesChild(prompt)) return next();
 
     // The prompt itself is never logged
@@ -269,10 +280,15 @@ export const childSafety: MiddlewareHandler = async (c, next) => {
         { "Cache-Control": "no-store" },
         "image",
     );
+    // The card needs only a size: the default one if the URL's does not parse
+    const size = ImageParamsSchema.safeParse({
+        width: url.searchParams.get("width") ?? undefined,
+        height: url.searchParams.get("height") ?? undefined,
+    });
     const answer = await withCard(
         vmResponse(body, status, headers),
         "refused",
-        { request, safeParams: ImageParamsSchema.parse(queryOf(url)) },
+        { request, safeParams: size.data ?? ImageParamsSchema.parse({}) },
     );
     return withScreen(request, answer, "image");
 };
@@ -316,9 +332,7 @@ export async function generate(c: Context, url: URL, route: string) {
         ctx: c.executionCtx,
         url,
         route,
-        originalPrompt: urldecode(
-            pathname.split("/prompt/")[1] || "random_prompt",
-        ),
+        originalPrompt: promptOf(pathname),
         // A side over 2^53 throws here, outside the VM's try: that crashed
         // the process; here the Worker answers its 500
         safeParams: ImageParamsSchema.parse(queryOf(url)),

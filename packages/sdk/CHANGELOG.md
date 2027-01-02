@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.71] - 2027-01-02
+
+### Fixed
+
+- `imageAsync()`, `videoAsync()` and `model3dAsync()` use the image or video timeout instead of the text timeout (#23389 by @kreggscode).
+
 ## [5.1.0-alpha.70] - 2027-01-02
 
 ### Fixed

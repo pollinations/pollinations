@@ -950,12 +950,13 @@ export class Pollinations {
     /** Submit a media request without waiting for the provider to finish. */
     private async submitMedia(
         url: string,
+        timeoutMs: number,
         signal?: AbortSignal,
     ): Promise<MediaJobSubmission> {
         return fetchWithTimeout(
             url,
             { headers: { ...this.getHeaders(), Prefer: "respond-async" } },
-            this.textTimeout,
+            timeoutMs,
             signal,
             async (response) => {
                 if (response.status === 202) {
@@ -1007,6 +1008,7 @@ export class Pollinations {
     ): Promise<MediaJobSubmission> {
         return this.submitMedia(
             this.buildImageUrl(prompt, options),
+            this.imageTimeout,
             options.signal,
         );
     }
@@ -1017,6 +1019,7 @@ export class Pollinations {
     ): Promise<MediaJobSubmission> {
         return this.submitMedia(
             this.buildVideoUrl(prompt, options),
+            this.videoTimeout,
             options.signal,
         );
     }
@@ -1027,6 +1030,7 @@ export class Pollinations {
     ): Promise<MediaJobSubmission> {
         return this.submitMedia(
             this.buildAudioUrl(text, options),
+            this.textTimeout,
             options.signal,
         );
     }
@@ -1037,6 +1041,7 @@ export class Pollinations {
     ): Promise<MediaJobSubmission> {
         return this.submitMedia(
             this.buildModel3dUrl(prompt, options),
+            this.videoTimeout,
             options.signal,
         );
     }

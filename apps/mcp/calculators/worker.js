@@ -27,6 +27,7 @@ import { qrTools } from "./tools/qr.js";
 import { roboticsTools } from "./tools/robotics.js";
 import { rruleTools } from "./tools/rrule.js";
 import { statsTools } from "./tools/stats.js";
+import { subtitleTools } from "./tools/subtitles.js";
 import { textTools } from "./tools/text.js";
 import { timeTools } from "./tools/time.js";
 import { unicodeTools } from "./tools/unicode.js";
@@ -73,6 +74,7 @@ const handler = createMcpHandler(
             ...urlTools,
             ...levenshteinTools,
             ...encodingTools,
+            ...subtitleTools,
             ...textTools,
         ]) {
             server.registerTool(

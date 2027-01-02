@@ -2039,6 +2039,41 @@ describe("POST /v1/messages", () => {
         });
     });
 
+    it("passes safe from the query and the JSON body to Chat", async () => {
+        const sent: { safe: string | null; body: Record<string, unknown> }[] =
+            [];
+        const routes = createMessagesRoutes(async (request) => {
+            sent.push({
+                safe: new URL(request.url).searchParams.get("safe"),
+                body: await request.json(),
+            });
+            return Response.json({}, { status: 400 });
+        });
+        const post = (query: string, body: object) =>
+            routes.request(
+                `https://gen.pollinations.ai/v1/messages${query}`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        model,
+                        max_tokens: 32,
+                        messages: [{ role: "user", content: "hi" }],
+                        ...body,
+                    }),
+                },
+                env,
+            );
+        await post("?beta=true&safe=privacy", {});
+        await post("", { safe: "privacy,secrets" });
+        await post("", { safe: true });
+
+        expect(sent[0].safe).toBe("privacy");
+        expect(sent[0].body).not.toHaveProperty("safe");
+        expect(sent[1].body.safe).toBe("privacy,secrets");
+        expect(sent[2].body.safe).toBe("true");
+    });
+
     it("preserves rate-limit status and Retry-After", async () => {
         const routes = createMessagesRoutes(() =>
             Response.json(

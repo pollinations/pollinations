@@ -82,6 +82,12 @@ export const keyLimits = (opts: {
         if (!Number.isInteger(expiresIn) || expiresIn < 1) {
             fail("--expires-in must be a whole number of seconds above 0");
         }
+        const expiresAt = new Date(
+            (Math.floor(Date.now() / 1000) + expiresIn) * 1000,
+        );
+        if (!(expiresAt.getUTCFullYear() <= 9999)) {
+            fail("--expires-in is too far in the future");
+        }
         limits.expiresIn = expiresIn;
     }
     if (opts.models !== undefined) limits.allowedModels = opts.models || [];

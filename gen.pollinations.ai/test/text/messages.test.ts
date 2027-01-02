@@ -441,6 +441,11 @@ describe("Messages request translation", () => {
         [{ type: "enabled", budget_tokens: 10_000 }, undefined, "xhigh"],
         [{ type: "adaptive", display: "omitted" }, { effort: "high" }, "high"],
         [{ type: "adaptive" }, undefined, undefined],
+        [undefined, { effort: "low" }, "low"],
+        [undefined, { effort: "max" }, "max"],
+        [undefined, { effort: "future-level" }, undefined],
+        [undefined, undefined, undefined],
+        [{ type: "disabled" }, { effort: "high" }, "none"],
     ])(
         "maps thinking %j with output_config %j to reasoning_effort %s",
         (thinking, outputConfig, effort) => {
@@ -1321,6 +1326,30 @@ describe("POST /v1/messages", () => {
                 expect(body).not.toHaveProperty("thinking");
                 expect(body).not.toHaveProperty("adaptiveThinking");
             }
+        },
+    );
+
+    it.each([false, true])(
+        "sends effort without thinking to the provider with stream=%s",
+        async (stream) => {
+            const caller = await createTestApiKey({
+                user: { tierBalance: 100 },
+            });
+            const { providerBodies } = mockUpstream();
+            const { response, text } = await call(
+                "/v1/messages",
+                {
+                    model,
+                    stream,
+                    max_tokens: 256,
+                    messages: [{ role: "user", content: `effort ${stream}` }],
+                    output_config: { effort: "high" },
+                },
+                caller.key,
+            );
+            expect(response.status, text).toBe(200);
+            expect(providerBodies).toHaveLength(1);
+            expect(providerBodies[0].reasoning_effort).toBe("high");
         },
     );
 

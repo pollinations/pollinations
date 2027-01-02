@@ -6,9 +6,11 @@ import {
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { fetchText } from "./fetch.js";
+import { cpanModule } from "./tools/cpan.js";
 import { imageTags } from "./tools/docker.js";
 import { fdroidVersions } from "./tools/fdroid.js";
 import { lookup } from "./tools/packages.js";
+import { wordpressPlugin } from "./tools/wordpress.js";
 import worker from "./worker.js";
 
 async function clientFor(t, modern = false) {
@@ -221,7 +223,9 @@ for (const modern of [false, true])
         assert.deepEqual(
             (await client.listTools()).tools.map((x) => x.name).sort(),
             [
+                "archlinux_package",
                 "container_image_tags",
+                "cpan_module",
                 "fdroid_versions",
                 "hf_model_info",
                 "hf_search_models",
@@ -233,6 +237,7 @@ for (const modern of [false, true])
                 "package_lookup",
                 "product_lifecycle",
                 "spdx_license",
+                "wordpress_plugin",
             ],
         );
         const data = await call(client, "package_lookup", {
@@ -255,6 +260,105 @@ test("npm default latest and exact-version requests", async (t) => {
         "https://registry.npmjs.org/zod/4.5.4",
     ]);
 });
+test("cpan_module returns MetaCPAN metadata and maps 404", async (t) => {
+    let missing = false;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(
+            request.headers.get("user-agent"),
+            /Pollinations-Packages/,
+        );
+        if (missing) {
+            assert.equal(
+                decodeURIComponent(request.url),
+                "https://fastapi.metacpan.org/v1/module/Missing::Module",
+            );
+            return new Response("not found", { status: 404 });
+        }
+        assert.equal(
+            request.url,
+            "https://fastapi.metacpan.org/v1/module/Test%3A%3AMore",
+        );
+        return Response.json({
+            distribution: "Test-Simple",
+            version: "1.302226",
+            abstract: "yet another framework for writing test scripts",
+            description:
+                "STOP! If you're just getting started writing tests, have a look at Test2::Suite first.",
+            author: "EXODIST",
+            release: "Test-Simple-1.302226",
+            date: "2026-10-19T23:21:32",
+            status: "latest",
+            maturity: "released",
+            deprecated: false,
+            indexed: true,
+            download_url:
+                "https://cpan.metacpan.org/authors/id/E/EX/EXODIST/Test-Simple-1.302226.tar.gz",
+            dist_fav_count: 203,
+            sloc: 594,
+        });
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "cpan_module", {
+        module: "Test::More",
+    });
+    assert.deepEqual(data, {
+        module: "Test::More",
+        distribution: "Test-Simple",
+        version: "1.302226",
+        abstract: "yet another framework for writing test scripts",
+        description:
+            "STOP! If you're just getting started writing tests, have a look at Test2::Suite first.",
+        author: "EXODIST",
+        release: "Test-Simple-1.302226",
+        date: "2026-10-19T23:21:32",
+        status: "latest",
+        maturity: "released",
+        deprecated: false,
+        indexed: true,
+        downloadUrl:
+            "https://cpan.metacpan.org/authors/id/E/EX/EXODIST/Test-Simple-1.302226.tar.gz",
+        favorites: 203,
+        sloc: 594,
+        metaCpanUrl: "https://metacpan.org/pod/Test%3A%3AMore",
+    });
+    missing = true;
+    await assert.rejects(
+        () => cpanModule({ module: "Missing::Module" }),
+        /CPAN has no module with name "Missing::Module"/,
+    );
+});
+
+test("cpan_module rejects malformed responses and invalid module names without extra I/O", async (t) => {
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        calls++;
+        return Response.json({ distribution: "Test-Simple" });
+    });
+    await assert.rejects(
+        () => cpanModule({ module: "Test::More" }),
+        /MetaCPAN returned an unexpected response/,
+    );
+    for (const module of [
+        "",
+        "bad module",
+        "Foo::::Bar",
+        "Foo::",
+        "Foo/Bar",
+        "123::Bad",
+    ])
+        await assert.rejects(() => cpanModule({ module }), /Perl module name/);
+    const client = await clientFor(t);
+    const rejected = await client.callTool({
+        name: "cpan_module",
+        arguments: { module: "bad module" },
+    });
+    assert.equal(rejected.isError, true);
+    assert.equal(calls, 1);
+});
+
 test("PyPI exact/latest keeps SPDX license, dependencies, Python and yank information", async (t) => {
     const info = {
         name: "Example",
@@ -699,6 +803,8 @@ test("invalid input cannot escape provider paths and makes no upstream request",
         ["osv_vulnerability", { id: "../query" }],
         ["fdroid_versions", { package: "not a package" }],
         ["fdroid_versions", { package: "../../bad" }],
+        ["wordpress_plugin", { slug: "../../bad" }],
+        ["wordpress_plugin", { slug: "Akismet" }],
     ])
         assert.equal(
             (await client.callTool({ name, arguments: args })).isError,
@@ -1864,5 +1970,252 @@ test("F-Droid unknown packages 404 and malformed responses are clean errors", as
     await assert.rejects(
         fdroidVersions({ package: "org.fdroid.fdroid" }),
         /unexpected response/,
+    );
+});
+
+test("archlinux_package looks up an exact package and formats its fields", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        assert.equal(url.origin, "https://archlinux.org");
+        assert.equal(url.pathname, "/packages/search/json/");
+        assert.equal(url.searchParams.get("name"), "firefox");
+        assert.equal(url.searchParams.get("limit"), "10");
+        assert.equal(url.searchParams.get("q"), null);
+        return Response.json({
+            version: 2,
+            limit: 10,
+            valid: true,
+            count: 1,
+            results: [
+                {
+                    pkgname: "firefox",
+                    pkgbase: "firefox",
+                    pkgver: "162.0.2",
+                    pkgrel: "1",
+                    epoch: 1,
+                    pkgdesc: "Fast, Private & Safe Web Browser",
+                    repo: "extra",
+                    arch: "x86_64",
+                    url: "https://www.firefox.com/",
+                    licenses: ["MPL-2.0"],
+                    groups: [],
+                    provides: ["firefox"],
+                    depends: ["gtk3", "nss"],
+                    optdepends: ["profile-sync-daemon: reduce disk writes"],
+                    conflicts: ["firefox-esr"],
+                    replaces: [],
+                    maintainers: ["heftig"],
+                    packager: "eworm",
+                    compressed_size: "92785856",
+                    installed_size: "323105261",
+                    build_date: "2026-12-21T20:22:05.665Z",
+                    last_update: "2026-12-21T20:22:05.665Z",
+                    flag_date: null,
+                },
+            ],
+        });
+    });
+    const data = await call(await clientFor(t), "archlinux_package", {
+        name: "firefox",
+    });
+    assert.deepEqual(data.lookup, { name: "firefox" });
+    assert.equal(data.total, 1);
+    assert.equal(data.results.length, 1);
+    assert.deepEqual(data.results[0], {
+        name: "firefox",
+        base: "firefox",
+        version: "1:162.0.2-1",
+        description: "Fast, Private & Safe Web Browser",
+        repo: "extra",
+        arch: "x86_64",
+        url: "https://www.firefox.com/",
+        licenses: ["MPL-2.0"],
+        groups: [],
+        provides: ["firefox"],
+        depends: ["gtk3", "nss"],
+        optionalDepends: ["profile-sync-daemon: reduce disk writes"],
+        conflicts: ["firefox-esr"],
+        replaces: [],
+        maintainers: ["heftig"],
+        packager: "eworm",
+        compressedSize: 92785856,
+        installedSize: 323105261,
+        buildDate: "2026-12-21T20:22:05.665Z",
+        lastUpdate: "2026-12-21T20:22:05.665Z",
+        flaggedDate: null,
+        packageUrl: "https://archlinux.org/packages/extra/x86_64/firefox/",
+    });
+});
+
+test("archlinux_package searches by keyword, caps results and validates input", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        urls.push(url);
+        if (
+            url.searchParams.get("q") === "zzzznotapkgzzz" ||
+            url.searchParams.get("name") === "nonexistentpkgzzz"
+        )
+            return Response.json({
+                version: 2,
+                valid: true,
+                count: 0,
+                results: [],
+            });
+        return Response.json({
+            version: 2,
+            valid: true,
+            count: 231,
+            results: [
+                { pkgname: "browserpass-firefox", repo: "extra", arch: "any" },
+                { pkgname: "curl-impersonate", repo: "extra", arch: "x86_64" },
+                { pkgname: "dump_syms", repo: "extra", arch: "x86_64" },
+            ],
+        });
+    });
+    const c = await clientFor(t);
+    const data = await call(c, "archlinux_package", {
+        query: "firefox",
+        limit: 2,
+    });
+    assert.deepEqual(data.lookup, { query: "firefox" });
+    assert.equal(data.total, 231);
+    assert.equal(data.results.length, 2);
+    assert.equal(urls.length, 1);
+    assert.equal(urls[0].searchParams.get("q"), "firefox");
+    assert.equal(urls[0].searchParams.get("limit"), "2");
+    assert.equal(urls[0].searchParams.get("name"), null);
+    assert.equal(
+        data.results[0].packageUrl,
+        "https://archlinux.org/packages/extra/any/browserpass-firefox/",
+    );
+    const empty = await call(c, "archlinux_package", {
+        query: "zzzznotapkgzzz",
+    });
+    assert.equal(empty.total, 0);
+    assert.deepEqual(empty.results, []);
+    for (const args of [
+        { name: "nonexistentpkgzzz" },
+        { name: "Firefox" },
+        { name: "firefox", query: "browser" },
+        { limit: 5 },
+    ]) {
+        const result = await c.callTool({
+            name: "archlinux_package",
+            arguments: args,
+        });
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
+    assert.equal(urls.length, 3);
+});
+
+test("archlinux_package rejects an invalid upstream response", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({ version: 2, valid: false, results: [] }),
+    );
+    const result = await (await clientFor(t)).callTool({
+        name: "archlinux_package",
+        arguments: { query: "firefox" },
+    });
+    assert.equal(result.isError, true);
+    assert.match(
+        result.content[0].text,
+        /Arch Linux package search rejected the request/,
+    );
+});
+
+test("wordpress_plugin returns sanitized plugin metadata from the fixed API", async (t) => {
+    let seen;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        seen = { url: String(url), init };
+        return Response.json({
+            name: "Akismet Anti-spam: Spam Protection",
+            slug: "akismet",
+            version: "5.7.2",
+            author: '<a href="https://profiles.wordpress.org/automattic/">Automattic</a>',
+            author_profile: "https://profiles.wordpress.org/automattic/",
+            rating: 94,
+            num_ratings: 1187,
+            active_installs: 5000000,
+            requires: "5.8",
+            tested: "7.2",
+            requires_php: "5.6.20",
+            last_updated: "2026-12-08 11:33am GMT",
+            added: "2005-10-25",
+            homepage: "https://akismet.com/",
+            support_url: "https://wordpress.org/support/plugin/akismet/",
+            download_link:
+                "https://downloads.wordpress.org/plugin/akismet.5.7.2.zip",
+            tags: {
+                "anti-spam": "anti-spam",
+                antispam: "antispam",
+                comments: "comments",
+            },
+            sections: {
+                description:
+                    "<p>The best anti-spam protection &amp; more &#8211; for comments.</p>",
+            },
+        });
+    });
+    const c = await clientFor(t);
+    const data = await call(c, "wordpress_plugin", { slug: "akismet" });
+    assert.equal(
+        seen.url,
+        "https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request%5Bslug%5D=akismet",
+    );
+    assert.equal(seen.init.headers.Authorization, undefined);
+    assert.equal(seen.init.headers.Cookie, undefined);
+    assert.match(seen.init.headers["User-Agent"], /hello@pollinations\.ai/);
+    assert.equal(seen.init.redirect, "follow");
+    assert.deepEqual(data, {
+        slug: "akismet",
+        name: "Akismet Anti-spam: Spam Protection",
+        version: "5.7.2",
+        author: "Automattic",
+        authorProfile: "https://profiles.wordpress.org/automattic/",
+        description:
+            "The best anti-spam protection & more \u2013 for comments.",
+        rating: 94,
+        numRatings: 1187,
+        activeInstalls: 5000000,
+        requires: "5.8",
+        tested: "7.2",
+        requiresPhp: "5.6.20",
+        lastUpdated: "2026-12-08 11:33am GMT",
+        added: "2005-10-25",
+        homepage: "https://akismet.com/",
+        supportUrl: "https://wordpress.org/support/plugin/akismet/",
+        downloadLink:
+            "https://downloads.wordpress.org/plugin/akismet.5.7.2.zip",
+        tags: ["anti-spam", "antispam", "comments"],
+        wordpressUrl: "https://wordpress.org/plugins/akismet/",
+    });
+});
+
+test("wordpress_plugin reports missing plugins and malformed responses", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response('{"error":"Plugin not found."}', { status: 404 }),
+    );
+    const c = await clientFor(t);
+    const missing = await c.callTool({
+        name: "wordpress_plugin",
+        arguments: { slug: "missing-plugin" },
+    });
+    assert.equal(missing.isError, true);
+    assert.match(
+        missing.content[0].text,
+        /no plugin with slug "missing-plugin"/,
+    );
+    stub.mock.mockImplementation(async () => Response.json({ name: 123 }));
+    await assert.rejects(
+        wordpressPlugin({ slug: "akismet" }),
+        /unexpected response/,
+    );
+    await assert.rejects(
+        wordpressPlugin({ slug: "Akismet" }),
+        /WordPress\.org plugin slug/,
     );
 });

@@ -1,13 +1,13 @@
-import { ResponseUsageSchema } from "@shared/schemas/openai.ts";
 import { completedFunctionCalls } from "@shared/schemas/response-function-items.ts";
 import { createParser } from "eventsource-parser";
 import { isPlainObject } from "../utils/objectCleaners.js";
 import { validatedSSEStream } from "../validatedSSEStream.js";
 import {
+    failureUsage,
     getResponsesEventUsage,
+    isRefusalEvent,
     normalizeResponsesTerminalEvent,
     RESPONSE_TERMINAL_EVENT_TYPES,
-    responsesErrorEnvelope,
 } from "./tracking.js";
 
 export class ResponsesStreamError extends Error {
@@ -53,7 +53,8 @@ export function outputItemValidator() {
 
 export function createResponsesStreamUsageValidator() {
     const decoder = new TextDecoder();
-    let terminalSeen = false;
+    let terminalType: string | undefined;
+    let refused = false;
     let sequenceNumber = -1;
     let validationError: ResponsesStreamError | undefined;
     let rejectedItem: ResponsesStreamError | undefined;
@@ -88,6 +89,7 @@ export function createResponsesStreamUsageValidator() {
                 }
             }
             const type = eventType(event) ?? message.event;
+            refused ||= isPlainObject(event) && isRefusalEvent(event, type);
             const response =
                 isPlainObject(event) && isPlainObject(event.response)
                     ? event.response
@@ -116,24 +118,22 @@ export function createResponsesStreamUsageValidator() {
                     (type === "error" ||
                         RESPONSE_TERMINAL_EVENT_TYPES.has(type))
                 ) {
-                    terminalSeen = true;
+                    terminalType = type;
                     if (event && typeof event === "object") {
-                        unbilledUsage = ResponseUsageSchema.safeParse(
-                            responsesErrorEnvelope(
-                                event as Record<string, unknown>,
-                            ).usage,
-                        ).data;
+                        unbilledUsage = failureUsage(
+                            event as Record<string, unknown>,
+                        );
                     }
                     validationError = rejectedItem;
                 }
                 return;
             }
             if (type === "error" || type === "response.failed") {
-                terminalSeen = true;
+                terminalType = type;
                 return;
             }
             if (!type || !RESPONSE_TERMINAL_EVENT_TYPES.has(type)) return;
-            terminalSeen = true;
+            terminalType = type;
 
             const normalizedEvent = normalizeResponsesTerminalEvent(
                 event,
@@ -156,7 +156,15 @@ export function createResponsesStreamUsageValidator() {
         },
         // A terminal event without valid usage already failed validation.
         get ended() {
-            return terminalSeen;
+            return terminalType !== undefined;
+        },
+        get failed() {
+            return (
+                terminalType === "error" || terminalType === "response.failed"
+            );
+        },
+        get refused() {
+            return refused;
         },
         feed(chunk: Uint8Array) {
             parser.feed(decoder.decode(chunk, { stream: true }));
@@ -172,7 +180,7 @@ export function createResponsesStreamUsageValidator() {
             parser.reset({ consume: true });
             if (validationError) throw validationError;
             if (rejectedItem) throw rejectedItem;
-            if (!terminalSeen) {
+            if (!terminalType) {
                 throw new ResponsesStreamError(
                     "Responses provider ended without a terminal usage event",
                 );

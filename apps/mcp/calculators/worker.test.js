@@ -69,6 +69,7 @@ for (const modern of [false, true])
                 "convert_number_base",
                 "check_digit",
                 "integer_math",
+                "allocate_units",
                 "loan_payment",
                 "diff_text",
                 "create_qr",
@@ -1260,6 +1261,41 @@ test("check_digit rejects values that are not the shape of their scheme", async 
     }
 });
 
+test("allocate_units splits indivisible amounts without losing the remainder", async (t) => {
+    const client = await clientFor(t);
+    const split = async (total, weights) =>
+        (await call(client, "allocate_units", { total, weights })).shares;
+    assert.deepEqual(await split(1000, [1, 1, 1]), [334, 333, 333]);
+    assert.deepEqual(await split(10, [3, 2, 1]), [5, 3, 2]);
+    assert.deepEqual(await split(2, [0, 1, 1, 1]), [0, 1, 1, 0]);
+    assert.deepEqual(await split(0, [1, 2]), [0, 0]);
+
+    // The sum and products exceed Number's safe range. The last share
+    // has the largest remainder even though it has the smallest weight.
+    const max = Number.MAX_SAFE_INTEGER;
+    const half = Math.floor(max / 2);
+    assert.deepEqual(await split(max, [max, max, 1]), [half, half, 1]);
+});
+
+test("allocate_units rejects invalid totals and weights", async (t) => {
+    const client = await clientFor(t);
+    for (const [total, weights] of [
+        [-1, [1, 1]],
+        [1.5, [1, 1]],
+        [Number.MAX_SAFE_INTEGER + 1, [1, 1]],
+        [1, [0, 0]],
+        [1, [-1, 2]],
+        [1, [1, 0.5]],
+        [1, []],
+        [1, Array(101).fill(1)],
+    ]) {
+        const result = await client.callTool({
+            name: "allocate_units",
+            arguments: { total, weights },
+        });
+        assert.equal(result.isError, true);
+    }
+});
 test("integer_math is exact past the range of a JSON number", async (t) => {
     const client = await clientFor(t);
 
@@ -2207,20 +2243,22 @@ test("weekdays and business days come from the calendar, not the clock", async (
 
 test("iso_week follows ISO week-year boundaries", async (t) => {
     const client = await clientFor(t);
-    for (const [date, weekYear, week, dayOfWeek] of [
-        ["2026-01-01", 2026, 1, 4],
-        ["2019-12-30", 2020, 1, 1],
-        ["2020-12-31", 2020, 53, 4],
-        ["2021-01-01", 2020, 53, 5],
-        ["2026-12-31", 2026, 53, 4],
-        ["2027-01-01", 2026, 53, 5],
-        ["0999-06-15", 999, 24, 6],
+    for (const [date, weekYear, week, dayOfWeek, isoWeekDate] of [
+        ["2026-01-01", 2026, 1, 4, "2026-W01-4"],
+        ["2019-12-30", 2020, 1, 1, "2020-W01-1"],
+        ["2020-12-31", 2020, 53, 4, "2020-W53-4"],
+        ["2021-01-01", 2020, 53, 5, "2020-W53-5"],
+        ["2026-12-31", 2026, 53, 4, "2026-W53-4"],
+        ["2027-01-01", 2026, 53, 5, "2026-W53-5"],
+        ["0999-06-15", 999, 24, 6, "0999-W24-6"],
+        ["0000-01-01", -1, 52, 6, "-0001-W52-6"],
+        ["0000-01-02", -1, 52, 7, "-0001-W52-7"],
     ])
         assert.deepEqual(
             await call(client, "iso_week", { date }),
             {
                 iso: date,
-                isoWeekDate: `${String(weekYear).padStart(4, "0")}-W${String(week).padStart(2, "0")}-${dayOfWeek}`,
+                isoWeekDate,
                 weekYear,
                 week,
                 dayOfWeek,

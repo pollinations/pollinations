@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "BENCHMAT",
+    "url": "https://armin-git.github.io/benchmat",
+    "description": "Take everyday objects apart layer by layer with verified SVG schematics, failure analysis, Q&A, quizzes, and custom teardowns on quest credit.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "armin-git",
+    "githubUserId": "8854504",
+    "repositoryUrl": "https://github.com/armin-git/benchmat",
+    "repositoryStars": null,
+    "discordUsername": "armin2588",
+    "other": null,
+    "submittedDate": "2026-12-29",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24582",
+    "approvedDate": "2027-01-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/6dd8be60-60dd-4ffb-ad7d-5ff149d6f65f"
+  },
+  {
+    "emoji": "📚",
     "name": "Pattern Workshop",
     "url": "https://suraj7450.github.io/pattern-workshop",
     "description": "Teach an AI mosaic apprentice with examples, coaching and transfer. Quest-eligible Pollinations models use visitor balance. Offline rehearsal; live OAuth/generation only mock-tested.",

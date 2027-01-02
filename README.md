@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 BENCHMAT](https://armin-git.github.io/benchmat) | Take everyday objects apart layer by layer with verified SVG schematics, failure analysis, Q&A, quizzes, and custom teardowns on quest credit. | [@armin-git](https://github.com/armin-git) |
 | [📚 Pattern Workshop](https://suraj7450.github.io/pattern-workshop) | Teach an AI mosaic apprentice with examples, coaching and transfer. Quest-eligible Pollinations models use visitor balance. Offline rehearsal; live OAuth/generation only mock-tested. | [@Suraj7450](https://github.com/Suraj7450) |
 | [✍️ Prompt Forge](https://xolvinn-lab.github.io/polli-chat) | Prompt Forge turns a rough task idea into a structured AI prompt (goal, format, constraints) built locally; optional AI improvement uses your own Pollinations balance. | [@xolvinn-lab](https://github.com/xolvinn-lab) |
 | [🎮 Boss of Me](https://giel-arch.github.io/boss-of-me) | You work for an AI boss. Mx. Vex gives three absurd workplace assignments and reviews each on brief, nerve and polish, then decides your rank. Sign in and pay from your own balance. | [@giel-arch](https://github.com/giel-arch) |
@@ -31,7 +32,6 @@
 | [🖼️ Paint Along](https://paintalong-mmbm.surge.sh) | Give it a subject and watch an AI paint it stroke by stroke. After each round it looks at its own canvas and decides what to add or fix. Sign in with Pollinations; runs on a free model. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
 | [🎬 Claim Check](https://koustavx08.github.io/claim-check) | Fact-checks claims in a video, podcast or transcript and shows each verdict with sources, using Pollinations speech, text and web search. You sign in and pay with your own credits. | [@koustavx08](https://github.com/koustavx08) |
 | [🖼️ Quiet Canvas](https://30behesht.github.io/quiet-canvas) | Watch Pollinations models draw a scene one mark at a time; pause, inspect or remove marks and export a PNG. Users connect their own balance; Quest credit works. | [@30behesht](https://github.com/30behesht) |
-| [🎮 Night Shift at Dispatch 9](https://nightshift-mmbm.surge.sh) | You work the night shift for an AI dispatcher that gives strange orders. Report what you did and it grades you against its secret quirks. Keep its trust up until dawn. Sign in with Pollinations. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

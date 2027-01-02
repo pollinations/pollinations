@@ -326,6 +326,10 @@ class RewardCommentTest(unittest.TestCase):
         opened, item = {"action": "opened"}, {"created_at": "2026-11-05T00:00:00Z", "user": {"type": "User"}}
         self.assertTrue(self.post(opened, item).startswith("Earns 🌱 $3 in Quest balance\n"))
         self.assertTrue(self.post(opened, item, is_pr=False).startswith("Earns 🌱 $1 in Quest balance\n"))
+        # The title rule for app entries is only for issues.
+        with patch.object(manager, "ISSUE_TITLE", "[App Submission] My app"):
+            self.assertTrue(self.post(opened, item).startswith("Earns 🌱 $3 in Quest balance\n"))
+            self.assertIsNone(self.post(opened, item, is_pr=False))
         # Bots, re-runs (the manual dispatch has no action) and items from before the rollout get none.
         self.assertIsNone(self.post(opened, {**item, "user": {"type": "Bot"}}))
         self.assertIsNone(self.post({}, item))
@@ -333,9 +337,10 @@ class RewardCommentTest(unittest.TestCase):
 
     def test_app_submissions_access_requests_and_census_responses_get_no_reward_comment(self):
         fields = {name: {"id": name, "options": {}} for name in ("Area", "Source", "Priority")}
-        for label, title in (("APP-SUBMISSION", ""), ("HONEY-CENSUS", ""), ("BUG", "[Community Model Publisher Access] me")):
+        for label, title in (("APP-SUBMISSION", ""), ("HONEY-CENSUS", ""), ("BUG", "[Community Model Publisher Access] me"),
+                             ("BUG", "[App Submission] My app"), ("BUG", "[Project Submission] My app")):
             item = {"created_at": "2026-11-05T00:00:00Z", "user": {"type": "User"}, "labels": [{"name": label}]}
-            with self.subTest(label=label), \
+            with self.subTest(label=label, title=title), \
                  patch.multiple(manager, IS_PULL_REQUEST=False, ISSUE_NUMBER=42, ISSUE_NODE_ID="issue", GITHUB_TOKEN="test", ISSUE_TITLE=title,
                                 POLLINATIONS_TOKEN="test", GITHUB_EVENT={"action": "opened"}, ITEM_DATA=item, DRY_RUN=True), \
                  patch.object(manager, "dev_fields", return_value=fields), \

@@ -118,7 +118,6 @@ import {
     convertToJpeg as transformToJpeg,
 } from "./utils/imageTransform.ts";
 import type { TrackingData } from "./utils/trackingHeaders.ts";
-import { writeExifMetadata } from "./writeExifMetadata.ts";
 
 // Loggers
 const logError = debug("pollinations:error");
@@ -145,6 +144,8 @@ type AzureGPTImageUsage = {
 
 export type ImageGenerationResult = {
     buffer: Buffer;
+    /** Delivery metadata for the JPEG, kept separate until after the image check. */
+    exif?: { params: object; result: object };
     mimeType?: string;
     // Tracking data for enter service headers
     trackingData: TrackingData;
@@ -1316,27 +1317,7 @@ export const prepareMetadata = (
 };
 
 /**
- * Processes the image buffer with format conversion and metadata
- * @param {Buffer} buffer - The raw image buffer
- * @param {Object} metadataObj - Metadata to embed in the image
- * @param {Object} resultMetadata - Generation result fields to embed
- * @returns {Promise<Buffer>} - The processed image buffer
- */
-const processImageBuffer = async (
-    buffer: Buffer,
-    metadataObj: object,
-    resultMetadata: object,
-): Promise<Buffer> => {
-    const processedBuffer = await convertToJpeg(buffer);
-    return await writeExifMetadata(
-        processedBuffer,
-        metadataObj,
-        resultMetadata,
-    );
-};
-
-/**
- * Creates and returns images with metadata.
+ * Prepares the output pixels and keeps delivery metadata separate.
  * @param {string} prompt - The prompt for image generation.
  * @param {Object} safeParams - Parameters for image generation.
  * @param {string} originalPrompt - The original prompt before any transformations.
@@ -1375,15 +1356,11 @@ export async function createAndReturnImageCached(
             return { ...result, buffer, mimeType: "image/png" };
         }
 
-        // Prepare metadata
-        const { buffer: _buffer, ...resultMetadata } = result;
-        const metadataObj = prepareMetadata(prompt, originalPrompt, safeParams);
-
         const resultFormat = result.mimeType ?? detectMimeType(result.buffer);
         const preserveFlareFormat =
             safeParams.model.startsWith("openai/gpt-image-2.6-flare") &&
             ["image/webp", "image/png"].includes(resultFormat);
-        const processedBuffer =
+        if (
             result.mimeType === "image/svg+xml" ||
             (safeParams.output_format === "gif" &&
                 resultFormat === "image/gif") ||
@@ -1391,19 +1368,17 @@ export async function createAndReturnImageCached(
             result.mimeType === "image/gif" ||
             (safeParams.transparent &&
                 detectMimeType(result.buffer) === "image/png")
-                ? result.buffer
-                : await processImageBuffer(
-                      result.buffer,
-                      metadataObj,
-                      resultMetadata,
-                  );
+        )
+            return result;
 
+        const { buffer, ...resultMetadata } = result;
         return {
-            buffer: processedBuffer,
-            // Let the response handler detect the format after post-processing.
-            mimeType:
-                processedBuffer === result.buffer ? result.mimeType : undefined,
+            buffer: await convertToJpeg(buffer),
             trackingData: result.trackingData,
+            exif: {
+                params: prepareMetadata(prompt, originalPrompt, safeParams),
+                result: resultMetadata,
+            },
         };
     } catch (error) {
         logError("Error in createAndReturnImageCached");

@@ -31,6 +31,7 @@ type Checker = {
     failOnce?: boolean;
     busyOnce?: boolean;
     references?: string[];
+    images?: Buffer[];
     status?: number;
 };
 
@@ -65,6 +66,7 @@ function mockServices(checker: Checker = {}) {
             expect(url.pathname).toBe("/image");
             // The checker gets the image itself, a JPEG here.
             const sent = new Uint8Array(await request.arrayBuffer());
+            checker.images?.push(Buffer.from(sent));
             expect([...sent.slice(0, 2)]).toEqual([0xff, 0xd8]);
             if (status !== 200) return new Response("down", { status });
             return Response.json({
@@ -262,6 +264,21 @@ describe("terms filter", { timeout: 30_000 }, () => {
         expect((await generate(key)).status).toBe(200);
         expect(services.calls.health).toBe(1);
     });
+
+    it.each(["block", "log"] as const)(
+        "keeps Gen's prompt metadata out of the checker in %s mode",
+        async (mode) => {
+            env.TERMS_FILTER_IMAGES = mode;
+            const images: Buffer[] = [];
+            mockServices({ images });
+            const prompt = crypto.randomUUID();
+            const output = await generate(key, prompt);
+            expect(output.status).toBe(200);
+            await vi.waitFor(() => expect(images).toHaveLength(1));
+            expect(images[0].includes(prompt)).toBe(false);
+            expect(output.text).toContain(prompt);
+        },
+    );
 
     it("records evidence only, and no request ID when allowed", async () => {
         const { records } = mockServices({

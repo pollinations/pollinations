@@ -75,6 +75,7 @@ import {
 import { setImagesBinding } from "./utils/imageTransform.ts";
 import { runProviderAttempt } from "./utils/providerJob.ts";
 import { buildTrackingHeaders } from "./utils/trackingHeaders.ts";
+import { writeExifMetadata } from "./writeExifMetadata.ts";
 
 type ImageContext = Context<Env>;
 type RuntimeImageParams = Omit<ImageParams, "model"> & { model: string };
@@ -603,6 +604,14 @@ export async function generateImageOrVideoResponse(
                         : pricingInput,
                 });
             }
+        }
+        // Add Gen's prompt metadata only after the checker has the original pixels.
+        if ("exif" in result && result.exif) {
+            result.buffer = await writeExifMetadata(
+                result.buffer,
+                result.exif.params,
+                result.exif.result,
+            );
         }
         const headers = mediaHeaders(
             originalPrompt,

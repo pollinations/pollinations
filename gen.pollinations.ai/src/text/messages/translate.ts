@@ -25,8 +25,69 @@ export class MessagesRequestError extends Error {
     override readonly name = "MessagesRequestError";
 }
 
+const MAX_CACHE_BREAKPOINTS = 4;
+const EPHEMERAL_CACHE_CONTROL = { type: "ephemeral" } as const;
+
 function cacheControl(block: { cache_control?: unknown }) {
-    return block.cache_control ? { cache_control: { type: "ephemeral" } } : {};
+    return block.cache_control
+        ? { cache_control: { ...EPHEMERAL_CACHE_CONTROL } }
+        : {};
+}
+
+function isCacheablePart(part: ChatPart): boolean {
+    if (part.type === "thinking" || part.type === "redacted_thinking") {
+        return false;
+    }
+    return part.type !== "text" || String(part.text ?? "").trim().length > 0;
+}
+
+// Anthropic's top-level `cache_control` marks the last cacheable block, using
+// one of the 4 breakpoint slots. Gateways drop top-level `cache_control`, so
+// translate it into a block-level marker that Anthropic, Bedrock, Vertex, and
+// Responses all honor (and Fireworks strips).
+function applyTopLevelCacheControl(messages: ChatMessage[]): void {
+    let breakpoints = 0;
+    for (const message of messages as Record<string, unknown>[]) {
+        if (message.cache_control) breakpoints++;
+        if (Array.isArray(message.content)) {
+            breakpoints += (message.content as ChatPart[]).filter(
+                (part) => part.cache_control,
+            ).length;
+        }
+    }
+    if (breakpoints >= MAX_CACHE_BREAKPOINTS) return;
+
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const message = messages[i] as Record<string, unknown>;
+        if (message.role === "tool") {
+            const marked =
+                Boolean(message.cache_control) ||
+                (Array.isArray(message.content) &&
+                    (message.content as ChatPart[]).some(
+                        (part) => part.cache_control,
+                    ));
+            if (!marked) {
+                message.cache_control = { ...EPHEMERAL_CACHE_CONTROL };
+            }
+            return;
+        }
+        if (typeof message.content === "string") {
+            if (!message.content.trim()) continue;
+            message.content = [
+                {
+                    type: "text",
+                    text: message.content,
+                    cache_control: { ...EPHEMERAL_CACHE_CONTROL },
+                },
+            ];
+            return;
+        }
+        if (!Array.isArray(message.content)) continue;
+        const part = (message.content as ChatPart[]).findLast(isCacheablePart);
+        if (!part) continue;
+        part.cache_control ??= { ...EPHEMERAL_CACHE_CONTROL };
+        return;
+    }
 }
 
 function imagePart(block: Extract<MessagesContentBlock, { type: "image" }>) {
@@ -303,20 +364,22 @@ export function messagesToChatRequest(
                   } as ChatMessage,
               ];
     const effort = reasoningEffort(request);
+    const messages = [
+        ...system,
+        ...omitOldestImages(request.messages, maxImages, {
+            image: "image",
+            text: "text",
+            newestFrom:
+                request.messages.findLastIndex(
+                    ({ role }) => role === "assistant",
+                ) + 1,
+            trimNewest: true,
+        }).flatMap(chatMessages),
+    ];
+    if (request.cache_control) applyTopLevelCacheControl(messages);
     return {
         model: request.model,
-        messages: [
-            ...system,
-            ...omitOldestImages(request.messages, maxImages, {
-                image: "image",
-                text: "text",
-                newestFrom:
-                    request.messages.findLastIndex(
-                        ({ role }) => role === "assistant",
-                    ) + 1,
-                trimNewest: true,
-            }).flatMap(chatMessages),
-        ],
+        messages,
         // Claude Code checks a model with max_tokens 1 (start-up, /model, key
         // and quota checks), but OpenAI Responses models reject fewer than 16.
         max_tokens: Math.max(request.max_tokens, 16),

@@ -189,6 +189,31 @@ describe("CreateChatCompletionRequestSchema", () => {
         });
     });
 
+    it("preserves cache_control on image_url content parts", () => {
+        const result = CreateChatCompletionRequestSchema.parse({
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "image_url",
+                            image_url: { url: "data:image/png;base64,AAAA" },
+                            cache_control: { type: "ephemeral" },
+                        },
+                    ],
+                },
+            ],
+        });
+
+        expect(result.messages[0].content).toEqual([
+            {
+                type: "image_url",
+                image_url: { url: "data:image/png;base64,AAAA" },
+                cache_control: { type: "ephemeral" },
+            },
+        ]);
+    });
+
     it("keeps empty user content for the provider adapter", () => {
         const result = CreateChatCompletionRequestSchema.parse({
             messages: [{ role: "user", content: "" }],

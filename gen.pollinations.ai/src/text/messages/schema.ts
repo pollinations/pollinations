@@ -172,6 +172,7 @@ export const CreateMessageRequestSchema = z
             ),
         messages: z.array(MessageSchema).min(1),
         system: z.union([z.string(), z.array(TextBlockSchema)]).optional(),
+        cache_control: CacheControlSchema.nullable(),
         stream: z.boolean().optional(),
         stop_sequences: z
             .array(z.string())

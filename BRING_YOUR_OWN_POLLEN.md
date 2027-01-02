@@ -45,6 +45,7 @@ This works without an App Key. To show your app's name and earn from usage, add 
 | Attribute | What it does |
 |-----------|-------------|
 | `app-key` | Your App Key (optional; without it the consent screen shows your hostname) |
+| `name` | Any fixed name for your app, such as `my-game`. Set it when you have no App Key and several apps share one address, as on GitHub Pages: each app then keeps its own sign-in, also when you change `models` (UI 0.1.0-alpha.79+) |
 | `budget` | Remaining budget in dollars, as `budget` below |
 | `expiry` | Key lifetime in days |
 | `models` | Comma-separated, as `models` below |

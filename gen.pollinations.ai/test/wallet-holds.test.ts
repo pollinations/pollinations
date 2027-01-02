@@ -32,6 +32,7 @@ import { disconnectedAt } from "@shared/caller-disconnect.ts";
 import { withD1Calls } from "@shared/d1-calls.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import {
+    billedCharacters,
     getPriceDefinitionForModel,
     getRegistryModelDefinition,
     type ModelDefinition,
@@ -2737,12 +2738,44 @@ describe("priced media and tools", () => {
         expect(audioAttemptCost(perSecond, video)).toBeUndefined();
     });
 
+    it.each([
+        "x-ai/grok-tts",
+        "openai/tts-1",
+        "openai/tts-1:openai",
+        "openai/tts-1-hd",
+        "openai/tts-1-hd:openai",
+        "sesame/csm-1b",
+        "hexgrad/kokoro-82m",
+    ] as const)("holds %s speech by the code points it bills", (model) => {
+        const definition = getRegistryModelDefinition(model);
+        const { completionAudioTokens: rate = 0 } =
+            getPriceDefinitionForModel(definition);
+        // ASCII, Arabic, Chinese, an emoji (two UTF-16 units), a joined
+        // emoji (three joined by two joiners) and a combining accent.
+        for (const [input, characters] of [
+            ["hello", 5],
+            ["مرحبا", 5],
+            ["你好", 2],
+            ["A你🙂", 3],
+            ["👨‍👩‍👧", 5],
+            ["e\u0301", 2],
+        ] as const) {
+            expect(billedCharacters(definition, input)).toBe(characters);
+            expect(audioAttemptCost(definition, { input })).toBeCloseTo(
+                characters * rate,
+                12,
+            );
+        }
+    });
+
     describe("speech through the gateway", () => {
         const definition = getRegistryModelDefinition(SPEECH_MODEL);
         const speechEnv = withInlineGenerationCoordinator({
             ...env,
             AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
             ELEVENLABS_API_KEY: "test_elevenlabs_key",
+            XAI_API_KEY: "test_xai_key",
+            DEEPINFRA_API_KEY: "test_deepinfra_key",
         });
         /** Resolves once per call the speech provider receives. */
         function mockSpeechProvider() {
@@ -2818,20 +2851,33 @@ describe("priced media and tools", () => {
             expect(tierBalance).toBeCloseTo(tier - price, 8);
         });
 
-        it.each(
-            [
+        // Each bills one character per code point, so the hold must too.
+        const AZURE_SPEECH = "myceli-prod-swedencentral.openai.azure.com";
+        it.each([
+            ...[
                 "elevenlabs/eleven-v4",
                 "elevenlabs/eleven-v4-turbo",
                 "elevenlabs/eleven-v3-conversational",
                 "elevenlabs/eleven-flash-v2",
             ].flatMap((model) => [
-                [model, "/v1/audio/speech"],
-                [model, "/v1/audio/speech/with-timestamps"],
+                [model, "/v1/audio/speech", "api.elevenlabs.io"],
+                [
+                    model,
+                    "/v1/audio/speech/with-timestamps",
+                    "api.elevenlabs.io",
+                ],
             ]),
-        )(
+            ["x-ai/grok-tts", "/v1/audio/speech", "api.x.ai"],
+            ["openai/tts-1", "/v1/audio/speech", AZURE_SPEECH],
+            ["openai/tts-1-hd", "/v1/audio/speech", AZURE_SPEECH],
+            ["sesame/csm-1b", "/v1/audio/speech", "api.deepinfra.com"],
+            ["hexgrad/kokoro-82m", "/v1/audio/speech", "api.deepinfra.com"],
+        ])(
             "lets %s spend an exact budget on emoji through %s",
-            async (model, path) => {
-                const input = `${crypto.randomUUID()} 😀🎉`;
+            async (model, path, providerHost) => {
+                // 40 code points: a whole ledger amount at every rate here,
+                // since a hold rounds up and a charge rounds to nearest.
+                const input = `${crypto.randomUUID()} 😀🎉🙂`;
                 const { completionAudioTokens: rate = 0 } =
                     getPriceDefinitionForModel(
                         getRegistryModelDefinition(model as ModelName),
@@ -2846,7 +2892,7 @@ describe("priced media and tools", () => {
                 vi.spyOn(globalThis, "fetch").mockImplementation(
                     async (request, init) => {
                         const { url } = new Request(request, init);
-                        if (new URL(url).hostname !== "api.elevenlabs.io")
+                        if (new URL(url).hostname !== providerHost)
                             return Response.json({ data: [] });
                         providerCalls++;
                         return path.endsWith("with-timestamps")

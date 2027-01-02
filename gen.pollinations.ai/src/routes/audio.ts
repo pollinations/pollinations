@@ -686,8 +686,11 @@ export async function generateElevenLabsDialogue(opts: {
 }): Promise<Response> {
     const { inputs, responseFormat, seed, apiKey, log } = opts;
     assertDialogueOutputFormat(responseFormat);
+    const definition = getRegistryModelDefinition(
+        "elevenlabs/eleven-v3:dialogue",
+    );
     const characterCount = inputs.reduce(
-        (total, input) => total + input.text.length,
+        (total, input) => total + billedCharacters(definition, input.text),
         0,
     );
     if (!apiKey) {
@@ -3385,7 +3388,10 @@ export async function generateXaiSpeech(opts: {
     log: Logger;
 }): Promise<Response> {
     const { text, responseFormat, apiKey, log } = opts;
-    const inputCharacters = [...text].length;
+    const inputCharacters = billedCharacters(
+        getRegistryModelDefinition("x-ai/grok-tts"),
+        text,
+    );
 
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
@@ -3475,7 +3481,10 @@ export async function generateOpenAISpeech(opts: {
             message: `${direct ? "OpenAI" : "Azure"} speech service is not configured`,
         });
     }
-    const characters = [...text].length;
+    const characters = billedCharacters(
+        getRegistryModelDefinition(modelName),
+        text,
+    );
     const upstreamModel = modelName.slice("openai/".length).split(":")[0];
     const deployment = upstreamModel === "tts-1" ? "tts" : "tts-hd";
     const endpoint = direct
@@ -3520,7 +3529,10 @@ export async function generateDeepInfraSpeech(opts: {
 }): Promise<Response> {
     const { modelName, text, responseFormat, apiKey, log } = opts;
     const config = DEEPINFRA_TTS_CONFIGS[modelName];
-    const inputCharacters = [...text].length;
+    const inputCharacters = billedCharacters(
+        getRegistryModelDefinition(modelName),
+        text,
+    );
 
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {

@@ -471,6 +471,19 @@ describe("Quest backup budget", () => {
         ).toEqual(["warning", "degraded", "critical"]);
     });
 
+    it("counts running reservations but not expired ones", async () => {
+        const stub = watch();
+        await env.DB.prepare(
+            `INSERT INTO quest_backup_spend (day, amount) VALUES
+                (date('now'), 5),
+                ('hold:' || (unixepoch() + 60) || ':running', 8),
+                ('hold:' || (unixepoch() - 60) || ':vanished', 12)`,
+        ).run();
+        await stub.check();
+        expect(posted()).toHaveLength(1);
+        expect(posted()[0].text).toContain("$13.00 of $25.00");
+    });
+
     it("retries the highest Quest alert after Discord fails and resets on the next UTC day", async () => {
         const stub = watch();
         await stub.check();

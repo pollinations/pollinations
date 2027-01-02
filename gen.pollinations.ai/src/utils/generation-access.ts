@@ -185,11 +185,11 @@ export async function requirePaidFallbackAccess(
         // At least an unsized hold, which can shrink to a nearly empty
         // balance, so at most 100 backups run on the budget at once.
         const reserve = Math.max(hold.amount, UNSIZED_HOLD);
-        const day = questFunded
+        const id = questFunded
             ? await reserveQuestBackupSpend(db, reserve)
             : undefined;
-        if (day) {
-            hold.questBackup = { day, amount: reserve };
+        if (id) {
+            hold.questBackup = { id, amount: reserve };
             return;
         }
         const amount = auth.apiKey?.questPollenOnly

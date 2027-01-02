@@ -7,6 +7,8 @@ import * as apiKeyAuth from "@shared/auth/api-key.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import {
     QUEST_BACKUP_DAILY_CAP,
+    QUEST_BACKUP_HOLD_TTL_SECONDS,
+    QUEST_BACKUP_USED_SQL,
     UNSIZED_HOLD,
 } from "@shared/billing/hold-limits.ts";
 import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
@@ -15,6 +17,7 @@ import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import {
     recordQuestBackupSpend,
     reserveQuestBackupSpend,
+    settleQuestBackupSpend,
 } from "@shared/billing/quest-backup-budget.ts";
 import * as billing from "@shared/billing/track-helpers.ts";
 import {
@@ -2855,10 +2858,10 @@ it("sets Quest backup holds aside so backups running at once stay under the cap"
     expect(started.filter(Boolean)).toHaveLength(QUEST_BACKUP_DAILY_CAP);
     // A backup that settles below its hold frees the difference.
     await recordQuestBackupSpend(db, 0.4 - 1);
-    // An unbilled backup gives its estimate back to the day it counted on,
-    // once, however often its hold is released.
-    const today = started[0];
-    if (!today) throw new Error("Expected a reservation");
+    // An unbilled backup gives its estimate back once, however often its
+    // hold is released.
+    const [id] = started;
+    if (!id) throw new Error("Expected a reservation");
     const ctx = {
         env,
         var: { auth: { user: { id: "nobody" } } },
@@ -2867,15 +2870,49 @@ it("sets Quest backup holds aside so backups running at once stay under the cap"
         id: "unbilled",
         bucket: "tier" as const,
         amount: 1,
-        questBackup: { day: today, amount: 1 },
+        questBackup: { id, amount: 1 },
     };
     await releaseFunds(ctx, unbilled);
     await releaseFunds(ctx, unbilled);
-    // One that started before midnight corrects its own day, not today.
-    await releaseFunds(ctx, {
-        ...unbilled,
-        questBackup: { day: "2000-01-01", amount: 1 },
-    });
-    expect(await reserveQuestBackupSpend(db, 1.6)).toBe(today);
+    expect(await reserveQuestBackupSpend(db, 1.61)).toBeUndefined();
+    expect(await reserveQuestBackupSpend(db, 1.6)).toBeDefined();
     expect(await reserveQuestBackupSpend(db, 0.01)).toBeUndefined();
+});
+
+it("frees the reservation of a backup that vanished, but not of one still running after an hour", async () => {
+    const db = drizzle(env.DB);
+    const used = () =>
+        env.DB.prepare(`SELECT ${QUEST_BACKUP_USED_SQL} AS used`).first<number>(
+            "used",
+        );
+    // Time passing brings the expiry in the reservation's key closer.
+    const age = async (id: string | undefined, seconds: number) => {
+        const [, expiry, rest] = id?.split(":") ?? [];
+        const aged = `hold:${Number(expiry) - seconds}:${rest}`;
+        await db.run(
+            sql`UPDATE quest_backup_spend SET day = ${aged} WHERE day = ${id}`,
+        );
+        return aged;
+    };
+    const vanished = await reserveQuestBackupSpend(db, 20);
+    const video = await reserveQuestBackupSpend(db, 5);
+    // The longest provider wait is 60 minutes.
+    const slow = await age(video, 65 * 60);
+    expect(await used()).toBe(25);
+    expect(await reserveQuestBackupSpend(db, 1)).toBeUndefined();
+
+    const expired = await age(vanished, QUEST_BACKUP_HOLD_TTL_SECONDS + 1);
+    expect(await used()).toBe(5);
+    expect(await reserveQuestBackupSpend(db, 1)).toBeDefined();
+
+    // Settling swaps the estimate for the cost and clears the expired row.
+    await settleQuestBackupSpend(db, slow, 3);
+    expect(await used()).toBe(4);
+    const rows = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM quest_backup_spend",
+    ).first<number>("n");
+    expect(rows).toBe(2);
+    // A request that outlives its reservation still records its real cost.
+    await settleQuestBackupSpend(db, expired, 2);
+    expect(await used()).toBe(6);
 });

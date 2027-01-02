@@ -885,9 +885,8 @@ export class Watch extends DurableObject {
     async questBackup(data, events, timestamp) {
         try {
             const row = await this.env.DB.prepare(
-                "SELECT day, amount FROM quest_backup_spend WHERE day = date('now')",
+                `SELECT date('now') AS day, ${holdLimits.QUEST_BACKUP_USED_SQL} AS amount`,
             ).first();
-            if (!row) return;
             const last = await this.ctx.storage.get("questBackup");
             const sent = last?.day === row.day ? last.percent : 0;
             const card = questBackupAlert(row.amount, sent, data, holdLimits);

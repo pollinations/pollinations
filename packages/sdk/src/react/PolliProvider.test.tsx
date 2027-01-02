@@ -258,7 +258,7 @@ describe("PolliProvider", () => {
     it("keeps apps without an App Key apart when they share an origin", async () => {
         stubWindow("https://user.github.io/game/");
         const storage = memoryStorage({
-            "polli:openai/gpt-5.4-nano:token": "sk_chat_app",
+            "polli:models:openai/gpt-5.4-nano:token": "sk_chat_app",
         });
         let apiKey: string | null = null;
         function Probe() {

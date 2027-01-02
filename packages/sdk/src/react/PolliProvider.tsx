@@ -31,7 +31,8 @@ export interface PolliProviderProps {
      * Publishable key (`pk_...`): the app identifier, not a user's API key.
      * Optional: without one, the consent screen shows the page's hostname
      * and usage isn't attributed to an app. Changing it resets auth and
-     * remounts children.
+     * remounts children. Apps on one origin without an App Key share a
+     * connection when their `models` are the same.
      */
     appKey?: string;
     children: ReactNode;
@@ -200,7 +201,8 @@ function warnAuthSetup(appKey: string, redirectUrl: string | null): void {
  * (GitHub Pages), so they are told apart by the models their key allows.
  */
 function connectionId(appKey = "", models: readonly string[] = []): string {
-    return appKey || [...models].sort().join(",");
+    if (appKey || models.length === 0) return appKey;
+    return `models:${[...models].sort().join(",")}`;
 }
 
 /**

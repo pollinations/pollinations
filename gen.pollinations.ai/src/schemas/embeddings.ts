@@ -89,12 +89,12 @@ export const CreateEmbeddingRequestSchema = z
                 z.array(ContentPartSchema).min(1),
             ])
             .meta({
-                description: `Input text or content parts to embed. Supports strings, arrays of strings (max ${MAX_EMBEDDING_BATCH_SIZE} inputs), or multimodal content parts (text, image_url, input_audio, video_url). Gemini supports every listed modality; Cohere Embed v4 supports text and one image per input.`,
+                description: `Input text or content parts to embed. Supports strings, arrays of strings (max ${MAX_EMBEDDING_BATCH_SIZE} inputs), or multimodal content parts (text, image_url, input_audio, video_url). Gemini supports every listed modality; Cohere Embed 4 and Embed 5 Fast support text and one image per input.`,
                 example: "Hello world",
             }),
         dimensions: z.number().int().min(128).max(4096).optional().meta({
             description:
-                "Output embedding dimensions (128-4096). Model-specific limits apply; Cohere supports 256, 512, 1024, or 1536.",
+                "Output embedding dimensions (128-4096). Model-specific limits apply; Cohere Embed 4 supports 256, 512, 1024, or 1536; Embed 5 Fast and Pro support 256, 512, 768, 1024, 1536, or 2048.",
             example: 768,
         }),
         task_type: z

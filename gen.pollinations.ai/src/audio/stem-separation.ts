@@ -18,21 +18,22 @@ export const STEM_VARIATIONS = ["two_stems_v1", "six_stems_v1"] as const;
 export type StemVariation = (typeof STEM_VARIATIONS)[number];
 
 /**
- * Sets at least the uploaded audio's listed separation charge as each attempt's
- * hold. Output length can exceed container metadata duration, so `{ atLeast }`
- * leaves room for settlement while blocking unaffordable long files up front.
+ * Sets at least the uploaded audio's listed charge for its duration as each
+ * attempt's hold: stem separation, voice changer, voice isolator and
+ * transcription. Billed length can exceed container metadata duration, so
+ * `{ atLeast }` leaves room for settlement while blocking unaffordable long
+ * files up front. A file without a readable duration (such as a video) keeps
+ * the usual unsized hold.
  */
-export const stemRequestCost = createMiddleware<Env>(async (c, next) => {
+export const audioUploadCost = createMiddleware<Env>(async (c, next) => {
     const form = c.get("formData");
-    const file = form?.get("file");
-    const variation = form?.get("stem_variation_id") ?? "six_stems_v1";
+    const file = form?.get("file") ?? form?.get("audio");
+    // Only stem separation prices by variation; its handler rejects an
+    // invalid one, so the estimate never depends on it being valid.
+    const variation = form?.get("stem_variation_id") ?? undefined;
     let seconds: number | undefined;
-    if (
-        file instanceof File &&
-        file.size > 0 &&
-        file.size <= 50 * 1024 * 1024 &&
-        STEM_VARIATIONS.includes(variation as StemVariation)
-    ) {
+    // The route's body limit already bounds the file's size.
+    if (file instanceof File && file.size > 0) {
         try {
             seconds = await stemInputSeconds(file);
         } catch {
@@ -45,7 +46,7 @@ export const stemRequestCost = createMiddleware<Env>(async (c, next) => {
             model: id,
             usage: { promptAudioSeconds: seconds },
             servedBy: definition,
-            input: { stemVariation: variation as StemVariation },
+            input: { stemVariation: variation as StemVariation | undefined },
         }).price.totalPrice;
         return price > 0
             ? { atLeast: price }

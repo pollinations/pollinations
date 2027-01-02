@@ -1,4 +1,6 @@
 #!/bin/bash
+# With GPU_DIRECT_URL, recheck Vast's public IP and VAST_TCP_PORT_8443
+# after each restart against DNS and the Origin Rule. See ../dreamshaper/README.md.
 # Provision MOSS-Image-SFT (INT8-ConvRot + 4-step LoRA) on a single-GPU Vast.ai SSH instance.
 #
 # Vast instances are root-owned containers without systemd. This script uses a
@@ -23,10 +25,18 @@ MODEL_CACHE="${MODEL_CACHE:-/workspace/moss-cache}"
 SERVICE_TYPE="${SERVICE_TYPE:-moss}"
 PORT="${PORT:-10002}"
 HEARTBEAT_ENABLED="${HEARTBEAT_ENABLED:-false}"
+if [ -n "${GPU_DIRECT_URL:-}" ]; then
+    : "${REGISTER_URL:?Set the explicit HTTPS registry for backup routing}"
+    if [[ "$REGISTER_URL" != https://* || "$GPU_DIRECT_URL" != https://* ]]; then
+        echo "Backup routing requires HTTPS" >&2
+        exit 1
+    fi
+fi
 REGISTER_URL="${REGISTER_URL:-https://gen.pollinations.ai/register}"
 HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
 QUEUE_LIMIT="${QUEUE_LIMIT:-8}"
 TEXT_ENCODER_QUANT="${TEXT_ENCODER_QUANT:-w4a8_gptq}"
+COMPILE_TRANSFORMER="${COMPILE_TRANSFORMER:-true}"
 MAX_SEQUENCE_LENGTH="${MAX_SEQUENCE_LENGTH:-1024}"
 MAX_PIXELS="${MAX_PIXELS:-2097152}"
 case "${SKIP_TUNNEL:-false}" in
@@ -206,6 +216,7 @@ log "Writing runtime environment to $ENV_FILE"
     printf 'export PUBLIC_IP=%q\n' "$PUBLIC_HOSTNAME"
     printf 'export SERVICE_TYPE=%q\n' "$SERVICE_TYPE"
     printf 'export HEARTBEAT_ENABLED=%q\n' "$HEARTBEAT_ENABLED"
+    printf 'export GPU_DIRECT_URL=%q\n' "${GPU_DIRECT_URL:-}"
     printf 'export REGISTER_URL=%q\n' "$REGISTER_URL"
     printf 'export VENV=%q\n' "$VENV"
     printf 'export MODEL_CACHE=%q\n' "$MODEL_CACHE"
@@ -213,6 +224,7 @@ log "Writing runtime environment to $ENV_FILE"
     printf 'export HF_HUB_DISABLE_XET=%q\n' "$HF_HUB_DISABLE_XET"
     printf 'export QUEUE_LIMIT=%q\n' "$QUEUE_LIMIT"
     printf 'export TEXT_ENCODER_QUANT=%q\n' "$TEXT_ENCODER_QUANT"
+    printf 'export COMPILE_TRANSFORMER=%q\n' "$COMPILE_TRANSFORMER"
     printf 'export MAX_SEQUENCE_LENGTH=%q\n' "$MAX_SEQUENCE_LENGTH"
     printf 'export MAX_PIXELS=%q\n' "$MAX_PIXELS"
     printf 'export PYTORCH_CUDA_ALLOC_CONF=%q\n' "expandable_segments:True"

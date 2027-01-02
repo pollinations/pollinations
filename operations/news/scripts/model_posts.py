@@ -8,12 +8,12 @@ from decimal import Decimal
 
 import requests
 
-from common import _normalize_for_diff, diff_models
+from common import _normalize_for_diff, diff_models, unspecified_limit
 
 CATEGORIES = {
     "text": "🧠 Text", "decision": "🧭 Decision", "image": "🎨 Image",
     "video": "🎬 Video", "audio": "🔊 Audio", "embeddings": "🔢 Embeddings",
-    "3d": "🧊 3D", "realtime": "🎙️ Realtime",
+    "3d": "🧊 3D", "realtime": "🎙️ Realtime", "safety": "🛡️ Safety",
 }
 LIST_FIELDS = {
     "input_modalities": "input", "output_modalities": "output",
@@ -169,7 +169,7 @@ def updates(before, after):
     for field in sorted((old.keys() | new.keys()) - handled):
         heading = VALUE_FIELDS.get(field, label(field).capitalize())
         a, b = old.get(field), new.get(field)
-        if a != b:
+        if a != b and not unspecified_limit(field, b):
             changes.append(f"🔵 {heading}: {display_value(a)} → {display_value(b)}")
     if before["name"] != after["name"]:
         changes.append(f"🔵 Replaces {title(before)}; old ID remains an alias")

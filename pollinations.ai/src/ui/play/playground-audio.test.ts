@@ -338,30 +338,38 @@ describe("catalog-driven audio requests", () => {
         });
     });
 
-    it("classifies a file with an empty MIME type by its extension", async () => {
-        const fetchRequest = vi
-            .fn()
-            .mockResolvedValueOnce(
-                Response.json({ url: "https://media.pollinations.ai/clip" }),
-            )
-            .mockResolvedValueOnce(new Response("sfx"));
-        vi.stubGlobal("fetch", fetchRequest);
-        const sfx = model("/v1/audio/speech", ["text", "video"]);
-        const mkv = new File(["video bytes"], "clip.MKV");
-        expect(audioInputError(sfx, "footsteps", mkv)).toBeNull();
-        await generatePlaygroundAudio(client, sfx, {
-            prompt: "footsteps",
-            file: mkv,
-        });
-        expect(JSON.parse(fetchRequest.mock.calls[1][1].body)).toEqual({
-            input: "footsteps",
-            model: "new-model-from-catalog",
-            reference_video: "https://media.pollinations.ai/clip",
-        });
-        expect(
-            audioInputError(sfx, "footsteps", new File(["a"], "take.mp3")),
-        ).toContain("does not accept reference audio");
-    });
+    it.each([
+        ["clip.MKV", ""],
+        ["clip.mp4", "application/octet-stream"],
+    ])(
+        "classifies %s by its extension without a specific MIME type",
+        async (name, type) => {
+            const fetchRequest = vi
+                .fn()
+                .mockResolvedValueOnce(
+                    Response.json({
+                        url: "https://media.pollinations.ai/clip",
+                    }),
+                )
+                .mockResolvedValueOnce(new Response("sfx"));
+            vi.stubGlobal("fetch", fetchRequest);
+            const sfx = model("/v1/audio/speech", ["text", "video"]);
+            const clip = new File(["video bytes"], name, { type });
+            expect(audioInputError(sfx, "footsteps", clip)).toBeNull();
+            await generatePlaygroundAudio(client, sfx, {
+                prompt: "footsteps",
+                file: clip,
+            });
+            expect(JSON.parse(fetchRequest.mock.calls[1][1].body)).toEqual({
+                input: "footsteps",
+                model: "new-model-from-catalog",
+                reference_video: "https://media.pollinations.ai/clip",
+            });
+            expect(
+                audioInputError(sfx, "footsteps", new File(["a"], "take.mp3")),
+            ).toContain("does not accept reference audio");
+        },
+    );
 
     it.each(["/v1/audio/voice-changer", "/v1/audio/voice-isolator"])(
         "sends the file directly to %s with no prompt required",
@@ -526,6 +534,47 @@ describe("catalog-driven audio requests", () => {
                 file,
             ),
         ).toContain("Add text");
+    });
+
+    it("asks for a voice description and sends it as instructions", async () => {
+        const design = {
+            ...model("/v1/audio/speech", ["text"]),
+            id: "elevenlabs/voice-design-v4",
+        };
+        // An emoji is one character, as in the API.
+        const text = `😀${"a".repeat(99)}`;
+        const voice = `😀${"b".repeat(19)}`;
+        const check = (prompt: string, instructions: string) =>
+            audioInputError(design, prompt, undefined, instructions);
+        expect(check(text, " ")).toBe("Describe the voice first.");
+        for (const [prompt, count] of [
+            [` ${text.slice(0, -1)} `, "99"],
+            ["a".repeat(1001), "1,001"],
+        ])
+            expect(check(prompt, voice)).toBe(
+                `Text must be 100 to 1,000 characters. You have ${count}.`,
+            );
+        for (const [instructions, count] of [
+            [` ${voice.slice(0, -1)} `, "19"],
+            ["b".repeat(1001), "1,001"],
+        ])
+            expect(check(text, instructions)).toBe(
+                `Voice description must be 20 to 1,000 characters. You have ${count}.`,
+            );
+        expect(check(text, voice)).toBeNull();
+        expect(check("a".repeat(1000), "b".repeat(1000))).toBeNull();
+
+        const fetchRequest = vi.fn().mockResolvedValue(new Response("audio"));
+        vi.stubGlobal("fetch", fetchRequest);
+        await generatePlaygroundAudio(client, design, {
+            prompt: text,
+            instructions: ` ${voice} `,
+        });
+        expect(JSON.parse(fetchRequest.mock.calls[0][1].body)).toEqual({
+            input: text,
+            model: "elevenlabs/voice-design-v4",
+            instructions: voice,
+        });
     });
 
     it("accepts a video only where the catalog lists video input", () => {

@@ -491,10 +491,13 @@ describe("docs routes", () => {
             enum: ["low", "high", "max"],
         });
         expect(model3dBodySchema.properties.safe).toBeUndefined();
-        expect(
-            (model3dBodySchema.properties.resolution as { default?: string })
-                .default,
-        ).toBe("low");
+        expect(model3dBodySchema.properties.resolution).toMatchObject({
+            enum: ["low", "medium", "high"],
+        });
+        // The model registry, not the POST schema, owns the default tier.
+        expect(model3dBodySchema.properties.resolution).not.toHaveProperty(
+            "default",
+        );
         expect(model3dBodySchema.additionalProperties).toBe(false);
         expect(schema.paths["/account/key"]).toBeDefined();
         expect(schema.paths["/account/profile"]).toBeDefined();

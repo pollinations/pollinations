@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.77] - 2027-01-02
+
+### Fixed
+
+- React media examples revoke their preview URLs when the result changes or the component unmounts (#23874 by @Dolfijn004).
+
 ## [5.1.0-alpha.76] - 2027-01-02
 
 ### Fixed

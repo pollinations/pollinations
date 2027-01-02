@@ -241,16 +241,21 @@ never reaches the next user. `cancel()` keeps the last result.
 Call `run` from an event handler, not during render.
 
 ```tsx
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { useImageGeneration } from '@pollinations/sdk/react';
 
 function ImageButton() {
   const { data, isLoading, error, run } = useImageGeneration();
-  // Call URL.revokeObjectURL(src) when the result changes to free the blob.
-  const src = useMemo(
-    () => data && URL.createObjectURL(new Blob([data.buffer], { type: data.contentType })),
-    [data],
-  );
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    if (!data) {
+      setSrc(undefined);
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([data.buffer], { type: data.contentType }));
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [data]);
   return (
     <>
       <button disabled={isLoading} onClick={() => run('a red fox', { model: 'black-forest-labs/flux.1-schnell' })}>Generate</button>
@@ -276,15 +281,21 @@ function Haiku() {
 ```
 
 ```tsx
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { useAudioGeneration } from '@pollinations/sdk/react';
 
 function Speak() {
   const { data, run } = useAudioGeneration();
-  const src = useMemo(
-    () => data && URL.createObjectURL(new Blob([data.buffer], { type: data.contentType })),
-    [data],
-  );
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    if (!data) {
+      setSrc(undefined);
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([data.buffer], { type: data.contentType }));
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [data]);
   return (
     <>
       <button onClick={() => run('Hello from Pollinations', { voice: 'nova' })}>Speak</button>
@@ -295,15 +306,21 @@ function Speak() {
 ```
 
 ```tsx
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { useVideoGeneration } from '@pollinations/sdk/react';
 
 function Clip() {
   const { data, run } = useVideoGeneration();
-  const src = useMemo(
-    () => data && URL.createObjectURL(new Blob([data.buffer], { type: data.contentType })),
-    [data],
-  );
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    if (!data) {
+      setSrc(undefined);
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([data.buffer], { type: data.contentType }));
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [data]);
   return (
     <>
       <button onClick={() => run('a paper boat drifting on a pond', { duration: 4 })}>Render</button>

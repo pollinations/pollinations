@@ -25,7 +25,7 @@ async function client(options = {}) {
     return connection;
 }
 
-test("private worker exposes fourteen tools using the MCP transport", async () => {
+test("private worker exposes sixteen tools using the MCP transport", async () => {
     const c = await client();
     assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), [
         "earthquake_event",
@@ -38,6 +38,8 @@ test("private worker exposes fourteen tools using the MCP transport", async () =
         "hn_search",
         "hn_stories",
         "lobsters_stories",
+        "natural_events",
+        "spaceflight_news",
         "wayback_snapshots",
         "weather_alert",
         "weather_alerts",
@@ -63,8 +65,108 @@ test("private worker exposes fourteen tools using the MCP transport", async () =
 test("modern MCP clients work without server-side sessions", async () => {
     const c = await client({ versionNegotiation: { mode: "auto" } });
     assert.equal(c.getProtocolEra(), "modern");
-    assert.equal((await c.listTools()).tools.length, 14);
+    assert.equal((await c.listTools()).tools.length, 16);
     await c.close();
+});
+
+test("spaceflight_news searches recent articles through a fixed endpoint and compact projection", async (t) => {
+    let seen;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        seen = { url, request };
+        assert.equal(url.origin, "https://api.spaceflightnewsapi.net");
+        assert.equal(url.pathname, "/v4/articles/");
+        assert.equal(url.searchParams.get("limit"), "2");
+        assert.equal(url.searchParams.get("ordering"), "-published_at");
+        assert.equal(url.searchParams.get("search"), "artemis iii");
+        assert.equal(url.searchParams.get("news_site"), "NASA");
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(request.headers.get("user-agent"), /Pollinations-News/);
+        return Response.json({
+            count: 12,
+            results: [
+                {
+                    id: 41630,
+                    title: "Artemis III test",
+                    url: "https://example.com/artemis",
+                    image_url: "https://example.com/image.jpg",
+                    news_site: "NASA",
+                    summary: `  ${"Long summary. ".repeat(80)}  `,
+                    published_at: "2026-12-30T19:21:39Z",
+                    updated_at: "2026-12-30T19:40:08Z",
+                    featured: true,
+                    authors: [{ name: "NASA" }, { name: null }, { name: 7 }],
+                },
+                {
+                    id: 41629,
+                    title: "Short note",
+                    url: "https://example.com/short",
+                    image_url: null,
+                    news_site: "SpaceNews",
+                    summary: " Short  summary.\nNext line. ",
+                    published_at: "2026-12-29T10:00:00Z",
+                    updated_at: null,
+                    featured: false,
+                    authors: [],
+                },
+            ],
+        });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "spaceflight_news",
+        arguments: { query: "artemis iii", news_site: "NASA", limit: 2 },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = JSON.parse(result.content[0].text);
+    assert.equal(payload.query, "artemis iii");
+    assert.equal(payload.news_site, "NASA");
+    assert.equal(payload.total, 12);
+    assert.equal(payload.returned, 2);
+    assert.equal(payload.articles[0].news_site, "NASA");
+    assert.deepEqual(payload.articles[0].authors, ["NASA"]);
+    assert.equal(payload.articles[0].featured, true);
+    assert.equal(payload.articles[0].summary_truncated, true);
+    assert.equal(payload.articles[0].summary.length, 600);
+    assert.equal(payload.articles[1].summary, "Short summary. Next line.");
+    assert.equal(payload.articles[1].summary_truncated, false);
+    assert.equal(payload.articles[1].updated_at, null);
+    assert.equal(seen.url.searchParams.get("search"), "artemis iii");
+});
+
+test("spaceflight_news rejects invalid filters before any request", async (t) => {
+    let requests = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({ count: 0, results: [] });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    for (const args of [{ limit: 0 }, { limit: 21 }, { query: "   " }]) {
+        const result = await c.callTool({
+            name: "spaceflight_news",
+            arguments: args,
+        });
+        assert.equal(result.isError, true);
+    }
+    assert.equal(requests, 0);
+});
+
+test("spaceflight_news reports a malformed upstream instead of an empty list", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({ results: null }),
+    );
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "spaceflight_news",
+        arguments: {},
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /article list/);
 });
 
 test("earthquakes use inclusive UTC dates, GeoJSON coordinates, fixed USGS egress and no credentials", async (t) => {
@@ -321,6 +423,52 @@ test("feed_discover reads a declared link and never forwards caller credentials"
         assert.equal(init.headers.Cookie ?? init.headers.cookie, undefined);
     }
     await c.close();
+});
+
+test("feed_discover reports a prefixed Atom feed root that feed_read accepts", async (t) => {
+    const xml =
+        '<atom:feed xmlns:atom="http://www.w3.org/2005/Atom"><atom:title>Namespaced</atom:title><atom:entry><atom:title>One</atom:title></atom:entry></atom:feed>';
+    const requests = [];
+    t.mock.method(globalThis, "fetch", async (input) => {
+        requests.push(String(input));
+        return new Response(xml, {
+            headers: { "content-type": "application/atom+xml" },
+        });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://example.com/feed.xml" },
+    });
+    assert.notEqual(result.isError, true);
+    const data = JSON.parse(result.content[0].text);
+    assert.deepEqual(data.feeds, [
+        {
+            url: "https://example.com/feed.xml",
+            type: "atom",
+            title: "Namespaced",
+        },
+    ]);
+    assert.deepEqual(requests, ["https://example.com/feed.xml"]);
+});
+
+test("feed_discover does not take a longer element name for an Atom feed", async (t) => {
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response('<x:feed-other xmlns:x="https://example.com/x"/>', {
+                headers: { "content-type": "application/xml" },
+            }),
+    );
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://example.com/other.xml" },
+    });
+    assert.doesNotMatch(result.content[0].text, /"type":\s*"atom"/);
 });
 
 test("feed_discover asks for HTML so a strict site answers instead of 406", async (t) => {
@@ -1680,4 +1828,170 @@ test("feed links skip empty or non-http candidates", () => {
         1,
     );
     assert.equal(rss.link, "https://example.com/ok");
+});
+
+test("natural_events queries NASA EONET with compact, sanitized results", async (t) => {
+    let seen;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        seen = { url, request };
+        assert.equal(url.hostname, "eonet.gsfc.nasa.gov");
+        assert.equal(url.pathname, "/api/v3/events");
+        assert.equal(url.searchParams.get("status"), "open");
+        assert.equal(url.searchParams.get("days"), "30");
+        assert.equal(url.searchParams.get("limit"), "10");
+        assert.equal(url.searchParams.get("category"), "wildfires");
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(request.headers.get("user-agent"), /Pollinations-News/);
+        return Response.json({
+            title: "EONET Events",
+            events: [
+                {
+                    id: "EONET_1",
+                    title: "Wildfire in Example",
+                    link: "https://eonet.gsfc.nasa.gov/api/v3/events/EONET_1",
+                    categories: [
+                        { id: "wildfires", title: "Wildfires" },
+                        { id: 42, title: "ignored" },
+                    ],
+                    sources: [
+                        {
+                            id: "IRWIN",
+                            url: "https://irwin.doi.gov/observer/1",
+                        },
+                        { id: "bad", url: "javascript:alert(1)" },
+                    ],
+                    geometry: [
+                        {
+                            date: "2026-12-01T00:00:00Z",
+                            type: "Point",
+                            coordinates: [-93.1, 31.1],
+                            magnitudeValue: 100,
+                            magnitudeUnit: "acres",
+                        },
+                        {
+                            date: "2026-12-19T11:11:00Z",
+                            type: "Point",
+                            coordinates: [-93.7, 31.2],
+                            magnitudeValue: 939,
+                            magnitudeUnit: "acres",
+                        },
+                    ],
+                },
+                {
+                    id: "EONET_2",
+                    title: "Unsafe link event",
+                    link: "javascript:alert(1)",
+                    categories: [],
+                    sources: [],
+                    geometry: [
+                        {
+                            date: "2026-12-18T00:00:00Z",
+                            type: "Polygon",
+                            coordinates: [
+                                [
+                                    [0, 0],
+                                    [1, 1],
+                                ],
+                            ],
+                            magnitudeValue: null,
+                            magnitudeUnit: null,
+                        },
+                    ],
+                },
+            ],
+        });
+    });
+    const c = await client();
+    const result = await c.callTool({
+        name: "natural_events",
+        arguments: {
+            status: "open",
+            days: 30,
+            limit: 10,
+            category: "wildfires",
+        },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const body = JSON.parse(result.content[0].text);
+    assert.equal(body.count, 2);
+    const [first, second] = body.events;
+    assert.deepEqual(first, {
+        id: "EONET_1",
+        title: "Wildfire in Example",
+        categories: [{ id: "wildfires", title: "Wildfires" }],
+        latestGeometry: {
+            date: "2026-12-19T11:11:00Z",
+            type: "Point",
+            coordinates: [-93.7, 31.2],
+            magnitudeValue: 939,
+            magnitudeUnit: "acres",
+        },
+        sources: [
+            {
+                id: "IRWIN",
+                url: "https://irwin.doi.gov/observer/1",
+            },
+        ],
+        link: "https://eonet.gsfc.nasa.gov/api/v3/events/EONET_1",
+    });
+    assert.equal(second.link, null);
+    assert.deepEqual(second.latestGeometry, {
+        date: "2026-12-18T00:00:00Z",
+        type: "Polygon",
+        coordinates: [
+            [
+                [0, 0],
+                [1, 1],
+            ],
+        ],
+        magnitudeValue: null,
+        magnitudeUnit: null,
+    });
+    assert.equal(
+        seen.url.href.startsWith("https://eonet.gsfc.nasa.gov/api/v3/events?"),
+        true,
+    );
+});
+
+test("natural_events rejects bad filters without I/O and reports upstream errors", async (t) => {
+    const stub = t.mock.method(globalThis, "fetch", () =>
+        assert.fail("Unexpected upstream call"),
+    );
+    const c = await client();
+    for (const args of [
+        { status: "active" },
+        { days: 0 },
+        { days: 366 },
+        { limit: 0 },
+        { limit: 51 },
+        { category: "wild fires" },
+        { category: "../wildfires" },
+    ]) {
+        const result = await c.callTool({
+            name: "natural_events",
+            arguments: args,
+        });
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
+    assert.equal(stub.mock.callCount(), 0);
+    stub.mock.mockImplementation(
+        async () => new Response("rate limited", { status: 429 }),
+    );
+    const limited = await c.callTool({
+        name: "natural_events",
+        arguments: {},
+    });
+    assert.equal(limited.isError, true);
+    assert.match(limited.content[0].text, /429.*rate limited/);
+    stub.mock.mockImplementation(async () => Response.json({ events: {} }));
+    const malformed = await c.callTool({
+        name: "natural_events",
+        arguments: {},
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /unexpected response/);
+    await c.close();
 });

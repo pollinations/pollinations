@@ -112,6 +112,10 @@ describe("Sonilo 1.1 SFX", () => {
         const pending = generateSoniloSfx(options);
         const assertion = expect(pending).rejects.toMatchObject({
             status: 502,
+            absorbedUsage: { completionAudioSeconds: 12 },
+            billedPricingInput: {
+                providerBilling: { units: 12, unitCost: 0.009 },
+            },
         });
         await vi.advanceTimersByTimeAsync(5000);
         await assertion;

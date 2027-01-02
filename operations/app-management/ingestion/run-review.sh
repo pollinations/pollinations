@@ -29,7 +29,7 @@ case "$1" in
     docker run --rm -i -w /review --dns 1.1.1.1 \
       -e ANTHROPIC_BASE_URL=http://172.17.0.1:8711 -e ANTHROPIC_API_KEY=proxy \
       -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
-      node:22 sh -c 'npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.301 < /dev/null >&2 &&
+      node:22@sha256:9e8b1147e80ab337b0f2f41bfac690fea276ca07260da6131096cee403152d63 sh -c 'npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.301 < /dev/null >&2 &&
         exec claude -p --bare --model openai/gpt-6-luna --max-turns 40 --permission-mode dontAsk --output-format stream-json --verbose \
           --tools Bash,Read,Grep,Glob --allowedTools "Bash(curl:*),Bash(git clone:*),Bash(grep:*),Read,Grep,Glob"' \
       < "$RUNNER_TEMP/prompt.txt" > "$RUNNER_TEMP/agent.jsonl" || true

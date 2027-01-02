@@ -5,7 +5,13 @@ import { ATTRIBUTION_HEADERS, addAttributionHeaders } from "./attribution.ts";
 import type { Env } from "./env";
 import { exactCache } from "./middleware/exact-cache";
 import { turnstileVerification } from "./middleware/turnstile.ts";
-import { generate, logFailure, utility } from "./origin.ts";
+import {
+    checkPrompt,
+    generate,
+    logFailure,
+    promptPath,
+    utility,
+} from "./origin.ts";
 
 const app = new Hono<Env>();
 
@@ -30,6 +36,8 @@ app.use("*", async (c, next) => {
         addAttributionHeaders(c.res.headers);
     }
 });
+
+app.use("*", checkPrompt);
 
 const generateCachedImage = async (c: Context<Env>) => {
     const url = c.var.imageUrl ?? new URL(c.req.url);
@@ -92,8 +100,8 @@ const routeFallback: MiddlewareHandler<Env> = async (c, next) => {
     if (isUtility) return utility(c.req.method, pathname);
 
     // Everything else gets rewritten to /prompt/
-    if (!pathname.startsWith("/prompt") && !pathname.startsWith("/delete")) {
-        url.pathname = `/prompt${pathname}`;
+    if (promptPath(pathname) !== pathname) {
+        url.pathname = promptPath(pathname);
         // Single-segment image aliases share the existing /prompt cache key.
         if (read && /^\/[^/]+$/.test(pathname)) {
             c.set("imageUrl", url);

@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { callerHeaders } from "../../../shared/gen-caller.js";
 import { slotKey, takeSlot } from "../../../shared/ip-slot.js";
 import {
@@ -6,9 +6,11 @@ import {
     failure,
     genAnswer,
     REFUSED,
+    withScreen,
 } from "../../../shared/messages.js";
 import type { CardKind } from "./cards.ts";
 import { type ImageParams, ImageParamsSchema, MODELS } from "./params.ts";
+import { validatePrompt } from "./prompt-validation.ts";
 
 // The legacy image API that ran on the OVH VM (image.pollinations.ai/src on
 // master: index.ts, createAndReturnImages.ts, feedListeners.ts, weftX402.ts
@@ -192,6 +194,16 @@ function urldecode(text: string): string | number {
     }
 }
 
+/** A path the Worker has no other answer for generates as /prompt{path} */
+export const promptPath = (pathname: string) =>
+    pathname.startsWith("/prompt") || pathname.startsWith("/delete")
+        ? pathname
+        : `/prompt${pathname}`;
+
+/** The prompt a /prompt path generates, or -1 if it is malformed */
+const promptOf = (pathname: string) =>
+    urldecode(pathname.split("/prompt/")[1] || "random_prompt");
+
 /** Removes control characters, keeping every other character */
 const sanitizeString = (text: string) =>
     // biome-ignore lint/suspicious/noControlCharactersInRegex: the VM's rule
@@ -231,7 +243,11 @@ const wantsImage = (request: Request) => {
  * The answer for an <img>: its status and headers, with the image card at the
  * requested size in place of the JSON
  */
-async function withCard(answer: Response, kind: CardKind, job: Job) {
+async function withCard(
+    answer: Response,
+    kind: CardKind,
+    job: Pick<Job, "request" | "safeParams">,
+) {
     if (!wantsImage(job.request)) return answer;
     const { card } = await import("./cards.ts");
     const headers = new Headers(answer.headers);
@@ -244,6 +260,46 @@ async function withCard(answer: Response, kind: CardKind, job: Job) {
         headers,
     });
 }
+
+/**
+ * Refuses a prompt that is malformed or that the rules do not allow, before
+ * the cache so that no stored image of it is served either.
+ */
+export const checkPrompt: MiddlewareHandler = async (c, next) => {
+    const request = c.req.raw;
+    const url = new URL(request.url);
+    const prompt = promptOf(promptPath(url.pathname));
+    let answer: ReturnType<typeof genAnswer>;
+    let kind: CardKind = "refused";
+    if (typeof prompt !== "string") {
+        answer = genAnswer(400, REFUSED.malformed, {}, "image");
+    } else {
+        try {
+            if (validatePrompt(prompt, c.env.IMAGE_PROMPT_RULES)) return next();
+            answer = genAnswer(400, REFUSED.prompt, {}, "image");
+            // A count only: the prompt is never recorded
+            c.env.PROMPT_METRICS?.writeDataPoint({
+                indexes: ["prompt_refused"],
+            });
+        } catch (error) {
+            logFailure("*", { error: "prompt_rules", type: error.name });
+            answer = failure(503, "image");
+            kind = "busy";
+        }
+    }
+    // The card needs only a size: the default one if the URL's does not parse
+    const size = ImageParamsSchema.safeParse({
+        width: url.searchParams.get("width") ?? undefined,
+        height: url.searchParams.get("height") ?? undefined,
+    });
+    const { status, body, headers } = answer;
+    const response = await withCard(
+        vmResponse(body, status, { ...headers, "Cache-Control": "no-store" }),
+        kind,
+        { request, safeParams: size.data ?? ImageParamsSchema.parse({}) },
+    );
+    return withScreen(request, response, "image");
+};
 
 /** The VM's error JSON; timingInfo holds the steps this request reached */
 function errorJson(job: Job, error: Error & { status?: number }) {
@@ -284,9 +340,7 @@ export async function generate(c: Context, url: URL, route: string) {
         ctx: c.executionCtx,
         url,
         route,
-        originalPrompt: urldecode(
-            pathname.split("/prompt/")[1] || "random_prompt",
-        ),
+        originalPrompt: promptOf(pathname),
         // A side over 2^53 throws here, outside the VM's try: that crashed
         // the process; here the Worker answers its 500
         safeParams: ImageParamsSchema.parse(queryOf(url)),

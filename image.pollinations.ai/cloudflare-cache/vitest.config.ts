@@ -11,6 +11,15 @@ const JPEG_1024 = readFileSync(
     new URL("test/fixtures/gen-1024.jpg", import.meta.url),
 );
 
+// Synthetic rules: the real ones are private
+const PROMPT_RULES = JSON.stringify({
+    groups: [
+        { words: "trees?|piñatas?", text: "木|(?<!\\d)7 ?m(?!\\p{L})" },
+        { words: "purple|painted", text: "紫" },
+    ],
+    ignore: "not purple",
+});
+
 /**
  * Fixed gen responses for GET /image/{prompt}, picked by the prompt:
  * "gen:<status>" answers that error, "gen:html" a page instead of an image,
@@ -54,6 +63,7 @@ export default defineWorkersConfig({
                 miniflare: {
                     bindings: {
                         GEN_API_KEY: "test-gen-key",
+                        IMAGE_PROMPT_RULES: PROMPT_RULES,
                         WEFT_SELLER_API_KEY: "test-seller-key",
                     },
                     serviceBindings: { GEN: { node: gen } },

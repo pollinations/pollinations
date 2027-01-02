@@ -29,6 +29,11 @@ bucket_name = "pollinations-images-legacy"
 binding = "GEN"
 service = "pollinations-gen-production"
 
+# Counts refused prompts, without the prompt (src/origin.ts checkPrompt)
+[[analytics_engine_datasets]]
+binding = "PROMPT_METRICS"
+dataset = "classic_prompt_refusals"
+
 # One free-generation slot per client IP (shared/ip-slot.js)
 [[durable_objects.bindings]]
 name = "IP_SLOT"
@@ -58,8 +63,9 @@ WEFT_PAY_TO = "0xF04da999947454410d2Dec7eE01cD13f7FaD6fbE"
 WEFT_NETWORK = "eip155:8453"
 WEFT_FACILITATOR_URL = "https://x402.weft.network"
 
+# IMAGE_PROMPT_RULES: the private rules of src/prompt-validation.ts
 [secrets]
-required = ["GEN_API_KEY"]
+required = ["GEN_API_KEY", "IMAGE_PROMPT_RULES"]
 
 # Increase limits for long-running operations
 # This requires a paid Workers Unbound plan

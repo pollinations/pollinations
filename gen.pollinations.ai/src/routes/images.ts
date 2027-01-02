@@ -269,7 +269,14 @@ async function parseEditInput(c: Context): Promise<{
     const parsed = CreateImageEditRequestSchema.safeParse(body);
     if (!parsed.success)
         throw new UpstreamError(400, {
-            message: parsed.error.issues.map((i) => i.message).join(", "),
+            // Name the field: a missing `image` is only "Invalid input" on its own.
+            message: parsed.error.issues
+                .map((i) =>
+                    i.path.length
+                        ? `${i.path.join(".")}: ${i.message}`
+                        : i.message,
+                )
+                .join(", "),
         });
 
     const imageUrls =

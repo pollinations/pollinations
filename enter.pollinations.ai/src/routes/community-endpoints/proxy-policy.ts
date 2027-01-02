@@ -23,6 +23,7 @@ export type ProxyPolicy = Pick<
     ProxyListingPayload,
     | "modality"
     | "imagePricing"
+    | "speechPricing"
     | "inputModalities"
     | "paidOnly"
     | "perUserRpm"
@@ -131,6 +132,8 @@ export function deriveCreateProxyPolicy(input: ProxyCreateInput): ProxyPolicy {
         {
             modality,
             imagePricing,
+            speechPricing:
+                modality === "speech" ? input.speechPricing : "character",
             inputModalities,
             advertised: normalizeAdvertised(input.advertised),
             perUserRpm: input.perUserRpm ?? null,
@@ -179,6 +182,10 @@ export function deriveUpdatedProxyPolicy(
         {
             modality,
             imagePricing,
+            speechPricing:
+                modality === "speech"
+                    ? (input.speechPricing ?? stored.speechPricing)
+                    : stored.speechPricing,
             inputModalities,
             advertised:
                 input.advertised === undefined
@@ -199,13 +206,19 @@ export function deriveUpdatedProxyPolicy(
     );
 }
 
+type ProxyPricing = Pick<
+    ProxyListingPayload,
+    "paidOnly" | "imagePricing" | "speechPricing" | "prices"
+>;
+
 export function proxyPricingChanged(
-    current: Pick<ProxyListingPayload, "paidOnly" | "imagePricing" | "prices">,
-    target: Pick<ProxyListingPayload, "paidOnly" | "imagePricing" | "prices">,
+    current: ProxyPricing,
+    target: ProxyPricing,
 ): boolean {
     return (
         current.paidOnly !== target.paidOnly ||
         current.imagePricing !== target.imagePricing ||
+        current.speechPricing !== target.speechPricing ||
         COMMUNITY_ENDPOINT_PRICE_FIELDS.some(
             ({ key }) => current.prices[key] !== target.prices[key],
         )
@@ -216,6 +229,7 @@ export function hasProxyPricingInput(input: ProxyUpdateInput): boolean {
     return (
         input.paidOnly !== undefined ||
         input.imagePricing !== undefined ||
+        input.speechPricing !== undefined ||
         COMMUNITY_ENDPOINT_PRICE_FIELDS.some(
             ({ key }) => input[key] !== undefined,
         )
@@ -228,6 +242,7 @@ export function withoutProxyPricingChanges(
     const immediate = { ...input };
     delete immediate.paidOnly;
     delete immediate.imagePricing;
+    delete immediate.speechPricing;
     for (const { key } of COMMUNITY_ENDPOINT_PRICE_FIELDS) {
         delete immediate[key];
     }
@@ -242,6 +257,7 @@ export function changesProxyPayload(input: ProxyUpdateInput): boolean {
         input.perUserRpm,
         input.paidOnly,
         input.imagePricing,
+        input.speechPricing,
         input.inputModalities,
         input.advertised,
         input.fallbacks,

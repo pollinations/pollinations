@@ -368,6 +368,54 @@ describe("registry fallback linking", () => {
         expect(primary.fallbackEntries).toBeUndefined();
     });
 
+    it("links community speech fallbacks only when they bill the same unit", () => {
+        const speech = (
+            id: string,
+            speechPricing: "character" | "byte" | undefined,
+            fallbacks: string[] = [],
+        ) => {
+            const entry = communityEntry(
+                id,
+                "owner",
+                "public",
+                null,
+                fallbacks,
+            );
+            entry.communityEndpoint = {
+                ...entry.communityEndpoint,
+                modality: "speech",
+                speechPricing,
+                ...communityEndpointPrices({ completionAudioPrice: 10 }),
+            } as GenerationModelEntry["communityEndpoint"];
+            return entry;
+        };
+        const targets = ["owner/bytes", "owner/characters"];
+        const perByte = speech("owner/byte-primary", "byte", targets);
+        const perCharacter = speech(
+            "owner/character-primary",
+            "character",
+            targets,
+        );
+        const entries = [
+            perByte,
+            perCharacter,
+            speech("owner/bytes", "byte"),
+            // A listing stored before the unit existed bills per character.
+            speech("owner/characters", undefined),
+        ];
+        linkFallbackEntries(
+            entries,
+            new Map(entries.map((entry) => [entry.id, entry])),
+        );
+
+        expect(perByte.fallbackEntries?.map((entry) => entry.id)).toEqual([
+            "owner/bytes",
+        ]);
+        expect(perCharacter.fallbackEntries?.map((entry) => entry.id)).toEqual([
+            "owner/characters",
+        ]);
+    });
+
     describe("community primary falling back to a static registry target", () => {
         it("links a static target that costs no more than the primary", () => {
             const primary = communityEntry(

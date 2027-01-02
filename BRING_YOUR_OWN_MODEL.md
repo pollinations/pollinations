@@ -49,7 +49,7 @@ Return one completed MP4 within 300 seconds as `b64_json` or a public `url`, wit
 
 Pollinations sends no upstream model id. Billing uses `usage.duration` when reported, otherwise the requested duration. Report a positive number of generated seconds to support requests without a duration. Invalid reported usage, or no duration from either source, fails the request. Inline and downloaded responses are limited to 20 MB. Do not return an async job id; polling must finish inside the publisher endpoint before it responds.
 
-Text-to-speech is synchronous and OpenAI-shaped. Pollinations calls your `/v1/audio/speech` with `{ model, input, voice, response_format }` and streams the returned binary audio back to the caller with its content type preserved. Registration sends a short sample and accepts any non-empty `audio/*` response. Billing charges the input text by character against your per-1M completion-audio price. Voice cloning, speech-to-speech, and timestamps are out of scope.
+Text-to-speech is synchronous and OpenAI-shaped. Pollinations calls your `/v1/audio/speech` with `{ model, input, voice, response_format }` and streams the returned binary audio back to the caller with its content type preserved. Registration sends a short sample and accepts any non-empty `audio/*` response. Billing charges the input text against your per-1M completion-audio price: per character by default, or per UTF-8 byte when you set the billing unit to bytes (`speechPricing: "byte"`, `--speech-pricing byte`). Non-Latin text has more bytes than characters, so the same rate costs callers more per byte. A fallback must use the same unit. Voice cloning, speech-to-speech, and timestamps are out of scope.
 
 Realtime and 3D endpoints cannot currently be registered through this workflow.
 
@@ -61,7 +61,7 @@ Unlisted models are public by id but not listed: anyone who knows the `community
 
 Publishing a model requires account-level community publisher access while community model publishing is in alpha. Submit a [publisher access request](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml); the request enables public publishing for the account but does not register a model for you.
 
-Publishing a model or changing its public prices takes effect after 3 hours.
+Publishing a model or changing its public prices or speech billing unit takes effect after 3 hours.
 
 Public models appear in the model catalog and can be called by other Pollinations users. Owners set public pricing:
 
@@ -138,7 +138,7 @@ Public models support these owner controls in the dashboard or Account API:
 - The provider profile at `POST /account/my-models/provider` sets the public provider name and service URL shared by your models.
 - Owners can make a model private without deleting it. Its prices and fallbacks are saved for later publication.
 
-Token prices cannot exceed $50 per 1M tokens. Fixed image prices cannot exceed $0.25 per image, video prices cannot exceed $0.50 per generated second, and transcription prices cannot exceed $0.012 per minute. See the [Community Models API reference](https://gen.pollinations.ai/docs/tag/community-models) for the exact fields.
+Token prices, and speech prices per 1M characters or bytes, cannot exceed $50 per 1M. Fixed image prices cannot exceed $0.25 per image, video prices cannot exceed $0.50 per generated second, and transcription prices cannot exceed $0.012 per minute. See the [Community Models API reference](https://gen.pollinations.ai/docs/tag/community-models) for the exact fields.
 
 ## Call Your Model
 

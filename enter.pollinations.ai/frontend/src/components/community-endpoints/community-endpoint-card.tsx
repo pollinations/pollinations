@@ -19,10 +19,14 @@ import {
     TokensIcon,
     XIcon,
 } from "@pollinations/ui";
-import { communityEndpointPriceFieldsForModality } from "@shared/community-endpoints.ts";
+import {
+    communityEndpointPriceFieldsForModality,
+    isBytePricedSpeech,
+} from "@shared/community-endpoints.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { formatPriceFlat } from "../models/formatters.ts";
 import { OpenWebUiLink } from "../models/open-webui-link.tsx";
 import { PriceBadge, type PriceBadgeConfig } from "../models/price-badge.tsx";
 import type { PriceKind } from "../models/types.ts";
@@ -280,6 +284,8 @@ function PendingChangeNotice({ endpoint }: { endpoint: CommunityEndpoint }) {
                   visibility,
                   paidOnly: pending.paidOnly ?? endpoint.paidOnly,
                   imagePricing: pending.imagePricing ?? endpoint.imagePricing,
+                  speechPricing:
+                      pending.speechPricing ?? endpoint.speechPricing,
               } satisfies ProxyCommunityEndpoint)
             : null;
     const priceGroups = pendingProxy ? communityPriceGroups(pendingProxy) : [];
@@ -406,18 +412,23 @@ function communityPriceGroups(
         const groupKey = communityPriceGroupKey(field.usageType);
         if (!groupKey) continue;
         const kind = communityPriceKind(field.usageType);
+        // Shown per 1,000 bytes, like a byte-priced model in the catalog.
+        const perByte = isBytePricedSpeech(endpoint);
         groups[groupKey].push({
             badge: {
-                price: storedPriceToFormValue(price, field.priceUnit),
+                price: perByte
+                    ? formatPriceFlat(price * 1000)
+                    : storedPriceToFormValue(price, field.priceUnit),
                 kind,
                 subKinds: [kind],
-                unit:
-                    field.priceUnit === "million"
-                        ? "token"
-                        : field.priceUnit === "second" ||
-                            field.priceUnit === "video_second"
-                          ? "second"
-                          : "request",
+                unit: perByte
+                    ? "byte"
+                    : field.priceUnit === "million"
+                      ? "token"
+                      : field.priceUnit === "second" ||
+                          field.priceUnit === "video_second"
+                        ? "second"
+                        : "request",
             },
         });
     }

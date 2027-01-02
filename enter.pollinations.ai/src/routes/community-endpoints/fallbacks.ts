@@ -3,6 +3,7 @@ import {
     type CommunityEndpointImagePricing,
     type CommunityEndpointModality,
     type CommunityEndpointPrices,
+    type CommunityEndpointSpeechPricing,
     type CommunityModelParts,
     canAccessCommunityModel,
     communityModelId,
@@ -34,6 +35,7 @@ export type FallbackPrimary = {
     ownerUserId: string;
     modality: CommunityEndpointModality;
     imagePricing: CommunityEndpointImagePricing;
+    speechPricing: CommunityEndpointSpeechPricing;
     paidOnly: boolean;
     prices: CommunityEndpointPrices;
     inputModalities?: readonly ModelInputModality[] | null;
@@ -93,6 +95,12 @@ export function fallbackTargetRejection(
         payload.imagePricing !== primary.imagePricing
     ) {
         return `Fallback target ${modelId} bills images per ${payload.imagePricing}, not per ${primary.imagePricing}`;
+    }
+    if (
+        primary.modality === "speech" &&
+        payload.speechPricing !== primary.speechPricing
+    ) {
+        return `Fallback target ${modelId} bills speech per ${payload.speechPricing}, not per ${primary.speechPricing}`;
     }
     const primaryInputs = normalizeCommunityEndpointInputModalities(
         primary.inputModalities,

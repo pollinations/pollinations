@@ -129,6 +129,7 @@ import {
     communityEndpointGatewayContext,
 } from "../src/text/communityEndpoint.ts";
 import { generateTextPortkey } from "../src/text/generateTextPortkey.ts";
+import { audioAttemptCost } from "../src/utils/wallet-hold.ts";
 import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
@@ -790,6 +791,7 @@ describe("community endpoint helpers", () => {
             paidOnly: false,
             modality: "text",
             imagePricing: "request",
+            speechPricing: "character",
             inputModalities: ["text"],
             perUserRpm: null,
             fallbacks: ["owner/current-fallback"],
@@ -799,6 +801,7 @@ describe("community endpoint helpers", () => {
             ...current,
             bearerTokenCiphertext: "stale-credential",
             paidOnly: true,
+            speechPricing: "byte",
             fallbacks: ["owner/stale-fallback"],
             prices: communityEndpointPrices({ promptTextPrice: 0.2 }),
         };
@@ -836,6 +839,7 @@ describe("community endpoint helpers", () => {
             payload: {
                 bearerTokenCiphertext: "current-credential",
                 paidOnly: true,
+                speechPricing: "byte",
                 fallbacks: ["owner/current-fallback"],
                 prices: { promptTextPrice: 0.2 },
             },
@@ -866,6 +870,9 @@ describe("community endpoint helpers", () => {
                 paidOnly: false,
                 modality: "image",
                 imagePricing: "request",
+                // Listings stored before the speech unit existed bill per
+                // character.
+                speechPricing: "character",
                 inputModalities: ["image"],
                 perUserRpm: null,
                 fallbacks: ["owner/model"],
@@ -1566,6 +1573,40 @@ describe("community endpoint helpers", () => {
                 servedBy: definition,
             }).price.totalPrice,
         ).toBeCloseTo(20, 10);
+    });
+
+    it("holds a byte-priced speech model per UTF-8 byte", () => {
+        const speech = (
+            modality: "speech" | "text",
+            speechPricing?: "character" | "byte",
+        ) =>
+            communityModelDefinition({
+                modelId: "voodoohop/kokoro",
+                title: "Community Speech",
+                description: null,
+                paidOnly: false,
+                modality,
+                speechPricing,
+                ...communityEndpointPrices({ completionAudioPrice: 1 }),
+            });
+        // 1 + 3 + 4 UTF-8 bytes, 1 + 1 + 2 UTF-16 code units.
+        const input = "A你🙂";
+
+        const perByte = speech("speech", "byte");
+        expect(perByte.priceUnits).toEqual({
+            completionAudioTokens: { unit: "byte" },
+        });
+        expect(audioAttemptCost(perByte, { input })).toBe(8);
+
+        for (const definition of [
+            speech("speech", "character"),
+            speech("speech"),
+        ]) {
+            expect(definition).not.toHaveProperty("priceUnits");
+            expect(audioAttemptCost(definition, { input })).toBe(4);
+        }
+        // The unit only applies to speech listings.
+        expect(speech("text", "byte")).not.toHaveProperty("priceUnits");
     });
 
     it("keeps the speech price as the only billed bucket for its modality", () => {
@@ -2794,6 +2835,33 @@ describe("community endpoint helpers", () => {
                     ),
                 ),
             ).toBe(4);
+        });
+
+        it("bills UTF-8 bytes when the listing is priced per byte", async () => {
+            vi.stubGlobal(
+                "fetch",
+                vi.fn(
+                    async () =>
+                        new Response(new Uint8Array(TEST_MP3_BYTES), {
+                            headers: { "Content-Type": "audio/mpeg" },
+                        }),
+                ),
+            );
+            const billed = async (speechPricing: "character" | "byte") => {
+                const response = await callCommunitySpeechEndpoint(
+                    { ...(await speechEndpoint()), speechPricing },
+                    { input: "A你🙂", voice: "alloy", responseFormat: "mp3" },
+                    secret,
+                );
+                return Number(
+                    response.headers.get(
+                        USAGE_TYPE_HEADERS.completionAudioTokens,
+                    ),
+                );
+            };
+
+            expect(await billed("byte")).toBe(8);
+            expect(await billed("character")).toBe(4);
         });
 
         it("propagates upstream speech failures", async () => {

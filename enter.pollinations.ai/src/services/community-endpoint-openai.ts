@@ -10,6 +10,7 @@ import {
     COMMUNITY_ENDPOINT_TIMEOUT_MS,
     type CommunityEndpointApi,
     type CommunityEndpointImagePricing,
+    type CommunityEndpointSpeechPricing,
     communityEndpointErrorDetail,
     communityTranscriptionSeconds,
     normalizeCommunityEndpointBearerToken,
@@ -475,7 +476,10 @@ export async function testCommunitySpeechEndpoint({
     baseUrl,
     bearerToken,
     model,
-}: ModelEndpointTestInput): Promise<CommunityEndpointTestResult> {
+    speechPricing,
+}: ModelEndpointTestInput & {
+    speechPricing?: CommunityEndpointSpeechPricing;
+}): Promise<CommunityEndpointTestResult> {
     const input = "Pollinations speech endpoint test.";
     const response = await fetchCommunityAudio(
         communityAudioSpeechUrl(baseUrl),
@@ -523,9 +527,13 @@ export async function testCommunitySpeechEndpoint({
     }
     // No upstream usage object to relay: the gateway meters the request text,
     // so the probe reports the same shape the request path will store.
+    const billedUnits =
+        speechPricing === "byte"
+            ? new TextEncoder().encode(input).byteLength
+            : input.length;
     return {
-        usage: { completionAudioTokens: input.length },
-        billableUsage: { completionAudioTokens: input.length },
+        usage: { completionAudioTokens: billedUnits },
+        billableUsage: { completionAudioTokens: billedUnits },
     };
 }
 

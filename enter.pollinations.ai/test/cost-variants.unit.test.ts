@@ -1100,6 +1100,42 @@ describe("selection safety and composition", () => {
         ).toBeNull();
     });
 
+    it("matches a speech fallback's billing unit to the primary's", () => {
+        const primary = (speechPricing?: "character" | "byte") => ({
+            modality: "speech" as const,
+            imagePricing: "request" as const,
+            speechPricing,
+            paidOnly: false,
+            prices: communityEndpointPrices({ completionAudioPrice: 2e-6 }),
+        });
+        const perCharacter = fakeModel({
+            category: "audio",
+            cost: { completionAudioTokens: 1e-6 },
+            inputModalities: ["text"],
+            outputModalities: ["audio"],
+            supportedEndpoints: ["/v1/audio/speech"],
+            paidOnly: false,
+        });
+        const perByte: ModelDefinition = {
+            ...perCharacter,
+            priceUnits: { completionAudioTokens: { unit: "byte" } },
+        };
+        const mismatch =
+            "counts usage in units this model's prices do not cover";
+
+        expect(staticFallbackRejection(primary("byte"), perByte)).toBeNull();
+        expect(staticFallbackRejection(primary("byte"), perCharacter)).toBe(
+            mismatch,
+        );
+        // A listing stored before the unit existed bills per character.
+        for (const characters of [primary("character"), primary()]) {
+            expect(
+                staticFallbackRejection(characters, perCharacter),
+            ).toBeNull();
+            expect(staticFallbackRejection(characters, perByte)).toBe(mismatch);
+        }
+    });
+
     it("applies the serving multiplier to provider cost while preserving the fallback quote", () => {
         const billing = calculateUsageBilling({
             model: "quoted-model",

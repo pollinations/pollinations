@@ -6,6 +6,7 @@ import {
     COMMUNITY_ENDPOINT_TIMEOUT_MS,
     type CommunityEndpointRuntime,
     communityTranscriptionSeconds,
+    isBytePricedSpeech,
     normalizeCommunityEndpointBearerToken,
 } from "@shared/community-endpoints.ts";
 import { MAX_COMMUNITY_MEDIA_RESPONSE_BYTES } from "@shared/community-media.ts";
@@ -39,9 +40,9 @@ export type CommunitySpeechOptions = {
 
 // Speech (TTS) forwards the standard OpenAI fields — model, input, voice,
 // response_format — and streams the upstream's binary audio back untouched,
-// preserving its content type. Billing meters the input text we sent (the
-// same character count first-party TTS stores in completionAudioTokens)
-// because a binary audio response carries no usage object to read.
+// preserving its content type. Billing meters the input text we sent, in the
+// listing's unit (characters, or UTF-8 bytes like first-party byte-priced
+// TTS), because a binary audio response carries no usage object to read.
 export async function callCommunitySpeechEndpoint(
     endpoint: CommunityEndpointRuntime,
     options: CommunitySpeechOptions,
@@ -58,7 +59,9 @@ export async function callCommunitySpeechEndpoint(
         secret,
     );
     const upstreamUrl = communityAudioSpeechUrl(endpoint.baseUrl);
-    const inputCharacters = options.input.length;
+    const billedUnits = isBytePricedSpeech(endpoint)
+        ? Buffer.byteLength(options.input)
+        : options.input.length;
 
     let response: Response;
     try {
@@ -113,7 +116,7 @@ export async function callCommunitySpeechEndpoint(
             "Content-Type": contentType,
             ...buildUsageHeaders(
                 endpoint.modelId,
-                createAudioTokenUsage(inputCharacters),
+                createAudioTokenUsage(billedUnits),
             ),
         },
     });

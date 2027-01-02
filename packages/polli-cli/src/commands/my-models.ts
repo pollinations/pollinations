@@ -22,7 +22,10 @@ const PRICE_FLAGS = [
         "--completion-reasoning-price <number>",
         "Completion reasoning token price",
     ],
-    ["--completion-audio-price <number>", "Completion audio token price"],
+    [
+        "--completion-audio-price <number>",
+        "Completion audio token price (speech models: per input character, or per UTF-8 byte with --speech-pricing byte)",
+    ],
     [
         "--completion-image-price <number>",
         "Generated-image price (per image when --image-pricing request; per token when --image-pricing tokens)",
@@ -49,6 +52,7 @@ const PENDING_KEYS = [
     "visibility",
     "paidOnly",
     "imagePricing",
+    "speechPricing",
     ...PRICE_OPTION_KEYS,
 ] as const;
 
@@ -81,6 +85,7 @@ interface ProxyMyModel extends MyModelBase {
         | "speech"
         | "embedding";
     imagePricing: "request" | "tokens";
+    speechPricing: "character" | "byte";
     completionImagePrice: number;
     completionVideoPrice: number;
     // /account/my-models/test detects edit support from endpoint probes.
@@ -214,6 +219,16 @@ export function modelBody(
             fail("--image-pricing must be 'request' or 'tokens'");
         }
         body.imagePricing = opts.imagePricing;
+    }
+
+    if (opts.speechPricing !== undefined) {
+        if (
+            opts.speechPricing !== "character" &&
+            opts.speechPricing !== "byte"
+        ) {
+            fail("--speech-pricing must be 'character' or 'byte'");
+        }
+        body.speechPricing = opts.speechPricing;
     }
 
     // An empty string clears the list, which is why this checks for the flag
@@ -389,6 +404,10 @@ const create = addPriceOptions(
             "Image billing: request (per image, default) or tokens",
         )
         .option(
+            "--speech-pricing <unit>",
+            "Speech billing unit: character (default) or byte (UTF-8)",
+        )
+        .option(
             "--no-streaming",
             "Text endpoint has no SSE (`my-models test` reports streaming: false); stream: true calls get the whole answer at once",
         ),
@@ -458,6 +477,10 @@ const update = addPriceOptions(
         .option(
             "--image-pricing <mode>",
             "Image billing: request (per image) or tokens",
+        )
+        .option(
+            "--speech-pricing <unit>",
+            "Speech billing unit: character or byte (UTF-8)",
         ),
 ).action(async (id, opts) => {
     const key = requireKey();

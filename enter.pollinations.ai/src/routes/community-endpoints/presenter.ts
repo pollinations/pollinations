@@ -139,6 +139,7 @@ export function toCommunityEndpointResponse(
                       ...pendingBase,
                       paidOnly: pendingPayload.paidOnly,
                       imagePricing: pendingPayload.imagePricing,
+                      speechPricing: pendingPayload.speechPricing,
                       ...pendingPayload.prices,
                   }
                 : pendingBase,

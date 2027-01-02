@@ -3,6 +3,7 @@ import {
     COMMUNITY_ENDPOINT_IMAGE_PRICING_MODES,
     COMMUNITY_ENDPOINT_MODALITIES,
     COMMUNITY_ENDPOINT_PRICE_FIELDS,
+    COMMUNITY_ENDPOINT_SPEECH_PRICING_UNITS,
     COMMUNITY_ENDPOINT_TITLE_MAX_LENGTH,
     COMMUNITY_ENDPOINT_VISIBILITIES,
     COMMUNITY_PROVIDER_NAME_MAX_LENGTH,
@@ -32,6 +33,11 @@ const ImagePricingSchema = z
     .describe(
         'Image models only. "request": the generated-image price is charged once per generation. "tokens": provider-returned OpenAI image token usage is charged against per-token prices. Detected by the endpoint test.',
     );
+const SpeechPricingSchema = z
+    .enum(COMMUNITY_ENDPOINT_SPEECH_PRICING_UNITS)
+    .describe(
+        'Speech models only. What `completionAudioPrice` counts in the input text. "character": one UTF-16 code unit. "byte": one UTF-8 byte, so non-Latin text costs more at the same rate (up to 3 bytes for one Chinese or Arabic character, 4 for most emoji).',
+    );
 const InputModalitySchema = z.enum(MODEL_INPUT_MODALITIES);
 const InputModalitiesSchema = z
     .array(InputModalitySchema)
@@ -60,7 +66,7 @@ const PriceSchema = z
         message: `Price must be 0 (free) or at least ${MIN_COMMUNITY_PRICE_PER_TOKEN} per token (${MIN_COMMUNITY_PRICE_PER_MILLION_TOKENS} per 1M tokens)`,
     })
     .describe(
-        'Price in US dollars. Token rates are per token internally (the dashboard displays per 1M); `completionImagePrice` is per generated image when `imagePricing` is "request"; `completionVideoPrice` is per generated second.',
+        'Price in US dollars. Token rates are per token internally (the dashboard displays per 1M); `completionImagePrice` is per generated image when `imagePricing` is "request"; `completionVideoPrice` is per generated second; for speech models `completionAudioPrice` is per input character or UTF-8 byte, as `speechPricing` selects.',
     );
 const UpdatePriceFieldsSchema = Object.fromEntries(
     COMMUNITY_ENDPOINT_PRICE_FIELDS.map((field) => [
@@ -75,7 +81,7 @@ const FallbacksSchema = z
     .array(z.string().trim().min(1))
     .max(MAX_FALLBACK_TARGETS)
     .describe(
-        'Model ids tried in order when this model\'s upstream fails, or an empty array to clear them. Each must be a Pollinations model id or another registered community model ("community/<owner>/<name>") that is public or owned by you, with the same modality and priced at or below this model on every price field.',
+        'Model ids tried in order when this model\'s upstream fails, or an empty array to clear them. Each must be a Pollinations model id or another registered community model ("community/<owner>/<name>") that is public or owned by you, with the same modality and billing unit and priced at or below this model on every price field.',
     );
 const VisibilitySchema = z
     .enum(COMMUNITY_ENDPOINT_VISIBILITIES)
@@ -161,6 +167,7 @@ const ProxyCreateFieldsSchema = {
     bearerToken: EndpointFieldsSchema.bearerToken,
     upstreamModel: EndpointFieldsSchema.upstreamModel,
     imagePricing: ImagePricingSchema.optional().default("request"),
+    speechPricing: SpeechPricingSchema.optional().default("character"),
     inputModalities: InputModalitiesSchema.optional(),
     requiredSafetyFeatures: RequiredSafetyFeaturesSchema.optional().default([]),
     advertised: AdvertisedSchema.optional(),
@@ -230,6 +237,7 @@ const ProxyUpdateSchema = z
         perUserRpm: PerUserRpmSchema.optional(),
         paidOnly: PaidOnlySchema.optional(),
         imagePricing: ImagePricingSchema.optional(),
+        speechPricing: SpeechPricingSchema.optional(),
         inputModalities: InputModalitiesSchema.optional(),
         advertised: AdvertisedSchema.optional(),
         fallbacks: FallbacksSchema.optional(),
@@ -309,6 +317,7 @@ export const TestEndpointSchema = z
                 bearerToken: EndpointFieldsSchema.bearerToken,
                 model: EndpointFieldsSchema.upstreamModel,
                 modality: ModalitySchema.exclude(["text"]),
+                speechPricing: SpeechPricingSchema.optional(),
             })
             .strict(),
     ])
@@ -331,6 +340,7 @@ const PendingCommunityEndpointChangeSchema = z
         visibility: z.literal("public").optional(),
         paidOnly: z.boolean().optional(),
         imagePricing: ImagePricingSchema.optional(),
+        speechPricing: SpeechPricingSchema.optional(),
         ...Object.fromEntries(
             COMMUNITY_ENDPOINT_PRICE_FIELDS.map((field) => [
                 field.key,
@@ -367,6 +377,7 @@ const ProxyEndpointResponseFieldsSchema = {
     type: z.literal("proxy"),
     upstreamModel: z.string().min(1),
     imagePricing: ImagePricingSchema,
+    speechPricing: SpeechPricingSchema,
     inputModalities: z.array(InputModalitySchema),
     advertised: AdvertisedSchema,
     perUserRpm: PerUserRpmSchema,

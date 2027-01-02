@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -249,6 +257,109 @@ describe("json config clients", () => {
         );
         expect(config.inputs).toBeUndefined();
         expect(result?.notes.join(" ")).not.toContain("sk-secret");
+    });
+
+    it("installs OpenCode MCP servers under XDG_CONFIG_HOME", async () => {
+        const ctx = freshCtx();
+        const xdg = join(ctx.home, "xdg");
+        ctx.env.XDG_CONFIG_HOME = xdg;
+        const result = await findClient("opencode")?.install(
+            ctx,
+            SERVERS,
+            "sk-test",
+        );
+        expect(result?.files).toEqual([join(xdg, "opencode", "opencode.json")]);
+        expect(findClient("opencode")?.existingKey?.(ctx)).toBe("sk-test");
+    });
+
+    it("removes OpenCode servers an earlier version left in ~/.config", async () => {
+        const ctx = freshCtx();
+        const client = findClient("opencode");
+        const oldFile = join(ctx.home, ".config", "opencode", "opencode.json");
+        const foreign = { type: "remote", url: "https://example.com/mcp" };
+        writeJsonObject(oldFile, {
+            theme: "dark",
+            provider: { other: { options: { apiKey: "other-key" } } },
+            mcp: { personal: foreign },
+        });
+        await client?.install(ctx, SERVERS, "sk-old");
+        ctx.env.XDG_CONFIG_HOME = join(ctx.home, "xdg");
+
+        const one = await client?.remove(ctx, ["ffmpeg"]);
+        expect(one?.removed).toEqual(["ffmpeg"]);
+        expect(one?.installed).toEqual(["pollinations"]);
+        expect(
+            Object.keys(JSON.parse(readFileSync(oldFile, "utf8")).mcp),
+        ).toEqual(["personal", "pollinations"]);
+
+        await client?.install(ctx, SERVERS, "sk-new");
+        const all = await client?.remove(ctx);
+        expect(all?.removed).toEqual(["pollinations", "ffmpeg"]);
+        expect(all?.files).toContain(oldFile);
+        expect(JSON.parse(readFileSync(oldFile, "utf8"))).toEqual({
+            theme: "dark",
+            provider: { other: { options: { apiKey: "other-key" } } },
+            mcp: { personal: foreign },
+        });
+    });
+
+    it.skipIf(process.platform === "win32")(
+        "keeps an OpenCode config linked to the one in ~/.config",
+        async () => {
+            const ctx = freshCtx();
+            const client = findClient("opencode");
+            const oldFile = join(
+                ctx.home,
+                ".config",
+                "opencode",
+                "opencode.json",
+            );
+            writeJsonObject(oldFile, { theme: "dark" });
+            await client?.install(ctx, SERVERS, "sk-old");
+            ctx.env.XDG_CONFIG_HOME = join(ctx.home, "xdg");
+            const file = join(ctx.home, "xdg", "opencode", "opencode.json");
+            mkdirSync(dirname(file), { recursive: true });
+            symlinkSync(oldFile, file);
+
+            await client?.remove(ctx);
+
+            expect(lstatSync(file).isSymbolicLink()).toBe(true);
+            expect(JSON.parse(readFileSync(oldFile, "utf8"))).toEqual({
+                theme: "dark",
+            });
+        },
+    );
+
+    it("leaves ~/.config alone without own OpenCode servers or with a custom path", async () => {
+        const ctx = freshCtx();
+        const client = findClient("opencode");
+        const oldFile = join(ctx.home, ".config", "opencode", "opencode.json");
+        ctx.env.XDG_CONFIG_HOME = join(ctx.home, "xdg");
+        const file = join(ctx.home, "xdg", "opencode", "opencode.json");
+        await client?.remove(ctx);
+        expect(existsSync(oldFile)).toBe(false);
+        expect(existsSync(file)).toBe(false);
+
+        mkdirSync(dirname(oldFile), { recursive: true });
+        for (const text of [
+            '{ // mine\n "mcp": { "ffmpeg": { "url": "https://example.com" } } }',
+            "{ not json",
+        ]) {
+            writeFileSync(oldFile, text);
+            await client?.install(ctx, SERVERS, "sk-test");
+            const result = await client?.remove(ctx);
+            expect(result?.removed).toEqual(["pollinations", "ffmpeg"]);
+            expect(result?.notes).toHaveLength(text === "{ not json" ? 1 : 0);
+            expect(readFileSync(oldFile, "utf8")).toBe(text);
+        }
+
+        const own = JSON.stringify({
+            mcp: { ffmpeg: { url: SERVERS[1].url } },
+        });
+        writeFileSync(oldFile, own);
+        ctx.env.OPENCODE_CONFIG = join(ctx.home, "custom.json");
+        expect((await client?.remove(ctx))?.removed).toEqual([]);
+        expect(readFileSync(oldFile, "utf8")).toBe(own);
     });
 
     it("opencode uses the mcp table with type remote", async () => {

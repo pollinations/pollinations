@@ -354,7 +354,6 @@ export async function githubItems(now = Date.now(), fetcher = fetch) {
                 metadata: { ...doc.metadata, blob_sha: blob },
             });
         }
-        if (batch.length < 100) return items;
         next = nextPage;
     }
     return items;

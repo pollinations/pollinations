@@ -240,7 +240,8 @@ test("githubItems follows Link rel=next cursors with prev present and stops when
     const items = await githubItems(NOW, async (url) => {
         urls.push(url);
         if (urls.length === 1) {
-            return Response.json(fullPage(1), {
+            // A short page with a next link is not the last one.
+            return Response.json(fullPage(1).slice(1), {
                 headers: {
                     Link: `<${prev}>; rel="prev", <${next1}>; rel="next"`,
                 },
@@ -252,7 +253,7 @@ test("githubItems follows Link rel=next cursors with prev present and stops when
         "https://api.github.com/repos/pollinations/pollinations/issues?state=all&per_page=100",
         next1,
     ]);
-    assert.equal(items.size, 200);
+    assert.equal(items.size, 199);
 });
 
 test("githubItems rejects a Link rel=next pointing to another origin", async () => {

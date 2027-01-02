@@ -769,6 +769,39 @@ test("email domain check treats a repeated DMARC tag as an invalid record", asyn
     );
 });
 
+test("email domain check accepts whitespace around the DMARC version tag separator", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const name = url.searchParams.get("name");
+        const type = url.searchParams.get("type");
+        if (type === "MX")
+            return Response.json({
+                Status: 0,
+                Answer: [{ type: 15, data: "10 mail.example.com." }],
+            });
+        if (name.startsWith("_dmarc."))
+            return Response.json({
+                Status: 0,
+                Answer: [
+                    {
+                        type: 16,
+                        data: '"v = DMARC1; p = reject; rua = mailto:reports@example.com"',
+                    },
+                ],
+            });
+        return Response.json({
+            Status: 0,
+            Answer: [{ type: 16, data: '"v=spf1 -all"' }],
+        });
+    });
+
+    const result = await inspectEmailDomain("example.com");
+    assert.equal(result.dmarc.status, "valid");
+    assert.equal(result.dmarc.policy, "reject");
+    assert.deepEqual(result.dmarc.rua, ["mailto:reports@example.com"]);
+    assert.deepEqual(result.findings, []);
+});
+
 test("email domain check preserves DNS lookup failures and rejects URL input", async (t) => {
     const stub = t.mock.method(globalThis, "fetch", async (input) => {
         const url = new URL(input);

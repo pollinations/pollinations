@@ -110,6 +110,63 @@ test("a run listed late is still judged, whatever completed after it", () => {
     assert.deepEqual(check(s, [late, ok]), ["failure"]);
 });
 
+test("an old page from GitHub's list posts nothing", () => {
+    const s = { state: {} };
+    const main = { head_branch: "main" };
+    const days = { updated_at: "2026-12-17T10:00:00Z" };
+    // Production's oldest listed run is older than main's old page.
+    const prod = run("success", 0);
+    const older = run("failure", 0, { ...main, ...days });
+    const ok = run("success", 1, main);
+    const failed = run("failure", 2, main);
+    check(s, [ok, prod]);
+    assert.deepEqual(check(s, [failed, ok, prod]), ["failure"]);
+    assert.deepEqual(check(s, [older]), []);
+    assert.deepEqual(check(s, []), []);
+    // The current list is back: the failure was already posted.
+    assert.deepEqual(check(s, [failed, ok, prod]), []);
+    const fixed = run("success", 3, main);
+    assert.deepEqual(check(s, [fixed, failed, ok, prod]), ["success"]);
+    assert.deepEqual(check(s, [older]), []);
+    assert.deepEqual(check(s, [fixed, failed, ok, prod]), []);
+});
+
+test("a late rerun of an old failed run still recovers", () => {
+    const s = { state: {} };
+    check(s, [run("success", 1)]);
+    const failed = run("failure", 2);
+    assert.deepEqual(check(s, [failed]), ["failure"]);
+    check(s, [
+        run("success", 3, {
+            workflow_id: 8,
+            updated_at: "2026-12-26T10:00:00Z",
+        }),
+    ]);
+    const rerun = { ...failed, conclusion: "success", run_attempt: 2 };
+    rerun.updated_at = "2026-12-24T10:05:00Z";
+    assert.deepEqual(check(s, [rerun]), ["success"]);
+});
+
+test("a failed attempt listed after its passing rerun posts nothing", () => {
+    const s = { state: {} };
+    check(s, [run("success", 1)]);
+    const failed = run("failure", 2);
+    const rerun = { ...failed, conclusion: "success", run_attempt: 2 };
+    assert.deepEqual(check(s, [rerun]), []);
+    assert.deepEqual(check(s, [failed]), []);
+});
+
+test("a failure listed after the newer run that fixed it recovers", () => {
+    const s = { state: {} };
+    check(s, [run("success", 1)]);
+    const failed = run("failure", 2);
+    const fixed = run("success", 3);
+    assert.deepEqual(check(s, [fixed]), []);
+    assert.deepEqual(check(s, [failed]), ["failure"]);
+    assert.deepEqual(check(s, [fixed, failed]), ["success"]);
+    assert.deepEqual(check(s, [fixed, failed]), []);
+});
+
 test("ignores forks, pull requests, issue bots and other branches", () => {
     const runs = [
         run("failure", 1, { head_repository: { full_name: "x/fork" } }),

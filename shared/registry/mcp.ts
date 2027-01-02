@@ -418,7 +418,7 @@ export const MCP_SERVERS = [
         alpha: true,
         name: "News & Feeds",
         description:
-            "Hacker News, RSS/Atom feeds, archived snapshots and USGS earthquakes.",
+            "Hacker News, RSS/Atom feeds, archived snapshots, USGS earthquakes, US weather alerts and forecasts.",
         binding: "NEWS_MCP",
         priceMultiplier: 1,
         billing: "downstream",

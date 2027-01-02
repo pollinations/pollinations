@@ -233,15 +233,18 @@ export const CreateMessageRequestSchema = z
                 format: z
                     .object({
                         type: z.string(),
-                        schema: z.record(z.string(), z.unknown()).optional(),
+                        schema: z.unknown().optional(),
                     })
                     .passthrough()
                     .refine(
-                        ({ type, schema }) => type !== "json_schema" || schema,
+                        ({ type, schema }) =>
+                            type !== "json_schema" ||
+                            z.record(z.string(), z.unknown()).safeParse(schema)
+                                .success,
                         {
                             path: ["schema"],
                             message:
-                                "schema is required when format.type is json_schema",
+                                "schema must be an object when format.type is json_schema",
                         },
                     )
                     .nullish(),

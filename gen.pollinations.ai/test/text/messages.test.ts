@@ -483,11 +483,79 @@ describe("Messages request translation", () => {
         expect(chat.response_format).toEqual(personResponseFormat);
     });
 
+    it("keeps strict for a required field named properties", () => {
+        const schema = {
+            ...personSchema,
+            properties: { properties: { type: "string" } },
+            required: ["properties"],
+        };
+        const chat = messagesToChatRequest(
+            request({
+                messages: [{ role: "user", content: "hi" }],
+                output_config: { format: { type: "json_schema", schema } },
+            }),
+        );
+        expect(chat.response_format).toEqual({
+            type: "json_schema",
+            json_schema: { name: "response", strict: true, schema },
+        });
+    });
+
+    it.each([
+        ["an optional field", { ...personSchema, required: [] }],
+        ["no required list", { ...personSchema, required: undefined }],
+        [
+            "undeclared fields allowed",
+            { ...personSchema, additionalProperties: undefined },
+        ],
+        [
+            "an optional field in a nested object",
+            {
+                ...personSchema,
+                properties: {
+                    name: {
+                        type: "array",
+                        items: { ...personSchema, required: [] },
+                    },
+                },
+            },
+        ],
+        [
+            "a nullable object that allows any field",
+            {
+                ...personSchema,
+                properties: { name: { type: ["object", "null"] } },
+            },
+        ],
+        ["anyOf at the root", { anyOf: [personSchema] }],
+        [
+            "tuple items",
+            {
+                ...personSchema,
+                properties: {
+                    name: { type: "array", prefixItems: [{ type: "string" }] },
+                },
+            },
+        ],
+    ])("sends a schema with %s without strict", (_name, schema) => {
+        const chat = messagesToChatRequest(
+            request({
+                messages: [{ role: "user", content: "hi" }],
+                output_config: { format: { type: "json_schema", schema } },
+            }),
+        );
+        expect(chat.response_format).toEqual({
+            type: "json_schema",
+            json_schema: { name: "response", strict: false, schema },
+        });
+    });
+
     it.each([
         undefined,
         { effort: "high" },
         { format: null },
         { format: { type: "future_format" } },
+        { format: { type: "future_format", schema: "future" } },
     ])("sends no response_format for output_config %j", (outputConfig) => {
         const chat = messagesToChatRequest(
             request({

@@ -5,7 +5,7 @@
     "type": "module",
     "scripts": {
         "test": "vitest run",
-        "deploy": "wrangler deploy",
+        "deploy": "wrangler versions upload --tag run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT && wrangler versions deploy --version-tag run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT@100% --yes",
         "dev": "wrangler dev --port 8787",
         "dev:simple": "wrangler dev",
         "logs": "wrangler tail",
@@ -23,7 +23,7 @@
     "devDependencies": {
         "@cloudflare/vitest-pool-workers": "^0.12.21",
         "vitest": "^3.2.4",
-        "wrangler": "^4.147.0"
+        "wrangler": "^4.177.0"
     },
     "dependencies": {
         "@cf-wasm/photon": "0.4.0",

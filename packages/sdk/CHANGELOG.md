@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.76] - 2027-01-02
+
+### Added
+
+- `PolliProvider` accepts `name`. Apps on one origin without an App Key keep separate connections when their names differ, also with the same `models`, and stay connected when `models` change (by @ayamazohor-ux).
+
 ## [5.1.0-alpha.75] - 2027-01-02
 
 ### Fixed

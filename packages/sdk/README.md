@@ -197,6 +197,10 @@ return `{ data, isLoading, error, refresh }`.
 
 - Saved keys load without a network request. `isHydrated` means startup is done;
   `isLoggedIn` means a key is present, not that the server has validated it.
+- Apps on one origin without an App Key, such as GitHub Pages projects, share a
+  saved key when their `models` match. Pass a fixed `name` to keep each app's
+  sign-in separate, also when its `models` change. After adding a model, call
+  `login()` again: a saved key keeps the models it was granted.
 - Account hooks clear the connection on `401`. Other failures appear in the
   hook's `error`; call `refresh()` to try again.
 - `useAuth().error` reports storage and login failures. You can call `login()`

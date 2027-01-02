@@ -284,6 +284,62 @@ describe("PolliProvider", () => {
         });
     });
 
+    it("keeps named apps apart, and signed in when their models change", async () => {
+        stubWindow("https://user.github.io/game/");
+        const storage = memoryStorage({ "polli:app:game:token": "sk_game" });
+        let apiKey: string | null = null;
+        function Probe() {
+            apiKey = useAuth().apiKey;
+            return null;
+        }
+        const render = (name: string, models: string[]) => (
+            <PolliProvider name={name} models={models} storage={storage}>
+                <Probe />
+            </PolliProvider>
+        );
+        let renderer: ReturnType<typeof create>;
+        await act(async () => {
+            renderer = create(render("quiz", ["openai/gpt-5.4-nano"]));
+        });
+        expect(apiKey).toBeNull();
+        await act(async () => {
+            renderer.update(render("game", ["openai/gpt-5.4-nano"]));
+        });
+        expect(apiKey).toBe("sk_game");
+        await act(async () => {
+            renderer.update(render("game", ["openai/text-embedding-3-small"]));
+        });
+        expect(apiKey).toBe("sk_game");
+        await act(async () => {
+            renderer.unmount();
+        });
+    });
+
+    it("names the saved connection after the App Key when both are set", async () => {
+        stubWindow("https://app.example/");
+        const storage = memoryStorage({
+            "polli:pk_test:token": "sk_app_key",
+            "polli:app:game:token": "sk_named",
+        });
+        let apiKey: string | null = null;
+        function Probe() {
+            apiKey = useAuth().apiKey;
+            return null;
+        }
+        let renderer: ReturnType<typeof create>;
+        await act(async () => {
+            renderer = create(
+                <PolliProvider appKey="pk_test" name="game" storage={storage}>
+                    <Probe />
+                </PolliProvider>,
+            );
+        });
+        expect(apiKey).toBe("sk_app_key");
+        await act(async () => {
+            renderer.unmount();
+        });
+    });
+
     it("disconnects in memory even when browser storage cannot be cleared", async () => {
         stubWindow("https://app.example/");
         const storage = memoryStorage({ "polli:pk_test:token": "sk_stored" });

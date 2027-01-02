@@ -19,6 +19,9 @@ export const site = sqliteTable(
         publishedAt: integer("published_at", { mode: "timestamp" }),
         // Taken down by an admin: the script is gone and the name stays reserved.
         blockedAt: integer("blocked_at", { mode: "timestamp" }),
+        // Set while the site is published or deleted. The row can't be freed
+        // before then, so a late publish can't land on someone else's site.
+        lockedUntil: integer("locked_until", { mode: "timestamp" }),
     },
     (table) => [index("site_user_id_idx").on(table.userId)],
 );

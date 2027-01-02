@@ -15,7 +15,6 @@ import type { Env } from "@/env.ts";
 import {
     attachFallbackTarget,
     type FallbackCandidate,
-    fallbackCandidates,
     withModelFallback,
 } from "../fallback.ts";
 import { fixWavHeader } from "../routes/audio.js";
@@ -38,8 +37,8 @@ import { communityEndpointGatewayContext } from "./communityEndpoint.ts";
 import { syncTextEnvironment } from "./environment.js";
 import { throwTextError } from "./errors.js";
 import {
-    supportsTextRouteRequest,
     textCapabilityError,
+    textRouteCandidates,
 } from "./fallbackCompatibility.js";
 import { generateTextPortkey } from "./generateTextPortkey.js";
 import {
@@ -74,9 +73,10 @@ async function gatewayContext(
 ): Promise<TransformOptions> {
     const { communityEndpoint, definition } = candidate;
     // A fallback must resolve transforms from the model that will actually run.
-    const candidateRequest = candidate.entry
-        ? { ...requestData, model: candidate.id }
-        : requestData;
+    const candidateRequest =
+        candidate.entry || candidate.definition?.fallbackOnly
+            ? { ...requestData, model: candidate.id }
+            : requestData;
     // Agent metadata is part of the agent contract; static and proxy providers
     // reject the field.
     const providerRequest =
@@ -133,6 +133,7 @@ export async function generateChatAttempt(
     c: TextContext,
     requestData: RequestData,
     candidate: FallbackCandidate,
+    inlineFileBytes?: number,
 ): Promise<ChatCompletion> {
     const portkey = c.env.PORTKEY;
     // An upstream without SSE is asked for JSON, then its answer is replayed
@@ -152,6 +153,7 @@ export async function generateChatAttempt(
         attemptData.messages,
         await gatewayContext(c, attemptData, candidate),
         portkey ? (input, init) => portkey.fetch(input, init) : undefined,
+        inlineFileBytes,
     );
     // An empty answer is returned as the provider sent it and billed from
     // the usage it reported, like any other answer. A provider error finish
@@ -368,18 +370,7 @@ async function generateTextResponse(
         );
         if (capabilityError)
             throw new UpstreamError(400, { message: capabilityError });
-        const candidates = fallbackCandidates(c.var.model)
-            .map((candidate, originalIndex) => ({
-                ...candidate,
-                originalIndex,
-            }))
-            .filter((candidate) =>
-                supportsTextRouteRequest(
-                    candidate.definition,
-                    requestData,
-                    candidate.originalIndex === 0,
-                ),
-            );
+        const candidates = textRouteCandidates(c.var.model, requestData);
         const { result: completion, candidate } = await withModelFallback(
             candidates,
             (attempt) => generateChatAttempt(c, requestData, attempt),

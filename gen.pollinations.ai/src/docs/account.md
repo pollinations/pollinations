@@ -14,7 +14,7 @@ Self-service endpoints for the authenticated user. Endpoints require authenticat
 | `GET /account/usage/daily` | Daily aggregated usage for dashboards |
 | `GET /account/key/usage` | Usage history for the calling API key only |
 | `/account/agents` | Managed agent configuration |
-| `/account/my-models` | Private community model registration and allowlisted public publishing |
+| `/account/my-models` | Private, unlisted and allowlisted public community models |
 | `GET /account/key` | API key validity, expiry, and permissions |
 
 ### Rate limits
@@ -66,9 +66,15 @@ Daily aggregated usage suitable for dashboards. Requires `account:usage`.
 
 Returns the current API key's validity, expiry, and permissions.
 
+### Agent and model visibility
+
+Both `/account/agents` and `/account/my-models` default to `private`: only the owner can call or list the model. `unlisted` lets any key that knows the `community/owner/name` ID call it and read it at `/v1/models/{id}`, and lets keys be scoped to it; it is not listed in `/models`, model status, public stats or other owners' fallbacks. IDs are easy to guess, so this is not access control: keep confidential prompts and metered upstreams private. Neither setting requires publisher access; `public` lists the model in the catalog and requires it.
+
+Private and unlisted proxies have a $0 generation price, and the owner's upstream provider may charge the owner for every call. Callers pay for an agent's downstream model and tool calls and for selected safety checks, under their own key permissions, budgets and rate limits. Unlisted models earn no creator reward.
+
 ### /account/agents
 
-Create and manage managed agents and their callable `community/owner/name` model listings. Private agents are available to any account with linked GitHub; public listing requires community publisher access. Managed agents are text-only and have no owner-set generation price. The caller pays for downstream model and tool calls, plus the safety fee for any safety checks. A new agent or a change becomes callable within a minute or two.
+Create and manage managed agents and their callable `community/owner/name` model listings. Private and unlisted agents are available to any account with linked GitHub; public listing requires community publisher access. Managed agents are text-only and have no owner-set generation price. The caller pays for downstream model and tool calls, plus the safety fee for any safety checks. A new agent or a change becomes callable within a minute or two.
 
 - **Prompt agent**: instructions, a base model, and optional MCP servers.
 - **Code agent**: a public GitHub repository with `agent.ts` at its root. Pollinations deploys the current default-branch revision; the repository name becomes the model ID and title. The bundled Vercel AI SDK (`ai`, `@ai-sdk/openai-compatible`) is importable; other dependencies are not installed. The callback receives `model(id)`, `mcp.tools(server)`, `respond(config)`, `pollinations(path, init)`, `mcp.listTools(server)`, and `mcp(server, tool, arguments)`.
@@ -79,7 +85,7 @@ See [Publish an Agent](https://gen.pollinations.ai/docs/tag/publish-an-agent) fo
 
 ### /account/my-models
 
-Community text, image, video, speech-to-text, and text-to-speech model management. Any authenticated account can list, create, update, delete, and call its private owner-only models. Text providers and endpoint agents declare one `api` (`chat_completions` or `responses`) and its exact `url`. Both Responses and Chat Completions listings serve both public text APIs through Gen. Managed prompt agents use the local Responses runtime and require no endpoint URL. The text endpoint test checks JSON and streaming usage for the selected API; an endpoint without SSE passes with `streaming: false` and is registered with `advertised.streaming: false`, and Gen answers `stream: true` calls to it with the finished answer as one event stream. `/models` discovery is optional. A new model or a change becomes callable within a minute or two.
+Community text, image, video, speech-to-text, text-to-speech, and embedding model management. Any authenticated account can list, create, update, delete, and call its private owner-only models. Text providers and endpoint agents declare one `api` (`chat_completions` or `responses`) and its exact `url`. Both Responses and Chat Completions listings serve both public text APIs through Gen. Managed prompt agents use the local Responses runtime and require no endpoint URL. The text endpoint test checks JSON and streaming usage for the selected API; an endpoint without SSE passes with `streaming: false` and is registered with `advertised.streaming: false`, and Gen answers `stream: true` calls to it with the finished answer as one event stream. `/models` discovery is optional. A new model or a change becomes callable within a minute or two.
 
 Both `/account/my-models` and `/account/agents` accept `requiredSafetyFeatures` on create and update. Pass an array such as `["privacy", "secrets"]`, or `[]` to clear the listing’s checks. The model catalog exposes the effective checks in `required_safety`; their rates are listed under Safety.
 
@@ -87,4 +93,4 @@ Other model families retain `baseUrl`. Image providers expose `/v1/images/genera
 
 Pollinations checks reported video seconds against the requested duration, transcription seconds against the uploaded audio, embedding tokens against the input text, and image tokens against the prompt, input images, and output size. Excessive usage rejects that generation attempt without charging the caller or rewarding the publisher. A configured fallback may still succeed and be billed.
 
-Public publishing requires `communityEndpointsAllowed: true`; [request account-level publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml) with the allowlist form. Inspecting and testing an upstream endpoint is open to every account, limited to one probe every 30 seconds. The form does not register individual models. API keys require `account:keys`. The dashboard, Account API, and `polli my-models` support text, image, video, transcription, and speech registration. See [Publish a Model](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_MODEL.md) for setup, publishing, pricing, fallbacks, and health monitoring.
+Public publishing requires `communityEndpointsAllowed: true`; [request account-level publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml) with the allowlist form. Inspecting and testing an upstream endpoint is open to every account, limited to one probe every 30 seconds. The form does not register individual models. API keys require `account:keys`. The dashboard, Account API, and `polli my-models` support text, image, video, transcription, speech, and embedding registration. See [Publish a Model](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_MODEL.md) for setup, publishing, pricing, fallbacks, and health monitoring.

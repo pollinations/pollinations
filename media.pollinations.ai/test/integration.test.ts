@@ -9,6 +9,7 @@ import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { mediaItem, mediaTag } from "@shared/db/media-catalog.ts";
 import { DELETABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
+import { R2_LIFECYCLE_TTL_MS } from "@shared/r2-storage.ts";
 import { storedInputId } from "@shared/stored-input.ts";
 import { createTestR2Bucket } from "@shared/test/mocks/r2.ts";
 import { eq } from "drizzle-orm";
@@ -77,6 +78,7 @@ interface UploadResponse {
     url: string;
     contentType: string;
     size: number;
+    expiresAt: string;
     tags?: string[];
 }
 
@@ -638,7 +640,38 @@ describe("media.pollinations.ai", () => {
         expect(bucket.putCount).toBe(0);
     });
 
-    it("reuses a caller-provided internal ID without replacing its bytes", async () => {
+    it("returns expiresAt with every new link", async () => {
+        const headers = { Authorization: `Bearer ${VALID_KEY}` };
+        const form = new FormData();
+        form.append("file", new File([TINY_PNG], "a.png"));
+        const requests: RequestInit[] = [
+            {
+                headers: { ...headers, "Content-Type": "image/png" },
+                body: new Blob([TINY_PNG]),
+            },
+            { headers, body: form },
+            {
+                headers: { ...headers, "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    data: Buffer.from(TINY_PNG).toString("base64"),
+                }),
+            },
+        ];
+        for (const request of requests) {
+            const res = await SELF.fetch(
+                "https://media.pollinations.ai/upload",
+                { method: "POST", ...request },
+            );
+            expect(res.status).toBe(200);
+            const { id, expiresAt } = (await res.json()) as UploadResponse;
+            const stored = await env.MEDIA_BUCKET.head(id);
+            expect(Date.parse(expiresAt)).toBe(
+                (stored?.uploaded.getTime() ?? 0) + R2_LIFECYCLE_TTL_MS,
+            );
+        }
+    });
+
+    it("reuses a caller-provided internal ID without replacing its bytes or expiry", async () => {
         const id = "d".repeat(64);
         const storage = new MediaUpload(createExecutionContext(), env);
         const input = {
@@ -651,11 +684,13 @@ describe("media.pollinations.ai", () => {
             new Blob([TINY_PNG]).stream(),
             input,
         );
+        await new Promise((resolve) => setTimeout(resolve, 5));
         const second = await storage.upload(
             new Blob([new Uint8Array(TINY_PNG.length)]).stream(),
             input,
         );
         expect(second.url).toBe(first.url);
+        expect(second.expiresAt).toBe(first.expiresAt);
         const stored = await storage.get(id);
         expect(stored).not.toBeNull();
         expect(new Uint8Array(await stored?.arrayBuffer())).toEqual(TINY_PNG);
@@ -2284,6 +2319,26 @@ describe("media.pollinations.ai", () => {
             new TextEncoder().encode("hello"),
         );
         expect(notes.contentType).toBe("text/plain");
+
+        // Standard image/audio extensions not in the original table were
+        // stored as text/plain (the busboy fallback) instead of their type.
+        const avif = await upload("cover.avif", new Uint8Array([1, 2, 3]));
+        expect(avif.contentType).toBe("image/avif");
+        const servedAvif = await SELF.fetch(avif.url);
+        expect(servedAvif.headers.get("content-type")).toBe("image/avif");
+        expect(servedAvif.headers.get("content-disposition")).toMatch(
+            /^inline;/,
+        );
+        await servedAvif.arrayBuffer();
+
+        const opus = await upload("voice.opus", new Uint8Array([1, 2, 3]));
+        expect(opus.contentType).toBe("audio/ogg");
+        const servedOpus = await SELF.fetch(opus.url);
+        expect(servedOpus.headers.get("content-type")).toBe("audio/ogg");
+        expect(servedOpus.headers.get("content-disposition")).toMatch(
+            /^inline;/,
+        );
+        await servedOpus.arrayBuffer();
     });
 
     it("stops a multipart upload at the file-byte limit and clears staged parts", async () => {
@@ -2341,6 +2396,21 @@ describe("media.pollinations.ai", () => {
             },
         );
         expect(badBase64.status).toBe(400);
+
+        const extraComma = await SELF.fetch(
+            "https://media.pollinations.ai/upload",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    data: `data:image/png;base64,${btoa(String.fromCharCode(...TINY_PNG))},AAAA`,
+                }),
+            },
+        );
+        expect(extraComma.status).toBe(400);
 
         const badJson = await SELF.fetch(
             "https://media.pollinations.ai/upload",
@@ -4833,6 +4903,30 @@ describe("media.pollinations.ai", () => {
                     variant(21),
                 );
             }
+        });
+
+        it("stores a data URL under a JSON-escaped property name", async () => {
+            const json = `{"im\\u0061ge":${JSON.stringify(dataUrl(variant(23)))}}`;
+            const result = await ingest(json, 3);
+            if ("error" in result) throw new Error(result.error.message);
+            expect(result.inputs).toHaveLength(1);
+            expect(result.inputs[0]).toMatchObject({
+                sha256: sha256Hex(variant(23)),
+                contentType: "image/png",
+            });
+            expect(JSON.parse(result.json)).toEqual({
+                image: result.inputs[0].url,
+            });
+        });
+
+        it("stores a data URL under an escaped property name in an array", async () => {
+            const json = `{"image":[{"\\u0069mage_url":${JSON.stringify(dataUrl(variant(24)))}}]}`;
+            const result = await ingest(json, 3);
+            if ("error" in result) throw new Error(result.error.message);
+            expect(result.inputs).toHaveLength(1);
+            expect(JSON.parse(result.json)).toEqual({
+                image: [{ image_url: result.inputs[0].url }],
+            });
         });
 
         it("stores a data URL whose media type has parameters", async () => {

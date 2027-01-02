@@ -29,9 +29,29 @@ export class ResponsesInvalidRequestError extends Error {
     }
 }
 
+function validateBreakpoint(
+    item: Record<string, unknown>,
+    param: string,
+): void {
+    const breakpoint = item.prompt_cache_breakpoint;
+    if (
+        isPlainObject(breakpoint) &&
+        breakpoint.ttl !== undefined &&
+        breakpoint.ttl !== "30m"
+    ) {
+        throw new ResponsesInvalidRequestError(
+            "Only a 30m prompt cache breakpoint TTL is supported",
+            param,
+        );
+    }
+}
+
 export function validateDirectResponsesRequest(
     request: CreateResponseRequest,
 ): void {
+    for (const tool of request.tools ?? []) {
+        validateBreakpoint(tool, "tools");
+    }
     const pending: unknown[] = [request.input];
     while (pending.length > 0) {
         const value = pending.pop();
@@ -41,6 +61,7 @@ export function validateDirectResponsesRequest(
         }
         if (!value || typeof value !== "object") continue;
         const item = value as Record<string, unknown>;
+        validateBreakpoint(item, "input");
         if (item.type === "item_reference") {
             throw new ResponsesInvalidRequestError(
                 "Stored response items are not supported by the stateless Responses endpoint",
@@ -99,11 +120,15 @@ export function buildDirectResponsesRequestBody(
     delete body.safe;
     delete body.client_metadata;
 
-    if (target.reasoningEffortOverride !== undefined) {
-        body.reasoning = {
-            ...request.reasoning,
-            effort: target.reasoningEffortOverride,
-        };
+    // A route's default effort applies even when the caller sends other
+    // reasoning fields.
+    const defaultReasoning = target.defaults.reasoning;
+    const effort =
+        target.reasoningEffortOverride ??
+        request.reasoning?.effort ??
+        (isPlainObject(defaultReasoning) ? defaultReasoning.effort : undefined);
+    if (effort !== undefined) {
+        body.reasoning = { ...request.reasoning, effort };
     }
 
     const toolChoice = body.tool_choice;

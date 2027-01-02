@@ -2,6 +2,7 @@ import { UpstreamError } from "@shared/error.ts";
 import { falBillableUnits } from "../../image/utils/falBillableUnits.ts";
 import type { Model3dGenerationResult } from "../createAndReturnModel3d.ts";
 import {
+    absorbProviderCost,
     assertGlb,
     downloadMesh,
     requirePrompt,
@@ -20,11 +21,6 @@ export async function callMeshy75(
             message: "This model accepts text only, up to 800 characters",
         });
     }
-    if (params.seed !== undefined) {
-        throw new UpstreamError(400, {
-            message: "This model does not support a seed",
-        });
-    }
 
     try {
         const response = await runFalJobResponse({
@@ -32,14 +28,17 @@ export async function callMeshy75(
             input: { prompt, mode: "preview", target_formats: ["glb"] },
         });
         const units = falBillableUnits(response);
-        const data = (await response.json()) as Record<string, unknown>;
-        const buffer = await downloadMesh(extractFalModelMesh(data).url);
-        assertGlb(buffer);
-        return {
-            buffer,
-            contentType: "model/gltf-binary",
-            trackingData: { usage: { completionImageTokens: units } },
-        };
+        const usage = { completionImageTokens: units };
+        return await absorbProviderCost(usage, undefined, async () => {
+            const data = (await response.json()) as Record<string, unknown>;
+            const buffer = await downloadMesh(extractFalModelMesh(data).url);
+            assertGlb(buffer);
+            return {
+                buffer,
+                contentType: "model/gltf-binary",
+                trackingData: { usage },
+            };
+        });
     } catch (error) {
         throw toUpstreamError(error);
     }

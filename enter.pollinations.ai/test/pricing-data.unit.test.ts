@@ -110,6 +110,10 @@ test("health indicators show the current reliability sample", () => {
     expect(indicator("unknown", 4, false)).toContain(
         'aria-label="Low sample · 90% success · 4 requests · last 24 hours"',
     );
+    // The indicator is a tooltip button; py-1 keeps it a 24px touch target.
+    expect(indicator("healthy", 12)).toMatch(
+        /aria-label="Healthy[^"]*" class="[^"]*py-1/,
+    );
 });
 
 test("community agents show the community health window", () => {
@@ -301,7 +305,12 @@ test("catalog prices format token rates through formatPricePer1M", () => {
                 ? imageUsesTokenRows
                     ? imageTokenPriceRows
                     : []
-                : tokenPriceRows;
+                : sourceModel?.category === "3d"
+                  ? tokenPriceRows.filter(
+                        ({ registryField }) =>
+                            registryField !== "promptImageTokens",
+                    )
+                  : tokenPriceRows;
 
         for (const { registryField, direction, kind } of rows) {
             const rawRate = Number(pricing?.[registryField]);
@@ -441,6 +450,33 @@ test("3D prices distinguish flat rates, free generation and metered billing", ()
             continue;
         }
         const rawRate = Number(source.pricing.completionImageTokens);
+        const referenceRate = Number(source.pricing.promptImageTokens);
+
+        if (referenceRate > 0) {
+            expect(modelPrice.prices).toContainEqual({
+                direction: "input",
+                kind: "image",
+                price: formatPriceFlat(referenceRate),
+                unit: "image",
+            });
+        }
+
+        for (const variant of source.pricing_variants ?? []) {
+            const displayedVariant = modelPrice.priceVariants?.find(
+                ({ name }) => name === variant.name,
+            );
+            const variantReferenceRate = Number(
+                variant.pricing.promptImageTokens,
+            );
+            if (variantReferenceRate > 0) {
+                expect(displayedVariant?.prices).toContainEqual({
+                    direction: "input",
+                    kind: "image",
+                    price: formatPriceFlat(variantReferenceRate),
+                    unit: "image",
+                });
+            }
+        }
 
         expect(Number.isFinite(rawRate) && rawRate > 0).toBe(true);
         expect(modelPrice.prices).toContainEqual({
@@ -502,6 +538,24 @@ test("community models use their model type icon instead of a provider logo", ()
     );
     expect(getCommunityModelIcon({ ...communityModel, agent: true })).toBe(
         BotIcon,
+    );
+});
+
+test("model and agent publisher links keep a 24px touch target", () => {
+    const model: ComponentProps<typeof ModelRow>["model"] = {
+        name: "pollinations/agent",
+        type: "text",
+        community: true,
+        agent: true,
+        capabilities: [],
+        prices: [],
+        publisher: "Pollinations",
+        brandUrl: "https://pollinations.ai/",
+    };
+
+    const markup = renderToStaticMarkup(createElement(ModelRow, { model }));
+    expect(markup).toMatch(
+        /class="polli-link[^"]*py-1[^"]*"[^>]*href="https:\/\/pollinations\.ai\/"/,
     );
 });
 

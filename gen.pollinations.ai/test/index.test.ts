@@ -10,6 +10,7 @@ import type { GenerationJob } from "@/middleware/generation-deduplication.ts";
 import worker from "../src/index.ts";
 import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
+import { silentWav } from "./helpers/silent-wav.ts";
 
 const TRANSCRIPTION_MODEL_IDS = [
     "openai/whisper-large-v3",
@@ -265,6 +266,7 @@ describe("gen worker routing", () => {
         ["/v1/audio/speech", 1024 * 1024, "polli upload"],
         ["/v1/audio/speech/with-timestamps", 1024 * 1024, "polli upload"],
         ["/alpha/audio/stem-separation", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/responses", 100 * 1024 * 1024, "100 MiB"],
         ["/v1/images/edits", 32 * 1024 * 1024, "polli upload"],
         ["/v1/images/generations", 32 * 1024 * 1024, "polli upload"],
         ["/3d/cube", 1024 * 1024, "polli upload"],
@@ -288,6 +290,16 @@ describe("gen worker routing", () => {
             expect(await refused.text()).toContain(hint);
         },
     );
+
+    it("keeps the 32 MiB Responses limit without Content-Length", async () => {
+        const response = await fetchWorker("/v1/responses", env, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: new Blob([new Uint8Array(32 * 1024 * 1024 + 1)]).stream(),
+        });
+        expect(response.status).toBe(413);
+        expect(await response.text()).toContain("32 MiB");
+    });
 
     it("refuses an oversized upload streamed without Content-Length", async () => {
         const response = await fetchWorker("/v1/images/edits", env, {
@@ -2325,7 +2337,7 @@ fixtureTest(
                     expect(request.headers.get("User-Agent")).toBe(
                         "Pollinations/1.0",
                     );
-                    return new Response(new Uint8Array([73, 68, 51, 4]), {
+                    return new Response(silentWav(12), {
                         headers: {
                             "Content-Type":
                                 "Application/Octet-Stream; charset=binary",
@@ -2431,7 +2443,7 @@ fixtureTest(
                 const request = new Request(input, init);
                 calls.push(request.url);
                 if (request.url === referenceAudioUrl) {
-                    return new Response(new Uint8Array([73, 68, 51, 4]), {
+                    return new Response(silentWav(12), {
                         headers: { "Content-Type": "audio/mpeg" },
                     });
                 }

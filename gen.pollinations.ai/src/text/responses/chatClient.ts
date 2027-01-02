@@ -1,10 +1,14 @@
-import { withUpstreamRequestUrl } from "../genericOpenAIClient.js";
+import {
+    checkStreamStart,
+    withUpstreamRequestUrl,
+} from "../genericOpenAIClient.js";
 import type {
     ChatCompletion,
     ChatMessage,
     ServiceError,
     TransformOptions,
 } from "../types.js";
+import { isPlainObject } from "../utils/objectCleaners.js";
 import { chatToResponsesRequest } from "./chatRequest.js";
 import {
     responsesToChatCompletion,
@@ -39,6 +43,9 @@ export async function callChatViaResponses(
         );
     }
 
+    // Only managed agents use this internal transport. Their errors already target the caller.
+    if (options.responsesFetcher) target.callerFacingStatus = true;
+
     const request = chatToResponsesRequest(messages, options);
     const { response, requestUrl, requestId } = await callDirectResponses(
         request,
@@ -55,15 +62,40 @@ export async function callChatViaResponses(
                 requestUrl,
             );
         }
-        return withUpstreamRequestUrl(
-            streamingChatCompletion(
-                response.body as ReadableStream<Uint8Array<ArrayBuffer>>,
-                model,
-                requestUrl,
-            ),
+        const completion = streamingChatCompletion(
+            response.body as ReadableStream<Uint8Array<ArrayBuffer>>,
+            model,
             requestUrl,
-            requestId,
         );
+        // Providers accept the request, then can fail it seconds later. The
+        // converted stream stays silent until the first output, so a failure
+        // before that is still an error the fallback loop can act on.
+        completion.responseStream = await checkStreamStart(
+            completion.responseStream as ReadableStream<Uint8Array>,
+            response,
+            model,
+            requestUrl,
+        ).catch((error: ServiceError) => {
+            // The agent sent HTTP 200 before the nested request was rejected.
+            // Chat still has time to return the caller's status before first output.
+            const status = error.upstreamStatus;
+            const details = error.details;
+            if (
+                target.callerFacingStatus &&
+                isPlainObject(details) &&
+                details.code === "agent_error" &&
+                (status === 400 || status === 402 || status === 429)
+            ) {
+                error.status = status;
+                if (status === 429 && typeof details.retry_after === "string")
+                    error.upstreamHeaders = {
+                        ...error.upstreamHeaders,
+                        "retry-after": details.retry_after,
+                    };
+            }
+            throw error;
+        });
+        return withUpstreamRequestUrl(completion, requestUrl, requestId);
     }
 
     let data: unknown;

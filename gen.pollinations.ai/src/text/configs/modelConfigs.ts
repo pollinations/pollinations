@@ -11,7 +11,6 @@ import {
     createBedrockResponsesConfig,
     createDeepInfraModelConfig,
     createFireworksModelConfig,
-    createInceptionModelConfig,
     createInferencePortModelConfig,
     createMistralModelConfig,
     createNovitaModelConfig,
@@ -667,10 +666,10 @@ export const portkeyConfig: PortkeyConfigMap = {
     "gpt-6.3-astra-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6.3-astra"),
     "gpt-6.2-astra-bedrock": () =>
-        createBedrockResponsesConfig("us.openai.gpt-6.2-astra"),
+        createBedrockResponsesConfig("global.openai.gpt-6.2-astra"),
     "gpt-6.2-sol-openai": createDirectOpenAIResponsesConfig("gpt-6.2-sol"),
     "gpt-6.2-sol-bedrock": () =>
-        createBedrockResponsesConfig("us.openai.gpt-6.2-sol"),
+        createBedrockResponsesConfig("global.openai.gpt-6.2-sol"),
     "gpt-6-luna-openai": createDirectOpenAIResponsesConfig("gpt-6-luna"),
     "gpt-6-luna-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6-luna"),
@@ -912,6 +911,13 @@ export const portkeyConfig: PortkeyConfigMap = {
         createVercelAIGatewayModelConfig({
             model: "alibaba/qwen4-35b-a3b",
         }),
+    "qwen4-max-fireworks": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/qwen4-max",
+            defaultOptions: { max_tokens: 64000 },
+            // Keep the existing Chat-based Responses adapter.
+            responsesEndpoint: undefined,
+        }),
     "qwen4-max-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen4-max",
@@ -987,8 +993,20 @@ export const portkeyConfig: PortkeyConfigMap = {
         createFireworksModelConfig({
             model: "accounts/fireworks/models/hy4-flash",
         }),
+    "accounts/fireworks/models/hy4p1-flash": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/hy4p1-flash",
+            // Native Responses skips the transform that turns thinking off.
+            responsesDefaults: { reasoning: { effort: "none" } },
+        }),
+    "tencent/Hy4.1-flash": () =>
+        createDeepInfraModelConfig({ model: "tencent/Hy4.1-flash" }),
+    // Fireworks, the primary, thinks unless told not to; DeepInfra must be asked.
     "tencent/Hy4-flash": () =>
-        createDeepInfraModelConfig({ model: "tencent/Hy4-flash" }),
+        createDeepInfraModelConfig({
+            model: "tencent/Hy4-flash",
+            defaultOptions: { reasoning_effort: "high" },
+        }),
     "tencent/Hy4": () => createDeepInfraModelConfig({ model: "tencent/Hy4" }),
     "tencent/hy4": () =>
         createOpenRouterModelConfig({
@@ -1067,14 +1085,17 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         }),
 
-    // -- Azure Fireworks Models (NVIDIA) --------------------------------------
+    // -- NVIDIA Nemotron 3 Ultra ---------------------------------------------
     "azure/Nemotron-3-Ultra": () =>
         createAzureModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/Nemotron-3-Ultra/chat/completions?api-version=2024-12-01-preview",
         ),
 
-    // -- DeepInfra (NVIDIA) ---------------------------------------------------
+    "nvidia/nemotron-3-ultra:fireworks": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+        }),
     "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B": () =>
         createDeepInfraModelConfig({
             model: "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B",
@@ -1315,10 +1336,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             "cloudflare",
         ),
 
-    // -- Inception Labs -----------------------------------------------------
-    "inception/mercury-2": () => createInceptionModelConfig("mercury-2"),
-    "inception/mercury-3": () => createInceptionModelConfig("mercury-3"),
-
     // -- Fireworks AI (DeepSeek V4.1 Flash 1017) -----------------------------
     "accounts/fireworks/models/deepseek-v4p1-flash-1017": () =>
         createFireworksModelConfig({
@@ -1353,6 +1370,10 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "subquadratic/subq-savant-1.4",
         }),
     "minimax/minimax-m4": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/minimax-m4",
+        }),
+    "minimax/minimax-m4:vercel": () =>
         createVercelAIGatewayModelConfig({
             model: "minimax/minimax-m4",
         }),
@@ -1714,6 +1735,10 @@ export const portkeyConfig: PortkeyConfigMap = {
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/Nemotron-3.5-Lightning/chat/completions?api-version=2024-12-01-preview",
         ),
+    "nvidia/nemotron-3.5-lightning:fireworks": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+        }),
     "nvidia/NVIDIA-Nemotron-3.5-Lightning": () =>
         createDeepInfraModelConfig({
             model: "nvidia/NVIDIA-Nemotron-3.5-Lightning",
@@ -1736,6 +1761,10 @@ export const portkeyConfig: PortkeyConfigMap = {
             // Azure Kimi rejects remote image URLs.
             { requiresBase64ImageUrls: true },
         ),
+    "moonshotai/kimi-k3.1-pro:fireworks": () =>
+        createFireworksModelConfig({
+            model: "accounts/fireworks/models/kimi-k3p1-pro",
+        }),
     // -- Azure Foundry partner models: Baseten primary, Fireworks fallback ----
     // Azure rejects remote image URLs on these deployments. Only the Fireworks
     // deployments serve native Responses; Baseten rejects reasoning.effort there.
@@ -1775,6 +1804,18 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/FW-Kimi-K3/chat/completions?api-version=2024-12-01-preview",
             { requiresBase64ImageUrls: true },
         ),
+    "moonshotai/kimi-k3.2-flash": () =>
+        createVercelAIGatewayModelConfig({
+            model: "moonshotai/kimi-k3.2-flash",
+        }),
+    "moonshotai/kimi-k3.2-flash:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "moonshotai/kimi-k3.2-flash",
+            defaultOptions: {
+                // Fixed rates above: other hosts may list this open model.
+                provider: { only: ["moonshotai"], allow_fallbacks: false },
+            },
+        }),
     "moonshotai/kimi-k3.1-pro:vercel": () =>
         createVercelAIGatewayModelConfig({
             model: "moonshotai/kimi-k3.1-pro",

@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import { numberOption } from "../../lib/number-option.js";
 import {
@@ -22,6 +22,7 @@ interface AudioOptions {
     instrumental?: boolean;
     negativePrompt?: string;
     steps?: string;
+    instructions?: string;
     seed?: string;
 }
 
@@ -39,6 +40,7 @@ async function generateSimple(
         params.set("negative_prompt", opts.negativePrompt);
     if (opts.steps !== undefined)
         params.set("steps", String(Number(opts.steps)));
+    if (opts.instructions) params.set("instructions", opts.instructions);
     if (opts.seed) params.set("seed", opts.seed);
 
     return fetchGen(`/audio/${encodeURIComponent(text)}?${params}`);
@@ -96,7 +98,16 @@ export function createAudioCommand() {
         )
         .argument("[text]", "Text to speak (or pipe via stdin)")
         .option("--voice <voice>", "Voice name (default: the model's own)")
-        .option("--format <fmt>", "mp3/opus/aac/flac/wav/pcm")
+        .addOption(
+            new Option("--format <fmt>", "Audio output format").choices([
+                "mp3",
+                "opus",
+                "aac",
+                "flac",
+                "wav",
+                "pcm",
+            ]),
+        )
         .option("--model <model>", "Audio model")
         .option("--duration <n>", "Music duration in seconds (elevenmusic)")
         .option("--instrumental", "Instrumental only (elevenmusic)")
@@ -107,6 +118,10 @@ export function createAudioCommand() {
         .option(
             "--steps <n>",
             "Sampling steps (stability-ai/stable-audio-3-medium 1-100, stability-ai/stable-audio-3 4-8)",
+        )
+        .option(
+            "--instructions <text>",
+            "Speaking style, or the voice description (elevenlabs/voice-design-v4)",
         )
         .option("--seed <n>", "Seed for deterministic output")
         .option("--output <path>", "Save to file")
@@ -121,10 +136,11 @@ export function createAudioCommand() {
                 (opts.duration ||
                     opts.instrumental ||
                     opts.negativePrompt !== undefined ||
-                    opts.steps !== undefined)
+                    opts.steps !== undefined ||
+                    opts.instructions !== undefined)
             ) {
                 printError(
-                    "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt or --steps (timestamps are only available for speech models)",
+                    "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt, --steps or --instructions (timestamps are only available for speech models)",
                 );
                 throw new ExitSignal(1);
             }

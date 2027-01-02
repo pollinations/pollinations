@@ -4,6 +4,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { remapUpstreamStatus } from "@shared/error.ts";
+import { detectImageMimeType } from "@shared/image-mime.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import {
     calculateCost,
@@ -32,6 +33,7 @@ import {
 import { syncImageEnv } from "../../src/image/env.ts";
 import { throwImageError } from "../../src/image/handler.ts";
 import type { ImageParams } from "../../src/image/params.ts";
+import { setImagesBinding } from "../../src/image/utils/imageTransform.ts";
 import worker from "../../src/index.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
 
@@ -514,18 +516,23 @@ describe("openai/gpt-image-2 Azure routing", () => {
         );
     });
 
-    it("tries the other region when a 200 response has no image payload", async () => {
-        const hosts: string[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-            hosts.push(new URL(String(input)).host);
-            return hosts.length === 1 ? Response.json(null) : successResponse();
-        });
+    it.each(["null", "", "   ", "{"])(
+        "tries the other region when a 200 response has no image payload (%j)",
+        async (body) => {
+            const hosts: string[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+                hosts.push(new URL(String(input)).host);
+                return hosts.length === 1
+                    ? new Response(body)
+                    : successResponse();
+            });
 
-        await callGPTImage("test", params, userInfo, "openai/gpt-image-2");
+            await callGPTImage("test", params, userInfo, "openai/gpt-image-2");
 
-        expect(new Set(hosts).size).toBe(2);
-        expect(hosts.every((host) => EXPECTED_HOSTS.has(host))).toBe(true);
-    });
+            expect(new Set(hosts).size).toBe(2);
+            expect(hosts.every((host) => EXPECTED_HOSTS.has(host))).toBe(true);
+        },
+    );
 
     it("fails a 200 response without an image as a typed 502 once every region failed", async () => {
         const fetchMock = vi
@@ -697,6 +704,64 @@ describe("GPT Image direct OpenAI routing", () => {
     });
 });
 
+describe("GPT Image edit inputs", () => {
+    afterEach(() => {
+        setImagesBinding(undefined);
+    });
+
+    // 2x2 RGBA PNG with opaque, half-transparent and transparent pixels.
+    const alphaPng =
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR42mP4z8AARHDwvwEAIXEDfqTnTX0AAAAASUVORK5CYII=";
+
+    it.each([
+        ["png", alphaPng, "image/png"],
+        ["webp", flareImages.webp, "image/webp"],
+        ["jpeg", legacyJpeg, "image/jpeg"],
+        ["gif", flareImages.gif, "image/jpeg"],
+        // PNG bytes with the wrong declared type.
+        ["jpeg", alphaPng, "image/png"],
+    ])(
+        "uploads a %s input as matching bytes and type",
+        async (format, base64, expectedType) => {
+            syncImageEnv(env, ["AZURE_MYCELI_PROD_API_KEY"]);
+            setImagesBinding(env.IMAGES);
+            const fetchMock = vi
+                .spyOn(globalThis, "fetch")
+                .mockImplementation(async () => successResponse());
+            const model = "openai/gpt-image-1.5:openai";
+            await callGPTImage(
+                "make it blue",
+                {
+                    ...params,
+                    model,
+                    image: [`data:image/${format};base64,${base64}`],
+                    transparent: true,
+                },
+                userInfo,
+                model,
+            );
+            const edit = fetchMock.mock.calls.find(([url]) =>
+                String(url).endsWith("/images/edits"),
+            );
+            const form = edit?.[1]?.body as unknown as FormData;
+            const file = form.get("image[]") as File;
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            expect(file.type).toBe(expectedType);
+            expect(detectImageMimeType(bytes)).toBe(expectedType);
+            // PNG color type 6 is RGBA: the alpha channel survives.
+            if (expectedType === "image/png") expect(bytes[25]).toBe(6);
+
+            const moderation = fetchMock.mock.calls.find(([url]) =>
+                String(url).includes("image:analyze"),
+            );
+            const { image } = JSON.parse(String(moderation?.[1]?.body));
+            expect(
+                detectImageMimeType(Buffer.from(image.content, "base64")),
+            ).toBe("image/jpeg");
+        },
+    );
+});
+
 describe("GPT Image 2.6 fal fallback", () => {
     it.each(["flare", "sunburst"] as const)(
         "forwards GIF parameters to the %s fallback and returns GIF bytes",
@@ -836,9 +901,20 @@ describe("GPT Image 2.6 fal fallback", () => {
 
             await expect(
                 callGPTImage("test", { ...params, model }, userInfo, model),
-            ).rejects.toMatchObject({ status: 502 });
+            ).rejects.toMatchObject({ status: 502, upstreamStatus: 200 });
         },
     );
+
+    it("preserves the provider status for an empty fal response without a receipt", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(""));
+        const model = "openai/gpt-image-2.6-flare:fal";
+        await expect(
+            callGPTImage("test", { ...params, model }, userInfo, model),
+        ).rejects.toMatchObject({
+            status: 502,
+            upstreamStatus: 200,
+        });
+    });
 
     it("rejects a fal response without its billing receipt", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(

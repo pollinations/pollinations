@@ -4,6 +4,8 @@ import { textEnvironmentValue } from "../environment.js";
 // Shared Types
 // =============================================================================
 
+export const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
+
 interface ProviderConfig {
     provider: string;
     [key: string]: unknown;
@@ -135,11 +137,10 @@ export function createFireworksModelConfig(
         | "FIREWORKS_API_KEY_2" = "FIREWORKS_NEO_API_KEY",
 ): ProviderConfig {
     return createOpenAICompatibleConfig(
-        "https://api.fireworks.ai/inference/v1",
+        FIREWORKS_BASE_URL,
         textEnvironmentValue(keyName),
         {
-            responsesEndpoint:
-                "https://api.fireworks.ai/inference/v1/responses",
+            responsesEndpoint: `${FIREWORKS_BASE_URL}/responses`,
             ...overrides,
         },
     );
@@ -153,16 +154,6 @@ export function createDeepInfraModelConfig(
         textEnvironmentValue("DEEPINFRA_API_KEY"),
         overrides,
     );
-}
-
-export function createInceptionModelConfig(model: string): ProviderConfig {
-    return {
-        provider: "openai",
-        model,
-        directEndpoint: "https://api.inceptionlabs.ai/v1/chat/completions",
-        authKey: textEnvironmentValue("INCEPTION_API_KEY"),
-        supportsMaxCompletionTokens: true,
-    };
 }
 
 export function createInferencePortModelConfig(

@@ -19,6 +19,10 @@ import { COMMUNITY_MODEL_ALLOWED_GITHUB_IDS } from "@shared/auth/github-id-list.
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import {
+    reserveWalletHold,
+    UNPAID_REQUESTS_AT_ONCE,
+} from "@shared/billing/wallet-holds.ts";
+import {
     communityAudioSpeechUrl,
     communityAudioTranscriptionsUrl,
     communityChatCompletionsUrl,
@@ -2259,9 +2263,11 @@ describe("community endpoint helpers", () => {
             };
         }
 
-        const audioFile = new File([new Uint8Array([1, 2, 3])], "sample.wav", {
-            type: "audio/wav",
-        });
+        const audioFile = new File(
+            [pcmToWav(new Uint8Array(32_000), 16_000)],
+            "sample.wav",
+            { type: "audio/wav" },
+        );
         const transcriptionOptions = {
             file: audioFile,
             language: "en",
@@ -2374,19 +2380,24 @@ describe("community endpoint helpers", () => {
         });
 
         // Each upload may report its measured audio plus a 30-second window,
-        // at most 24 hours; unreadable bytes may report what they hold at
-        // 2 kbit/s (4,000 bytes: 16 seconds).
+        // at most 24 hours.
         const uploads = {
-            "4,000 unreadable bytes": new Uint8Array(4_000),
             "1-second WAV": pcmToWav(new Uint8Array(32_000), 16_000),
             "quiet 200-second WAV": pcmToWav(new Uint8Array(20_000), 50),
             "100,000-second WAV": pcmToWav(new Uint8Array(200_000), 1),
+            // One second of Opus whose timestamps start at one hour.
+            "1-second clip of a stream": Uint8Array.from(
+                atob(
+                    "T2dnUwACAAAAAAAAAACnwdhfAAAAANq4X8ABE09wdXNIZWFkAQE4AUAfAAAAAABPZ2dTAAAAAAAAAAAAAKfB2F8BAAAA+/X/eQEuT3B1c1RhZ3MGAAAAZmZtcGVnAQAAABQAAABlbmNvZGVyPUxhdmMgbGlib3B1c09nZ1MABLh0TQoAAAAAp8HYXwIAAADXjAE+EQ8ODg4ODg4ODg4ODg4ODg4OGAL5jsjhz5S+lx76gm6wGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENI=",
+                ),
+                (char) => char.charCodeAt(0),
+            ),
         };
         it.each([
-            ["4,000 unreadable bytes", 46, "bills"],
-            ["4,000 unreadable bytes", 46.5, "rejects"],
             ["1-second WAV", 31, "bills"],
             ["1-second WAV", 31.5, "rejects"],
+            ["1-second clip of a stream", 30, "bills"],
+            ["1-second clip of a stream", 40, "rejects"],
             ["quiet 200-second WAV", 230, "bills"],
             ["quiet 200-second WAV", 230.5, "rejects"],
             ["100,000-second WAV", 86_430, "bills"],
@@ -2422,6 +2433,23 @@ describe("community endpoint helpers", () => {
                 }
             },
         );
+
+        it.each([
+            ["unreadable bytes", new Uint8Array(4_000)],
+            ["a WAV without samples", pcmToWav(new Uint8Array(0), 16_000)],
+        ])("refuses %s before calling the endpoint", async (_, bytes) => {
+            const fetchMock = vi.fn();
+            vi.stubGlobal("fetch", fetchMock);
+
+            await expect(
+                callCommunityTranscriptionEndpoint(
+                    await transcriptionEndpoint(),
+                    { file: new File([bytes], "sample.wav") },
+                    secret,
+                ),
+            ).rejects.toMatchObject({ status: 400 });
+            expect(fetchMock).not.toHaveBeenCalled();
+        });
 
         it("fails rather than billing zero when the upstream reports no duration", async () => {
             vi.stubGlobal(
@@ -4069,7 +4097,7 @@ fixtureTest.each([{ api: "chat_completions" }, { api: "responses" }] as const)(
 );
 
 fixtureTest(
-    "a private model is owner-only and a zero-priced public model is free for funded callers, even with no key budget left",
+    "a private model is owner-only, an unlisted one is callable by ID but unlisted, and a zero-priced public model is free for funded callers, even with no key budget left",
     async ({ apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `private-${crypto.randomUUID().slice(0, 8)}`;
@@ -4144,37 +4172,37 @@ fixtureTest(
         });
         vi.stubGlobal("fetch", fetchMock);
 
+        const callModel = async (callerKey: string, prompt = "free public") =>
+            fetchGen(
+                new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${callerKey}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        model: modelId,
+                        messages: [{ role: "user", content: prompt }],
+                    }),
+                }),
+            );
+        const lookupModel = (key: string) =>
+            fetchGen(
+                new Request(
+                    `https://gen.pollinations.ai/v1/models/${modelId}`,
+                    {
+                        headers: { Authorization: `Bearer ${key}` },
+                    },
+                ),
+            );
+
         // A non-owner caller: the private model resolves to "invalid model",
         // indistinguishable from an unknown name so it isn't discoverable.
-        const otherResponse = await fetchGen(
-            new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                method: "POST",
-                headers: {
-                    Authorization: `Bearer ${apiKey}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    model: modelId,
-                    messages: [{ role: "user", content: "hello" }],
-                }),
-            }),
-        );
-        expect(otherResponse.status).toBe(400);
+        expect((await callModel(apiKey, "hello")).status).toBe(400);
+        expect((await lookupModel(apiKey)).status).toBe(404);
 
         // The owner reaches their own private model.
-        const ownerResponse = await fetchGen(
-            new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                method: "POST",
-                headers: {
-                    Authorization: `Bearer ${ownerApiKey}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    model: modelId,
-                    messages: [{ role: "user", content: "hello" }],
-                }),
-            }),
-        );
+        const ownerResponse = await callModel(ownerApiKey, "hello");
         expect(ownerResponse.status).toBe(200);
         await expect(ownerResponse.json()).resolves.toMatchObject({
             choices: [{ message: { content: "ok" } }],
@@ -4201,6 +4229,32 @@ fixtureTest(
         await expect(catalogIncludesModel(apiKey)).resolves.toBe(false);
         await expect(catalogIncludesModel()).resolves.toBe(false);
 
+        // Unlisted: any key that knows the ID may call it, look it up and be
+        // scoped to it, at no charge, while only the owner's catalog lists it
+        // and public stats still skip it.
+        await db
+            .update(communityEndpointTable)
+            .set({ visibility: "unlisted" })
+            .where(eq(communityEndpointTable.id, endpointId));
+        await resetGenerationModelRegistryCache(env);
+        await expect(catalogIncludesModel(ownerApiKey)).resolves.toBe(true);
+        await expect(catalogIncludesModel(apiKey)).resolves.toBe(false);
+        await expect(catalogIncludesModel()).resolves.toBe(false);
+        expect((await lookupModel(apiKey)).status).toBe(200);
+        const { key: scopedKey, userId: scopedId } = await createTestApiKey({
+            user: { tierBalance: 1 },
+            allowedModels: [modelId],
+        });
+        const unlistedResponse = await callModel(scopedKey, "unlisted");
+        expect(unlistedResponse.status).toBe(200);
+        await expect(unlistedResponse.json()).resolves.toMatchObject({
+            choices: [{ message: { content: "ok" } }],
+        });
+        expect(privateModelFlags().at(-1)).toBe(true);
+        expect(await getUserBalance(db, scopedId)).toMatchObject({
+            tierBalance: 1,
+        });
+
         // Publishing the same zero-priced endpoint makes it globally callable.
         // It is never charged, but preflight still requires a positive balance
         // in some bucket, so an empty wallet is rejected before the call.
@@ -4209,28 +4263,10 @@ fixtureTest(
             .set({ visibility: "public" })
             .where(eq(communityEndpointTable.id, endpointId));
         await resetGenerationModelRegistryCache(env);
-        const callFreePublicModel = async (
-            callerKey: string,
-            prompt = "free public",
-        ) =>
-            fetchGen(
-                new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                    method: "POST",
-                    headers: {
-                        Authorization: `Bearer ${callerKey}`,
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({
-                        model: modelId,
-                        messages: [{ role: "user", content: prompt }],
-                    }),
-                }),
-            );
         const { key: zeroBalanceCallerKey } = await createTestApiKey({
             user: { tierBalance: 0, packBalance: 0 },
         });
-        const zeroBalanceResponse =
-            await callFreePublicModel(zeroBalanceCallerKey);
+        const zeroBalanceResponse = await callModel(zeroBalanceCallerKey);
         expect(zeroBalanceResponse.status).toBe(
             TEXT_BALANCE_NOTICE_ENABLED ? 200 : 402,
         );
@@ -4255,7 +4291,7 @@ fixtureTest(
             await createTestApiKey({
                 user: { tierBalance: 0.001, packBalance: 0 },
             });
-        const freePublicResponse = await callFreePublicModel(fundedCallerKey);
+        const freePublicResponse = await callModel(fundedCallerKey);
         expect(freePublicResponse.status).toBe(200);
         await expect(freePublicResponse.json()).resolves.toMatchObject({
             choices: [{ message: { content: "ok" } }],
@@ -4271,7 +4307,7 @@ fixtureTest(
             user: { tierBalance: 0, packBalance: 0.001 },
             pollenBudget: 0,
         });
-        const noBudgetResponse = await callFreePublicModel(
+        const noBudgetResponse = await callModel(
             noBudgetKey,
             "free public, no key budget",
         );
@@ -5040,19 +5076,33 @@ fixtureTest.each(
     },
 );
 
-fixtureTest.each(
-    ["responses", "chat/completions"].flatMap((route) =>
+fixtureTest.each([
+    ...[false, true].map((stream) => ({
+        route: "chat/completions",
+        stream,
+        outcome: "limited",
+        visibility: "public" as const,
+    })),
+    // An unlisted agent bills its non-owner caller exactly like a public one.
+    {
+        route: "responses",
+        stream: false,
+        outcome: "valid",
+        visibility: "unlisted" as const,
+    },
+    ...["responses", "chat/completions"].flatMap((route) =>
         [false, true].flatMap((stream) =>
             ["valid", "missing", "malformed", "failed"].map((outcome) => ({
                 route,
                 stream,
                 outcome,
+                visibility: "public" as const,
             })),
         ),
     ),
-)(
-    "handles tool calls and billing on managed $route stream=$stream with a $outcome model response",
-    async ({ route, stream, outcome }) => {
+])(
+    "handles tool calls and billing on $visibility managed $route stream=$stream with a $outcome model response",
+    async ({ route, stream, outcome, visibility }) => {
         const ownerGithubUsername = `agent-owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `managed-${crypto.randomUUID().slice(0, 8)}`;
         const agentId = crypto.randomUUID();
@@ -5065,7 +5115,7 @@ fixtureTest.each(
             id: agentId,
             ownerUserId,
             type: "prompt_agent",
-            visibility: "public",
+            visibility,
             name: modelName,
             baseUrl: PROMPT_AGENT_BASE_URL_PLACEHOLDER,
             upstreamModel: agentId,
@@ -5084,6 +5134,18 @@ fixtureTest.each(
             user: { tierBalance: 0, packBalance: 100 },
         });
         const balanceBefore = await getUserBalance(db, caller.userId);
+        if (outcome === "limited") {
+            for (let i = 0; i < UNPAID_REQUESTS_AT_ONCE; i++) {
+                expect(
+                    await reserveWalletHold(db, {
+                        id: crypto.randomUUID(),
+                        userId: caller.userId,
+                        bucket: "pack",
+                        amount: 0.01,
+                    }),
+                ).toBe(true);
+            }
+        }
         const expectedInnerPrice = calculateUsageBilling({
             model: "openai/gpt-5-nano",
             usage: { promptTextTokens: 10, completionTextTokens: 5 },
@@ -5330,6 +5392,25 @@ fixtureTest.each(
             }),
         );
         const body = await response.text();
+        if (outcome === "limited") {
+            expect(response.status, body).toBe(429);
+            expect(response.headers.get("retry-after")).toBe("2");
+            expect(modelCalls).toBe(0);
+            expect(await getUserBalance(db, caller.userId)).toEqual(
+                balanceBefore,
+            );
+            expect(
+                tinybirdEvents.filter((event) => event.responseStatus),
+            ).toMatchObject([
+                { responseStatus: 429, isBilledUsage: false },
+                {
+                    responseStatus: 429,
+                    upstreamStatus: 429,
+                    isBilledUsage: false,
+                },
+            ]);
+            return;
+        }
         if (outcome === "failed") {
             expect(response.status, body).toBe(stream ? 200 : 502);
             expect(body).toContain(
@@ -6773,6 +6854,36 @@ fixtureTest(
             promptTextPrice: 0,
             completionTextPrice: 0,
         });
+
+        // Unlisted needs no publisher access. Its saved prices are kept for
+        // publishing, but its calls cost $0.
+        const unlisted = await fetchEnterApi(
+            enterApi,
+            new Request(
+                `http://localhost:3000/api/community-endpoints/${registered.id}/update`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: await sessionAuthorization(ownerUserId),
+                    },
+                    body: JSON.stringify({
+                        visibility: "unlisted",
+                        promptTextPrice: 0.00001,
+                    }),
+                },
+            ),
+        );
+        expect(await unlisted.json()).toMatchObject({
+            visibility: "unlisted",
+            pending: null,
+            promptTextPrice: 0.00001,
+        });
+        expect(
+            (await loadedCommunityModels()).find(
+                (entry) => entry.communityEndpoint.id === registered.id,
+            )?.communityEndpoint,
+        ).toMatchObject({ visibility: "unlisted", promptTextPrice: 0 });
 
         // Publishing is a separate, allowlist-gated action.
         const publishResponse = await fetchEnterApi(
@@ -8297,7 +8408,9 @@ fixtureTest(
         transcriptionFormData.append("response_format", "json");
         transcriptionFormData.append(
             "file",
-            new Blob([new Uint8Array([1, 2, 3])], { type: "audio/wav" }),
+            new Blob([pcmToWav(new Uint8Array(32_000), 16_000)], {
+                type: "audio/wav",
+            }),
             "sample.wav",
         );
         const transcriptionResponse = await fetchGen(
@@ -9564,6 +9677,72 @@ fixtureTest(
             floretId,
         ]);
         expect(await names("&capabilities=tool_calling")).toEqual([polliId]);
+    },
+);
+
+fixtureTest(
+    "accepts another owner's unlisted model as an agent's base model, but not a private one",
+    async () => {
+        const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
+        const modelName = `base-${crypto.randomUUID().slice(0, 8)}`;
+        const endpointId = crypto.randomUUID();
+        await insertCommunityEndpoints({
+            id: endpointId,
+            ownerUserId: await createTestUser({
+                githubId: nextAllowedGithubId(),
+                githubUsername: ownerGithubUsername,
+            }),
+            visibility: "unlisted",
+            name: modelName,
+            baseUrl: "https://api.example.com/v1",
+            upstreamModel: "gpt-4.1-mini",
+            bearerTokenCiphertext: await encryptSecret(
+                "Bearer sk_saved_token",
+                env.BETTER_AUTH_SECRET,
+            ),
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+        const callerUserId = await createTestUser({
+            githubId: nextAllowedGithubId(),
+            githubUsername: `agent-${crypto.randomUUID().slice(0, 8)}`,
+        });
+        const enterEnv = {
+            ...env,
+            BETTER_AUTH_URL: "https://enter.test",
+            GEN_BASE_URL: "https://gen.pollinations.ai",
+        };
+        const enterApi = await createEnterFrontendApi();
+        const authorization = await sessionAuthorization(callerUserId);
+        const createAgent = async (name: string) =>
+            fetchEnterApi(
+                enterApi,
+                new Request("https://enter.test/api/account/agents", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: authorization,
+                    },
+                    body: JSON.stringify({
+                        name,
+                        title: "Agent on an unlisted model",
+                        systemPrompt: "Answer briefly.",
+                        baseModel: communityModelId(
+                            ownerGithubUsername,
+                            modelName,
+                        ),
+                    }),
+                }),
+                enterEnv,
+            );
+        const created = await createAgent("unlisted-base");
+        expect(created.status, await created.clone().text()).toBe(200);
+
+        await db
+            .update(communityEndpointTable)
+            .set({ visibility: "private" })
+            .where(eq(communityEndpointTable.id, endpointId));
+        expect((await createAgent("private-base")).status).toBe(400);
     },
 );
 
@@ -10991,6 +11170,18 @@ it("skips a publisher's fallback unless the key may use that model", async () =>
     expect(both.fallbackEntries?.map(({ id }) => id)).toEqual([
         fallbackModelId,
     ]);
+    // The target belongs to another publisher. Unlisting it removes it from
+    // that publisher's fallbacks, although callers may still name it.
+    const target = both.fallbackEntries?.[0].communityEndpoint;
+    if (!target) throw new Error("Missing fallback");
+    await db
+        .update(communityEndpointTable)
+        .set({ visibility: "unlisted" })
+        .where(eq(communityEndpointTable.id, target.id));
+    await resetGenerationModelRegistryCache(env);
+    expect(
+        (await resolve([primaryModelId, fallbackModelId])).fallbackEntries,
+    ).toBeUndefined();
 });
 
 fixtureTest(

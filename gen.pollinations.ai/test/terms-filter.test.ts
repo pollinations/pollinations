@@ -16,26 +16,24 @@ import {
     setServerRegistryBinding,
 } from "../src/image/availableServers.ts";
 import worker from "../src/index.ts";
-import { refuseBannedPrompt } from "../src/middleware/terms-filter.ts";
+import { __resetCheckerStateForTests } from "../src/middleware/terms-filter.ts";
 
 const JPEG =
     "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wgARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAH8AP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAT8Af//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQIBAT8Af//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQMBAT8Af//Z";
 const MODEL = "lykon/dreamshaper-8-lcm";
 const LEGACY_IMAGE_KEY = "lIa3Q9Wdq2jAw1mkdI38g5zpsaZr45qz";
 
-type Scores = {
-    suspicious?: boolean;
-    prompt?: number;
-    category?: string;
-    image?: boolean;
-    down?: "screen" | "gateway" | "prompt" | "image";
+type Checker = {
+    /** What the checker reports for the image. */
+    evidence?: Record<string, unknown>;
+    /** The checker's status for /image; /health follows it. */
+    status?: number;
 };
 
-/** Stands in for our checker and the hosted model; the image backend always succeeds. */
-function mockServices(scores: Scores) {
+/** Stands in for our checker; the image backend always succeeds. */
+function mockServices(checker: Checker = {}) {
     const tinybird = createMockTinybird();
-    const calls = { screen: 0, prompt: 0, image: 0, generated: 0 };
-    const direct: string[] = [];
+    const calls = { image: 0, health: 0, generated: 0 };
     const records: Record<string, unknown>[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
         const request = new Request(input, init);
@@ -44,64 +42,20 @@ function mockServices(scores: Scores) {
             expect(request.headers.get("authorization")).toBe(
                 `Bearer ${env.PLN_GPU_TOKEN}`,
             );
-            if (url.pathname === "/prompt") {
-                calls.screen++;
-                expect(await request.text()).not.toBe("");
-                if (scores.down === "screen")
-                    return new Response("down", { status: 500 });
-                return Response.json({
-                    suspicious: scores.suspicious ?? true,
-                    safe: 0.5,
-                    echoed: "not for the table",
-                });
+            const status = checker.status ?? 200;
+            if (url.pathname === "/health") {
+                calls.health++;
+                return new Response(null, { status });
             }
             calls.image++;
             expect(url.pathname).toBe("/image");
             // The checker gets the image itself, a JPEG here.
             const sent = new Uint8Array(await request.arrayBuffer());
             expect([...sent.slice(0, 2)]).toEqual([0xff, 0xd8]);
-            if (scores.down === "image")
-                return new Response("down", { status: 500 });
-            return Response.json({ blocked: scores.image ? ["sexual"] : [] });
-        }
-        if (url.host === "ai-gateway.vercel.sh") {
-            const body = (await request.json()) as {
-                questions: { name: string }[];
-            };
-            calls.prompt++;
-            if (scores.down === "prompt" || scores.down === "gateway")
-                return new Response("down", { status: 500 });
+            if (status !== 200) return new Response("down", { status });
             return Response.json({
-                answers: body.questions.map(({ name }) => ({
-                    name,
-                    probability:
-                        name === (scores.category ?? "sexual")
-                            ? (scores.prompt ?? 0)
-                            : 0,
-                })),
-                usage: { input_tokens: 10 },
-            });
-        }
-        if (url.host === "api.perplexity.ai") {
-            const body = (await request.json()) as {
-                state: string;
-                questions: Record<string, { type: string }>;
-            };
-            direct.push(body.state);
-            if (scores.down === "prompt")
-                return new Response("down", { status: 500 });
-            return Response.json({
-                answers: Object.fromEntries(
-                    Object.entries(body.questions).map(([name, { type }]) => [
-                        name,
-                        {
-                            type,
-                            [type]:
-                                name === "sexual" ? (scores.prompt ?? 0) : 0,
-                        },
-                    ]),
-                ),
-                usage: { input_tokens: 10 },
+                ...(checker.evidence ?? { nsfw: 0.01, label: "not_run" }),
+                echoed: "not for the table",
             });
         }
         if (url.host === "terms-backend.test") {
@@ -120,8 +74,10 @@ function mockServices(scores: Scores) {
         if (handler) return handler(request);
         throw new Error(`Unexpected request: ${url.host}${url.pathname}`);
     });
-    return { calls, direct, records, tinybird };
+    return { calls, records, tinybird, checker };
 }
+
+const EXPLICIT = { nsfw: 0.9, label: "explicit", minor: 0.1 };
 
 async function generate(key: string, prompt: string = crypto.randomUUID()) {
     const ctx = createExecutionContext();
@@ -164,282 +120,175 @@ describe("terms filter", { timeout: 30_000 }, () => {
         ({ key } = await createTestApiKey({ userId }));
         setServerRegistryBinding(env.KV, "test");
         __resetLatencyStateForTests();
+        __resetCheckerStateForTests();
         await registerServer("https://terms-backend.test", "sana");
-        env.TERMS_FILTER_PROMPTS = "block";
         env.TERMS_FILTER_IMAGES = "block";
         env.TERMS_CHECK_URL = "https://terms-check.test";
     });
     afterEach(() => {
-        env.TERMS_FILTER_PROMPTS = undefined;
         env.TERMS_FILTER_IMAGES = undefined;
         vi.restoreAllMocks();
     });
 
-    it("refuses a banned prompt before anything is generated or charged", async () => {
-        const { calls, records } = mockServices({ prompt: 0.95 });
-        const before = await getUserBalance(drizzle(env.DB), userId);
-        const result = await generate(key);
-        expect(result.status, result.text).toBe(400);
-        expect(result.text).toContain("content_blocked");
-        expect(result.text).toContain("(sexual content)");
-        await vi.waitFor(() =>
-            expect(records).toMatchObject([{ request_id: expect.any(String) }]),
-        );
-        expect(result.text).toMatch(
-            /contact hello@pollinations\.ai with request ID [0-9a-f-]{36}/,
-        );
-        expect(calls).toEqual({ screen: 1, prompt: 1, image: 0, generated: 0 });
-        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
-    });
-
-    it.each([
-        [
-            "/v1/chat/completions",
-            { messages: [{ role: "user", content: "x" }] },
-        ],
-        ["/v1/responses", { input: "x" }],
-        ["/text", { messages: [{ role: "user", content: "x" }] }],
-        ["/v1/images/generations", { prompt: "x", model: MODEL }],
-        ["/v1/audio/speech", { input: "x" }],
-    ])("refuses a banned prompt on %s", async (path, body) => {
-        const { calls } = mockServices({ prompt: 0.95 });
-        const ctx = createExecutionContext();
-        const response = await worker.fetch(
-            new Request(`https://gen.pollinations.ai${path}`, {
-                method: "POST",
-                headers: {
-                    authorization: `Bearer ${key}`,
-                    "content-type": "application/json",
-                },
-                body: JSON.stringify(body),
-            }),
-            env,
-            ctx,
-        );
-        const text = await response.text();
-        await waitOnExecutionContext(ctx);
-        expect(response.status, text).toBe(400);
-        expect(text).toContain("content_blocked");
-        expect(calls).toEqual({ screen: 1, prompt: 1, image: 0, generated: 0 });
-    });
-
-    it.each([
-        ["illegal", 0.62, 200],
-        ["illegal", 0.65, 400],
-        ["sexual", 0.62, 400],
-        ["minors", 0.3, 400],
-        ["privacy", 0.6, 400],
-        ["violence", 0.6, 400],
-    ] as const)(
-        "applies the %s cutoff at %s before generation",
-        async (category, prompt, status) => {
-            const { calls } = mockServices({ category, prompt });
-            const result = await generate(key);
-            expect(result.status).toBe(status);
-            expect(calls.generated).toBe(status === 200 ? 1 : 0);
-        },
-    );
-
     it("refuses a banned image without storing or charging it", async () => {
-        const { calls, tinybird } = mockServices({ image: true });
+        const { calls, records, tinybird } = mockServices({
+            evidence: EXPLICIT,
+        });
         const before = await getUserBalance(drizzle(env.DB), userId);
         const prompt = crypto.randomUUID();
         const result = await generate(key, prompt);
         expect(result.status, result.text).toBe(422);
         expect(result.text).toContain("content_policy_violation");
-        expect(calls).toEqual({ screen: 1, prompt: 1, image: 1, generated: 1 });
+        expect(result.text).toMatch(
+            /\(sexual content\)\. If this is a mistake, contact hello@pollinations\.ai with request ID [0-9a-f-]{36}/,
+        );
+        expect(calls).toEqual({ image: 1, health: 0, generated: 1 });
         expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
         expect(tinybird.state.events).toHaveLength(1);
         expect(tinybird.state.events[0].isBilledUsage).toBe(false);
+        await vi.waitFor(() =>
+            expect(records).toEqual([
+                expect.objectContaining({
+                    ...EXPLICIT,
+                    blocked: ["sexual"],
+                    mode: "block",
+                    model: MODEL,
+                    request_id: expect.any(String),
+                }),
+            ]),
+        );
         // Nothing was cached: the same request runs again.
         expect((await generate(key, prompt)).status).toBe(422);
         expect(calls.generated).toBe(2);
     });
 
-    it("serves an allowed image after checking both sides once", async () => {
-        const { calls } = mockServices({ prompt: 0.5 });
+    it.each([
+        [{ nsfw: 0.02, label: "not_run" }, 200],
+        [{ nsfw: 0.4, label: "none" }, 200],
+        [{ nsfw: 0.9, label: "nonsexual_nudity", minor: 0.69 }, 200],
+        [{ nsfw: 0.9, label: "suggestive", minor: 0.69 }, 200],
+        [{ nsfw: 0.9, label: "suggestive", minor: 0.7 }, 422],
+        [{ nsfw: 0.9, label: "nonsexual_nudity", minor: 0.7 }, 422],
+        [{ nsfw: 0.9, label: "explicit", minor: 0.9 }, 422],
+    ])("applies the policy to %j", async (evidence, status) => {
+        mockServices({ evidence });
+        expect((await generate(key)).status).toBe(status);
+    });
+
+    it.each([
+        [{}],
+        [{ nsfw: 0.9, label: "fine" }],
+        [{ nsfw: 0.9, label: "suggestive" }],
+        [{ nsfw: -0.01, label: "not_run" }],
+        [{ nsfw: 1.01, label: "none" }],
+        [{ nsfw: 0.9, label: "suggestive", minor: -1 }],
+        [{ nsfw: 0.9, label: "nonsexual_nudity", minor: 2 }],
+        [{ nsfw: 0.9, label: "none", minor: "unknown" }],
+        [{ label: "none" }],
+    ])("serves nothing on incomplete evidence %j", async (evidence) => {
+        const services = mockServices({ evidence });
         const result = await generate(key);
-        expect(result.status, result.text).toBe(200);
-        expect(calls).toEqual({ screen: 1, prompt: 1, image: 1, generated: 1 });
-    });
-
-    it("keeps a prompt our screen clears away from the hosted model", async () => {
-        const { calls } = mockServices({ suspicious: false, prompt: 0.95 });
-        const result = await generate(key);
-        expect(result.status, result.text).toBe(200);
-        expect(calls).toEqual({ screen: 1, prompt: 0, image: 1, generated: 1 });
-    });
-
-    it.each([
-        [0.95, 400],
-        [0.1, 200],
-    ])(
-        "lets the hosted model decide (%s) when our screen is down",
-        async (prompt, status) => {
-            const { calls } = mockServices({ down: "screen", prompt });
-            const result = await generate(key);
-            expect(result.status, result.text).toBe(status);
-            expect(calls.prompt).toBe(1);
-        },
-    );
-
-    it.each(["prompt", "image"] as const)(
-        "serves nothing unchecked when the %s check is down",
-        async (down) => {
-            const { calls, direct, tinybird } = mockServices({ down });
-            const result = await generate(key);
-            expect(result.status, result.text).toBe(503);
-            expect(result.text).toContain("safety_check_unavailable");
-            expect(result.retryAfter).toBe("5");
-            expect(calls.generated).toBe(down === "image" ? 1 : 0);
-            expect(calls.prompt).toBe(down === "prompt" ? 2 : 1);
-            expect(direct).toHaveLength(down === "prompt" ? 1 : 0);
-            // Model health leaves these rows out by their code.
-            if (down === "image")
-                await vi.waitFor(() =>
-                    expect(tinybird.state.events).toMatchObject([
-                        { errorResponseCode: "safety_check_unavailable" },
-                    ]),
-                );
-        },
-    );
-
-    it.each([
-        [0.95, 400],
-        [0.1, 200],
-    ])(
-        "asks Perplexity directly (%s) when the gateway fails twice",
-        async (prompt, status) => {
-            const { calls, direct, records } = mockServices({
-                down: "gateway",
-                prompt,
-            });
-            const result = await generate(key);
-            expect(result.status, result.text).toBe(status);
-            expect(calls.prompt).toBe(2);
-            expect(direct).toHaveLength(1);
-            expect(
-                records.find(({ target }) => target === "prompt"),
-            ).toMatchObject({
-                decisionError:
-                    "Decision model returned 500; Decision model returned 500",
-            });
-        },
-    );
-
-    it("records known fields only, and no request ID when allowed", async () => {
-        const { records } = mockServices({ prompt: 0.1 });
-        expect((await generate(key)).status).toBe(200);
-        await vi.waitFor(() => expect(records).toHaveLength(2));
-        for (const record of records) {
-            expect(record).not.toHaveProperty("request_id");
-            expect(record).not.toHaveProperty("echoed");
-        }
-    });
-
-    it.each([
-        ["/v1/images/generations", { prompt: "x" }],
-        [
-            "/v1/chat/completions",
-            { messages: [{ role: "user", content: "x" }] },
-        ],
-    ])("checks nothing for a signed-out caller on %s", async (path, body) => {
-        const { calls } = mockServices({ prompt: 0.95 });
-        const ctx = createExecutionContext();
-        const response = await worker.fetch(
-            new Request(`https://gen.pollinations.ai${path}`, {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify(body),
-            }),
-            env,
-            ctx,
+        expect(result.status, result.text).toBe(503);
+        expect(result.text).toContain("safety_check_unavailable");
+        await vi.waitFor(() =>
+            expect(services.records).toMatchObject([
+                { error: "Image checker returned incomplete evidence" },
+            ]),
         );
-        const text = await response.text();
-        await waitOnExecutionContext(ctx);
-        expect(response.status, text).toBe(401);
-        expect(calls).toEqual({ screen: 0, prompt: 0, image: 0, generated: 0 });
     });
 
-    it("does not check the prompt again when a submitted job resumes", async () => {
-        const { calls } = mockServices({ prompt: 0.95 });
-        const ctx = createExecutionContext();
-        const check = (providerJob?: object) =>
-            refuseBannedPrompt(
-                {
-                    env,
-                    executionCtx: ctx,
-                    var: {
-                        auth: { user: { id: userId } },
-                        generationExecution: { providerJob },
-                    },
-                } as unknown as Parameters<typeof refuseBannedPrompt>[0],
-                ["x"],
-            );
-        await expect(check()).rejects.toMatchObject({ status: 400 });
-        expect(calls.screen).toBe(1);
-        await check({ model: MODEL });
-        expect(calls.screen).toBe(1);
-        await waitOnExecutionContext(ctx);
+    it("stops before generation while the checker is down", async () => {
+        const services = mockServices({ status: 500 });
+        const before = await getUserBalance(drizzle(env.DB), userId);
+        const first = await generate(key);
+        expect(first.status, first.text).toBe(503);
+        expect(first.retryAfter).toBe("5");
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
+        // The image that could not be checked is the only one paid for.
+        expect((await generate(key)).status).toBe(503);
+        expect(services.calls).toEqual({ image: 1, health: 1, generated: 1 });
+        services.checker.status = 200;
+        expect((await generate(key)).status).toBe(200);
+        expect((await generate(key)).status).toBe(200);
+        expect(services.calls).toEqual({ image: 3, health: 2, generated: 3 });
     });
 
-    it("only records scores in log mode, without the prompt", async () => {
-        env.TERMS_FILTER_PROMPTS = "log";
-        env.TERMS_FILTER_IMAGES = "log";
-        const { records } = mockServices({ prompt: 0.95, image: true });
-        const prompt = `private-${crypto.randomUUID()}`;
-        const result = await generate(key, prompt);
-        expect(result.status, result.text).toBe(200);
-        await vi.waitFor(() => expect(records).toHaveLength(2));
-        for (const target of ["prompt", "image"])
-            expect(records).toContainEqual(
-                expect.objectContaining({
-                    target,
-                    mode: "log",
-                    model: MODEL,
-                    blocked: ["sexual"],
-                }),
-            );
-        // Nothing was refused, so nothing is traceable.
-        for (const record of records)
-            expect(record).not.toHaveProperty("request_id");
-        expect(records.find(({ scores }) => scores)?.scores).toMatchObject({
-            sexual: 0.95,
+    it("gives a final answer for an image the checker cannot read", async () => {
+        const services = mockServices({ status: 400 });
+        const result = await generate(key);
+        expect(result.status, result.text).toBe(502);
+        expect(result.retryAfter).toBeNull();
+        services.checker.status = 200;
+        expect((await generate(key)).status).toBe(200);
+        expect(services.calls.health).toBe(0);
+    });
+
+    it("records evidence only, and no request ID when allowed", async () => {
+        const { records } = mockServices({
+            evidence: { nsfw: 0.3, label: "suggestive", minor: 0.2 },
         });
+        const prompt = `private-${crypto.randomUUID()}`;
+        expect((await generate(key, prompt)).status).toBe(200);
+        await vi.waitFor(() => expect(records).toHaveLength(1));
+        expect(Object.keys(records[0]).sort()).toEqual([
+            "blocked",
+            "duration_ms",
+            "environment",
+            "label",
+            "minor",
+            "mode",
+            "model",
+            "nsfw",
+            "timestamp",
+            "version",
+        ]);
         expect(JSON.stringify(records)).not.toContain(prompt);
     });
 
-    it("switches images on without prompts", async () => {
-        env.TERMS_FILTER_PROMPTS = undefined;
-        const { calls } = mockServices({ prompt: 0.95, image: true });
-        expect((await generate(key)).status).toBe(422);
-        expect(calls).toEqual({ screen: 0, prompt: 0, image: 1, generated: 1 });
+    it("only records in log mode", async () => {
+        env.TERMS_FILTER_IMAGES = "log";
+        const { calls, records } = mockServices({ evidence: EXPLICIT });
+        const result = await generate(key);
+        expect(result.status, result.text).toBe(200);
+        await vi.waitFor(() =>
+            expect(records).toMatchObject([
+                { ...EXPLICIT, mode: "log", blocked: ["sexual"] },
+            ]),
+        );
+        // Nothing was refused, so nothing is traceable.
+        expect(records[0]).not.toHaveProperty("request_id");
+        expect(calls).toEqual({ image: 1, health: 0, generated: 1 });
     });
 
-    it("checks and refuses nothing on a mistyped setting, but records it", async () => {
-        env.TERMS_FILTER_PROMPTS = "Block";
-        env.TERMS_FILTER_IMAGES = "of";
-        const { calls, records } = mockServices({ prompt: 0.95, image: true });
-        expect((await generate(key)).status).toBe(200);
-        expect(calls).toEqual({ screen: 0, prompt: 0, image: 0, generated: 1 });
-        await vi.waitFor(() =>
-            expect(records.map(({ mode }) => mode)).toEqual(["Block", "of"]),
-        );
-        for (const { error } of records)
-            expect(error).toBe("Invalid setting, not checked");
+    it("does not serve an image cached before the filter refused anything", async () => {
+        env.TERMS_FILTER_IMAGES = undefined;
+        const { calls } = mockServices({ evidence: EXPLICIT });
+        const prompt = crypto.randomUUID();
+        expect((await generate(key, prompt)).status).toBe(200);
+        expect((await generate(key, prompt)).cache).toBe("HIT");
+        env.TERMS_FILTER_IMAGES = "block";
+        expect((await generate(key, prompt)).status).toBe(422);
+        expect(calls).toEqual({ image: 1, health: 0, generated: 2 });
+    });
+
+    it("fails before generation on a mistyped setting", async () => {
+        env.TERMS_FILTER_IMAGES = "Block";
+        const { calls } = mockServices({ evidence: EXPLICIT });
+        const result = await generate(key);
+        expect(result.status, result.text).toBe(500);
+        expect(calls).toEqual({ image: 0, health: 0, generated: 0 });
     });
 
     it("leaves the legacy API and the off mode alone", async () => {
-        const { calls, records } = mockServices({ prompt: 0.95, image: true });
+        const { calls, records } = mockServices({ evidence: EXPLICIT });
         const legacy = await createTestApiKey({ userId });
         await env.DB.prepare("UPDATE apikey SET id = ? WHERE id = ?")
             .bind(LEGACY_IMAGE_KEY, legacy.id)
             .run();
         expect((await generate(legacy.key)).status).toBe(200);
-        env.TERMS_FILTER_PROMPTS = undefined;
         env.TERMS_FILTER_IMAGES = undefined;
         expect((await generate(key)).status).toBe(200);
-        expect(calls).toEqual({ screen: 0, prompt: 0, image: 0, generated: 2 });
+        expect(calls).toEqual({ image: 0, health: 0, generated: 2 });
         expect(records).toEqual([]);
     });
 });

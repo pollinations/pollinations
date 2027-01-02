@@ -14,6 +14,7 @@ import {
     hashGenerationCacheIdentity,
 } from "./generation-cache.ts";
 import { getRequiredSafetyFeatures, type ModelVariables } from "./model.ts";
+import { TERMS_FILTER_VERSION } from "./terms-filter.ts";
 
 type MediaCacheConfig = {
     /** Content types to cache, e.g. ["image/", "video/"] or ["audio/"] */
@@ -96,7 +97,17 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                 cacheUrl,
                 c.req.header(SAFETY_HEADER_NAME),
                 getRequiredSafetyFeatures(variables.model),
-                variables.model?.definition.cacheVersion,
+                [
+                    variables.model?.definition.cacheVersion,
+                    // An image stored before the Terms filter refused
+                    // anything was never checked: do not serve it under it.
+                    c.env.TERMS_FILTER_IMAGES === "block" &&
+                    variables.model?.definition.category === "image"
+                        ? `terms-${TERMS_FILTER_VERSION}`
+                        : undefined,
+                ]
+                    .filter(Boolean)
+                    .join(":") || undefined,
             );
         },
         async get(c, cacheKey) {

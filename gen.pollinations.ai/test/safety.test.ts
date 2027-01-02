@@ -938,45 +938,6 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
         }
     });
 
-    it("redacts private data before the Terms check sees it", async () => {
-        guardrailResponse = intervened(
-            {
-                sensitiveInformationPolicy: {
-                    piiEntities: [
-                        {
-                            action: "ANONYMIZED",
-                            match: "a@example.com",
-                            type: "EMAIL",
-                        },
-                    ],
-                },
-            },
-            [{ text: "email {EMAIL}" }],
-        );
-        const checked: string[] = [];
-        vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-            if (url !== "https://terms-check.test/prompt")
-                return fetchMock(url, init);
-            checked.push(String(init.body));
-            return Response.json({ suspicious: false });
-        });
-        const ctx = createExecutionContext();
-        const response = await safetyApp([], "terms-user").request(
-            "/scan/email%20a%40example.com?safe=privacy",
-            undefined,
-            {
-                ...configuredEnv,
-                TERMS_FILTER_PROMPTS: "block",
-                TERMS_CHECK_URL: "https://terms-check.test",
-                TINYBIRD_INGEST_URL: "https://tinybird.test/v0/events",
-            } as CloudflareBindings,
-            ctx,
-        );
-        await waitOnExecutionContext(ctx);
-        expect(response.status, await response.text()).toBe(200);
-        expect(checked).toEqual(["email {EMAIL}"]);
-    });
-
     it("redacts privacy matches", async () => {
         guardrailResponse = intervened(
             {

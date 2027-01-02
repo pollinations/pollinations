@@ -39,7 +39,6 @@ import {
 } from "../utils/safety-scan-billing.ts";
 import type { WalletHold } from "../utils/wallet-hold.ts";
 import { getRequiredSafetyFeatures } from "./model.ts";
-import { refuseBannedPrompt } from "./terms-filter.ts";
 
 type SafetyContext = Context<Env>;
 type ChatBody = CreateChatCompletionRequest & Record<string, unknown>;
@@ -82,8 +81,6 @@ export async function applySafetyToInput(
 ): Promise<SafetyInput> {
     const prepared = prepareSafetyInput(input, safe);
     const safeTexts = await checkSafetyTexts(c, prepared.texts, prepared.safe);
-    // After redaction, so what `safe=` removed never reaches the hosted model.
-    await refuseBannedPrompt(c, safeTexts);
     return prepared.rebuild(safeTexts);
 }
 

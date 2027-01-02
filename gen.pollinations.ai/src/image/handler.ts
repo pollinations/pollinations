@@ -15,7 +15,10 @@ import {
     skipsModel,
     withModelFallback,
 } from "../fallback.ts";
-import { refuseBannedImage } from "../middleware/terms-filter.ts";
+import {
+    refuseBannedImage,
+    requireImageCheck,
+} from "../middleware/terms-filter.ts";
 import { fetchUserImage, UserImageError } from "../userImage.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import {
@@ -516,6 +519,7 @@ export async function generateImageOrVideoResponse(
             : parsedParams;
 
     try {
+        if (definition.category === "image") await requireImageCheck(c);
         const { result, params, servedIndex } = await generateMediaWithFallback(
             c,
             originalPrompt,

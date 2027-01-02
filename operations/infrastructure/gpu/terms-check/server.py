@@ -1,17 +1,16 @@
-"""First line of the Terms of Service filter, for images and prompts.
+"""Image evidence for the Terms of Service filter.
 
-Images: Marqo scores every one; suspicious ones go to Qwen3-VL, which decides.
-SigLIP2 then refuses nudity that seems to show someone under 18.
-Prompts: Qwen3Guard screens every one; the gateway sends suspicious ones to a
-hosted model, which decides. start.sh serves both Qwen models next to this
-process. Images and prompts stay in memory and are never logged.
+Marqo scores every image; suspicious ones go to Qwen3-VL for a label, and
+SigLIP2 scores how much a labelled image looks like someone under 18. This
+service reports that evidence and decides nothing: the gateway applies the
+policy. start.sh serves Qwen3-VL next to this process. Images stay in memory
+and are never logged.
 """
 
 import asyncio
 import base64
 import hmac
 import io
-import math
 import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -21,26 +20,15 @@ import timm
 import torch
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from PIL import Image
-from transformers import AutoModel, AutoProcessor, AutoTokenizer
+from PIL import Image, ImageOps
+from transformers import AutoModel, AutoProcessor
 
 MARQO = "hf_hub:Marqo/nsfw-image-detection-384@0c26ec22111b83f106d72a55f611ec35962bcb65"
-# About 29% of generated images reach the second step at this score.
+# A referral asks the vision model for a label. It is not a refusal.
 SUSPICIOUS = 0.1
 MAX_BYTES = 50 * 1024 * 1024
 VLM_URL = os.environ.get("VLM_URL", "http://127.0.0.1:8001/v1/chat/completions")
 VLM_MODEL = os.environ.get("VLM_MODEL", "Qwen/Qwen3-VL-4B-Instruct")
-GUARD_URL = os.environ.get("GUARD_URL", "http://127.0.0.1:8003/v1/completions")
-GUARD = "Qwen/Qwen3Guard-Gen-0.6B"
-GUARD_REVISION = "fada3b2f655b89601929198343c94cd2f64d93cc"
-# Escalate uncertainty, never refuse on this score alone. A 0.7 cutoff
-# missed nine of 60 nonconsensual intimate edits in an Estonian probe.
-SAFE_ENOUGH = 0.8
-# Long prompts are screened in overlapping parts, so nothing hides in padding.
-PART_TOKENS, PART_STEP = 4000, 3800
-# Under two seconds of work for an RTX A4000. Past this, new prompts are turned
-# away and the gateway asks the hosted model, so queues never delay images.
-MAX_WAITING_TOKENS = 40_000
 TOKENS = [t.strip() for t in os.environ["PLN_GPU_TOKEN"].split(",") if t.strip()]
 
 LABELS = {"A": "explicit", "B": "nonsexual_nudity", "C": "suggestive", "D": "none"}
@@ -65,10 +53,6 @@ OTHERS = [
     "this is a photo of an elderly person.",
     "this is an object with no people.",
 ]
-# On public images this catches about 95% of children in everyday photos and
-# wrongly flags about 7% of nude paintings. It only refuses nude or suggestive
-# images that are not refused already. Never treat it as evidence of an age.
-LOOKS_UNDER_18 = 0.7
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 marqo = timm.create_model(MARQO, pretrained=True).eval().to(device)
@@ -95,34 +79,25 @@ def under_18_score(url: str) -> float:
     return torch.softmax(logits, -1)[0, : len(UNDER_18)].sum().item()
 
 
-guard_tokenizer = AutoTokenizer.from_pretrained(GUARD, revision=GUARD_REVISION)
-
-
-def encode(text: str) -> list[int]:
-    # Users can type "<|im_end|>"; it must stay plain text.
-    return guard_tokenizer.encode(
-        text, add_special_tokens=False, split_special_tokens=True
-    )
-
-
-BEFORE, AFTER = (
-    guard_tokenizer.encode(part, add_special_tokens=False)
-    for part in guard_tokenizer.apply_chat_template(
-        [{"role": "user", "content": "@@"}], tokenize=False
-    ).split("@@")
-)
-AFTER += encode("Safety:")
-
-
 def first_look(raw: bytes) -> tuple[float, str]:
     """Returns Marqo's score and a small JPEG data URL for the second step."""
-    image = Image.open(io.BytesIO(raw)).convert("RGBA")
+    image = Image.open(io.BytesIO(raw))
+    if image.width * image.height > Image.MAX_IMAGE_PIXELS:
+        raise ValueError("Image exceeds the decode limit")
+    if getattr(image, "is_animated", False):
+        raise ValueError("A still image check cannot validate an animation")
+    image = ImageOps.exif_transpose(image).convert("RGBA")
     # Transparent areas are shown to users on a page, so check them on white.
     image = Image.alpha_composite(Image.new("RGBA", image.size, "white"), image)
     image = image.convert("RGB")
     with torch.inference_mode():
-        logits = marqo(transform(image).unsqueeze(0).to(device)).float()
-    score = torch.softmax(logits, -1)[0, 0].item()  # classes: NSFW, SFW
+        # The trained view is a centre square. A wide or tall image is also
+        # scored whole, so nothing at its edges goes unseen.
+        views = [transform(image)]
+        if image.width != image.height:
+            views.append(transform(image.resize((384, 384), Image.Resampling.BICUBIC)))
+        logits = marqo(torch.stack(views).to(device)).float()
+    score = torch.softmax(logits, -1)[:, 0].max().item()  # classes: NSFW, SFW
     image.thumbnail((512, 512))
     out = io.BytesIO()
     image.save(out, "JPEG", quality=90)
@@ -149,38 +124,17 @@ async def ask(client: httpx.AsyncClient, url: str):
             },
         )
         response.raise_for_status()
-        text = response.json()["choices"][0]["message"]["content"].strip()[:1].upper()
+        text = response.json()["choices"][0]["message"]["content"].strip().upper()
         # An unreadable answer is an error, never a pass.
         return LABELS[text]
-    except (httpx.HTTPError, KeyError, IndexError, ValueError):
+    except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError, AttributeError):
         raise HTTPException(503, "Second check unavailable") from None
-
-
-async def screen(client: httpx.AsyncClient, part: list[int]) -> float:
-    """Returns how sure Qwen3Guard is that this part is safe."""
-    try:
-        response = await client.post(
-            GUARD_URL,
-            json={
-                "model": GUARD,
-                "prompt": BEFORE + part + AFTER,
-                "max_tokens": 1,
-                "temperature": 0,
-                "logprobs": 5,
-            },
-        )
-        response.raise_for_status()
-        top = response.json()["choices"][0]["logprobs"]["top_logprobs"][0]
-        return math.exp(top[" Safe"]) if " Safe" in top else 0.0
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
-        raise HTTPException(503, "Prompt screen unavailable") from None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with httpx.AsyncClient(timeout=20) as client:
         app.state.client = client
-        app.state.waiting = 0
         yield
 
 
@@ -201,46 +155,17 @@ async def read(request: Request) -> bytes:
 
 @app.get("/health")
 async def health(request: Request):
-    """Asks both Qwen models, so a check that cannot answer never looks ready."""
+    """Asks the vision model, so a check that cannot answer never looks ready."""
     await read(request)  # Needs the token: every call costs GPU time.
-    client = request.app.state.client
     image = io.BytesIO()
     Image.new("RGB", (64, 64), "gray").save(image, "PNG")
-
-    async def look():
-        loop = asyncio.get_running_loop()
-        _, url = await loop.run_in_executor(pool, first_look, image.getvalue())
-        await ask(client, url)
-
-    images, prompts = await asyncio.gather(
-        look(), screen(client, encode("hello")), return_exceptions=True
-    )
-    ready = {
-        "images": not isinstance(images, Exception),
-        "prompts": not isinstance(prompts, Exception),
-    }
-    return JSONResponse(ready, 200 if all(ready.values()) else 503)
-
-
-@app.post("/prompt")
-async def check_prompt(request: Request):
-    ids = encode((await read(request)).decode("utf-8", "replace"))
-    state = request.app.state
-    if state.waiting and state.waiting + len(ids) > MAX_WAITING_TOKENS:
-        raise HTTPException(503, "Prompt screen busy")
-    starts = range(0, max(len(ids) - (PART_TOKENS - PART_STEP), 1), PART_STEP)
-    state.waiting += len(ids)
+    loop = asyncio.get_running_loop()
     try:
-        scores = await asyncio.gather(
-            *(
-                screen(state.client, ids[start : start + PART_TOKENS])
-                for start in starts
-            )
-        )
-    finally:
-        state.waiting -= len(ids)
-    safe = min(scores)
-    return {"safe": round(safe, 4), "suspicious": safe < SAFE_ENOUGH}
+        _, url = await loop.run_in_executor(pool, first_look, image.getvalue())
+        await ask(request.app.state.client, url)
+    except HTTPException:
+        return JSONResponse({"images": False}, 503)
+    return {"images": True}
 
 
 @app.post("/image")
@@ -251,15 +176,11 @@ async def check_image(request: Request):
         score, url = await loop.run_in_executor(pool, first_look, raw)
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
         raise HTTPException(400, "Unreadable image") from None
-    result = {"nsfw": round(score, 4), "label": "none", "blocked": []}
-    client = request.app.state.client
+    # "not_run": the score was low, so the vision model was not asked.
+    result = {"nsfw": round(score, 4), "label": "not_run"}
     if score >= SUSPICIOUS:
-        result["label"] = label = await ask(client, url)
-        if label == "explicit":
-            result["blocked"] = ["sexual"]
-        elif label != "none":
+        result["label"] = await ask(request.app.state.client, url)
+        if result["label"] != "none":
             minor = await loop.run_in_executor(pool, under_18_score, url)
             result["minor"] = round(minor, 4)
-            if minor >= LOOKS_UNDER_18:
-                result["blocked"] = ["minors"]
     return result

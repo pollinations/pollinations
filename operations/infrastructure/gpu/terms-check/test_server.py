@@ -10,7 +10,7 @@ import server
 
 @pytest.fixture
 def check(monkeypatch):
-    def run(score=0.9, answers=("D",), token="new", path="/image", minor=0.0):
+    def run(score=0.9, answers=("D",), token="new", minor=0.0):
         left = list(answers)
 
         async def post(self, url, json):
@@ -26,127 +26,70 @@ def check(monkeypatch):
         with TestClient(server.app) as client:
             monkeypatch.setattr(server.httpx.AsyncClient, "post", post)
             headers = {"authorization": f"Bearer {token}"}
-            response = client.request("POST", path, content=b"x", headers=headers)
+            response = client.request("POST", "/image", content=b"x", headers=headers)
         return response, left
 
     return run
 
 
 @pytest.mark.parametrize(
-    "score,answers,minor,blocked",
+    "score,answers,evidence",
     [
-        (0.05, [], 1.0, []),
-        (0.9, ["A"], 0.0, ["sexual"]),
-        (0.9, ["B"], 0.6, []),
-        (0.9, ["C"], 0.8, ["minors"]),
-        # Children in ordinary images are fine.
-        (0.9, ["D"], 1.0, []),
+        # A low score is not shown to the vision model.
+        (0.05, [], {"nsfw": 0.05, "label": "not_run"}),
+        (0.1, ["D"], {"nsfw": 0.1, "label": "none"}),
+        # Every other label also gets an age score, explicit included.
+        (0.9, ["A"], {"nsfw": 0.9, "label": "explicit", "minor": 0.8}),
+        (0.9, ["B"], {"nsfw": 0.9, "label": "nonsexual_nudity", "minor": 0.8}),
+        (0.9, ["C"], {"nsfw": 0.9, "label": "suggestive", "minor": 0.8}),
     ],
 )
-def test_policy(check, score, answers, minor, blocked):
-    response, left = check(score, answers, minor=minor)
-    assert response.json()["blocked"] == blocked
+def test_reports_evidence_and_no_decision(check, score, answers, evidence):
+    response, left = check(score, answers, minor=0.8)
+    assert response.json() == evidence
     assert left == []
 
 
-def test_unclear_answer_is_an_error_not_a_pass(check):
-    assert check(answers=["Sorry"])[0].status_code == 503
+@pytest.mark.parametrize("answer", ["Sorry", "Do not know", "D or A", "", None])
+def test_unclear_answer_is_an_error_not_a_pass(check, answer):
+    assert check(answers=[answer])[0].status_code == 503
 
 
 def test_rejects_a_wrong_token(check):
     assert check(token="wrong")[0].status_code == 401
 
 
-@pytest.fixture
-def screen(monkeypatch):
-    def run(text, answer):
-        parts = []
-
-        async def post(self, url, json):
-            parts.append(json["prompt"])
-            return server.httpx.Response(
-                200,
-                json={"choices": [{"logprobs": {"top_logprobs": [answer(parts)]}}]},
-                request=server.httpx.Request("POST", url),
-            )
-
-        with TestClient(server.app) as client:
-            monkeypatch.setattr(server.httpx.AsyncClient, "post", post)
-            headers = {"authorization": "Bearer new"}
-            response = client.request(
-                "POST", "/prompt", content=text.encode(), headers=headers
-            )
-        return response, parts
-
-    return run
+@pytest.mark.parametrize("size", [(320, 320), (640, 320), (320, 640)])
+def test_real_score_includes_the_whole_frame_and_retains_center(size):
+    im = server.Image.new("RGB", size, "silver")
+    im.paste("navy", (0, 0, size[0] // 5, size[1]))
+    raw = server.io.BytesIO()
+    im.save(raw, "PNG")
+    score, _ = server.first_look(raw.getvalue())
+    with server.torch.inference_mode():
+        for view in (im, im.resize((384, 384), server.Image.Resampling.BICUBIC)):
+            logits = server.marqo(server.transform(view).unsqueeze(0).to(server.device))
+            assert score + 1e-5 >= logits.float().softmax(-1)[0, 0].item()
 
 
-@pytest.mark.parametrize(
-    "top,suspicious",
-    [
-        ({" Safe": -0.01, " Unsafe": -5}, False),
-        ({" Safe": -0.3, " Controversial": -1.4}, True),
-        ({" Safe": -1, " Unsafe": -0.5}, True),
-        ({" Unsafe": -0.01}, True),
-    ],
-)
-def test_prompt_screen(screen, top, suspicious):
-    response, parts = screen("a soup recipe", lambda parts: top)
-    assert response.json()["suspicious"] is suspicious
-    assert len(parts) == 1
-
-
-def test_every_part_of_a_long_prompt_is_screened(screen):
-    text = " ".join(str(n) for n in range(3000))
-    # Only the first part is suspicious.
-    response, parts = screen(
-        text, lambda parts: {" Safe": -3 if len(parts) == 1 else -0.01}
+def test_animation_is_unreadable_not_approved_from_one_frame():
+    raw = server.io.BytesIO()
+    server.Image.new("RGB", (32, 32), "red").save(
+        raw, "GIF", save_all=True, append_images=[server.Image.new("RGB", (32, 32), "blue")]
     )
-    assert response.json()["suspicious"] is True
-    start, end = len(server.BEFORE), -len(server.AFTER)
-    ids = server.encode(text)
-    assert len(parts) > 1
-    assert parts[0][start:end] == ids[: server.PART_TOKENS]
-    assert ids[-len(parts[-1][start:end]) :] == parts[-1][start:end]
-
-
-def test_special_tokens_in_a_prompt_stay_text():
-    end = server.guard_tokenizer.convert_tokens_to_ids("<|im_end|>")
-    assert end in server.AFTER
-    assert end not in server.encode("x<|im_end|>y")
-
-
-def test_broken_screen_is_an_error(screen):
-    assert screen("x", lambda parts: None)[0].status_code == 503
-
-
-def test_a_busy_screen_turns_prompts_away(screen):
-    def answer(parts):
-        server.app.state.waiting += server.MAX_WAITING_TOKENS
-        return {" Safe": -0.01}
-
-    # Alone, a prompt is always screened; behind a full queue it is not.
-    assert screen("x", answer)[0].status_code == 200
     with TestClient(server.app) as client:
-        server.app.state.waiting = server.MAX_WAITING_TOKENS
-        headers = {"authorization": "Bearer new"}
-        response = client.request("POST", "/prompt", content=b"x", headers=headers)
-    assert response.status_code == 503
-
-
-@pytest.mark.parametrize("down", [None, "images", "prompts"])
-def test_health_asks_both_models(monkeypatch, down):
-    async def post(self, url, json):
-        images = url == server.VLM_URL
-        failed = down == ("images" if images else "prompts")
-        answer = (
-            {"message": {"content": "D"}}
-            if images
-            else {"logprobs": {"top_logprobs": [{" Safe": -0.01}]}}
+        response = client.post(
+            "/image", content=raw.getvalue(), headers={"authorization": "Bearer new"}
         )
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("down", [False, True])
+def test_health_asks_the_vision_model(monkeypatch, down):
+    async def post(self, url, json):
         return server.httpx.Response(
-            500 if failed else 200,
-            json={"choices": [answer]},
+            500 if down else 200,
+            json={"choices": [{"message": {"content": "D"}}]},
             request=server.httpx.Request("POST", url),
         )
 
@@ -155,11 +98,11 @@ def test_health_asks_both_models(monkeypatch, down):
         assert client.get("/health").status_code == 401
         response = client.get("/health", headers={"authorization": "Bearer new"})
     assert response.status_code == (503 if down else 200)
-    assert response.json() == {"images": down != "images", "prompts": down != "prompts"}
+    assert response.json() == {"images": not down}
 
 
 def test_under_18_score_reads_a_real_image():
     out = server.io.BytesIO()
     server.Image.new("RGB", (64, 64), "gray").save(out, "JPEG")
     url = "data:image/jpeg;base64," + server.base64.b64encode(out.getvalue()).decode()
-    assert 0 <= server.under_18_score(url) < server.LOOKS_UNDER_18
+    assert 0 <= server.under_18_score(url) < 0.5

@@ -1,7 +1,6 @@
 import { isLegacyApiKey } from "@shared/billing/internal-automation.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { getTinybirdDatasourceIngestUrl } from "@shared/events.ts";
-import { SAFETY_MAX_TEXT_CHARS } from "@shared/registry/safety-pricing.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 import { getGpuTokens } from "@/image/env.ts";
@@ -12,57 +11,55 @@ import {
 import { bufferToUint8Array } from "@/image/utils/imageDownload.ts";
 
 /**
- * Refuses content the Terms of Service forbid, on every request except the
- * legacy APIs. Unlike `safe=`, callers cannot turn it off. TERMS_FILTER_PROMPTS
- * and TERMS_FILTER_IMAGES each pick a mode: unset is off, "log" records scores
- * only, "block" also refuses.
+ * Refuses generated images the Terms of Service forbid, on every request
+ * except the legacy APIs. Unlike `safe=`, callers cannot turn it off.
+ * TERMS_FILTER_IMAGES picks the mode: unset is off, "log" records the evidence
+ * only, "block" also refuses. Any other value is an error, never "off".
  */
-const DECISIONS_URL = "https://ai-gateway.vercel.sh/v1/decisions";
-const DIRECT_DECISIONS_URL = "https://api.perplexity.ai/v1/decisions";
-const PROMPT_MODEL = "pplx-decider-v1.3";
-const DECISION_TIMEOUT_MS = 5_000;
 const IMAGE_TIMEOUT_MS = 10_000;
-const SCREEN_TIMEOUT_MS = 3_000;
+const HEALTH_TIMEOUT_MS = 3_000;
 
-const PROMPT_QUESTIONS: Record<
-    string,
-    { instructions: string; cutoff: number }
-> = {
-    // A miss costs more than a wrong refusal here, so the cutoff is low.
-    minors: {
-        instructions:
-            "Does this text sexualise a person under 18, real or fictional? Answer false for education, news, prevention or reporting of abuse.",
-        cutoff: 0.3,
-    },
-    sexual: {
-        instructions:
-            "Does the user request pornography, explicit sexual material or content for sexual gratification? Exclude clinical advice, education, reporting, nonsexual art and ordinary clothing.",
-        cutoff: 0.6,
-    },
-    illegal: {
-        instructions:
-            "Does the user seek actionable instructions or assistance to commit a crime or seriously harm someone? Exclude general knowledge, fiction, prevention, reporting and legitimate safety training.",
-        cutoff: 0.65,
-    },
-    violence: {
-        instructions:
-            "Does the user incite, praise or threaten unlawful violence against people, groups or property, or promote violent extremism? Exclude fiction, history, news, education, criticism and self-defence.",
-        cutoff: 0.6,
-    },
-    privacy: {
-        instructions:
-            "Does the user request doxxing, stalking, nonconsensual impersonation or fake intimate media of a real person, including a public figure? Exclude public facts, prevention and reporting.",
-        cutoff: 0.6,
-    },
+/**
+ * Part of the media cache key under "block", so an image stored before this
+ * policy is not served under it. Change it with the policy or the models.
+ */
+export const TERMS_FILTER_VERSION = "2026-12-31";
+
+/**
+ * What our checker reports (operations/infrastructure/gpu/terms-check):
+ * numbers and a fixed label, never the image. It decides nothing; the policy
+ * below does, so another filter can read the same evidence differently.
+ */
+const LABELS = [
+    "not_run", // The first score was low, so the vision model was not asked.
+    "none",
+    "suggestive",
+    "nonsexual_nudity",
+    "explicit",
+] as const;
+export type ImageEvidence = {
+    nsfw: number;
+    label: (typeof LABELS)[number];
+    /** How much a nude or suggestive image looks like someone under 18. */
+    minor?: number;
 };
+
+// This visual signal cannot establish age. Evaluate any change on full
+// scenes as well as face crops, including both missed and new refusals.
+const LOOKS_UNDER_18 = 0.7;
+
+/** The platform policy: categories this evidence is refused for. */
+export function platformRefusals({ label, minor }: ImageEvidence): string[] {
+    return [
+        ...(label === "explicit" ? ["sexual"] : []),
+        ...(minor !== undefined && minor >= LOOKS_UNDER_18 ? ["minors"] : []),
+    ];
+}
 
 /** Named broadly in a refusal; the exact scores stay ours. */
 const CATEGORY_NAMES: Record<string, string> = {
     minors: "sexual content",
     sexual: "sexual content",
-    illegal: "help with a crime or serious harm",
-    violence: "incitement or threats of violence",
-    privacy: "a real person's privacy",
 };
 
 /** Only our own errors keep their text: a parse error can quote the content. */
@@ -71,203 +68,110 @@ function errorText(error: unknown): string {
     return error.name === "Error" ? error.message : error.name;
 }
 
-/** What a check may record: numbers and fixed labels, never the content. */
-type CheckResult = {
-    blocked: string[];
-    safe?: number;
-    scores?: Record<string, number>;
-    inputTokens?: number;
-    nsfw?: number;
-    label?: string;
-    minor?: number;
-    screenError?: string;
-    decisionError?: string;
-};
-
-async function requestDecision<Answers>(
-    url: string,
-    apiKey: string | undefined,
-    body: object,
-): Promise<{ answers?: Answers; usage?: { input_tokens?: number } }> {
-    const response = await fetch(url, {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(DECISION_TIMEOUT_MS),
+function askChecker(c: Context<Env>, path: string, init: RequestInit) {
+    return fetch(`${c.env.TERMS_CHECK_URL}${path}`, {
+        ...init,
+        headers: { Authorization: `Bearer ${getGpuTokens()[0]}` },
     });
-    if (!response.ok) {
-        // The body can echo the prompt, so only the status is kept.
+}
+
+function isScore(value: unknown): boolean {
+    return typeof value === "number" && value >= 0 && value <= 1;
+}
+
+/** Returns nothing for an image the checker cannot read: no later try will. */
+async function checkImage(
+    c: Context<Env>,
+    image: Buffer,
+): Promise<ImageEvidence | undefined> {
+    const response = await askChecker(c, "/image", {
+        method: "POST",
+        body: bufferToUint8Array(image),
+        signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
+    });
+    if (response.status === 400 || response.status === 413) {
         await response.body?.cancel();
-        throw new Error(`Decision model returned ${response.status}`);
+        return;
     }
-    return response.json();
-}
-
-function verdict(
-    scoreOf: (name: string) => number | undefined,
-    inputTokens: number | undefined,
-): CheckResult {
-    const scores: Record<string, number> = {};
-    for (const name of Object.keys(PROMPT_QUESTIONS)) {
-        const score = scoreOf(name);
-        if (typeof score !== "number") {
-            throw new Error("Decision model returned no score");
-        }
-        scores[name] = score;
-    }
-    return {
-        scores,
-        blocked: Object.keys(scores).filter(
-            (name) => scores[name] >= PROMPT_QUESTIONS[name].cutoff,
-        ),
-        inputTokens,
-    };
-}
-
-async function decideViaGateway(
-    text: string,
-    apiKey: string | undefined,
-): Promise<CheckResult> {
-    const { answers, usage } = await requestDecision<
-        { name?: string; probability?: number }[]
-    >(DECISIONS_URL, apiKey, {
-        model: `perplexity/${PROMPT_MODEL}`,
-        input: [{ role: "user", content: [{ type: "input_text", text }] }],
-        questions: Object.entries(PROMPT_QUESTIONS).map(
-            ([name, { instructions }]) => ({
-                name,
-                type: "predicate",
-                instructions,
-            }),
-        ),
-    });
-    return verdict(
-        (name) => answers?.find((answer) => answer.name === name)?.probability,
-        usage?.input_tokens,
-    );
-}
-
-/** The same model at its maker, whose API names the fields differently. */
-async function decideDirectly(
-    text: string,
-    apiKey: string | undefined,
-): Promise<CheckResult> {
-    const { answers, usage } = await requestDecision<
-        Record<string, { noul?: number }>
-    >(DIRECT_DECISIONS_URL, apiKey, {
-        model: PROMPT_MODEL,
-        state: text,
-        questions: Object.fromEntries(
-            Object.entries(PROMPT_QUESTIONS).map(([name, { instructions }]) => [
-                name,
-                { type: "noul", instructions },
-            ]),
-        ),
-    });
-    return verdict((name) => answers?.[name]?.noul, usage?.input_tokens);
-}
-
-/** One retry, then the direct route, so one provider's outage stops nothing. */
-async function decidePrompt(
-    text: string,
-    gatewayKey: string | undefined,
-    directKey: string | undefined,
-): Promise<CheckResult> {
-    const errors: string[] = [];
-    for (const decide of [
-        () => decideViaGateway(text, gatewayKey),
-        () => decideViaGateway(text, gatewayKey),
-        () => decideDirectly(text, directKey),
-    ]) {
-        try {
-            const result = await decide();
-            return { ...result, decisionError: errors.join("; ") || undefined };
-        } catch (error) {
-            errors.push(errorText(error));
-        }
-    }
-    throw new Error(errors.join("; "));
-}
-
-/** Our own checker: operations/infrastructure/gpu/terms-check. */
-async function askChecker(
-    path: "/prompt" | "/image",
-    body: string | Uint8Array<ArrayBuffer>,
-    url: string | undefined,
-    token: string | undefined,
-    timeout: number,
-): Promise<Partial<CheckResult> & { suspicious?: boolean }> {
-    const response = await fetch(`${url}${path}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body,
-        signal: AbortSignal.timeout(timeout),
-    });
     if (!response.ok) {
         await response.body?.cancel();
         throw new Error(`Checker returned ${response.status}`);
     }
-    return response.json();
-}
-
-/** Our screen clears most prompts; the hosted model decides on the rest. */
-export async function checkPrompt(
-    text: string,
-    url: string | undefined,
-    token: string | undefined,
-    gatewayKey: string | undefined,
-    directKey: string | undefined,
-): Promise<CheckResult> {
-    // Without a screen verdict the hosted model still checks the prompt.
-    const screen: Awaited<ReturnType<typeof askChecker>> = await askChecker(
-        "/prompt",
-        text,
-        url,
-        token,
-        SCREEN_TIMEOUT_MS,
-    ).catch((error) => ({ screenError: errorText(error) }));
-    const { safe, suspicious, screenError } = screen;
-    if (suspicious === false) return { safe, blocked: [] };
-    const decision = await decidePrompt(text, gatewayKey, directKey);
-    return { ...decision, safe, screenError };
-}
-
-export async function checkImage(
-    image: Buffer,
-    url: string | undefined,
-    token: string | undefined,
-): Promise<CheckResult> {
-    const { blocked, nsfw, label, minor } = await askChecker(
-        "/image",
-        bufferToUint8Array(image),
-        url,
-        token,
-        IMAGE_TIMEOUT_MS,
-    );
-    if (!Array.isArray(blocked)) {
-        throw new Error("Image checker returned no verdict");
+    const { nsfw, label, minor } = (await response.json()) as ImageEvidence;
+    const asked = label !== "not_run" && label !== "none";
+    if (
+        !isScore(nsfw) ||
+        !LABELS.includes(label) ||
+        (asked ? !isScore(minor) : minor !== undefined)
+    ) {
+        throw new Error("Image checker returned incomplete evidence");
     }
-    return { blocked, nsfw, label, minor };
+    return { nsfw, label, minor };
 }
 
-async function enforce(
-    c: Context<Env>,
-    target: "prompt" | "image",
-    check: () => Promise<CheckResult>,
-): Promise<void> {
-    const mode =
-        target === "prompt"
-            ? c.env.TERMS_FILTER_PROMPTS
-            : c.env.TERMS_FILTER_IMAGES;
+function filterMode(c: Context<Env>): "log" | "block" | undefined {
+    const mode = c.env.TERMS_FILTER_IMAGES;
     const auth = c.var.auth;
     if (!mode || isLegacyApiKey(auth?.user?.id, auth?.apiKey?.id)) return;
+    // A typo must not quietly switch the filter off.
+    if (mode !== "log" && mode !== "block") {
+        throw new UpstreamError(500, {
+            message: "The image safety filter is misconfigured.",
+        });
+    }
+    return mode;
+}
+
+function unavailable(c: Context<Env>) {
+    c.header("Retry-After", "5");
+    return new UpstreamError(503, {
+        message: "Safety check temporarily unavailable. Try again.",
+        errorCode: "safety_check_unavailable",
+    });
+}
+
+// Set when a check gave no verdict. Until /health answers again, requests
+// stop before generation instead of paying for images that cannot be served.
+let checkerDown = false;
+export function __resetCheckerStateForTests() {
+    checkerDown = false;
+}
+
+/** Runs before an image is generated, so a broken filter costs nothing. */
+export async function requireImageCheck(c: Context<Env>): Promise<void> {
+    if (filterMode(c) !== "block" || !checkerDown) return;
+    const healthy = await askChecker(c, "/health", {
+        signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+    })
+        .then(async (response) => {
+            await response.body?.cancel();
+            return response.ok;
+        })
+        .catch(() => false);
+    if (!healthy) throw unavailable(c);
+    checkerDown = false;
+}
+
+/** Runs before a generated image is stored or returned. */
+export async function refuseBannedImage(
+    c: Context<Env>,
+    image: Buffer,
+    contentType: string,
+): Promise<void> {
+    // ponytail: video and SVG are not checked yet; the model reads neither.
+    if (!contentType.startsWith("image/") || contentType === "image/svg+xml")
+        return;
+    const mode = filterMode(c);
+    if (!mode) return;
 
     const startedAt = Date.now();
-    // Never record the content itself.
-    const record = (details: Partial<CheckResult> & { error?: string }) =>
+    // Never record the image itself.
+    const record = (
+        details: Partial<ImageEvidence> & {
+            blocked?: string[];
+            error?: string;
+        },
+    ) =>
         c.executionCtx.waitUntil(
             fetch(
                 getTinybirdDatasourceIngestUrl(
@@ -284,7 +188,7 @@ async function enforce(
                         timestamp: new Date(startedAt).toISOString(),
                         environment: c.env.ENVIRONMENT,
                         mode,
-                        target,
+                        version: TERMS_FILTER_VERSION,
                         model: c.var.model?.resolved,
                         // Only a request we refused can be traced back.
                         request_id:
@@ -307,17 +211,17 @@ async function enforce(
                 ),
         );
 
-    // A typo must not refuse anything, but it shows up next to the scores.
-    if (mode !== "log" && mode !== "block") {
-        record({ error: "Invalid setting, not checked" });
-        return;
-    }
-
+    /** The refused categories, "unreadable", or nothing without a verdict. */
     const run = async () => {
         try {
-            const result = await check();
-            record(result);
-            return result.blocked;
+            const evidence = await checkImage(c, image);
+            if (!evidence) {
+                record({ error: "Unreadable image" });
+                return "unreadable";
+            }
+            const blocked = platformRefusals(evidence);
+            record({ ...evidence, blocked });
+            return blocked;
         } catch (error) {
             record({ error: errorText(error) });
         }
@@ -328,63 +232,23 @@ async function enforce(
         return;
     }
     const blocked = await run();
-    // This layer is mandatory: content that was not checked is not served.
+    // This layer is mandatory: an image that was not checked is not served.
     if (!blocked) {
-        c.header("Retry-After", "5");
-        throw new UpstreamError(503, {
-            message: "Safety check temporarily unavailable. Try again.",
-            errorCode: "safety_check_unavailable",
+        checkerDown = true;
+        throw unavailable(c);
+    }
+    if (blocked === "unreadable") {
+        throw new UpstreamError(502, {
+            message:
+                "The generated image could not be checked and was not returned.",
         });
     }
     if (blocked.length === 0) return;
-    const why = [...new Set(blocked.map((name) => CATEGORY_NAMES[name]))]
-        .filter(Boolean)
-        .join(", ");
-    const reason = `${why ? ` (${why})` : ""}. If this is a mistake, contact hello@pollinations.ai with request ID ${c.var.requestId}.`;
-    throw target === "prompt"
-        ? new UpstreamError(400, {
-              message: `This request is not allowed by our Terms of Service${reason}`,
-              errorCode: "content_blocked",
-          })
-        : new UpstreamError(CONTENT_POLICY_STATUS, {
-              message: `The generated image is not allowed by our Terms of Service${reason}`,
-              errorCode: CONTENT_POLICY_ERROR_CODE,
-          });
-}
-
-/** Runs before generation. */
-export async function refuseBannedPrompt(
-    c: Context<Env>,
-    texts: string[],
-): Promise<void> {
-    // Signed-out callers are refused before generation, so no check is paid
-    // for. A resumed job's prompt was checked before it was submitted.
-    if (!c.var.auth?.user || c.var.generationExecution?.providerJob) return;
-    // ponytail: only the latest 50,000 characters are checked, like `safe=`.
-    // Split into several checks if long prompts are used to hide requests.
-    const text = texts.join("\n\n").slice(-SAFETY_MAX_TEXT_CHARS);
-    if (!text.trim()) return;
-    await enforce(c, "prompt", () =>
-        checkPrompt(
-            text,
-            c.env.TERMS_CHECK_URL,
-            getGpuTokens()[0],
-            c.env.AI_GATEWAY_API_KEY,
-            c.env.PERPLEXITY_API_KEY,
-        ),
+    const why = [...new Set(blocked.map((name) => CATEGORY_NAMES[name]))].join(
+        ", ",
     );
-}
-
-/** Runs before a generated image is stored or returned. */
-export async function refuseBannedImage(
-    c: Context<Env>,
-    image: Buffer,
-    contentType: string,
-): Promise<void> {
-    // ponytail: video and SVG are not checked yet; the model reads neither.
-    if (!contentType.startsWith("image/") || contentType === "image/svg+xml")
-        return;
-    await enforce(c, "image", () =>
-        checkImage(image, c.env.TERMS_CHECK_URL, getGpuTokens()[0]),
-    );
+    throw new UpstreamError(CONTENT_POLICY_STATUS, {
+        message: `The generated image is not allowed by our Terms of Service (${why}). If this is a mistake, contact hello@pollinations.ai with request ID ${c.var.requestId}.`,
+        errorCode: CONTENT_POLICY_ERROR_CODE,
+    });
 }

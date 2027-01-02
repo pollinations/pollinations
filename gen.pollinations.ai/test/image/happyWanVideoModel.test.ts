@@ -141,6 +141,30 @@ describe("happyWanVideoModel", () => {
         expect(billed.price.totalPrice).toBeCloseTo(0.125, 9);
     });
 
+    it("keeps the provider's charge on the error when the download fails", async () => {
+        setReplicateEnv();
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+            REPLICATE_PREDICTIONS.test(String(url))
+                ? Response.json({
+                      id: "pred-happywan-test",
+                      status: "succeeded",
+                      output: VIDEO_URL,
+                      metrics: {
+                          video_output_duration_seconds: 5,
+                          resolution_target: "480p",
+                      },
+                  })
+                : new Response("gone", { status: 404 }),
+        );
+
+        await expect(
+            callHappyWanAPI("a calm ocean", baseParams, "standard"),
+        ).rejects.toMatchObject({
+            absorbedUsage: { completionVideoSeconds: 5 },
+            billedPricingInput: { resolution: "480p" },
+        });
+    });
+
     it("routes the prime variant to the prime model at the requested resolution", async () => {
         setReplicateEnv();
         const calls: ReplicateCall[] = [];

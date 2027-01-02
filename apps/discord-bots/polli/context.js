@@ -141,6 +141,21 @@ export function chatMessages({
     ];
 }
 
+// The question on its own, to ask again after a safety block, without the
+// title, history or quoted reply. Undefined when there was nothing older: the
+// question opened the thread, so even the title is its own text.
+export function withoutThread(request, trigger) {
+    const { starter, botId, botRoleId, repliedTo } = request;
+    const quotes = isReply(trigger) && repliedTo(trigger);
+    if (starter?.id === trigger.id && !quotes) return undefined;
+    return chatMessages({
+        threadName: "",
+        history: [trigger],
+        botId,
+        botRoleId,
+    }).slice(1);
+}
+
 // Gen adds a <details type="tool_calls"> block per tool call for chat UIs that
 // fold them away (gen.pollinations.ai/src/text/agents/mcp.ts); Discord would
 // show them raw. Only Gen's exact wrapper, with the blank lines around it, is

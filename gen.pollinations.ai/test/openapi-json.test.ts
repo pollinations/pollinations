@@ -327,8 +327,17 @@ describe("/openapi.json", () => {
         };
         expect(statusOperation.get.parameters.map(({ name }) => name)).toEqual([
             "traffic",
+            "window_by",
             "minutes",
         ]);
+        expect(
+            statusOperation.get.parameters.find(
+                ({ name }) => name === "window_by",
+            ),
+        ).toMatchObject({
+            required: false,
+            schema: { enum: ["start", "end"], default: "start" },
+        });
 
         const speechRequestPropertySets = collectPropertySets(schema).filter(
             (properties) =>

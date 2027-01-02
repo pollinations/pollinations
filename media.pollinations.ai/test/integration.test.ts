@@ -434,6 +434,38 @@ describe("media.pollinations.ai", () => {
         await waitOnExecutionContext(ctx);
     });
 
+    it("matches stored usage to its job without publishing the job ID", async () => {
+        const id = "b".repeat(64);
+        const ctx = createExecutionContext();
+        const storage = new MediaUpload(ctx, env);
+        const job = "private-project/language";
+        const headers = new Headers({
+            "content-type": "audio/flac",
+            "x-usage-test": "2",
+        });
+        await storage.putStream(
+            id,
+            new Blob(["dub"]).stream(),
+            3,
+            headers,
+            job,
+        );
+        expect(
+            (await storage.getGenerationUsage(id, job))?.get("x-usage-test"),
+        ).toBe("2");
+        expect(await storage.getGenerationUsage(id, "other")).toBeNull();
+        const url = `https://media.pollinations.ai/${id}`;
+        const response = await SELF.fetch(url);
+        expect([...response.headers.values()].join(" ")).not.toContain(job);
+        expect(await response.text()).toBe("dub");
+        expect(
+            await (await SELF.fetch(`${url}/metadata`)).text(),
+        ).not.toContain(job);
+        await storage.put(id, new Response("replacement"));
+        expect(await storage.getGenerationUsage(id, job)).toBeNull();
+        await waitOnExecutionContext(ctx);
+    });
+
     it("does not regenerate a missing file, but a new generation may reuse its ID", async () => {
         const id = "b".repeat(64);
         const ctx = createExecutionContext();

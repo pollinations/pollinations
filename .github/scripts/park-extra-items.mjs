@@ -10,7 +10,7 @@ export const LABEL = "REVIEW";
 const API = "https://api.github.com";
 const CLOSE_AFTER_MS = 30 * 86_400_000;
 // voodoohop and ElliotEtag; same as TEAM_IDS in apps/agents/weaver/organizer.py.
-const TEAM_IDS = new Set([5099901, 36901823]);
+export const TEAM_IDS = new Set([5099901, 36901823]);
 const PUBLISHER_ACCESS = /^\[Community(?: Model)? Publisher Access\]/i;
 const WAIT_NOTE =
     "Thanks for this! To give everyone the same attention, we review one open issue or PR per person at a time, oldest first. This one waits until your earlier one is merged or closed; then it gets the REVIEW label within a day, so there's nothing you need to do. [How it works](https://github.com/pollinations/pollinations/blob/main/CONTRIBUTING.md#one-open-item-at-a-time)";
@@ -84,7 +84,7 @@ export function plan(items, quests, now) {
     return result;
 }
 
-async function github(token, method, path, body) {
+export async function github(token, method, path, body) {
     const response = await fetch(`${API}${path}`, {
         method,
         headers: {

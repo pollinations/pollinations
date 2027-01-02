@@ -132,13 +132,9 @@ const getJson = (url) =>
         return res.json();
     });
 
-// `traffic`: "regular" leaves out legacy-API and internal traffic.
-const statusRows = async (gen, minutes, traffic) =>
-    (
-        await getJson(
-            `${gen}/models/status?minutes=${minutes}${traffic ? `&traffic=${traffic}` : ""}`,
-        )
-    ).data;
+// Count long jobs when their outcome becomes known. Community probes use regular traffic by start time.
+const statusRows = async (gen, minutes, scope = "window_by=end") =>
+    (await getJson(`${gen}/models/status?minutes=${minutes}&${scope}`)).data;
 
 // The weekly eval's runs, newest first (operations/monitoring/model-evals), published
 // on the repository's `evals` branch; none when they can't be read, which
@@ -1223,7 +1219,7 @@ export class Watch extends DurableObject {
         await save();
         const key = this.env.COMMUNITY_PROBE_KEY;
         if (!key) throw new Error("COMMUNITY_PROBE_KEY missing");
-        const rows = await statusRows(gen, WINDOW_MINUTES, "regular");
+        const rows = await statusRows(gen, WINDOW_MINUTES, "traffic=regular");
         const schedule = { ...state.schedule };
         const probes = await pool(
             dueProbes(catalog, rows, state.schedule, now),

@@ -180,6 +180,41 @@ describe("dsh harness", () => {
         expect(disableDsh(ctx).outcome).toBe("unchanged");
     });
 
+    it("leaves a manually configured provider and its default model alone", () => {
+        mkdirSync(join(home, ".dsh"), { recursive: true });
+        const original = stringify({
+            "llm-pi-ai": {
+                providers: {
+                    pollinations: {
+                        apiKeyEnv: "MY_API_KEY",
+                        api: "openai-completions",
+                        baseURL: "https://gen.pollinations.ai/v1",
+                    },
+                },
+            },
+            "agent-default-model": {
+                provider: "pollinations",
+                model: "my-model",
+            },
+        });
+        writeFileSync(settingsFile(), original);
+
+        expect(disableDsh(ctx).outcome).toBe("unchanged");
+        expect(read(settingsFile())).toBe(original);
+    });
+
+    it("keeps a replacement provider when stripping an edited setup", () => {
+        configureDsh(ctx, settings);
+        const edited = parse(read(settingsFile()));
+        edited["llm-pi-ai"].providers.pollinations.apiKeyEnv = "MY_API_KEY";
+        writeFileSync(settingsFile(), stringify(edited));
+
+        expect(disableDsh(ctx).outcome).toBe("stripped");
+        expect(parse(read(settingsFile()))).toEqual(edited);
+        expect(parseEnv(read(envFile())).POLLI_DSH_API_KEY).toBeUndefined();
+        expect(read(patchFile())).not.toContain("mcp-pollinations");
+    });
+
     it("can skip MCP configuration", () => {
         const result = configureDsh(ctx, { ...settings, mcp: false });
 

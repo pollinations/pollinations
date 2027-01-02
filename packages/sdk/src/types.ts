@@ -79,7 +79,7 @@ export interface ImageGenerateOptions extends RequestOptions {
 
 /** Options for image editing (POST /v1/images/edits) */
 export interface ImageEditOptions extends RequestOptions {
-    /** Image model to use (server default: 'black-forest-labs/flux.1-schnell') */
+    /** Image model to use (server default: 'openai/gpt-image-1-mini') */
     model?: ImageModel;
     /** Source image URLs or local files for editing */
     image?: string | Blob | Array<string | Blob>;
@@ -448,7 +448,8 @@ export interface ChatChoice {
         } | null;
         reasoning_content?: string | null;
     };
-    finish_reason: "stop" | "length" | "tool_calls" | "content_filter" | null;
+    /** Providers may omit this field or return their own reason, e.g. "max_tokens". */
+    finish_reason?: string | null;
     logprobs?: {
         content?: Array<{
             token: string;
@@ -900,6 +901,8 @@ export interface ResponsesOptions extends RequestOptions {
     maxOutputTokens?: number;
     temperature?: number;
     topP?: number;
+    /** Safety filters (default: off). `true` turns on `privacy,secrets`; a comma-separated feature list such as `"privacy,sexual"` picks them. */
+    safe?: boolean | string;
 }
 
 export interface ResponsesUsage {
@@ -999,8 +1002,8 @@ export interface NoulQuestion {
     instructions: DecisionContent;
     /** Optional descriptions of what true and false mean */
     criteria?: {
-        true?: DecisionContent;
-        false?: DecisionContent;
+        true?: DecisionContent | null;
+        false?: DecisionContent | null;
     };
 }
 
@@ -1049,7 +1052,7 @@ export interface DecisionUsage {
 
 /** Options for requesting a decision (POST /alpha/decisions) */
 export interface DecisionOptions extends RequestOptions {
-    /** Decision model to use (default: 'typesafe/jev-1.13') */
+    /** Decision model to use (default: 'typesafe/jev-1.14') */
     model?: string;
     /** The facts/context to decide on */
     state: DecisionContent;
@@ -1087,7 +1090,7 @@ export interface AuthorizeOptions {
     models?: string[];
     /** Remaining budget in US dollars. Omit to use the default. */
     budget?: number;
-    /** Key lifetime in days (default: 30) */
+    /** Key lifetime in days (default: 7) */
     expiry?: number;
     /** Account permissions to request */
     permissions?: AccountPermission[];
@@ -1611,6 +1614,8 @@ export interface AuthorizeDeviceOptions extends RequestOptions {
     clientId?: string;
     /** Space-separated scope string (default: "generate keys usage") */
     scope?: string;
+    /** Authorization host (defaults to https://enter.pollinations.ai) */
+    authBaseUrl?: string;
 }
 
 /**

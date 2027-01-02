@@ -7,6 +7,8 @@ import {
 } from "@shared/gpu-registry.ts";
 import debug from "debug";
 import { isNetworkFailure } from "../fallback.ts";
+import { cloudflare530Code } from "../utils/upstream-response.ts";
+import { validBackupPair } from "./gpuBackup.ts";
 
 const logServer = debug("pollinations:server");
 
@@ -28,15 +30,18 @@ const DEFAULT_LATENCY_MS = 8000;
 
 let serverRegistry: KVNamespace | null = null;
 let registryEnvironment = "development";
+let backupRoutes: Record<string, string> = {};
 const recentWrites = new Map<string, number>();
 const recentLatencyWrites = new Map<string, number>();
 
 export function setServerRegistryBinding(
     binding: KVNamespace,
     environment = "development",
+    routes: Record<string, string> = {},
 ): void {
     serverRegistry = binding;
     registryEnvironment = environment;
+    backupRoutes = routes;
 }
 
 function getServerRegistry(): KVNamespace {
@@ -72,15 +77,30 @@ async function urlHash(url: string): Promise<string> {
     return hex;
 }
 
+// A heartbeat can report health, never authorize a destination for the GPU token.
+// Recheck at dispatch so removing the binding also disables existing KV entries.
+function approvedBackup(url: string, directUrl?: string) {
+    return directUrl &&
+        backupRoutes[url] === directUrl &&
+        validBackupPair(url, directUrl)
+        ? directUrl
+        : undefined;
+}
+
 export const registerServer = async (
     url: string,
     type: ServerType,
+    route?: { directUrl: string; tunnelHealthy: boolean },
 ): Promise<void> => {
     const kv = getServerRegistry();
     const key = prefix(type) + (await urlHash(url));
     const now = Date.now();
     const lastWrite = recentWrites.get(key);
+    // The elected reporter sends only changes and 30s renewals. A local
+    // throttle could hide a transition written through a different isolate.
+    const backup = approvedBackup(url, route?.directUrl) ? route : undefined;
     if (
+        !backup &&
         lastWrite !== undefined &&
         now - lastWrite < REGISTRY_WRITE_THROTTLE_MS
     ) {
@@ -89,7 +109,7 @@ export const registerServer = async (
     }
     // Heartbeat writes only the liveness entry. Latency lives under its own key
     // (recordLatency), so this write can never wipe a server's routing weight.
-    const entry: ServerEntry = { url, lastHeartbeat: now };
+    const entry: ServerEntry = { url, lastHeartbeat: now, ...backup };
     await kv.put(key, JSON.stringify(entry), {
         expirationTtl: REGISTRY_TTL_SECONDS,
     });
@@ -161,10 +181,71 @@ export function __resetLatencyStateForTests(): void {
 
 type ReplayableRequestInit = Omit<RequestInit, "body"> & { body?: string };
 
+const VPC_UNAVAILABLE = "ProxyError: destination_unavailable";
+
+async function isTunnel502(response: Response, type: ServerType | "klein") {
+    if (response.status !== 502) return false;
+    const { headers } = response;
+    if (headers.has("cf-error-type") || headers.has("cf-error-origin"))
+        return true;
+    // The staging tunnel also returned an unmarked plain 502. Keep ordinary
+    // backend errors readable for the caller, including other 502 responses.
+    if (!headers.get("content-type")?.startsWith("text/plain")) return false;
+    const message = (await response.clone().text()).trim();
+    return (
+        message === "error code: 502" ||
+        (type === "klein" && message === VPC_UNAVAILABLE)
+    );
+}
+
+// Only transport failures qualify. A malformed application response is
+// still handled by the existing JSON and JPEG checks, without replay.
+export async function tryGpuTunnel(
+    type: ServerType | "klein",
+    url: string,
+    options: ReplayableRequestInit,
+    send: typeof fetch = fetch,
+) {
+    try {
+        const response = await send(url, options);
+        if (response.status === 530 || (await isTunnel502(response, type))) {
+            console.warn(`[${type}] Retrying via backup`, {
+                gpu: new URL(url).hostname,
+                status: response.status,
+                code: response.headers
+                    .get("cf-error-type")
+                    ?.match(/^\d{3,4}$/)?.[0],
+            });
+            void response.body?.cancel().catch(() => {});
+            return;
+        }
+        if (!response.ok) return response;
+        // Headers can arrive before a disconnect. Finish reading inside
+        // the retry boundary. Never make a second request for invalid JSON.
+        return new Response(await response.arrayBuffer(), response);
+    } catch (error) {
+        // Workers VPC reports a disconnected private service as an exception.
+        const vpcDown =
+            type === "klein" &&
+            error instanceof Error &&
+            (error.message === VPC_UNAVAILABLE ||
+                error.message === "ProxyError: destination_not_found" ||
+                error.message === "HandshakeTimeoutError: handshake timeout");
+        if (!vpcDown && !isNetworkFailure(error)) throw error;
+        console.warn(
+            `[${type}] Tunnel connection failed, retrying via backup`,
+            {
+                gpu: new URL(url).hostname,
+            },
+        );
+    }
+}
+
 /**
- * Fetches from the weighted pool, retrying distinct workers only when the
- * request was not accepted (HTTP 503, Cloudflare 1033, or a known network
- * failure). The body is restricted to a string so every retry can resend it.
+ * Opted-in GPU workers get one same-GPU backup on tunnel failure.
+ * Either route can pass a 503, Cloudflare 1033 or a known network failure
+ * to the next GPU. Remove each GPU before trying either route to prevent
+ * loops. The body is restricted to a string so every retry can resend it.
  * The caller validates the full image before recording the selected server's
  * latency; headers alone do not establish successful delivery.
  *
@@ -174,7 +255,12 @@ type ReplayableRequestInit = Omit<RequestInit, "body"> & { body?: string };
 export const fetchFromWeightedServer = async (
     type: ServerType = "flux",
     options: ReplayableRequestInit,
-): Promise<{ response: Response; serverUrl: string; startedAt: number }> => {
+): Promise<{
+    response: Response;
+    serverUrl: string;
+    routeUrl: string;
+    startedAt: number;
+}> => {
     const remainingServers = await getRegisteredServers(type);
     if (remainingServers.length === 0) {
         throw UpstreamError.fromProvider(503, {
@@ -187,12 +273,35 @@ export const fetchFromWeightedServer = async (
         const selectedIndex = remainingServers.findIndex(
             (server) => server.url === serverUrl,
         );
-        remainingServers.splice(selectedIndex, 1);
-
+        const [server] = remainingServers.splice(selectedIndex, 1);
+        const backup = approvedBackup(serverUrl, server.directUrl);
         const startedAt = Date.now();
+        let routeUrl = serverUrl;
         let response: Response;
         try {
-            response = await fetch(`${serverUrl}/generate`, options);
+            if (backup) {
+                const init = { ...options, redirect: "manual" as const };
+                const primary =
+                    server.tunnelHealthy === false
+                        ? undefined
+                        : await tryGpuTunnel(
+                              type,
+                              `${serverUrl}/generate`,
+                              init,
+                          );
+                if (primary) {
+                    response = primary;
+                } else {
+                    routeUrl = backup;
+                    console.info(`[${type}] GPU route`, {
+                        gpu: new URL(serverUrl).hostname,
+                        route: "direct",
+                    });
+                    response = await fetch(`${backup}/generate`, init);
+                }
+            } else {
+                response = await fetch(`${serverUrl}/generate`, options);
+            }
         } catch (error) {
             if (!isNetworkFailure(error)) {
                 throw error;
@@ -200,7 +309,7 @@ export const fetchFromWeightedServer = async (
             if (remainingServers.length === 0) {
                 throw new UpstreamError(502, {
                     message: "Image backend request failed",
-                    requestUrl: new URL(`${serverUrl}/generate`),
+                    requestUrl: new URL(`${routeUrl}/generate`),
                     cause: error,
                 });
             }
@@ -210,7 +319,7 @@ export const fetchFromWeightedServer = async (
             continue;
         }
         if (response.ok) {
-            return { response, serverUrl, startedAt };
+            return { response, serverUrl, routeUrl, startedAt };
         }
 
         let errorBody = "";
@@ -223,26 +332,27 @@ export const fetchFromWeightedServer = async (
         const error = UpstreamError.fromProvider(response.status, {
             message: `Image backend rejected request with status ${response.status}`,
             responseBody: errorBody,
-            requestUrl: new URL(`${serverUrl}/generate`),
+            requestUrl: new URL(`${routeUrl}/generate`),
         });
 
         // Queue-full and Cloudflare's disconnected-tunnel error never reached
         // inference. Retry another worker; other 5xx may have started generation.
-        const tunnelDisconnected =
-            response.status === 530 &&
-            /(?:error code:\s*1033\b|\berror\s+1033\b)/i.test(
-                errorBody.replace(/<[^>]*>/g, " "),
-            );
+        const code = cloudflare530Code(error);
+        const tunnelDisconnected = code === "1033";
+        const failure =
+            response.status === 530
+                ? `530 host=${error.requestUrl?.hostname} cloudflare=${code ?? "unknown"}`
+                : response.status;
         if (
             (response.status !== 503 && !tunnelDisconnected) ||
             remainingServers.length === 0
         ) {
-            console.error(`[${type}] Pool worker returned ${response.status}`);
+            console.error(`[${type}] Pool worker returned ${failure}`);
             throw error;
         }
 
         console.warn(
-            `[${type}] Pool worker returned ${response.status}, retrying another worker`,
+            `[${type}] Pool worker returned ${failure}, retrying another worker`,
         );
     }
 };

@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import { HTTPException } from "hono/http-exception";
 import { describe, expect, it } from "vitest";
 import { collectErrorData } from "@/middleware/track.ts";
 import { UserImageError } from "@/userImage.ts";
@@ -14,6 +15,29 @@ describe("collectErrorData", () => {
 
         expect(data.errorResponseCode).toBe("content_policy_violation");
     });
+
+    it.each([
+        ["error code: 1033\nprivate-marker", "CLOUDFLARE_1033"],
+        ["<h1><span>Error</span> <b>1016</b></h1>", "CLOUDFLARE_1016"],
+        ["private-marker seed 1033", "UNKNOWN_ERROR"],
+        ["error code: 10330", "UNKNOWN_ERROR"],
+    ])(
+        "keeps only a labeled 530 subcode in telemetry: %s",
+        (body, expected) => {
+            const error = UpstreamError.fromProvider(530, {
+                requestUrl: new URL("https://gpu.test/generate?private-marker"),
+                responseBody: body,
+            });
+            const data = collectErrorData(530, error);
+            expect(data).toMatchObject({
+                upstreamStatus: 530,
+                errorSource: "gpu.test",
+                errorResponseCode: expected,
+            });
+            expect(JSON.stringify(data)).not.toContain("private-marker");
+            expect(error.errorCode).toBeUndefined();
+        },
+    );
 
     it("shares the failure category with the endpoint owner without provider text", () => {
         const error = UpstreamError.fromProvider(502, {
@@ -97,6 +121,33 @@ describe("collectErrorData", () => {
         expect(data.upstreamStatus).toBeUndefined();
         expect(JSON.stringify(data)).not.toContain("private-marker");
     });
+
+    it.each([
+        ["overloaded", "internal error", { overloaded: true }],
+        ["reset", "Durable Object reset", { durableObjectReset: true }],
+        ["connection lost", "Network connection lost.", { retryable: true }],
+        ["other", "RPC failed", {}],
+    ])(
+        "labels a coordination failure as %s without its text, for official models only",
+        (label, message, flags) => {
+            const error = new HTTPException(503, {
+                message: "Generation coordination is unavailable",
+                cause: Object.assign(
+                    new Error(`${message} private-marker`),
+                    flags,
+                ),
+            });
+
+            const data = collectErrorData(503, error);
+            expect(data.errorSource).toBe(label);
+            expect(data.errorMessage).toBe(error.message);
+            expect(JSON.stringify(data)).not.toContain("private-marker");
+
+            // My Models would show the label to the owner as a hostname.
+            const community = collectErrorData(503, error, true);
+            expect(community).toEqual({ ...data, errorSource: undefined });
+        },
+    );
 
     it("falls back to the status-derived code when no errorCode is set", () => {
         const data = collectErrorData(500, new Error("boom"));

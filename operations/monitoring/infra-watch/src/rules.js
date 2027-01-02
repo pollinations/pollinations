@@ -14,6 +14,9 @@ const MIN_FAILURES = 5;
 // to a fallback, is "primary weak": left to the daily post, no card.
 const PRIMARY_MIN_SUCCESS = 0.8;
 const PLATFORM_MIN_BASELINE = 1000;
+// 429s in 10 minutes. Over Dec 15-22, 2026 normal peaks stayed under 4,000;
+// every reading above 5,000 was a flood on the Classic image API.
+const FLOOD_MIN_429S = 5000;
 
 // Final user-visible outcome per model: the rollup rows.
 function modelHealth(rows) {
@@ -167,11 +170,8 @@ export function dailyDigest(rows, official, day) {
             continue;
         }
 
-        // A 503 handed off from a full primary queue counts as capacity spill.
-        const saved = Math.max(
-            0,
-            Number(row.fallback_rescues) - Number(row.primary_spills),
-        );
+        // The pipe counts only rescues of a failed attempt, not 503 spills.
+        const saved = Number(row.fallback_rescues);
         if (listed(saved, total)) rescued.push({ model, count: saved, total });
     }
     const sections = [
@@ -205,10 +205,13 @@ export function dailyDigest(rows, official, day) {
     };
 }
 
-const totalRequests = (rows) =>
+// Requests that were not refused as client errors (rate limits, no balance,
+// bad requests). Those come in bursts, and one ending is not a traffic drop.
+export const traffic = (row) => row.total_requests - row.errors_4xx;
+const sumRollups = (rows, value) =>
     rows
         .filter((row) => row.is_rollup)
-        .reduce((sum, row) => sum + row.total_requests, 0);
+        .reduce((sum, row) => sum + value(row), 0);
 
 // Returns the conditions true right now, keyed by alert key.
 // `gen` = gen's own liveness; `analytics` = /models/status (Tinybird) reads.
@@ -241,10 +244,23 @@ export function conditions({
         });
         if (issue) found[`model:${model}`] = issue;
     }
-    const now10 = totalRequests(last10);
-    const baseline10 = (totalRequests(last60) - now10) / 5;
+    const now10 = sumRollups(last10, traffic);
+    const baseline10 = (sumRollups(last60, traffic) - now10) / 5;
     if (baseline10 >= PLATFORM_MIN_BASELINE && now10 < baseline10 / 2) {
         found.platform = { kind: "PLATFORM_DROP", now10, baseline10 };
+    }
+    const refused = sumRollups(last10, (row) => row.errors_429);
+    if (refused >= FLOOD_MIN_429S) {
+        const top = last10
+            .filter((row) => row.is_rollup)
+            .sort((a, b) => b.errors_429 - a.errors_429)[0];
+        found.flood = {
+            kind: "RATE_LIMIT_FLOOD",
+            refused,
+            // Community model names are chosen by their owners.
+            model: official.has(top.model) ? top.model : "a community model",
+            modelRefused: top.errors_429,
+        };
     }
     // Private email domains with bulk onboarding sign-ups, from Enter: open
     // while over the limit in the last 24 hours.
@@ -272,6 +288,35 @@ export function gpuPoolsMissing(pools) {
                 active,
                 expected,
             };
+    }
+    return found;
+}
+
+// Gen confirms failures across two distinct five-minute probes. The
+// minute-by-minute monitor must never count repeated reads as new probes.
+export function gpuBackupAlerts(snapshot, open, now) {
+    const found = {};
+    const stale =
+        snapshot?.routes &&
+        Object.keys(snapshot.routes).length &&
+        now - snapshot.at > 15 * 60_000;
+    if (!snapshot?.routes || stale) {
+        for (const [key, incident] of Object.entries(open))
+            if (key.startsWith("backup:")) found[key] = incident.info;
+        if (stale)
+            found["backup:monitor"] = {
+                kind: "SOURCE_DOWN",
+                source: "GPU backup probes",
+                stale: true,
+            };
+        return found;
+    }
+    for (const [host, { status, confirmed }] of Object.entries(
+        snapshot.routes,
+    )) {
+        const key = `backup:route:${host}`;
+        if (status !== 204 && (confirmed || open[key]))
+            found[key] = { kind: "GPU_BACKUP", host, status };
     }
     return found;
 }
@@ -338,21 +383,112 @@ export function paymentsFailing(rows) {
     return rows.length ? { payments: { kind: "PAYMENTS_FAILING", rows } } : {};
 }
 
-// Sign-in is failing when, of at least SIGN_IN_MIN_RETURNS people sent back
-// by GitHub or Google in the last 30 minutes, under SIGN_IN_MIN_SHARE got a
-// session; normally about 96% do, and 80% at the worst half hour of a week.
-// `rows` is the single infra_watch_sign_in row. It holds for CONFIRM_CHECKS
-// checks before opening.
+// Sign-in fails, per provider, at one of three steps. `rows` are the
+// infra_watch_sign_in rows (one per provider, last 30 minutes); `probe` maps
+// a provider to the error of its last two failed probes.
+// - The probe failed twice in a row. It needs no traffic, so it also
+//   covers the night.
+// - The provider sends almost nobody back: of SIGN_IN_MIN_STARTS or more
+//   started, under SIGN_IN_MIN_RETURN_SHARE returned. The worst half hour of
+//   16 Nov-16 Dec 2026 was 16% for Google and 11% for GitHub; Google's
+//   deleted client on 16-17 Dec returned 1 of 652.
+// - Our callback fails: of SIGN_IN_MIN_RETURNS or more sent back, less those
+//   `rejected` for a reason on the user's side (a stale link, another
+//   browser), under SIGN_IN_MIN_SHARE got a session; normally about 96% do,
+//   and 80% at the worst half hour of a week. Under SIGN_IN_FLOOR_SHARE of
+//   all returns fails too: broken state handling on our side would show as
+//   user-side reasons. Stale links alone left 31% on 18 Dec 2026.
+// One card covers both providers. It holds for CONFIRM_CHECKS checks before
+// opening.
+const SIGN_IN_PROVIDERS = ["github", "google"];
+const SIGN_IN_MIN_STARTS = 10;
+const SIGN_IN_MIN_RETURN_SHARE = 0.05;
 const SIGN_IN_MIN_RETURNS = 10;
 const SIGN_IN_MIN_SHARE = 0.6;
-export function signInFailing([{ returned, completed } = {}]) {
-    if (
-        !(returned >= SIGN_IN_MIN_RETURNS) ||
-        completed >= SIGN_IN_MIN_SHARE * returned
-    )
-        return {};
-    return { signin: { kind: "SIGN_IN_FAILING", returned, completed } };
+const SIGN_IN_FLOOR_SHARE = 0.2;
+export function signInFailing(rows, probe = {}) {
+    const providers = SIGN_IN_PROVIDERS.flatMap((provider) => {
+        const {
+            started = 0,
+            returned = 0,
+            rejected = 0,
+            completed = 0,
+        } = rows.find((r) => r.provider === provider) ?? {};
+        const ours = returned - rejected;
+        if (probe[provider])
+            return [{ provider, stage: "probe", error: probe[provider] }];
+        if (
+            started >= SIGN_IN_MIN_STARTS &&
+            returned < SIGN_IN_MIN_RETURN_SHARE * started
+        )
+            return [{ provider, stage: "provider", started, returned }];
+        if (
+            (ours >= SIGN_IN_MIN_RETURNS &&
+                completed < SIGN_IN_MIN_SHARE * ours) ||
+            (returned >= SIGN_IN_MIN_RETURNS &&
+                completed < SIGN_IN_FLOOR_SHARE * returned)
+        )
+            return [
+                { provider, stage: "callback", returned, rejected, completed },
+            ];
+        return [];
+    });
+    return providers.length
+        ? { signin: { kind: "SIGN_IN_FAILING", providers } }
+        : {};
 }
+
+// What a signed-out browser meets at the provider's authorize URL: an error,
+// or null when the provider would show its sign-in page. Google redirects a
+// refused client to its error page and names the error (deleted_client,
+// invalid_client, redirect_uri_mismatch, ...) in the protobuf `authError`.
+// GitHub shows a signed-out visitor its login page whatever the client ID,
+// so only an HTTP error tells anything there. A rate limit tells nothing:
+// undefined. `url` is the authorize URL, for a relative `location`.
+export function signInProbeError(provider, status, location, url) {
+    if (status === 429) return undefined;
+    if (provider === "google" && location?.includes("/signin/oauth/error")) {
+        const authError = new URL(location, url).searchParams.get("authError");
+        try {
+            const bytes = atob(
+                (authError ?? "").replace(/-/g, "+").replace(/_/g, "/"),
+            );
+            const name = bytes.match(/[a-z_]{4,}/)?.[0];
+            if (name) return name;
+        } catch {}
+        return "Google refused the sign-in";
+    }
+    return status >= 400 ? `${provider} HTTP ${status}` : null;
+}
+
+// Consecutive failed probes per provider. A result is an error, null for a
+// working sign-in, or undefined when rate-limited: that one changes nothing.
+export function recordSignInProbes(previous = {}, results) {
+    return Object.fromEntries(
+        SIGN_IN_PROVIDERS.map((provider) => {
+            const result = results[provider];
+            if (result === undefined)
+                return [provider, previous[provider] ?? { count: 0 }];
+            return [
+                provider,
+                result
+                    ? {
+                          count: (previous[provider]?.count ?? 0) + 1,
+                          error: result,
+                      }
+                    : { count: 0 },
+            ];
+        }),
+    );
+}
+
+// The providers whose last two probes failed, with the latest error.
+export const signInProbeFailures = (probes = {}) =>
+    Object.fromEntries(
+        Object.entries(probes)
+            .filter(([, p]) => p.count >= 2)
+            .map(([provider, p]) => [provider, p.error]),
+    );
 
 // Errors without a model label and D1 failures trigger while any minute of the
 // last 30 had at least this many; quiet minutes have 0 to 6. They come in
@@ -520,9 +656,11 @@ export const MEMORY_WORKERS = {
 };
 // A Worker killed at its 128 MB isolate limit never sends its Tinybird event,
 // so kills are read from Cloudflare's invocation analytics: `rows` are
-// { at, worker, version, kills } per minute over the last 30 minutes. The
-// first kill opens the Worker's card; it is red once MEMORY_SEVERE_KILLS fall
-// within MEMORY_SEVERE_MS.
+// { at, worker, version, kills } per minute over the last 30 minutes. A
+// Durable Object of those Workers is its own `worker`, its namespace id, with
+// the Worker as `script`. The first kill opens the Worker's or Durable
+// Object's card; it is red once MEMORY_SEVERE_KILLS fall within
+// MEMORY_SEVERE_MS.
 export const MEMORY_SEVERE_KILLS = 3;
 export const MEMORY_SEVERE_MS = 10 * 60 * 1000;
 export function memoryKills(rows) {
@@ -534,6 +672,7 @@ export function memoryKills(rows) {
         found[`memory:${worker}`] = {
             kind: "MEMORY_EXCEEDED",
             worker,
+            ...(own[0].script && { script: own[0].script }),
             kills: total(own, "kills"),
             severe: own.some(
                 (r) => total(from(r.at), "kills") >= MEMORY_SEVERE_KILLS,
@@ -635,6 +774,7 @@ const CONFIRMED = new Set([
     "enter",
     "analytics",
     "platform",
+    "flood",
     "signin",
     "memoryFeed",
     "holdsFeed",
@@ -711,6 +851,7 @@ export function step(state, found, now) {
         const gpu = key.startsWith("gpu:");
         const independent =
             gpu ||
+            key.startsWith("backup:") ||
             key === "d1" ||
             incident.kind === "SOURCE_DOWN" ||
             tracksPeak(incident);
@@ -828,6 +969,7 @@ const LABEL = {
     ENTER_THROTTLED: "DEGRADED",
     ANALYTICS_DOWN: "BLIND",
     PLATFORM_DROP: "DEGRADED",
+    RATE_LIMIT_FLOOD: "429 FLOOD",
     DEGRADED: "DEGRADED",
     WATCH_DOWN: "DOWN",
     SIGNUP_BURST: "QUEST BALANCE RESTRICTED",
@@ -836,6 +978,7 @@ const LABEL = {
     PAYMENTS_FAILING: "FAILING",
     SIGN_IN_FAILING: "FAILING",
     GPU_MISSING: "CAPACITY REDUCED",
+    GPU_BACKUP: "BACKUP UNAVAILABLE",
     SOURCE_DOWN: "MONITOR BLIND",
 };
 const SUBJECT = {
@@ -845,12 +988,14 @@ const SUBJECT = {
     enter: "enter.pollinations.ai",
     analytics: "model status data",
     platform: "platform-wide",
+    flood: "rate limits",
     watch: "infra-watch",
     community: "community monitor",
     payments: "payments",
     signin: "sign-in (GitHub, Google)",
     memoryFeed: "Worker memory checks",
     holdsFeed: "lockout checks",
+    "backup:monitor": "GPU backup checks",
 };
 // Only official models reach conditions()'s model alerts. Never export
 // arbitrary card keys or subjects: signup cards include email domains.
@@ -866,7 +1011,9 @@ const subjectOf = (key) =>
           ? `legacy ${key.slice(7)} bridge`
           : key.startsWith("gpu:")
             ? `${GPU_POOLS[key.slice(4)].name} GPU pool`
-            : SUBJECT[key];
+            : key.startsWith("backup:route:")
+              ? key.slice("backup:route:".length)
+              : SUBJECT[key];
 
 // An open card's colour by severity: red down, orange degraded. A recovered
 // model is always green.
@@ -882,6 +1029,7 @@ export const COLOR = {
     D1_PRESSURE: 0xd85a30,
     ANALYTICS_DOWN: RED,
     PLATFORM_DROP: RED,
+    RATE_LIMIT_FLOOD: 0xd85a30,
     DEGRADED: 0xd85a30,
     WATCH_DOWN: RED,
     // A farm signing up stands out like an outage, without the ping.
@@ -892,6 +1040,7 @@ export const COLOR = {
     SIGN_IN_FAILING: RED,
     JOB_STALE: RED,
     GPU_MISSING: RED,
+    GPU_BACKUP: AMBER,
     EARLY_ERRORS: RED,
     MEMORY_EXCEEDED: RED,
     LOCKOUT: RED,
@@ -923,6 +1072,60 @@ const BADGE = {
     [NEUTRAL]: "⚪",
 };
 
+// The D1 total includes reservations, so it can fall as requests settle.
+const backupLevels = [
+    [100, RED],
+    [75, COLOR.DEGRADED],
+    [50, AMBER],
+];
+
+// The standalone heartbeat also imports these rules without the shared tree.
+export function questBackupAlert(
+    amount,
+    sent,
+    { recent, official },
+    { QUEST_BACKUP_DAILY_CAP: cap, UNSIZED_HOLD: minimum },
+) {
+    // Gen can still admit one backup when exactly the minimum hold remains.
+    const level = backupLevels.find(([percent]) =>
+        percent === 100
+            ? amount > cap - minimum
+            : amount >= (cap * percent) / 100,
+    );
+    if (!level || level[0] <= sent) return null;
+    const [percent, color] = level;
+    const text = [
+        `**$${amount.toFixed(2)} of $${cap.toFixed(2)} spent or reserved** today. Resets at midnight UTC.`,
+        percent === 100
+            ? `The $${minimum.toFixed(2)} minimum reservation no longer fits. Paid-only backups require paid credit. Quest-only keys skip them.`
+            : "Check primary providers for failures before the shared budget runs out.",
+    ];
+    // Status rows cover all payment types. D1 has no per-route cost breakdown.
+    const routes = recent
+        .filter(
+            (row) =>
+                !row.is_rollup &&
+                row.fallback_used &&
+                official.has(row.model) &&
+                row.provider !== "private",
+        )
+        .sort((a, b) => b.total_requests - a.total_requests)
+        .slice(0, 3)
+        .map((row) => `${row.model} → ${row.provider} (${row.total_requests})`);
+    if (routes.length)
+        text.push("Backup calls in the last 15 min (all balances)", ...routes);
+    return {
+        percent,
+        title:
+            percent === 100
+                ? `${BADGE[color]} Quest backup budget exhausted`
+                : `${BADGE[color]} Quest backup budget · ${percent}%`,
+        text: text.join("\n"),
+        color,
+        ping: false,
+    };
+}
+
 // While the AI is writing a line, the card ends with this.
 export const CHECKING = "*checking why…*";
 
@@ -936,13 +1139,15 @@ export const waiting = (record, now) =>
 
 // Who an opening card pings: a model that failed a single account in the 15
 // minutes its detection looked at never (not just in its last 5-minute
-// sample), a Myceli-only hostname neither (users are fine), a lone small error
+// sample), a Myceli-only hostname neither (users are fine), a 429 flood
+// neither (the limits are holding), a lone small error
 // burst neither, a burst of mostly D1 errors neither while the D1 card, which
 // pinged for the same stall, is open; a stale job as STALE_JOBS says; every
 // other alert does.
 export function pings(incident, open = {}) {
     const { kind, info } = incident;
-    if (["UPSTREAM_DOWN", "SIGNUP_BURST"].includes(kind)) return false;
+    if (["UPSTREAM_DOWN", "SIGNUP_BURST", "RATE_LIMIT_FLOOD"].includes(kind))
+        return false;
     if (calm(incident)) return false;
     if (kind === "EARLY_ERRORS" && open.d1 && info.d1 * 2 >= info.failures)
         return false;
@@ -1087,14 +1292,34 @@ function openRows(incident) {
             ["LATEST", info.error],
         ];
     if (kind === "SIGN_IN_FAILING")
-        return [
-            [
-                "SESSION",
-                `${info.completed} of ${info.returned} returns 30m (${Math.round((100 * info.completed) / info.returned)}%)`,
-            ],
-            ["", "normally about 96% get one"],
-            ["", "back from GitHub/Google, no session"],
-        ];
+        return info.providers.flatMap((p) => {
+            const name = p.provider === "google" ? "Google" : "GitHub";
+            const label = name.toUpperCase();
+            const pct = (a, b) => Math.round((100 * a) / b);
+            if (p.stage === "probe")
+                return [
+                    [label, "test sign-in failed 2x:"],
+                    ["", p.error],
+                ];
+            if (p.stage === "provider")
+                return [
+                    [
+                        label,
+                        `${p.returned} of ${p.started} back 30m (${pct(p.returned, p.started)}%)`,
+                    ],
+                    ["", `${name} may be refusing sign-ins`],
+                ];
+            return [
+                [
+                    label,
+                    `${p.completed} of ${p.returned} returns 30m (${pct(p.completed, p.returned)}%)`,
+                ],
+                ["", "back from provider, no session"],
+                ...(p.rejected
+                    ? [["", `${p.rejected} failed on the user's side`]]
+                    : []),
+            ];
+        });
     if (kind === "ENTER_DOWN")
         return [
             ["WHY", `key check failing ${CONFIRM_CHECKS}x`],
@@ -1104,8 +1329,18 @@ function openRows(incident) {
     if (kind === "SOURCE_DOWN")
         return [
             ["SOURCE", info.source],
-            ["FAILED", `${CONFIRM_CHECKS} consecutive checks`],
-            ["ACTION", "Check credentials and data access"],
+            [
+                "FAILED",
+                info.stale
+                    ? "no fresh probes for 15 minutes"
+                    : `${CONFIRM_CHECKS} consecutive checks`,
+            ],
+            [
+                "ACTION",
+                info.stale
+                    ? "Check Gen cron and KV"
+                    : "Check credentials and data access",
+            ],
         ];
     if (kind === "ANALYTICS_DOWN")
         return [
@@ -1133,6 +1368,17 @@ function openRows(incident) {
             ...(info.error ? [["ERROR", info.error]] : []),
             ["", "probes and community posts paused"],
         ];
+    if (kind === "GPU_BACKUP")
+        return [
+            ["CHECK", "two failed probes in a row"],
+            [
+                "LAST",
+                info.status
+                    ? `HTTP ${info.status}`
+                    : "no response or invalid config",
+            ],
+            ["", "check Vast port, TLS and GPU auth"],
+        ];
     if (kind === "GPU_MISSING")
         return [
             ["ACTIVE", `${info.active} of ${info.expected} registered`],
@@ -1157,6 +1403,14 @@ function openRows(incident) {
         return [
             ["REQS", `${info.now10} last 10m`],
             ["", `baseline ${Math.round(info.baseline10)}`],
+            ["", "client errors not counted"],
+        ];
+    if (kind === "RATE_LIMIT_FLOOD")
+        return [
+            ["429S", `${info.refused} last 10m`],
+            ["MOST", info.model],
+            ["", `${info.modelRefused} of them`],
+            ["CHECK", "Cloudflare Security Analytics"],
         ];
     return [];
 }
@@ -1225,6 +1479,19 @@ function recordPeak(incident, at) {
 function closedStatus(incident) {
     const { kind, info } = incident;
     const color = GREEN;
+    if (kind === "GPU_BACKUP")
+        return {
+            status: incident.disabled ? "BACKUP DISABLED" : "BACKUP RESTORED",
+            rows: [
+                [
+                    "CHECK",
+                    incident.disabled
+                        ? "route removed"
+                        : "authenticated probe passed",
+                ],
+            ],
+            color: incident.disabled ? NEUTRAL : color,
+        };
     if (kind === "GPU_MISSING")
         return {
             status: "CAPACITY RESTORED",
@@ -1246,10 +1513,11 @@ function closedStatus(incident) {
         ENTER_THROTTLED: "API key check responds",
         ANALYTICS_DOWN: "model status data available",
         PLATFORM_DROP: "traffic alert threshold cleared",
+        RATE_LIMIT_FLOOD: "429s back under the flood threshold",
         LEGACY_DOWN: "hourly traffic and reliability recovered",
         COMMUNITY_DOWN: "community cycle alert cleared",
         WATCH_DOWN: "monitor checks resumed",
-        SIGN_IN_FAILING: "sign-ins create sessions again",
+        SIGN_IN_FAILING: "sign-ins complete again",
         SOURCE_DOWN: "Data access restored",
     };
     return { status: "RECOVERED", rows: [["CHECK", checks[kind]]], color };

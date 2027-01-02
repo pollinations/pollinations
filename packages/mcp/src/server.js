@@ -32,7 +32,7 @@ export { createMcpHandler, McpServer, readRequestBody, z };
 const SERVER_INSTRUCTIONS = `# Pollinations MCP Server v${SERVER_VERSION}
 
 ## Authentication
-Send a Pollinations API key with every MCP request:
+If the client supports MCP sign-in, the user signs in to Pollinations and approves access; no key is needed. Otherwise send a Pollinations API key with every MCP request:
 
 \`Authorization: Bearer YOUR_KEY\`
 

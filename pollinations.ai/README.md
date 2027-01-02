@@ -41,7 +41,6 @@ A single text prompt (the **"vibe"**) drives the entire theme generation through
 | Mode         | Key Type            | Execution                 | Use Case          |
 | ------------ | ------------------- | ------------------------- | ----------------- |
 | **Backend**  | Secret key (`.env`) | All 3 calls in parallel   | Local development |
-| **Frontend** | Publishable key     | Sequential with 3s delays | Production        |
 
 ### The 3 AI Agents
 

@@ -51,7 +51,7 @@ async function ownedJob(c: Context<Env>, id: string): Promise<AsyncJobRecord> {
 }
 
 const description =
-    "Submit an image, video, audio or 3D generation with `Prefer: respond-async`. An uncached request returns 202 with a job id and Location. Poll this endpoint (Retry-After: 5), then download the result. Identical requests share one upstream generation and one charge. Only accounts that submitted that job can read it; the job record expires 24 hours after completion. A cached submit can return the media directly with HTTP 200.";
+    "Submit an image, video, audio or 3D generation with `Prefer: respond-async`. An uncached request returns 202 with a job id and Location. Poll this endpoint (Retry-After: 5), then download the result. Identical requests made with the same API key share one upstream generation and one generation charge; each submission may pay its own safety fee. Only accounts that submitted that job can read it; the job record expires 24 hours after completion. A cached submit can return the media directly with HTTP 200.";
 
 export const jobRoutes = new Hono<Env>()
     .use("/v1/jobs/*", edgeRateLimit)

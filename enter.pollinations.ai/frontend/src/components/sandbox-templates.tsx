@@ -1,6 +1,7 @@
 import { Button, ClockIcon, TerminalIcon, WalletIcon } from "@pollinations/ui";
 import { OrganizationIcon } from "@pollinations/ui/gen";
 import {
+    SANDBOX_PROMO_LAST_DAY,
     SANDBOX_PROVIDERS,
     SANDBOX_TEMPLATES,
     type SandboxProvider,
@@ -15,7 +16,18 @@ const gb = (mb: number) => Math.round(mb / 1024);
 const shares = Object.values(SANDBOX_PROVIDERS).map(({ share }) => share);
 
 // The launch promo's discount, from the provider that discounts least.
-export const LAUNCH_DISCOUNT = Math.round((1 - Math.max(...shares)) * 100);
+const discount = Math.round((1 - Math.max(...shares)) * 100);
+
+/** What the shown prices already include, or null without a promo. */
+export const LAUNCH_OFFER =
+    discount > 0
+        ? `Prices include ${discount}% off until ${new Date(
+              SANDBOX_PROMO_LAST_DAY,
+          ).toLocaleDateString("en-US", {
+              dateStyle: "long",
+              timeZone: "UTC",
+          })}`
+        : null;
 
 const ProviderLogo: FC<{ provider: SandboxProvider }> = ({ provider }) => (
     <span title={SANDBOX_PROVIDERS[provider].name} className="flex">

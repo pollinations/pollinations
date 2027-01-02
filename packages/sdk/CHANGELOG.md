@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.79] - 2027-01-02
+
+### Fixed
+
+- `ChatStreamChunk` now accepts provider-specific `finish_reason` strings as well as `null`.
+
 ## [5.1.0-alpha.78] - 2027-01-02
 
 ### Fixed

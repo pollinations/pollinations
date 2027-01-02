@@ -503,13 +503,8 @@ export interface ChatStreamChunk {
                 };
             }>;
         };
-        finish_reason:
-            | "stop"
-            | "length"
-            | "tool_calls"
-            | "content_filter"
-            | "function_call"
-            | null;
+        /** Providers may return their own finish reasons. */
+        finish_reason: string | null;
         logprobs?: ChatChoice["logprobs"];
     }>;
     usage?: CompletionUsage | null;

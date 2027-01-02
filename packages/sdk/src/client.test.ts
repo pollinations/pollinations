@@ -1386,6 +1386,9 @@ describe("Pollinations chat streaming", () => {
             chunks.push(chunk);
         }
         expect(chunks).toEqual([payload]);
+        expectTypeOf(chunks[0].choices[0].finish_reason).toEqualTypeOf<
+            string | null
+        >();
         expect(bodyOf(fetchMock.mock.calls[0])).toEqual({
             messages,
             model: "requested-alias",

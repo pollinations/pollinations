@@ -683,6 +683,142 @@ test("Maven rejects unknown versions, bad coordinates and missing artifacts", as
         /Maven Central has no artifact no\.such:missing/,
     );
 });
+test("Helm reads Artifact Hub chart versions and resolves a bare chart name", async (t) => {
+    const chart = JSON.stringify({
+        name: "nginx",
+        version: "2.0.0-rc.1",
+        app_version: "1.28.0",
+        description: "NGINX Open Source is a web server",
+        license: "Apache-2.0",
+        home_url: "https://bitnami.com",
+        keywords: ["nginx", "web"],
+        kube_version: ">=1.23.0-0",
+        deprecated: false,
+        signed: true,
+        content_url: "oci://registry-1.docker.io/bitnamicharts/nginx:1.9.0",
+        repository: {
+            name: "bitnami",
+            url: "https://charts.bitnami.com/bitnami",
+        },
+        maintainers: [
+            { name: "Bitnami", email: "charts@bitnami.com" },
+            { name: "Bitnami", email: "other@bitnami.com" },
+            { name: "Second", email: "second@example.com" },
+        ],
+        available_versions: [
+            {
+                version: "2.0.0-rc.1",
+                app_version: "1.28.0",
+                prerelease: true,
+                ts: 1700000300,
+            },
+            {
+                version: "1.9.0",
+                app_version: "1.27.0",
+                prerelease: false,
+                contains_security_updates: true,
+                ts: 1700000000,
+            },
+            {
+                version: "1.8.0",
+                app_version: "1.26.0",
+                prerelease: false,
+                ts: 1690000000,
+            },
+        ],
+    });
+    const search = JSON.stringify({
+        packages: [{ name: "nginx", repository: { name: "bitnami" } }],
+    });
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(String(url));
+        return String(url).includes("/search?")
+            ? new Response(search, { status: 200 })
+            : new Response(chart, { status: 200 });
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "package_lookup", {
+        ecosystem: "helm",
+        name: "nginx",
+    });
+    // A release candidate published after the stable chart must not win.
+    assert.equal(data.version, "1.9.0");
+    assert.equal(data.repository, "bitnami");
+    assert.equal(data.appVersion, "1.27.0");
+    assert.equal(data.license, "Apache-2.0");
+    assert.equal(data.kubeVersion, ">=1.23.0-0");
+    assert.equal(data.prerelease, undefined);
+    assert.equal(data.containsSecurityUpdates, true);
+    assert.deepEqual(data.maintainers, ["Bitnami", "Second"]);
+    assert.equal(data.versionCount, 3);
+    assert.deepEqual(data.recentVersions, ["2.0.0-rc.1", "1.9.0", "1.8.0"]);
+    assert.equal(data.publishedAt, "2023-11-14T22:13:20.000Z");
+    assert.equal(
+        data.registryUrl,
+        "https://artifacthub.io/packages/helm/bitnami/nginx",
+    );
+    assert.deepEqual(urls, [
+        "https://artifacthub.io/api/v1/packages/search?ts_query_web=nginx&kind=0&limit=20",
+        "https://artifacthub.io/api/v1/packages/helm/bitnami/nginx",
+    ]);
+    const pinned = await call(client, "package_lookup", {
+        ecosystem: "helm",
+        name: "bitnami/nginx",
+        version: "2.0.0-rc.1",
+    });
+    assert.equal(pinned.version, "2.0.0-rc.1");
+    assert.equal(pinned.appVersion, "1.28.0");
+    assert.equal(pinned.prerelease, true);
+    assert.equal(
+        urls.at(-1),
+        "https://artifacthub.io/api/v1/packages/helm/bitnami/nginx",
+    );
+});
+test("Helm rejects ambiguous chart names, unknown versions and missing charts", async (t) => {
+    const chart = JSON.stringify({
+        name: "nginx",
+        version: "1.9.0",
+        repository: { name: "bitnami" },
+        available_versions: [{ version: "1.9.0", ts: 1700000000 }],
+    });
+    const search = JSON.stringify({
+        packages: [
+            { name: "nginx", repository: { name: "bitnami" } },
+            { name: "nginx", repository: { name: "dysnix" } },
+        ],
+    });
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async (url) => {
+        calls += 1;
+        if (String(url).includes("/search?"))
+            return new Response(search, { status: 200 });
+        if (String(url).endsWith("/nolonger"))
+            return new Response("{}", { status: 404 });
+        return new Response(chart, { status: 200 });
+    });
+    await assert.rejects(
+        lookup({ ecosystem: "helm", name: "nginx" }),
+        /lists 2 Helm charts named nginx; pass repository\/chart, for example bitnami\/nginx, dysnix\/nginx/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "helm", name: "bad name" }),
+        /Invalid helm package name/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "helm", name: "bitnami/Nginx" }),
+        /Invalid helm package name/,
+    );
+    assert.equal(calls, 1);
+    await assert.rejects(
+        lookup({ ecosystem: "helm", name: "bitnami/nginx", version: "7.7.7" }),
+        /lists 1 versions of bitnami\/nginx and none is 7\.7\.7/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "helm", name: "bitnami/nolonger" }),
+        /Artifact Hub has no Helm chart bitnami\/nolonger/,
+    );
+});
 test("OSV preserves advisories, affected ranges and pagination without claiming safety", async (t) => {
     const advisory = {
         id: "GHSA-example",

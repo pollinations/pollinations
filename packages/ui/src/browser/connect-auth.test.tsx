@@ -55,3 +55,30 @@ test("switching App Keys hydrates the new connection, including signed out apps"
     expect(values.get("polli:pk_first:token")).toBe("first-test-value");
     expect(values.get("polli:pk_second:token")).toBe("second-test-value");
 });
+
+test("two named apps on one origin with the same models keep separate keys", async () => {
+    values.set("polli:app:first:token", "first-test-value");
+    const onChange = vi.fn();
+    const render = (attributes: Record<string, string>) => (
+        <ConnectAuth
+            {...connectOptions({
+                getAttribute: (name) => attributes[name] ?? null,
+            })}
+            onChange={onChange}
+        >
+            {null}
+        </ConnectAuth>
+    );
+    let root!: ReactTestRenderer;
+    await act(async () => {
+        root = create(render({ name: "first", models: "openai/gpt-5.4-nano" }));
+        roots.push(root);
+    });
+    expect(onChange).toHaveBeenLastCalledWith("first-test-value");
+
+    await act(async () =>
+        root.update(render({ name: "second", models: "openai/gpt-5.4-nano" })),
+    );
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(values.get("polli:app:first:token")).toBe("first-test-value");
+});

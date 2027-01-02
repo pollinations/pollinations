@@ -17,9 +17,11 @@ const FunctionOutputPartSchema = z.union([
     z.object({ type: z.literal("input_text"), text: z.string() }),
     // The loose fallback carries non-text parts, so it must not accept a
     // malformed input_text part that slipped past the first branch.
-    z.object({
-        type: z.string().refine((type) => type !== "input_text"),
-    }).loose(),
+    z
+        .object({
+            type: z.string().refine((type) => type !== "input_text"),
+        })
+        .loose(),
 ]);
 
 export const ResponseFunctionCallOutputSchema = z.object({

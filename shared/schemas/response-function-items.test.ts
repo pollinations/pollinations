@@ -23,9 +23,7 @@ describe("ResponseFunctionCallOutputSchema", () => {
 
         expect(parsed.success).toBe(true);
         if (parsed.success) {
-            expect(functionOutputText(parsed.data.output)).toBe(
-                "hello world",
-            );
+            expect(functionOutputText(parsed.data.output)).toBe("hello world");
         }
     });
 
@@ -50,9 +48,8 @@ describe("ResponseFunctionCallOutputSchema", () => {
 
         for (const output of malformedOutputs) {
             expect(
-                ResponseFunctionCallOutputSchema.safeParse(
-                    outputItem(output),
-                ).success,
+                ResponseFunctionCallOutputSchema.safeParse(outputItem(output))
+                    .success,
             ).toBe(false);
         }
     });

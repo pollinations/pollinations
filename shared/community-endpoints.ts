@@ -16,6 +16,7 @@ import {
     type ModelInputModality,
     type ModelOutputModality,
     type PriceDefinition,
+    type PriceUnits,
     withImageInputRate,
 } from "./registry/registry.ts";
 import {
@@ -45,6 +46,13 @@ export const COMMUNITY_ENDPOINT_MODALITIES = [
 export const COMMUNITY_ENDPOINT_IMAGE_PRICING_MODES = [
     "request",
     "tokens",
+] as const;
+// What a community speech endpoint's price counts in the caller's input text:
+// "character" is one UTF-16 code unit, "byte" one UTF-8 byte. The publisher
+// chooses; a listing stored without the field is character-priced.
+export const COMMUNITY_ENDPOINT_SPEECH_PRICING_UNITS = [
+    "character",
+    "byte",
 ] as const;
 // Display name shown in the catalog and dashboard, separate from the callable
 // slug (`name`) and the optional longer `description`.
@@ -155,6 +163,21 @@ export function normalizeCommunityEndpointAdvertised(
 
 export type CommunityEndpointImagePricing =
     (typeof COMMUNITY_ENDPOINT_IMAGE_PRICING_MODES)[number];
+
+export type CommunityEndpointSpeechPricing =
+    (typeof COMMUNITY_ENDPOINT_SPEECH_PRICING_UNITS)[number];
+
+/** True when this listing's speech price is per UTF-8 byte of the input. */
+export function isBytePricedSpeech(endpoint: {
+    modality?: CommunityEndpointModality;
+    speechPricing?: CommunityEndpointSpeechPricing;
+}): boolean {
+    return endpoint.modality === "speech" && endpoint.speechPricing === "byte";
+}
+
+const BYTE_SPEECH_PRICE_UNITS: PriceUnits = {
+    completionAudioTokens: { unit: "byte" },
+};
 
 const COMMUNITY_PRICE_FIELD_BY_USAGE_TYPE = {
     promptTextTokens: {
@@ -274,11 +297,12 @@ const COMMUNITY_VIDEO_PRICE_FIELD = {
     rawUsagePaths: ["duration"],
 } as const;
 
-// Community speech (TTS) endpoints bill the caller's input text by character,
-// mirroring first-party TTS: the gateway stores the request's character count
-// in completionAudioTokens and charges the per-1M completionAudioPrice. The
+// Community speech (TTS) endpoints bill the caller's input text by character
+// or, when the publisher chose `speechPricing: "byte"`, by UTF-8 byte,
+// mirroring first-party TTS: the gateway stores the request's count in
+// completionAudioTokens and charges the per-1M completionAudioPrice. The
 // upstream returns binary audio with no usage object, so there is nothing to
-// read from the upstream response — the probe reports the metered characters
+// read from the upstream response — the probe reports the metered count
 // itself under the same completionAudioTokens key.
 const COMMUNITY_SPEECH_PRICE_FIELD = {
     key: "completionAudioPrice",
@@ -514,6 +538,7 @@ export function isCommunityFallbackBalanceAllowed(
 export type CommunityFallbackPrimary = {
     modality: CommunityEndpointModality;
     imagePricing: CommunityEndpointImagePricing;
+    speechPricing?: CommunityEndpointSpeechPricing;
     paidOnly: boolean;
     inputModalities?: readonly ModelInputModality[] | null;
     prices: CommunityEndpointPrices;
@@ -561,9 +586,15 @@ export function staticFallbackRejection(
     ) {
         return `cannot serve this model's ${primary.modality} requests`;
     }
+    // A byte-priced speech model is the one primary with declared units, and
+    // its target must count those same bytes and nothing else.
+    const countsSameUnits = isBytePricedSpeech(primary)
+        ? JSON.stringify(target.priceUnits) ===
+          JSON.stringify(BYTE_SPEECH_PRICE_UNITS)
+        : !target.priceUnits;
     if (
         hasAdditionalBilling(target) ||
-        target.priceUnits ||
+        !countsSameUnits ||
         isFlatRateModel(target) !==
             (primary.modality === "image" && primary.imagePricing === "request")
     ) {
@@ -717,6 +748,10 @@ export const ProxyListingPayloadSchema = z
         paidOnly: z.boolean(),
         modality: z.enum(COMMUNITY_ENDPOINT_MODALITIES),
         imagePricing: z.enum(COMMUNITY_ENDPOINT_IMAGE_PRICING_MODES),
+        // Listings stored before the field existed bill per character.
+        speechPricing: z
+            .enum(COMMUNITY_ENDPOINT_SPEECH_PRICING_UNITS)
+            .default("character"),
         inputModalities: z.array(z.enum(MODEL_INPUT_MODALITIES)).min(1),
         perUserRpm: z.number().finite().positive().nullable(),
         fallbacks: z
@@ -918,6 +953,7 @@ export function applyPendingProxyPricing(
               ...current,
               paidOnly: pending.paidOnly,
               imagePricing: pending.imagePricing,
+              speechPricing: pending.speechPricing,
               prices: pending.prices,
           }
         : current;
@@ -973,6 +1009,8 @@ type CommunityEndpointRuntimeBase = {
     providerIconUrl?: string | null;
     modality: CommunityEndpointModality;
     imagePricing: CommunityEndpointImagePricing;
+    // Absent means "character".
+    speechPricing?: CommunityEndpointSpeechPricing;
     inputModalities: ModelInputModality[] | null;
     // Where the gateway sends the request, and the model name it asks for.
     // All variants resolve these when the row is read, so routing never has
@@ -1045,6 +1083,7 @@ export type CommunityModelDefinitionInput = {
     providerIconUrl?: string | null;
     modality?: CommunityEndpointModality;
     imagePricing?: CommunityEndpointImagePricing;
+    speechPricing?: CommunityEndpointSpeechPricing;
     inputModalities?: ModelInputModality[] | null;
     outputModalities?: ModelOutputModality[];
     requiredSafetyFeatures?: SafetyFeature[];
@@ -1229,6 +1268,10 @@ export function communityModelDefinition(
         brandIconUrl: endpoint.providerIconUrl ?? undefined,
         category: spec.category,
         cost: communityPriceDefinition(endpoint, modality, imagePricing),
+        // The wallet hold and the public catalog read the billed unit here.
+        ...(isBytePricedSpeech({ ...endpoint, modality })
+            ? { priceUnits: BYTE_SPEECH_PRICE_UNITS }
+            : {}),
         priceMultiplier: 1,
         addedDate: endpoint.addedDate ?? 0,
         title: endpoint.title,

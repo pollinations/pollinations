@@ -926,14 +926,53 @@ export function CommunityEndpointDialog({
                     </AuthInfoCard>
                     {isShared && (
                         <AuthInfoCard>
-                            <PriceGroups
-                                form={form}
-                                modality={form.modality}
-                                imagePricing={form.imagePricing}
-                                testState={testState}
-                                visiblePriceKeys={visiblePriceKeys}
-                                onChange={updateForm}
-                            />
+                            <div className="space-y-3">
+                                {form.modality === "speech" && (
+                                    <ModelFormRow
+                                        label="Billing unit"
+                                        help="What the price counts in the caller's text. Non-Latin text has more UTF-8 bytes than characters (3 for a Chinese or Arabic character), so the same rate costs callers more per byte. On a public model a new unit takes effect after the same delay as a price change."
+                                    >
+                                        <ButtonGroup aria-label="Billing unit">
+                                            {(
+                                                [
+                                                    ["character", "Characters"],
+                                                    ["byte", "UTF-8 bytes"],
+                                                ] as const
+                                            ).map(([unit, label]) => (
+                                                <TabButton
+                                                    key={unit}
+                                                    active={
+                                                        form.speechPricing ===
+                                                        unit
+                                                    }
+                                                    onClick={() =>
+                                                        updateForm(
+                                                            "speechPricing",
+                                                            unit,
+                                                        )
+                                                    }
+                                                    size="sm"
+                                                    className="gap-1.5"
+                                                >
+                                                    {form.speechPricing ===
+                                                        unit && (
+                                                        <CheckIcon className="h-3.5 w-3.5" />
+                                                    )}
+                                                    {label}
+                                                </TabButton>
+                                            ))}
+                                        </ButtonGroup>
+                                    </ModelFormRow>
+                                )}
+                                <PriceGroups
+                                    form={form}
+                                    modality={form.modality}
+                                    imagePricing={form.imagePricing}
+                                    testState={testState}
+                                    visiblePriceKeys={visiblePriceKeys}
+                                    onChange={updateForm}
+                                />
+                            </div>
                         </AuthInfoCard>
                     )}
                     <AuthInfoCard>

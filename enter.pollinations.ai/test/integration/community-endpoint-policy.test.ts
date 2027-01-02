@@ -1007,6 +1007,80 @@ describe("community endpoint configuration policy", () => {
         });
     });
 
+    test("delays a speech billing unit change and matches fallback units", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const speech = (name: string, extra: Record<string, unknown> = {}) => ({
+            name,
+            title: name,
+            visibility: "public",
+            baseUrl: "https://speech.example.com/v1",
+            bearerToken: "test-provider-token",
+            modality: "speech",
+            completionAudioPrice: 0.000002,
+            ...extra,
+        });
+        const perByte = await postModel(
+            accountToken,
+            "",
+            speech("speech-per-byte", { speechPricing: "byte" }),
+        );
+        await publishPendingModel(accountToken, perByte.id as string);
+        expect(perByte.speechPricing).toBe("byte");
+
+        // A character-priced listing cannot fall back to a byte-priced one.
+        const mismatch = await SELF.fetch(endpointUrl, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accountToken}`,
+            },
+            body: JSON.stringify(
+                speech("speech-mismatch", { fallbacks: [perByte.modelId] }),
+            ),
+        });
+        expect(mismatch.status).toBe(400);
+        expect(await mismatch.text()).toContain(
+            "bills speech per byte, not per character",
+        );
+
+        const bytePrimary = await postModel(
+            accountToken,
+            "",
+            speech("speech-byte-primary", {
+                speechPricing: "byte",
+                fallbacks: [perByte.modelId],
+            }),
+        );
+        expect(bytePrimary.fallbacks).toEqual([perByte.modelId]);
+
+        // Without the field a listing bills per character, and switching the
+        // unit waits like any other price change.
+        const perCharacter = await postModel(
+            accountToken,
+            "",
+            speech("speech-per-character"),
+        );
+        const published = await publishPendingModel(
+            accountToken,
+            perCharacter.id as string,
+        );
+        expect(published.speechPricing).toBe("character");
+        const switched = await postModel(
+            accountToken,
+            `/${perCharacter.id as string}/update`,
+            { speechPricing: "byte" },
+        );
+        expect(switched).toMatchObject({
+            speechPricing: "character",
+            pending: { speechPricing: "byte" },
+        });
+        expect(
+            await publishPendingModel(accountToken, perCharacter.id as string),
+        ).toMatchObject({ speechPricing: "byte" });
+    });
+
     test("keeps fallback writes and candidate discovery aligned", async ({
         accountToken,
     }) => {

@@ -1,5 +1,6 @@
 import {
     type CommunityEndpointRuntime,
+    isBytePricedSpeech,
     isCommunityFallbackBalanceAllowed,
     isCommunityFallbackPricingAllowed,
     MAX_FALLBACK_TARGETS,
@@ -407,6 +408,8 @@ function isUsableCommunityFallback(
     if (primary.modality !== candidate.modality) return false;
     if (usesAgentRunToken(candidate)) return false;
     if (primary.imagePricing !== candidate.imagePricing) return false;
+    if (isBytePricedSpeech(primary) !== isBytePricedSpeech(candidate))
+        return false;
     if (!isCommunityFallbackBalanceAllowed(primary, candidate)) return false;
     return isCommunityFallbackPricingAllowed(primary, candidate);
 }

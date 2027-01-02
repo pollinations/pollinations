@@ -13,6 +13,7 @@ import {
     type CommunityEndpointImagePricing,
     type CommunityEndpointModality,
     communityEndpointPriceFieldsForModality,
+    isBytePricedSpeech,
     MAX_COMMUNITY_PRICE_PER_IMAGE,
     MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS,
     MAX_COMMUNITY_PRICE_PER_SECOND,
@@ -156,6 +157,7 @@ function PriceRow({
                 field={row.outputField}
                 state={outputState}
                 value={row.outputField ? form[row.outputField.key] : ""}
+                perByte={isBytePricedSpeech(form)}
                 onChange={onChange}
             />
         </TableRow>
@@ -166,11 +168,14 @@ function PriceInputCell({
     field,
     state,
     value,
+    perByte = false,
     onChange,
 }: {
     field: PriceField | undefined;
     state: PriceCellState | null;
     value: string;
+    /** The speech price counts UTF-8 bytes of the input text. */
+    perByte?: boolean;
     onChange: (key: keyof EndpointFormState, value: string) => void;
 }) {
     if (!field || !state) {
@@ -188,7 +193,9 @@ function PriceInputCell({
             ? "/image"
             : field.priceUnit === "second" || field.priceUnit === "video_second"
               ? "/sec"
-              : "/1M";
+              : perByte
+                ? "/1M bytes"
+                : "/1M";
     const maximum =
         field.priceUnit === "image"
             ? MAX_COMMUNITY_PRICE_PER_IMAGE
@@ -221,7 +228,7 @@ function PriceInputCell({
                             onChange(field.key, event.target.value)
                         }
                     />
-                    <span className="w-10 text-left text-xs text-theme-text-muted">
+                    <span className="min-w-10 whitespace-nowrap text-left text-xs text-theme-text-muted">
                         {unitLabel}
                     </span>
                 </div>
@@ -344,8 +351,8 @@ export const BASE_TRANSCRIPTION_PRICE_KEYS: PriceFieldKey[] = [
 
 export const BASE_VIDEO_PRICE_KEYS: PriceFieldKey[] = ["completionVideoPrice"];
 
-// Speech (TTS) models bill the input text per character against the
-// completion-audio price.
+// Speech (TTS) models bill the input text per character, or per UTF-8 byte
+// when the publisher chose that unit, against the completion-audio price.
 export const BASE_SPEECH_PRICE_KEYS: PriceFieldKey[] = ["completionAudioPrice"];
 
 export function basePriceKeysForModality(

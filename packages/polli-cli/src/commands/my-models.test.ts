@@ -307,6 +307,30 @@ describe("modelBody", () => {
         ).toMatchObject({ modality: "speech", completionAudioPrice: 0.00003 });
     });
 
+    it("carries the speech billing unit on create and update", () => {
+        expect(
+            modelBody(
+                {
+                    name: "tts-provider",
+                    title: "TTS Provider",
+                    baseUrl: "https://example.com/v1",
+                    bearerToken: "upstream-token",
+                    modality: "speech",
+                    speechPricing: "byte",
+                    completionAudioPrice: "0.000006",
+                },
+                true,
+            ),
+        ).toMatchObject({
+            modality: "speech",
+            speechPricing: "byte",
+            completionAudioPrice: 0.000006,
+        });
+        expect(modelBody({ speechPricing: "character" }, false)).toEqual({
+            speechPricing: "character",
+        });
+    });
+
     it("supports per-second video model registration", () => {
         expect(
             modelBody(

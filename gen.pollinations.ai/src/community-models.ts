@@ -268,6 +268,7 @@ async function queryCommunityModelRegistryEntries(
                     paidOnly: payload.paidOnly,
                     modality: payload.modality,
                     imagePricing: payload.imagePricing,
+                    speechPricing: payload.speechPricing,
                     inputModalities: payload.inputModalities,
                     perUserRpm: payload.perUserRpm,
                     fallbacks: payload.fallbacks,
@@ -320,6 +321,7 @@ async function queryCommunityModelRegistryEntries(
                 ...communityEndpoint,
                 paidOnly: pendingPayload.paidOnly,
                 imagePricing: pendingPayload.imagePricing,
+                speechPricing: pendingPayload.speechPricing,
                 ...pendingPayload.prices,
             });
             info.pending_change = {

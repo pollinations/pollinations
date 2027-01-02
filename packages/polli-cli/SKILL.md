@@ -256,6 +256,8 @@ Two billing modes: `--image-pricing request` charges `--completion-image-price` 
 
 Owner-set generation prices apply to public models. Private models are owner-only and unlisted models are callable by anyone with the id, both with $0 generation. Callers pay for publisher-selected safety checks on every listing, on top of the model price, at the rates on the Safety tab of the model list, including blocked prompts. Fully reused checks cost $0.
 
+Speech models bill the input text through `--completion-audio-price`: per character by default, or per UTF-8 byte with `--speech-pricing byte` (for example `--completion-audio-price 0.000006` is $6 per 1M bytes). Changing the unit of a public model is delayed like a price change.
+
 `--modality` is fixed at creation — `update` cannot change it.
 
 ### Manage agents

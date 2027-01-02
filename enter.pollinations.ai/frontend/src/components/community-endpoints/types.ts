@@ -8,6 +8,7 @@ import {
     type CommunityEndpointPriceField,
     type CommunityEndpointPriceKey,
     type CommunityEndpointPrices,
+    type CommunityEndpointSpeechPricing,
     type CommunityEndpointVisibility,
     communityEndpointPriceFieldsForModality,
     isFreeCommunityEndpoint,
@@ -75,6 +76,7 @@ type PendingCommunityEndpointChange = Partial<CommunityEndpointPrices> & {
     visibility?: "public";
     paidOnly?: boolean;
     imagePricing?: CommunityEndpointImagePricing;
+    speechPricing?: CommunityEndpointSpeechPricing;
 };
 
 type CommunityEndpointBase = {
@@ -96,6 +98,7 @@ export type ProxyCommunityEndpoint = CommunityEndpointBase &
     CommunityEndpointPrices & {
         type: "proxy";
         imagePricing: CommunityEndpointImagePricing;
+        speechPricing: CommunityEndpointSpeechPricing;
         inputModalities: ModelInputModality[];
         advertised: CommunityEndpointAdvertised;
         perUserRpm: number | null;
@@ -229,6 +232,8 @@ export type EndpointFormState = ModelListingFormState & {
     modality: CommunityEndpointModality;
     // Detected by the endpoint test for image models; "request" until tested.
     imagePricing: CommunityEndpointImagePricing;
+    // Chosen by the publisher for speech models.
+    speechPricing: CommunityEndpointSpeechPricing;
     // Detected by the endpoint test for text models; true until tested.
     streaming: boolean;
     api: CommunityEndpointApi;
@@ -254,6 +259,7 @@ type ModelListingPayload = {
 
 export type EndpointPayload = ModelListingPayload & {
     imagePricing: CommunityEndpointImagePricing;
+    speechPricing: CommunityEndpointSpeechPricing;
     upstreamModel: string;
     paidOnly: boolean;
     requiredSafetyFeatures: SafetyFeature[];
@@ -306,6 +312,7 @@ export const emptyForm: EndpointFormState = {
     ...emptyListingForm,
     modality: "text",
     imagePricing: "request",
+    speechPricing: "character",
     streaming: true,
     api: "chat_completions",
     url: "",
@@ -424,6 +431,7 @@ export function endpointToForm(endpoint: EditableEndpoint): EndpointFormState {
     return {
         modality: endpoint.modality,
         imagePricing,
+        speechPricing: pending?.speechPricing ?? endpoint.speechPricing,
         inputModalities: endpoint.inputModalities,
         capabilities: endpoint.advertised.capabilities ?? [],
         contextLength: endpoint.advertised.contextLength?.toString() ?? "",
@@ -616,6 +624,7 @@ export function toEndpointPayload(form: EndpointFormState): EndpointPayload {
             ? { modality, api: form.api, url: form.url.trim() }
             : { modality, baseUrl: form.url.trim() }),
         imagePricing,
+        speechPricing: modality === "speech" ? form.speechPricing : "character",
         advertised: normalizeCommunityEndpointAdvertised(
             {
                 capabilities: form.capabilities,

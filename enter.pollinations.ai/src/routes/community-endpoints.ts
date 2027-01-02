@@ -594,6 +594,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 ownerUserId: user.id,
                 modality: endpointPayload.modality,
                 imagePricing: endpointPayload.imagePricing,
+                speechPricing: endpointPayload.speechPricing,
                 paidOnly: endpointPayload.paidOnly,
                 prices: endpointPayload.prices,
                 inputModalities: endpointPayload.inputModalities,

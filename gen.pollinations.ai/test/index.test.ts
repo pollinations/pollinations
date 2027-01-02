@@ -1317,9 +1317,13 @@ describe("model status", () => {
         expect(upstream).toHaveBeenCalledTimes(6);
     });
 
-    it.each(["all", "regular"])(
-        "proxies %s traffic with a separate 60 second edge cache",
-        async (traffic) => {
+    it.each([
+        ["all", ""],
+        ["regular", "&traffic=regular"],
+        ["all", "&window_by=end"],
+    ])(
+        "proxies %s traffic with a separate 60 second edge cache for %s",
+        async (traffic, query) => {
             const upstream = vi
                 .spyOn(globalThis, "fetch")
                 .mockResolvedValueOnce(
@@ -1327,7 +1331,8 @@ describe("model status", () => {
                 );
 
             const response = await fetchWorker(
-                `/models/status?minutes=15${traffic === "regular" ? "&traffic=regular" : ""}`,
+                `/models/status?minutes=15${query}`,
+                env,
             );
             expect(response.status).toBe(200);
             expect(response.headers.get("Cache-Control")).toBe(
@@ -1344,6 +1349,9 @@ describe("model status", () => {
             expect(url.pathname).toBe("/v0/pipes/model_route_health.json");
             expect(url.searchParams.get("minutes")).toBe("15");
             expect(url.searchParams.get("traffic")).toBe(traffic);
+            expect(url.searchParams.get("window_by")).toBe(
+                new URLSearchParams(query).get("window_by"),
+            );
             expect(url.searchParams.has("token")).toBe(false);
             expect(init.cf).toEqual({
                 cacheEverything: true,
@@ -1351,6 +1359,14 @@ describe("model status", () => {
             });
         },
     );
+
+    it("rejects unsupported status windows before contacting Tinybird", async () => {
+        const upstream = vi.spyOn(globalThis, "fetch");
+        expect(
+            (await fetchWorker("/models/status?window_by=invalid", env)).status,
+        ).toBe(400);
+        expect(upstream).not.toHaveBeenCalled();
+    });
 
     it("rejects unsupported traffic groups before contacting Tinybird", async () => {
         const response = await fetchWorker("/models/status?traffic=invalid");

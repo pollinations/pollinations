@@ -12,6 +12,7 @@ DESCRIPTION >
 NODE infra_watch_callers_node
 SQL >
     %
+    WITH now() - interval least(greatest({{Int32(minutes, 15)}}, 1), 1440) minute AS window_start
     SELECT
         sum(account_requests) AS requests,
         sum(account_failures) AS failures,
@@ -32,7 +33,8 @@ SQL >
             countIf(response_status >= 500 AND traffic_group = 'operations') AS account_failures_operations,
             countIf(response_status >= 500 AND traffic_group = 'dev') AS account_failures_dev
         FROM generation_events_classified
-        WHERE start_time >= now() - interval least(greatest({{Int32(minutes, 15)}}, 1), 1440) minute
+        WHERE start_time >= window_start - INTERVAL 2 HOUR
+            AND end_time >= window_start
             AND error_response_code != 'safety_check_unavailable'
             AND is_final
             AND resolved_model_requested = {{String(model, required=True)}}

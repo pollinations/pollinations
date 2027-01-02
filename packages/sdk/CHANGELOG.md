@@ -2,6 +2,48 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.77] - 2027-01-02
+
+### Fixed
+
+- React media examples revoke their preview URLs when the result changes or the component unmounts (#23874 by @Dolfijn004).
+
+## [5.1.0-alpha.76] - 2027-01-02
+
+### Fixed
+
+- JSDoc shows the current defaults for the image edit model, the decision model and the key lifetime (#23337 by @patbing).
+
+## [5.1.0-alpha.75] - 2027-01-02
+
+### Fixed
+
+- `NoulQuestion` criteria accept `null` for `true` and `false` (#23045 by @Suraj7450).
+
+## [5.1.0-alpha.74] - 2027-01-02
+
+### Added
+
+- `useEmbeddings()` creates embeddings with the signed-in user's key (#23058 by @Suraj7450).
+
+## [5.1.0-alpha.73] - 2027-01-02
+
+### Added
+
+- `authorizeDevice()` accepts `authBaseUrl` for its device code and token requests (#23418 by @kreggscode).
+
+## [5.1.0-alpha.72] - 2027-01-02
+
+### Fixed
+
+- `authorizeUrl()` accepts an `authBaseUrl` with a trailing slash (#24444 by @aboabainc-stack).
+
+## [5.1.0-alpha.71] - 2027-01-02
+
+### Fixed
+
+- `imageAsync()`, `videoAsync()` and `model3dAsync()` use the image or video timeout instead of the text timeout (#23389 by @kreggscode).
+
 ## [5.1.0-alpha.70] - 2027-01-02
 
 ### Fixed

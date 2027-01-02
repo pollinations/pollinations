@@ -53,7 +53,7 @@ async function frankfurter(path, params = {}) {
             ),
         );
     } finally {
-        await response.body?.cancel();
+        await response.body?.cancel().catch(() => undefined);
     }
 }
 

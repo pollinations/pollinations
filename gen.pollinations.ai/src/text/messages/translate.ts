@@ -25,8 +25,110 @@ export class MessagesRequestError extends Error {
     override readonly name = "MessagesRequestError";
 }
 
+const MAX_CACHE_BREAKPOINTS = 4;
+const EPHEMERAL_CACHE_CONTROL = { type: "ephemeral" } as const;
+
 function cacheControl(block: { cache_control?: unknown }) {
-    return block.cache_control ? { cache_control: { type: "ephemeral" } } : {};
+    return block.cache_control
+        ? { cache_control: { ...EPHEMERAL_CACHE_CONTROL } }
+        : {};
+}
+
+function isCacheablePart(part: ChatPart): boolean {
+    if (part.type === "thinking" || part.type === "redacted_thinking") {
+        return false;
+    }
+    if (part.type === "text") {
+        return typeof part.text === "string" && part.text.trim().length > 0;
+    }
+    return true;
+}
+
+function countCacheBreakpoints(messages: ChatMessage[]): number {
+    let count = 0;
+    for (const message of messages) {
+        const record = message as Record<string, unknown>;
+        if (record.cache_control) count++;
+        if (Array.isArray(record.content)) {
+            for (const part of record.content) {
+                if (
+                    part &&
+                    typeof part === "object" &&
+                    (part as ChatPart).cache_control
+                ) {
+                    count++;
+                }
+            }
+        }
+    }
+    return count;
+}
+
+// Anthropic's top-level `cache_control` marks the last cacheable block, using
+// one of the 4 breakpoint slots. Gateways drop top-level `cache_control`, so
+// translate it into a block-level marker that Anthropic, Bedrock, Vertex, and
+// Responses all honor (and Fireworks strips).
+function applyTopLevelCacheControl(messages: ChatMessage[]): ChatMessage[] {
+    if (countCacheBreakpoints(messages) >= MAX_CACHE_BREAKPOINTS) {
+        return messages;
+    }
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const message = messages[i] as Record<string, unknown>;
+        if (message.role === "tool") {
+            if (
+                message.cache_control ||
+                (Array.isArray(message.content) &&
+                    message.content.some(
+                        (part) =>
+                            part &&
+                            typeof part === "object" &&
+                            (part as ChatPart).cache_control,
+                    ))
+            ) {
+                return messages;
+            }
+            const next = [...messages];
+            next[i] = {
+                ...message,
+                cache_control: { ...EPHEMERAL_CACHE_CONTROL },
+            } as ChatMessage;
+            return next;
+        }
+        if (typeof message.content === "string") {
+            if (message.content.trim().length === 0) continue;
+            if (message.cache_control) return messages;
+            const next = [...messages];
+            next[i] = {
+                ...message,
+                content: [
+                    {
+                        type: "text",
+                        text: message.content,
+                        cache_control: { ...EPHEMERAL_CACHE_CONTROL },
+                    },
+                ],
+            } as ChatMessage;
+            return next;
+        }
+        if (Array.isArray(message.content)) {
+            const parts = message.content as ChatPart[];
+            for (let j = parts.length - 1; j >= 0; j--) {
+                const part = parts[j];
+                if (!part || typeof part !== "object" || !isCacheablePart(part))
+                    continue;
+                if (part.cache_control) return messages;
+                const nextParts = [...parts];
+                nextParts[j] = {
+                    ...part,
+                    cache_control: { ...EPHEMERAL_CACHE_CONTROL },
+                };
+                const next = [...messages];
+                next[i] = { ...message, content: nextParts } as ChatMessage;
+                return next;
+            }
+        }
+    }
+    return messages;
 }
 
 function imagePart(block: Extract<MessagesContentBlock, { type: "image" }>) {
@@ -303,20 +405,24 @@ export function messagesToChatRequest(
                   } as ChatMessage,
               ];
     const effort = reasoningEffort(request);
+    const translatedMessages = [
+        ...system,
+        ...omitOldestImages(request.messages, maxImages, {
+            image: "image",
+            text: "text",
+            newestFrom:
+                request.messages.findLastIndex(
+                    ({ role }) => role === "assistant",
+                ) + 1,
+            trimNewest: true,
+        }).flatMap(chatMessages),
+    ];
+    const messages = request.cache_control
+        ? applyTopLevelCacheControl(translatedMessages)
+        : translatedMessages;
     return {
         model: request.model,
-        messages: [
-            ...system,
-            ...omitOldestImages(request.messages, maxImages, {
-                image: "image",
-                text: "text",
-                newestFrom:
-                    request.messages.findLastIndex(
-                        ({ role }) => role === "assistant",
-                    ) + 1,
-                trimNewest: true,
-            }).flatMap(chatMessages),
-        ],
+        messages,
         // Claude Code checks a model with max_tokens 1 (start-up, /model, key
         // and quota checks), but OpenAI Responses models reject fewer than 16.
         max_tokens: Math.max(request.max_tokens, 16),

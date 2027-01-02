@@ -122,6 +122,257 @@ describe("Messages request translation", () => {
         });
     });
 
+    it("applies top-level cache_control to the last cacheable block without ttl", () => {
+        const chat = messagesToChatRequest(
+            request({
+                cache_control: { type: "ephemeral", ttl: "1h" },
+                system: "You are terse.",
+                messages: [{ role: "user", content: "hi" }],
+            }),
+        );
+        expect(chat).not.toHaveProperty("cache_control");
+        expect(chat.messages).toEqual([
+            { role: "system", content: "You are terse." },
+            {
+                role: "user",
+                content: [
+                    {
+                        type: "text",
+                        text: "hi",
+                        cache_control: { type: "ephemeral" },
+                    },
+                ],
+            },
+        ]);
+    });
+
+    it("applies top-level cache_control to a trailing tool_result or media block", () => {
+        const toolTurn = messagesToChatRequest(
+            request({
+                cache_control: { type: "ephemeral" },
+                messages: [
+                    {
+                        role: "user",
+                        content: [
+                            {
+                                type: "tool_result",
+                                tool_use_id: "toolu_1",
+                                content: "file body",
+                            },
+                        ],
+                    },
+                ],
+            }),
+        );
+        expect(toolTurn.messages).toEqual([
+            {
+                role: "tool",
+                tool_call_id: "toolu_1",
+                content: "file body",
+                cache_control: { type: "ephemeral" },
+            },
+        ]);
+
+        const imageTurn = messagesToChatRequest(
+            request({
+                cache_control: { type: "ephemeral" },
+                messages: [
+                    {
+                        role: "user",
+                        content: [
+                            { type: "text", text: "Inspect this." },
+                            {
+                                type: "image",
+                                source: {
+                                    type: "base64",
+                                    media_type: "image/png",
+                                    data: "AAAA",
+                                },
+                            },
+                        ],
+                    },
+                ],
+            }),
+        );
+        expect(imageTurn.messages).toEqual([
+            {
+                role: "user",
+                content: [
+                    { type: "text", text: "Inspect this." },
+                    {
+                        type: "image_url",
+                        image_url: { url: "data:image/png;base64,AAAA" },
+                        cache_control: { type: "ephemeral" },
+                    },
+                ],
+            },
+        ]);
+    });
+
+    it("skips non-cacheable trailing blocks and falls back to earlier content", () => {
+        const afterThinking = messagesToChatRequest(
+            request({
+                cache_control: { type: "ephemeral" },
+                messages: [
+                    { role: "user", content: "Plan this." },
+                    {
+                        role: "assistant",
+                        content: [
+                            {
+                                type: "thinking",
+                                thinking: "signed",
+                                signature: "sig",
+                            },
+                            {
+                                type: "redacted_thinking",
+                                data: "opaque",
+                            },
+                            {
+                                type: "tool_use",
+                                id: "toolu_1",
+                                name: "Read",
+                                input: {},
+                            },
+                        ],
+                    },
+                ],
+            }),
+        );
+        expect(afterThinking.messages[0]).toEqual({
+            role: "user",
+            content: [
+                {
+                    type: "text",
+                    text: "Plan this.",
+                    cache_control: { type: "ephemeral" },
+                },
+            ],
+        });
+        expect(afterThinking.messages[1]).not.toHaveProperty("cache_control");
+
+        const fallbackToSystem = messagesToChatRequest(
+            request({
+                cache_control: { type: "ephemeral" },
+                system: "Static prompt",
+                messages: [{ role: "user", content: "   " }],
+            }),
+        );
+        expect(fallbackToSystem.messages).toEqual([
+            {
+                role: "system",
+                content: [
+                    {
+                        type: "text",
+                        text: "Static prompt",
+                        cache_control: { type: "ephemeral" },
+                    },
+                ],
+            },
+            { role: "user", content: "   " },
+        ]);
+
+        const noCacheableContent = messagesToChatRequest(
+            request({
+                cache_control: { type: "ephemeral" },
+                messages: [{ role: "user", content: "" }],
+            }),
+        );
+        expect(noCacheableContent.messages).toEqual([
+            { role: "user", content: "" },
+        ]);
+    });
+
+    it("respects the 4-breakpoint cap and does not duplicate an existing trailing marker", () => {
+        const marker = { type: "ephemeral" as const };
+        const alreadyMarked = messagesToChatRequest(
+            request({
+                cache_control: marker,
+                system: "Prefix",
+                messages: [
+                    {
+                        role: "user",
+                        content: [
+                            {
+                                type: "text",
+                                text: "hi",
+                                cache_control: marker,
+                            },
+                        ],
+                    },
+                ],
+            }),
+        );
+        expect(alreadyMarked.messages).toEqual([
+            { role: "system", content: "Prefix" },
+            {
+                role: "user",
+                content: [{ type: "text", text: "hi", cache_control: marker }],
+            },
+        ]);
+
+        const belowLimit = messagesToChatRequest(
+            request({
+                cache_control: marker,
+                system: [
+                    { type: "text", text: "s1", cache_control: marker },
+                    { type: "text", text: "s2", cache_control: marker },
+                ],
+                messages: [
+                    {
+                        role: "user",
+                        content: [
+                            { type: "text", text: "u1", cache_control: marker },
+                        ],
+                    },
+                    { role: "assistant", content: "a1" },
+                ],
+            }),
+        );
+        expect(belowLimit.messages.at(-1)).toEqual({
+            role: "assistant",
+            content: [{ type: "text", text: "a1", cache_control: marker }],
+        });
+
+        const atLimit = messagesToChatRequest(
+            request({
+                cache_control: marker,
+                system: [
+                    { type: "text", text: "s1", cache_control: marker },
+                    { type: "text", text: "s2", cache_control: marker },
+                ],
+                messages: [
+                    {
+                        role: "user",
+                        content: [
+                            { type: "text", text: "u1", cache_control: marker },
+                        ],
+                    },
+                    {
+                        role: "assistant",
+                        content: [
+                            { type: "text", text: "a1", cache_control: marker },
+                        ],
+                    },
+                    { role: "user", content: "u2" },
+                ],
+            }),
+        );
+        expect(atLimit.messages.at(-1)).toEqual({
+            role: "user",
+            content: "u2",
+        });
+
+        const nullCacheControl = messagesToChatRequest(
+            request({
+                cache_control: null,
+                messages: [{ role: "user", content: "hi" }],
+            }),
+        );
+        expect(nullCacheControl.messages).toEqual([
+            { role: "user", content: "hi" },
+        ]);
+    });
+
     it("forwards stop sequences to the chat request", () => {
         const chat = messagesToChatRequest(
             request({
@@ -1402,6 +1653,63 @@ describe("POST /v1/messages", () => {
             expect(
                 afterChat.tierBalance - afterMessages.tierBalance,
             ).toBeCloseTo(chatCharge, 10);
+        },
+    );
+
+    it.each([false, true])(
+        "forwards top-level cache_control as a block marker through /v1/messages (stream=%s)",
+        async (stream) => {
+            const caller = await createTestApiKey({
+                user: { tierBalance: 100 },
+            });
+            const { providerBodies } = mockUpstream();
+            const { response, text } = await call(
+                "/v1/messages",
+                {
+                    model,
+                    stream,
+                    max_tokens: 256,
+                    cache_control: { type: "ephemeral", ttl: "1h" },
+                    system: "You are terse.",
+                    messages: [
+                        {
+                            role: "user",
+                            content: [
+                                {
+                                    type: "text",
+                                    text: `auto cache ${stream}`,
+                                },
+                                {
+                                    type: "image",
+                                    source: {
+                                        type: "base64",
+                                        media_type: "image/png",
+                                        data: "AAAA",
+                                    },
+                                },
+                            ],
+                        },
+                    ],
+                },
+                caller.key,
+            );
+            expect(response.status, text).toBe(200);
+            expect(providerBodies).toHaveLength(1);
+            expect(providerBodies[0]).not.toHaveProperty("cache_control");
+            expect(providerBodies[0].messages).toEqual([
+                { role: "system", content: "You are terse." },
+                {
+                    role: "user",
+                    content: [
+                        { type: "text", text: `auto cache ${stream}` },
+                        {
+                            type: "image_url",
+                            image_url: { url: "data:image/png;base64,AAAA" },
+                            cache_control: { type: "ephemeral" },
+                        },
+                    ],
+                },
+            ]);
         },
     );
 

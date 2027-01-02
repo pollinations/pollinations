@@ -131,6 +131,11 @@ type UpstreamErrorOptions = {
     billedOutput?: unknown;
     /** The provider's pricing facts for `billedUsage`, such as the resolution it rendered. */
     billedPricingInput?: PricingInput;
+    /**
+     * Usage the provider charged for a result we then lost. Recorded as our
+     * cost at `billedPricingInput`, never charged to the customer.
+     */
+    absorbedUsage?: Usage;
 };
 
 /** Public HTTP failure plus original provider diagnostics. Bodies are not redacted or truncated. */
@@ -146,6 +151,7 @@ export class UpstreamError extends HTTPException {
     public readonly billedUsage?: Usage;
     public readonly billedOutput?: unknown;
     public readonly billedPricingInput?: PricingInput;
+    public readonly absorbedUsage?: Usage;
 
     constructor(status: ContentfulStatusCode, options?: UpstreamErrorOptions) {
         super(status, options);
@@ -159,6 +165,7 @@ export class UpstreamError extends HTTPException {
         this.billedUsage = options?.billedUsage;
         this.billedOutput = options?.billedOutput;
         this.billedPricingInput = options?.billedPricingInput;
+        this.absorbedUsage = options?.absorbedUsage;
     }
 
     /** Keep the provider status for diagnostics and retries; expose gateway failures as 5xx. */
@@ -264,12 +271,28 @@ export function extractUpstreamMessage(body: string): string {
             parsed?.details?.error?.message ||
             parsed?.error?.message ||
             parsed?.message ||
-            (typeof parsed?.error === "string" ? parsed.error : null);
+            (typeof parsed?.error === "string" ? parsed.error : null) ||
+            detailMessage(parsed?.detail);
         if (typeof extracted === "string" && extracted) return extracted;
     } catch {
         // Not JSON — fall through to raw body
     }
     return body;
+}
+
+/** FastAPI bodies: `{"detail": "..."}` or `{"detail": [{"loc": [...], "msg": "..."}]}`. */
+function detailMessage(detail: unknown): string | undefined {
+    if (typeof detail === "string") return detail;
+    if (!Array.isArray(detail)) return undefined;
+    const messages = detail.flatMap((item) => {
+        if (typeof item?.msg !== "string") return [];
+        // Only the leading "body" is FastAPI's marker; a field may be named "body".
+        const field = Array.isArray(item.loc)
+            ? (item.loc[0] === "body" ? item.loc.slice(1) : item.loc).join(".")
+            : "";
+        return [field ? `${field}: ${item.msg}` : item.msg];
+    });
+    return messages.join("; ") || undefined;
 }
 
 /**
@@ -428,7 +451,10 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
         const status = err.status;
         if (status >= 500)
             await emitServerError(c, err, status, timestamp, log);
-        if (err.errorCode === "provider_rate_limit") {
+        if (
+            err.errorCode === "provider_rate_limit" ||
+            (status === 429 && err.upstreamHeaders?.["retry-after"])
+        ) {
             const retryAfter = providerRetryAfter(err);
             if (retryAfter) c.header("Retry-After", retryAfter);
         }

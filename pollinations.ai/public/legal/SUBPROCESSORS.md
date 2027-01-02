@@ -1,6 +1,6 @@
 # Service Providers
 
-**Last updated: 2026-12-26**
+**Last updated: 2026-12-28**
 
 These providers process personal data for us. Some process it outside the EEA, including in the United States; see the [Privacy Policy](/privacy) for transfer safeguards.
 
@@ -21,7 +21,7 @@ These providers process personal data for us. Some process it outside the EEA, i
 
 Your request may reach the provider of your selected model and any fallback providers. When you request safety checks or a model requires them, Amazon Bedrock may process your prompt for those checks. OpenRouter, Vercel AI Gateway, and InferencePort pass requests on to the model's host.
 
-Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, Cloudflare, DeepInfra, ElevenLabs, fal.ai, Fireworks AI, Google, Inception Labs, InferencePort, Microsoft Azure, Mistral AI, Novita AI, OpenAI, OpenRouter, OVHcloud, Perplexity, QuiverAI, Replicate, Sandflow, Stability AI, Vast.ai, Vercel AI Gateway, xAI.
+Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, Cloudflare, DeepInfra, ElevenLabs, fal.ai, Fireworks AI, Google, InferencePort, Microsoft Azure, Mistral AI, Novita AI, OpenAI, OpenRouter, OVHcloud, Perplexity, QuiverAI, Replicate, Sandflow, Stability AI, Vast.ai, Vercel AI Gateway, xAI.
 
 Meshy hosts Meshy 7.5 requests routed by fal.ai.
 

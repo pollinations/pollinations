@@ -19,6 +19,10 @@ import { COMMUNITY_MODEL_ALLOWED_GITHUB_IDS } from "@shared/auth/github-id-list.
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import {
+    reserveWalletHold,
+    UNPAID_REQUESTS_AT_ONCE,
+} from "@shared/billing/wallet-holds.ts";
+import {
     communityAudioSpeechUrl,
     communityAudioTranscriptionsUrl,
     communityChatCompletionsUrl,
@@ -2259,9 +2263,11 @@ describe("community endpoint helpers", () => {
             };
         }
 
-        const audioFile = new File([new Uint8Array([1, 2, 3])], "sample.wav", {
-            type: "audio/wav",
-        });
+        const audioFile = new File(
+            [pcmToWav(new Uint8Array(32_000), 16_000)],
+            "sample.wav",
+            { type: "audio/wav" },
+        );
         const transcriptionOptions = {
             file: audioFile,
             language: "en",
@@ -2374,19 +2380,24 @@ describe("community endpoint helpers", () => {
         });
 
         // Each upload may report its measured audio plus a 30-second window,
-        // at most 24 hours; unreadable bytes may report what they hold at
-        // 2 kbit/s (4,000 bytes: 16 seconds).
+        // at most 24 hours.
         const uploads = {
-            "4,000 unreadable bytes": new Uint8Array(4_000),
             "1-second WAV": pcmToWav(new Uint8Array(32_000), 16_000),
             "quiet 200-second WAV": pcmToWav(new Uint8Array(20_000), 50),
             "100,000-second WAV": pcmToWav(new Uint8Array(200_000), 1),
+            // One second of Opus whose timestamps start at one hour.
+            "1-second clip of a stream": Uint8Array.from(
+                atob(
+                    "T2dnUwACAAAAAAAAAACnwdhfAAAAANq4X8ABE09wdXNIZWFkAQE4AUAfAAAAAABPZ2dTAAAAAAAAAAAAAKfB2F8BAAAA+/X/eQEuT3B1c1RhZ3MGAAAAZmZtcGVnAQAAABQAAABlbmNvZGVyPUxhdmMgbGlib3B1c09nZ1MABLh0TQoAAAAAp8HYXwIAAADXjAE+EQ8ODg4ODg4ODg4ODg4ODg4OGAL5jsjhz5S+lx76gm6wGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENIYAissw4zYC9cFtr0Q0hgCKyzDjNgL1wW2vRDSGAIrLMOM2AvXBba9ENI=",
+                ),
+                (char) => char.charCodeAt(0),
+            ),
         };
         it.each([
-            ["4,000 unreadable bytes", 46, "bills"],
-            ["4,000 unreadable bytes", 46.5, "rejects"],
             ["1-second WAV", 31, "bills"],
             ["1-second WAV", 31.5, "rejects"],
+            ["1-second clip of a stream", 30, "bills"],
+            ["1-second clip of a stream", 40, "rejects"],
             ["quiet 200-second WAV", 230, "bills"],
             ["quiet 200-second WAV", 230.5, "rejects"],
             ["100,000-second WAV", 86_430, "bills"],
@@ -2422,6 +2433,23 @@ describe("community endpoint helpers", () => {
                 }
             },
         );
+
+        it.each([
+            ["unreadable bytes", new Uint8Array(4_000)],
+            ["a WAV without samples", pcmToWav(new Uint8Array(0), 16_000)],
+        ])("refuses %s before calling the endpoint", async (_, bytes) => {
+            const fetchMock = vi.fn();
+            vi.stubGlobal("fetch", fetchMock);
+
+            await expect(
+                callCommunityTranscriptionEndpoint(
+                    await transcriptionEndpoint(),
+                    { file: new File([bytes], "sample.wav") },
+                    secret,
+                ),
+            ).rejects.toMatchObject({ status: 400 });
+            expect(fetchMock).not.toHaveBeenCalled();
+        });
 
         it("fails rather than billing zero when the upstream reports no duration", async () => {
             vi.stubGlobal(
@@ -5049,6 +5077,12 @@ fixtureTest.each(
 );
 
 fixtureTest.each([
+    ...[false, true].map((stream) => ({
+        route: "chat/completions",
+        stream,
+        outcome: "limited",
+        visibility: "public" as const,
+    })),
     // An unlisted agent bills its non-owner caller exactly like a public one.
     {
         route: "responses",
@@ -5100,6 +5134,18 @@ fixtureTest.each([
             user: { tierBalance: 0, packBalance: 100 },
         });
         const balanceBefore = await getUserBalance(db, caller.userId);
+        if (outcome === "limited") {
+            for (let i = 0; i < UNPAID_REQUESTS_AT_ONCE; i++) {
+                expect(
+                    await reserveWalletHold(db, {
+                        id: crypto.randomUUID(),
+                        userId: caller.userId,
+                        bucket: "pack",
+                        amount: 0.01,
+                    }),
+                ).toBe(true);
+            }
+        }
         const expectedInnerPrice = calculateUsageBilling({
             model: "openai/gpt-5-nano",
             usage: { promptTextTokens: 10, completionTextTokens: 5 },
@@ -5346,6 +5392,25 @@ fixtureTest.each([
             }),
         );
         const body = await response.text();
+        if (outcome === "limited") {
+            expect(response.status, body).toBe(429);
+            expect(response.headers.get("retry-after")).toBe("2");
+            expect(modelCalls).toBe(0);
+            expect(await getUserBalance(db, caller.userId)).toEqual(
+                balanceBefore,
+            );
+            expect(
+                tinybirdEvents.filter((event) => event.responseStatus),
+            ).toMatchObject([
+                { responseStatus: 429, isBilledUsage: false },
+                {
+                    responseStatus: 429,
+                    upstreamStatus: 429,
+                    isBilledUsage: false,
+                },
+            ]);
+            return;
+        }
         if (outcome === "failed") {
             expect(response.status, body).toBe(stream ? 200 : 502);
             expect(body).toContain(
@@ -8343,7 +8408,9 @@ fixtureTest(
         transcriptionFormData.append("response_format", "json");
         transcriptionFormData.append(
             "file",
-            new Blob([new Uint8Array([1, 2, 3])], { type: "audio/wav" }),
+            new Blob([pcmToWav(new Uint8Array(32_000), 16_000)], {
+                type: "audio/wav",
+            }),
             "sample.wav",
         );
         const transcriptionResponse = await fetchGen(

@@ -6,6 +6,8 @@ Generate text, images, audio, video from the terminal. Backed by the [Pollinatio
 
 ## First result
 
+Requires Node.js 20.12 or newer.
+
 ```bash
 npm install -g @pollinations/cli
 polli auth login

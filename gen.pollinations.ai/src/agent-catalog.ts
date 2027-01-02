@@ -29,9 +29,11 @@ function applyBaseModelMetadata(
         ...(config.mcpServers.includes("exa") ? (["web_search"] as const) : []),
     ];
 
+    // Name the base only when it is listed for everyone, so an agent never
+    // reveals an unlisted, private, hidden or deleted model's id.
     entry.info = {
         ...entry.info,
-        base_model: config.baseModel,
+        ...(baseEntry?.visible && { base_model: config.baseModel }),
         mcp_servers: config.mcpServers,
         capabilities: [
             ...new Set([...entry.info.capabilities, ...agentCapabilities]),

@@ -9,7 +9,7 @@
         "predev": "npm run build:ui",
         "prebuild": "npm run build:ui",
         "build": "tsc && vite build",
-        "build:staging": "cross-env CLOUDFLARE_ENV=staging vite build --mode=staging",
+        "build:staging": "cross-env VITE_ISOLATED_STAGING=1 vite build --mode=staging --outDir dist/isolated-staging/client",
         "build:website-v2": "cross-env CLOUDFLARE_ENV=website-v2 vite build --mode=website-v2",
         "prebuild:production": "npm run build:ui",
         "build:production": "tsc && cross-env CLOUDFLARE_ENV=production vite build --mode=production",

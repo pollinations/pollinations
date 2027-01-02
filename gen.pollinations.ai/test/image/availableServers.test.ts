@@ -1,3 +1,4 @@
+import { gpuBackupKey } from "@shared/gpu-registry.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     __resetLatencyStateForTests,
@@ -8,6 +9,7 @@ import {
     registerServer,
     setServerRegistryBinding,
 } from "../../src/image/availableServers.ts";
+import { checkGpuBackups } from "../../src/image/gpuBackup.ts";
 
 // Minimal in-memory KV stub matching the subset of KVNamespace we use.
 function makeKv() {
@@ -128,6 +130,7 @@ describe("fetchFromWeightedServer", () => {
 
     it.each([
         "error code: 1033\n",
+        "Error 1016 earlier, error code: 1033",
         '<h1><span data-translate="error">Error</span> <span>1033</span></h1>',
     ])("retries a disconnected Cloudflare tunnel: %s", async (body) => {
         await registerServer("https://w1", "sana");
@@ -169,6 +172,38 @@ describe("fetchFromWeightedServer", () => {
             expect(fetchMock).toHaveBeenCalledTimes(1);
         },
     );
+
+    it("identifies each 530 route without logging the body or URL parameters", async () => {
+        await registerServer("https://w1?private-marker", "sana");
+        await registerServer("https://w2", "sana");
+        const warn = vi
+            .spyOn(console, "warn")
+            .mockImplementation(() => undefined);
+        const fail = vi
+            .spyOn(console, "error")
+            .mockImplementation(() => undefined);
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(
+                new Response("Error 1033 private-marker", { status: 530 }),
+            )
+            .mockResolvedValueOnce(
+                new Response("error code: 1016 private-marker", {
+                    status: 530,
+                }),
+            );
+        await expect(
+            fetchFromWeightedServer("sana", { method: "POST" }),
+        ).rejects.toMatchObject({ status: 530 });
+        expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining("host=w1 cloudflare=1033"),
+        );
+        expect(fail).toHaveBeenCalledWith(
+            expect.stringContaining("host=w2 cloudflare=1016"),
+        );
+        expect(
+            JSON.stringify([warn.mock.calls, fail.mock.calls]),
+        ).not.toContain("private-marker");
+    });
 
     it("tries each disconnected tunnel once and preserves the last error", async () => {
         await registerServer("https://w1", "sana");
@@ -317,6 +352,341 @@ describe("fetchFromWeightedServer", () => {
         expect(new Set(calls)).toEqual(
             new Set(["https://moss1/generate", "https://moss2/generate"]),
         );
+    });
+});
+
+describe("scheduled GPU backup health", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("checks configured hosts without registrations, confirms distinct failures and clears on success or removal", async () => {
+        const kv = makeKv();
+        const bindings = {
+            KV: kv,
+            ENVIRONMENT: "test" as const,
+            PLN_GPU_TOKEN: "first, second",
+        };
+        const configured = {
+            ...bindings,
+            GPU_BACKUP_ROUTES: {
+                "https://tunnel.test": "https://backup.test",
+                klein: "https://private.test",
+            },
+        };
+        const request = vi
+            .spyOn(globalThis, "fetch")
+            .mockRejectedValueOnce(new Error("timeout"))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(
+                new Response(null, {
+                    status: 302,
+                    headers: { location: "https://other.test" },
+                }),
+            )
+            .mockImplementation(
+                async () => new Response(null, { status: 204 }),
+            );
+        const snapshot = () => kv.get(gpuBackupKey("test"), "json");
+        await checkGpuBackups(bindings, 0);
+        expect(request).not.toHaveBeenCalled();
+        await checkGpuBackups(configured, 300000);
+        await checkGpuBackups(configured, 300000);
+        expect(request).toHaveBeenCalledTimes(2);
+        for (const host of ["backup.test", "private.test"]) {
+            expect(request).toHaveBeenCalledWith(
+                `https://${host}/generate/health`,
+                expect.objectContaining({
+                    method: "POST",
+                    redirect: "manual",
+                    headers: { "x-backend-token": "first" },
+                }),
+            );
+        }
+        expect(await snapshot()).toMatchObject({
+            routes: {
+                "backup.test": { status: 0, confirmed: false },
+                "private.test": { status: 204, confirmed: false },
+            },
+        });
+        await checkGpuBackups(configured, 600000);
+        expect(await snapshot()).toMatchObject({
+            routes: { "backup.test": { status: 302, confirmed: true } },
+        });
+        await checkGpuBackups(configured, 900000);
+        expect(await snapshot()).toMatchObject({
+            routes: { "backup.test": { status: 204, confirmed: false } },
+        });
+        await checkGpuBackups(bindings, 1200000);
+        expect(await snapshot()).toEqual({ at: 1200000, routes: {} });
+        expect(request).toHaveBeenCalledTimes(6);
+    });
+
+    it("never sends credentials to malformed routes or targets supplied by KV", async () => {
+        const kv = makeKv();
+        await kv.put(
+            gpuBackupKey("test"),
+            JSON.stringify({
+                at: 1,
+                routes: { "other.test": { status: 500 } },
+            }),
+        );
+        const request = vi
+            .spyOn(globalThis, "fetch")
+            .mockRejectedValue(new Error("unexpected request"));
+        await checkGpuBackups(
+            {
+                KV: kv,
+                ENVIRONMENT: "test",
+                PLN_GPU_TOKEN: "test-only",
+                GPU_BACKUP_ROUTES: {
+                    "https://primary.test": "https://primary.test",
+                    "http://insecure.test": "https://backup.test",
+                    klein: "https://test:8443",
+                },
+            },
+            300000,
+        );
+        expect(request).not.toHaveBeenCalled();
+        expect(await kv.get(gpuBackupKey("test"), "json")).toMatchObject({
+            routes: { "invalid-configuration": { status: 0 } },
+        });
+    });
+});
+
+describe("GPU backup route", () => {
+    const url = "https://tunnel.test";
+    const directUrl = "https://backup.test";
+    const options = { method: "POST", body: JSON.stringify({ seed: 42 }) };
+    let kv: KVNamespace;
+
+    beforeEach(async () => {
+        kv = makeKv();
+        setServerRegistryBinding(kv, "test", { [url]: directUrl });
+        __resetLatencyStateForTests();
+        await registerServer(url, "sana", { directUrl, tunnelHealthy: true });
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each(["sana", "flux", "moss", "zimage"] as const)(
+        "%s switches immediately, keeps one GPU weight and honors the kill switch on stale KV",
+        async (pool) => {
+            const fetchMock = vi
+                .spyOn(globalThis, "fetch")
+                .mockImplementation(async () => new Response("image"));
+            await registerServer(url, pool, {
+                directUrl,
+                tunnelHealthy: false,
+            });
+            expect(await getRegisteredServers(pool)).toHaveLength(1);
+            const routeLog = vi
+                .spyOn(console, "info")
+                .mockImplementation(() => undefined);
+            const selected = await fetchFromWeightedServer(pool, options);
+            expect(selected.serverUrl).toBe(url);
+            setServerRegistryBinding(kv, "test");
+            await fetchFromWeightedServer(pool, options);
+            setServerRegistryBinding(kv, "test", { [url]: directUrl });
+            await registerServer(url, pool, { directUrl, tunnelHealthy: true });
+            await fetchFromWeightedServer(pool, options);
+            expect(routeLog).toHaveBeenCalledExactlyOnceWith(
+                `[${pool}] GPU route`,
+                {
+                    gpu: "tunnel.test",
+                    route: "direct",
+                },
+            );
+            expect(fetchMock.mock.calls.map(([target]) => target)).toEqual([
+                `${directUrl}/generate`,
+                `${url}/generate`,
+                `${url}/generate`,
+            ]);
+        },
+    );
+
+    it.each([
+        "https://other.test",
+        "https://backup.test/path",
+        "http://backup.test",
+    ])(
+        "ignores an unapproved heartbeat destination %s",
+        async (destination) => {
+            __resetLatencyStateForTests();
+            await registerServer(url, "sana", {
+                directUrl: destination,
+                tunnelHealthy: false,
+            });
+            const request = vi
+                .spyOn(globalThis, "fetch")
+                .mockResolvedValue(new Response("image"));
+            await fetchFromWeightedServer("sana", options);
+            expect(request).toHaveBeenCalledExactlyOnceWith(
+                `${url}/generate`,
+                options,
+            );
+        },
+    );
+
+    it.each([530, 502, "network"] as const)(
+        "replays the same request just once on %s",
+        async (failure) => {
+            const request = vi.spyOn(globalThis, "fetch");
+            if (failure === "network")
+                request.mockRejectedValueOnce(
+                    new Error("Network connection lost."),
+                );
+            else
+                request.mockResolvedValueOnce(
+                    new Response("edge error", {
+                        status: failure,
+                        headers:
+                            failure === 502
+                                ? { "cf-error-origin": "edge" }
+                                : {},
+                    }),
+                );
+            request.mockResolvedValueOnce(new Response("image"));
+            const result = await fetchFromWeightedServer("sana", options);
+            expect(await result.response.text()).toBe("image");
+            const init = { ...options, redirect: "manual" };
+            expect(request.mock.calls).toEqual([
+                [`${url}/generate`, init],
+                [`${directUrl}/generate`, init],
+            ]);
+        },
+    );
+
+    it("retries the plain 502 returned by a disconnected tunnel without diagnostic headers", async () => {
+        const request = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(
+                new Response("error code: 502\n", {
+                    status: 502,
+                    headers: {
+                        "content-type": "text/plain; charset=UTF-8",
+                        "cf-ray": "test",
+                    },
+                }),
+            )
+            .mockResolvedValueOnce(new Response("image"));
+        const result = await fetchFromWeightedServer("sana", options);
+        expect(result.routeUrl).toBe(directUrl);
+        expect(await result.response.text()).toBe("image");
+        expect(request).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([302, 429, 503, 502, 500])(
+        "does not switch routes for an origin %s",
+        async (status) => {
+            const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                new Response("origin", {
+                    status,
+                    headers: { "cf-ray": "test" },
+                }),
+            );
+            await expect(
+                fetchFromWeightedServer("sana", options),
+            ).rejects.toMatchObject({ upstreamStatus: status });
+            expect(request).toHaveBeenCalledOnce();
+        },
+    );
+
+    it("routes new requests while an earlier tunnel response is stalled", async () => {
+        const stalled = Promise.withResolvers<Response>();
+        const request = vi
+            .spyOn(globalThis, "fetch")
+            .mockReturnValueOnce(stalled.promise)
+            .mockResolvedValueOnce(new Response("backup"));
+        const pending = fetchFromWeightedServer("sana", options);
+        try {
+            await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+            await registerServer(url, "sana", {
+                directUrl,
+                tunnelHealthy: false,
+            });
+            const next = await fetchFromWeightedServer("sana", options);
+            expect(next.routeUrl).toBe(directUrl);
+            expect(await next.response.text()).toBe("backup");
+        } finally {
+            stalled.resolve(new Response("original"));
+        }
+        expect(await (await pending).response.text()).toBe("original");
+        expect(request).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([503, "1033", "network"] as const)(
+        "moves to the next GPU after a backup %s during an outage",
+        async (failure) => {
+            const sibling = "https://sibling.test";
+            await registerServer(url, "sana", {
+                directUrl,
+                tunnelHealthy: false,
+            });
+            await registerServer(sibling, "sana");
+            vi.spyOn(Math, "random").mockReturnValue(0);
+            const request = vi.spyOn(globalThis, "fetch");
+            if (failure === "network") {
+                request.mockRejectedValueOnce(new TypeError("fetch failed"));
+            } else {
+                request.mockResolvedValueOnce(
+                    failure === 503
+                        ? new Response("Queue full", { status: 503 })
+                        : new Response("error code: 1033", { status: 530 }),
+                );
+            }
+            request.mockResolvedValueOnce(new Response("image"));
+            const selected = await fetchFromWeightedServer("sana", options);
+            expect(selected.serverUrl).toBe(sibling);
+            expect(request.mock.calls).toEqual([
+                [`${directUrl}/generate`, { ...options, redirect: "manual" }],
+                [`${sibling}/generate`, options],
+            ]);
+        },
+    );
+
+    it("visits each GPU once and stops at the last backup", async () => {
+        const sibling = "https://sibling.test";
+        const siblingBackup = "https://sibling-backup.test";
+        setServerRegistryBinding(kv, "test", {
+            [url]: directUrl,
+            [sibling]: siblingBackup,
+        });
+        await registerServer(sibling, "sana", {
+            directUrl: siblingBackup,
+            tunnelHealthy: true,
+        });
+        vi.spyOn(Math, "random").mockReturnValue(0);
+        const request = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(new Response("offline", { status: 530 }))
+            .mockRejectedValueOnce(new TypeError("fetch failed"))
+            .mockResolvedValueOnce(new Response("offline", { status: 530 }))
+            .mockResolvedValueOnce(new Response("Queue full", { status: 503 }));
+        await expect(
+            fetchFromWeightedServer("sana", options),
+        ).rejects.toMatchObject({
+            upstreamStatus: 503,
+            requestUrl: new URL(`${siblingBackup}/generate`),
+        });
+        expect(request.mock.calls.map(([target]) => target)).toEqual(
+            [url, directUrl, sibling, siblingBackup].map(
+                (origin) => `${origin}/generate`,
+            ),
+        );
+    });
+
+    it("does not leave the GPU for a backup 429", async () => {
+        await registerServer("https://sibling.test", "sana");
+        vi.spyOn(Math, "random").mockReturnValue(0);
+        const request = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(new Response("offline", { status: 530 }))
+            .mockResolvedValueOnce(new Response("limit", { status: 429 }));
+        await expect(
+            fetchFromWeightedServer("sana", options),
+        ).rejects.toMatchObject({
+            upstreamStatus: 429,
+            requestUrl: new URL(`${directUrl}/generate`),
+        });
+        expect(request).toHaveBeenCalledTimes(2);
     });
 });
 

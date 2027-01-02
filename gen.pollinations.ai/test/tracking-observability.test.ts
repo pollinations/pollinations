@@ -57,6 +57,7 @@ import {
 } from "@/middleware/model.ts";
 import {
     reduceAdjustmentsToEventFields,
+    type StreamProtocol,
     track,
     trackResponse,
 } from "@/middleware/track.ts";
@@ -209,6 +210,8 @@ function createTrackedResponseApp(
     eventType: "generate.image" | "generate.text" | "generate.audio",
     result: Response | Error,
     model: ModelName = "openai/gpt-5.4-nano",
+    streamProtocol?: StreamProtocol,
+    communityEndpoint?: CommunityEndpointRuntime,
 ) {
     const app = new Hono<Env>();
 
@@ -227,12 +230,20 @@ function createTrackedResponseApp(
             requested: model,
             resolved: model,
             definition: getRegistryModelDefinition(model),
+            communityEndpoint,
         });
         await next();
     });
-    app.all("/upstream", track(eventType), () => {
+    app.all("/upstream", track(eventType), (c) => {
         if (result instanceof Error) throw result;
-        return result.clone();
+        const response = result.clone();
+        // Only the native Responses route declares its stream protocol.
+        if (streamProtocol)
+            c.var.track.overrideResponseTracking(
+                response.clone(),
+                streamProtocol,
+            );
+        return response;
     });
     app.onError(handleError);
 
@@ -486,6 +497,18 @@ describe("selectCommunityModelReward", () => {
             basePrice: undefined,
         });
     });
+
+    it("rewards only public listings, not unlisted ones", () => {
+        const unlisted = createCommunityEndpoint("community-owner", {
+            visibility: "unlisted",
+        });
+        const publicPrimary = createCommunityEndpoint("community-owner");
+
+        expect(selectCommunityModelReward(undefined, unlisted, 0)).toBeNull();
+        expect(
+            selectCommunityModelReward(publicPrimary, unlisted, 0.01),
+        ).toMatchObject({ userId: "community-owner", basePrice: 0.01 });
+    });
 });
 
 describe("tracking observability", () => {
@@ -582,6 +605,48 @@ describe("tracking observability", () => {
         expect(event).not.toHaveProperty("cacheHit");
         expect(event).not.toHaveProperty("cacheKey");
         expect(event.totalPrice).toBeGreaterThan(0);
+    });
+
+    it("records the paid credit just before an overdrawing charge", async () => {
+        await drizzle(env.DB)
+            .update(userTable)
+            .set({ tierBalance: 0, packBalance: 0.0001 })
+            .where(eq(userTable.id, trackingUser.id));
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+
+        const ctx = createExecutionContext();
+        const response = await createTestApp().fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                    model: "openai/gpt-5.4-nano",
+                    messages: [{ role: "user", content: "test" }],
+                }),
+            }),
+            {
+                DB: env.DB,
+                ENVIRONMENT: "test",
+                BETTER_AUTH_SECRET: "test_secret",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            } as CloudflareBindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+
+        expect(response.status).toBe(200);
+        const event = (await tinybirdRequests[0].json()) as TinybirdEvent;
+        expect(event.selectedMeterSlug).toBe("v1:meter:pack");
+        expect(event.totalPrice).toBeGreaterThan(0.0001);
+        expect(event.balances?.["v1:meter:pack"]).toBeCloseTo(0.0001, 8);
     });
 
     it("records the provider's request ID on the generation event", async () => {
@@ -719,6 +784,7 @@ describe("tracking observability", () => {
         await createTestApp(trackingUser, undefined, undefined, {}, undefined, {
             parentApiKeyId: "parent-key-id",
             parentRequestId: "req-parent",
+            managedAgentId: "agent-listing-id",
             depth: 1,
             issuedAt: 0,
             expiresAt: 0,
@@ -1156,77 +1222,92 @@ describe("tracking observability", () => {
         },
     );
 
-    it("tracks infrastructure exceptions through the shared error handler", async () => {
-        const tinybirdRequests: Request[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(
-            async (input, init) => {
-                tinybirdRequests.push(new Request(input, init));
-                return new Response("ok");
-            },
-        );
-        const ctx = createExecutionContext();
-        const response = await createTrackedResponseApp(
-            "generate.text",
-            new HTTPException(503, {
-                message: "Generation coordination is unavailable",
-            }),
-        ).fetch(
-            new Request("https://gen.pollinations.ai/upstream", {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({
-                    model: "openai/gpt-5.4-nano",
-                    messages: [{ role: "user", content: "test" }],
+    it.each([
+        ["an official", undefined, "overloaded"],
+        ["a community", createCommunityEndpoint("owner"), undefined],
+    ])(
+        "tracks %s model's infrastructure exception through the shared error handler",
+        async (_, communityEndpoint, errorSource) => {
+            const tinybirdRequests: Request[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (input, init) => {
+                    tinybirdRequests.push(new Request(input, init));
+                    return new Response("ok");
+                },
+            );
+            const ctx = createExecutionContext();
+            const response = await createTrackedResponseApp(
+                "generate.text",
+                new HTTPException(503, {
+                    message: "Generation coordination is unavailable",
+                    cause: Object.assign(new Error("private-marker"), {
+                        overloaded: true,
+                    }),
                 }),
-            }),
-            {
-                DB: env.DB,
-                ENVIRONMENT: "test",
-                LOG_LEVEL: "debug",
-                LOG_FORMAT: "text",
-                BETTER_AUTH_SECRET: "test_secret",
-                TINYBIRD_INGEST_URL:
-                    "https://tinybird.test/v0/events?name=generation_event_v2",
-                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
-            } as CloudflareBindings,
-            ctx,
-        );
+                undefined,
+                undefined,
+                communityEndpoint,
+            ).fetch(
+                new Request("https://gen.pollinations.ai/upstream", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                        model: "openai/gpt-5.4-nano",
+                        messages: [{ role: "user", content: "test" }],
+                    }),
+                }),
+                {
+                    DB: env.DB,
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "debug",
+                    LOG_FORMAT: "text",
+                    BETTER_AUTH_SECRET: "test_secret",
+                    TINYBIRD_INGEST_URL:
+                        "https://tinybird.test/v0/events?name=generation_event_v2",
+                    TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+                } as CloudflareBindings,
+                ctx,
+            );
 
-        expect(response.status).toBe(503);
-        await expect(response.json()).resolves.toMatchObject({
-            success: false,
-            status: 503,
-            error: {
-                code: "SERVICE_UNAVAILABLE",
+            expect(response.status).toBe(503);
+            await expect(response.json()).resolves.toMatchObject({
+                success: false,
+                status: 503,
+                error: {
+                    code: "SERVICE_UNAVAILABLE",
+                    message: "Generation coordination is unavailable",
+                },
+            });
+            await waitOnExecutionContext(ctx);
+
+            const events = await Promise.all(
+                tinybirdRequests.map(async (request) => ({
+                    name: new URL(request.url).searchParams.get("name"),
+                    body: (await request.json()) as Record<string, unknown>,
+                })),
+            );
+            expect(events).toHaveLength(2);
+            expect(JSON.stringify(events)).not.toContain("private-marker");
+            const generationEvent = events.find(
+                ({ name }) => name === "generation_event_v2",
+            )?.body;
+            expect(generationEvent?.errorSource).toBe(errorSource);
+            expect(generationEvent).toMatchObject({
+                responseStatus: 503,
+                isBilledUsage: false,
+                errorResponseCode: "SERVICE_UNAVAILABLE",
+                errorMessage: "Generation coordination is unavailable",
+            });
+            expect(
+                events.find(({ name }) => name === "error_event")?.body,
+            ).toMatchObject({
+                kind: "server_error",
+                status: 503,
+                error_code: "SERVICE_UNAVAILABLE",
                 message: "Generation coordination is unavailable",
-            },
-        });
-        await waitOnExecutionContext(ctx);
-
-        const events = await Promise.all(
-            tinybirdRequests.map(async (request) => ({
-                name: new URL(request.url).searchParams.get("name"),
-                body: (await request.json()) as Record<string, unknown>,
-            })),
-        );
-        expect(events).toHaveLength(2);
-        expect(
-            events.find(({ name }) => name === "generation_event_v2")?.body,
-        ).toMatchObject({
-            responseStatus: 503,
-            isBilledUsage: false,
-            errorResponseCode: "SERVICE_UNAVAILABLE",
-            errorMessage: "Generation coordination is unavailable",
-        });
-        expect(
-            events.find(({ name }) => name === "error_event")?.body,
-        ).toMatchObject({
-            kind: "server_error",
-            status: 503,
-            error_code: "SERVICE_UNAVAILABLE",
-            message: "Generation coordination is unavailable",
-        });
-    });
+            });
+        },
+    );
 
     it("tracks usage after a malformed SSE event", async () => {
         const tinybirdRequests: Request[] = [];
@@ -1415,72 +1496,81 @@ describe("tracking observability", () => {
         );
     });
 
-    it("notes why a text answer reported zero tokens, without its content", async () => {
-        const tinybirdRequests: Request[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(
-            async (input, init) => {
-                tinybirdRequests.push(new Request(input, init));
-                return new Response("ok");
-            },
-        );
-
-        const ctx = createExecutionContext();
-        await createHeaderApp(
-            {
-                "x-usage-prompt-text-tokens": "0",
-                "x-usage-completion-text-tokens": "0",
-            },
-            trackingUser,
-            200,
-            undefined,
-            undefined,
-            {
-                choices: [
-                    { message: { content: "secret" }, finish_reason: "stop" },
-                ],
-                usage: {
-                    prompt_tokens: 0,
-                    completion_tokens: 0,
-                    details: "private-marker",
+    it.each([
+        ["stop", "usage_zero"],
+        ["content_filter", "content_policy_violation"],
+    ])(
+        "notes why a text answer ending in %s reported zero tokens, without its content",
+        async (finishReason, errorResponseCode) => {
+            const tinybirdRequests: Request[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (input, init) => {
+                    tinybirdRequests.push(new Request(input, init));
+                    return new Response("ok");
                 },
-            },
-        ).fetch(
-            new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({
-                    model: "openai/gpt-5.4-nano",
-                    stream: false,
-                    messages: [{ role: "user", content: "test" }],
+            );
+
+            const ctx = createExecutionContext();
+            await createHeaderApp(
+                {
+                    "x-usage-prompt-text-tokens": "0",
+                    "x-usage-completion-text-tokens": "0",
+                },
+                trackingUser,
+                200,
+                undefined,
+                undefined,
+                {
+                    choices: [
+                        {
+                            message: { content: "secret" },
+                            finish_reason: finishReason,
+                        },
+                    ],
+                    usage: {
+                        prompt_tokens: 0,
+                        completion_tokens: 0,
+                        details: "private-marker",
+                    },
+                },
+            ).fetch(
+                new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                        model: "openai/gpt-5.4-nano",
+                        stream: false,
+                        messages: [{ role: "user", content: "test" }],
+                    }),
                 }),
-            }),
-            {
-                DB: env.DB,
-                ENVIRONMENT: "test",
-                LOG_LEVEL: "debug",
-                LOG_FORMAT: "text",
-                BETTER_AUTH_SECRET: "test_secret",
-                TINYBIRD_INGEST_URL:
-                    "https://tinybird.test/v0/events?name=generation_event_v2",
-                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
-            } as CloudflareBindings,
-            ctx,
-        );
+                {
+                    DB: env.DB,
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "debug",
+                    LOG_FORMAT: "text",
+                    BETTER_AUTH_SECRET: "test_secret",
+                    TINYBIRD_INGEST_URL:
+                        "https://tinybird.test/v0/events?name=generation_event_v2",
+                    TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+                } as CloudflareBindings,
+                ctx,
+            );
 
-        await waitOnExecutionContext(ctx);
+            await waitOnExecutionContext(ctx);
 
-        const event = (await tinybirdRequests[0].json()) as TinybirdEvent;
-        expect(event).toMatchObject({
-            responseStatus: 200,
-            errorResponseCode: "usage_zero",
-            totalPrice: 0,
-        });
-        expect(JSON.parse(event.errorMessage as string)).toEqual({
-            finishReason: "stop",
-            contentChars: 6,
-            usage: { prompt_tokens: 0, completion_tokens: 0 },
-        });
-    });
+            const event = (await tinybirdRequests[0].json()) as TinybirdEvent;
+            expect(event).toMatchObject({
+                responseStatus: 200,
+                errorResponseCode,
+                totalPrice: 0,
+            });
+            expect(JSON.parse(event.errorMessage as string)).toEqual({
+                finishReason,
+                contentChars: 6,
+                usage: { prompt_tokens: 0, completion_tokens: 0 },
+            });
+        },
+    );
 
     it("records a served flat cost without marking a zero-price fallback as billed", async () => {
         const tinybirdRequests: Request[] = [];
@@ -2684,6 +2774,55 @@ describe("tracking observability", () => {
         expect(event.totalPrice).toBeGreaterThan(0);
     });
 
+    it("records the provider charge for a lost result without billing it", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        const rejection = UpstreamError.fromProvider(422, {
+            message: "The generated video could not be downloaded",
+            absorbedUsage: { completionVideoSeconds: 5 },
+        });
+        const ctx = createExecutionContext();
+        const response = await createTrackedResponseApp(
+            "generate.image",
+            rejection,
+            "x-ai/grok-imagine-video",
+        ).fetch(
+            new Request("https://gen.pollinations.ai/upstream", {
+                method: "GET",
+            }),
+            {
+                DB: env.DB,
+                ENVIRONMENT: "test",
+                LOG_LEVEL: "debug",
+                LOG_FORMAT: "text",
+                BETTER_AUTH_SECRET: "test_secret",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            } as CloudflareBindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+
+        expect(response.status).toBe(422);
+        expect(tinybirdRequests).toHaveLength(1);
+        const event = (await tinybirdRequests[0].json()) as {
+            totalCost: number;
+        };
+        expect(event).toMatchObject({
+            responseStatus: 422,
+            isBilledUsage: false,
+            totalPrice: 0,
+            tokenCountCompletionVideoSeconds: 5,
+        });
+        expect(event.totalCost).toBeGreaterThan(0);
+    });
+
     it("bills a failed video at the resolution the provider reported", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -3542,6 +3681,8 @@ describe("tracking observability", () => {
         const response = await createTrackedResponseApp(
             "generate.text",
             upstream,
+            "openai/gpt-5.4-nano",
+            "responses",
         ).fetch(
             new Request("https://gen.pollinations.ai/upstream", {
                 method: "POST",
@@ -3580,6 +3721,101 @@ describe("tracking observability", () => {
         });
         expect(event.totalPrice).toBeGreaterThan(0);
     });
+
+    // A second terminal must not add searches or replace a reported cost.
+    it.each([
+        {
+            route: "Sonar searches",
+            model: "perplexity/sonar",
+            usage: (outputTokens: number, searches: number) => ({
+                input_tokens: 10,
+                output_tokens: outputTokens,
+                total_tokens: 10 + outputTokens,
+                tool_calls_details: { search_web: { invocation: searches } },
+            }),
+            first: [1100, 1],
+            second: [100, 2],
+            price: 0.0052525,
+        },
+        {
+            route: "OpenRouter reported cost",
+            model: "mistralai/mistral-5-flash",
+            usage: (outputTokens: number, cost: number) => ({
+                input_tokens: 10,
+                output_tokens: outputTokens,
+                total_tokens: 10 + outputTokens,
+                cost,
+            }),
+            first: [100, 0.001],
+            second: [999, 0.009],
+            price: 0.001 * 1.055,
+        },
+    ] as const)(
+        "bills a direct Responses stream's first terminal: $route",
+        async ({ model, usage, first, second, price }) => {
+            const tinybirdRequests: Request[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (input, init) => {
+                    tinybirdRequests.push(new Request(input, init));
+                    return new Response("ok");
+                },
+            );
+            const terminal = ([tokens, extra]: readonly [number, number]) =>
+                `event: response.completed\ndata: ${JSON.stringify({
+                    type: "response.completed",
+                    response: {
+                        object: "response",
+                        model,
+                        status: "completed",
+                        usage: usage(tokens, extra),
+                    },
+                })}\n\n`;
+            const upstream = new Response(terminal(first) + terminal(second), {
+                headers: {
+                    "content-type": "text/event-stream",
+                    "x-model-used": model,
+                },
+            });
+            const ctx = createExecutionContext();
+            const response = await createTrackedResponseApp(
+                "generate.text",
+                upstream,
+                model,
+                "responses",
+            ).fetch(
+                new Request("https://gen.pollinations.ai/upstream", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                        model,
+                        input: "test",
+                        stream: true,
+                    }),
+                }),
+                {
+                    DB: env.DB,
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "debug",
+                    LOG_FORMAT: "text",
+                    BETTER_AUTH_SECRET: "test_secret",
+                    TINYBIRD_INGEST_URL:
+                        "https://tinybird.test/v0/events?name=generation_event_v2",
+                    TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+                } as CloudflareBindings,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+
+            expect(response.status).toBe(200);
+            expect(tinybirdRequests).toHaveLength(1);
+            const event = (await tinybirdRequests[0].json()) as TinybirdEvent;
+            expect(event).toMatchObject({
+                isBilledUsage: true,
+                tokenCountCompletionText: first[0],
+            });
+            expect(event.totalPrice).toBeCloseTo(price, 9);
+        },
+    );
 
     it("marks a community endpoint stream that ended without usage", async () => {
         const db = drizzle(env.DB);
@@ -3701,6 +3937,7 @@ describe("tracking observability", () => {
 function requestTrackingFixture(
     streamRequested = false,
     model: ModelName = "openai/gpt-5.4-nano",
+    streamProtocol?: StreamProtocol,
 ) {
     const definition = getRegistryModelDefinition(model);
     const modelCostDefinition = definition.cost;
@@ -3716,6 +3953,7 @@ function requestTrackingFixture(
         modelCostDefinition,
         modelPriceDefinition,
         streamRequested,
+        streamProtocol,
     };
 }
 
@@ -3844,6 +4082,50 @@ describe("trackResponse modelUsed", () => {
             expect(tracking.isBilledUsage).toBe(false);
             expect(tracking.usage).toBeUndefined();
             expect(tracking.cost).toBeUndefined();
+        },
+    );
+
+    it.each(["HTTP", "SSE"] as const)(
+        "tracks valid %s Responses error usage without billing it",
+        async (transport) => {
+            const model = "openai/gpt-6.3-astra";
+            const body = JSON.stringify({
+                message: "provider failed",
+                usage: {
+                    input_tokens: 1000,
+                    input_tokens_details: {
+                        audio_tokens: 200,
+                        video_tokens: 300,
+                    },
+                    output_tokens: 0,
+                    total_tokens: 1000,
+                },
+            });
+            const stream = transport === "SSE";
+            const tracking = await trackResponse(
+                "generate.text",
+                requestTrackingFixture(stream, model, "responses"),
+                stream
+                    ? new Response(`event: error\ndata: ${body}\n\n`, {
+                          headers: {
+                              "content-type": "text/event-stream",
+                              "x-model-used": model,
+                          },
+                      })
+                    : new Response(null, { status: 502 }),
+                candidateFixture(model),
+                undefined,
+                stream
+                    ? undefined
+                    : UpstreamError.fromProvider(502, { responseBody: body }),
+            );
+            expect(tracking.isBilledUsage).toBe(false);
+            expect(tracking.usage).toMatchObject({
+                promptTextTokens: 500,
+                promptAudioTokens: 200,
+                promptVideoTokens: 300,
+            });
+            expect(tracking.cost?.totalCost).toBeCloseTo(0.008, 12);
         },
     );
 
@@ -4298,6 +4580,50 @@ describe("trackResponse missing usage", () => {
         },
     );
 
+    // OpenRouter's Responses skin keeps its typed error class beside `error`.
+    it.each([
+        ["JSON", "refusal", 422],
+        ["SSE", "refusal", 422],
+        ["JSON", "permission_denied", 502],
+        ["SSE", "permission_denied", 502],
+    ])(
+        "records an OpenRouter Responses %s failure typed %s",
+        async (transport, errorType, status) => {
+            const failed = {
+                id: "resp_1",
+                object: "response",
+                status: "failed",
+                output: [],
+                error: {
+                    code: "server_error",
+                    // The type decides, whatever the wording says.
+                    message:
+                        errorType === "refusal"
+                            ? "Provider returned error"
+                            : "Request blocked by the content filter",
+                },
+                error_type: errorType,
+            };
+            const response =
+                transport === "JSON"
+                    ? Response.json(failed, {
+                          headers: { "x-model-used": "openai/gpt-5.4-nano" },
+                      })
+                    : new Response(
+                          `event: response.failed\ndata: ${JSON.stringify({ type: "response.failed", response: failed })}\n\n`,
+                          { headers: { "content-type": "text/event-stream" } },
+                      );
+            const tracking = await trackResponse(
+                "generate.text",
+                requestTrackingFixture(transport === "SSE"),
+                response,
+                candidateFixture(),
+            );
+            expect(tracking.responseStatus).toBe(status);
+            expect(tracking.isBilledUsage).toBe(false);
+        },
+    );
+
     it("rejects a filtered JSON completion without usage as a content policy error", () => {
         let error: unknown;
         try {
@@ -4443,7 +4769,11 @@ describe("trackResponse missing usage", () => {
 });
 
 describe("trackResponse community proxy usage", () => {
-    const proxy = createCommunityEndpoint("proxy-usage-owner");
+    // Cheap enough that both token ceilings stay under the price ceiling.
+    const proxy = createCommunityEndpoint("proxy-usage-owner", {
+        promptTextPrice: 0.000001,
+        completionTextPrice: 0.000002,
+    });
     const agent: CommunityEndpointRuntime = {
         ...proxy,
         type: "endpoint_agent",
@@ -4484,7 +4814,7 @@ describe("trackResponse community proxy usage", () => {
             })}\n\n`,
         );
 
-    it.each([
+    it.each<[string, () => Response, StreamProtocol?]>([
         ["Chat JSON completion tokens", () => json(overCompletion)],
         [
             "reasoning added to visible output",
@@ -4535,20 +4865,27 @@ describe("trackResponse community proxy usage", () => {
                         },
                     })}\n\n`,
                 ),
+            "responses",
         ],
         // A counter that is not a number is not within the ceiling either.
-        ["a count that is not a number", cacheWrites("bad")],
+        ["a count that is not a number", cacheWrites("bad"), "responses"],
         // Read as 2,000,001 prompt tokens less 2,000,000 cache writes: a sum
         // of 1, billed as the 2,000,001.
-        ["a negative count that cancels the rest", cacheWrites(-2_000_000)],
+        [
+            "a negative count that cancels the rest",
+            cacheWrites(-2_000_000),
+            "responses",
+        ],
     ])(
         "does not bill a proxy past the ceiling: %s",
-        async (_name, response) => {
+        async (_name, response, streamProtocol) => {
             const reply = response();
             const tracking = await trackResponse(
                 "generate.text",
                 requestTrackingFixture(
                     reply.headers.get("content-type") === "text/event-stream",
+                    undefined,
+                    streamProtocol,
                 ),
                 reply,
                 served(proxy),
@@ -4661,11 +4998,79 @@ describe("trackResponse community proxy usage", () => {
         },
     );
 
+    // $50 per million tokens, the most a listing can charge.
+    const pricey = createCommunityEndpoint("proxy-usage-owner", {
+        promptTextPrice: 0.00005,
+        completionTextPrice: 0.00005,
+    });
+    const quotedAs = (endpoint: CommunityEndpointRuntime) => ({
+        ...requestTrackingFixture(),
+        modelDefinition: communityModelDefinition(endpoint),
+    });
+
+    it.each([
+        ["$5 exactly", pricey, pricey, 100_000, true],
+        ["more than $5", pricey, pricey, 100_001, false],
+        // The owner's reward follows the price of the model that served.
+        ["a fallback's own price over $5", proxy, pricey, 100_001, false],
+        ["a caller's price over $5", pricey, proxy, 100_001, false],
+    ])(
+        "bills a proxy call only within the price ceiling: %s",
+        async (_name, requested, serving, tokens, isBilledUsage) => {
+            const answered = await trackResponse(
+                "generate.text",
+                quotedAs(requested),
+                json({ "x-usage-completion-text-tokens": String(tokens) }),
+                served(serving),
+            );
+            expect(answered).toMatchObject({
+                responseStatus: isBilledUsage ? 200 : 502,
+                isBilledUsage,
+            });
+
+            const failed = await trackResponse(
+                "generate.text",
+                quotedAs(requested),
+                new Response(null, { status: 502 }),
+                served(serving),
+                undefined,
+                new UpstreamError(502, {
+                    message: "Provider returned an empty response",
+                    billedUsage: { completionTextTokens: tokens },
+                }),
+            );
+            expect(failed.isBilledUsage).toBe(isBilledUsage);
+        },
+    );
+
+    it.each([
+        ["$5", 5, true],
+        ["more than $5", 5.01, false],
+    ])(
+        "bills a disconnected proxy stream only within the price ceiling: %s",
+        async (_name, held, isBilledUsage) => {
+            const tracking = await trackResponse(
+                "generate.text",
+                {
+                    ...requestTrackingFixture(true, undefined, "chat"),
+                    disconnect: { deadline: AbortSignal.abort(), held },
+                },
+                stream("data: {}\n\n"),
+                served(pricey),
+            );
+            expect(tracking).toMatchObject({
+                responseStatus: 499,
+                isBilledUsage,
+                errorTracking: { errorResponseCode: "client_disconnected" },
+            });
+        },
+    );
+
     // A stream's usage names every bucket, most of them zero.
     it("still bills a proxy's streamed answer with zero counts", async () => {
         const tracking = await trackResponse(
             "generate.text",
-            requestTrackingFixture(true),
+            requestTrackingFixture(true, undefined, "responses"),
             cacheWrites(0)(),
             served(proxy),
         );

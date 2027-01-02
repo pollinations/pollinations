@@ -196,6 +196,9 @@ function parseRRule(input, timezone) {
             days.add(d);
         }
         byMonthDay = [...days];
+        // RFC 5545 marks BYMONTHDAY as not applicable to WEEKLY rules.
+        if (freq === "WEEKLY")
+            throw new Error("BYMONTHDAY is not supported with FREQ=WEEKLY");
     }
 
     let byDay = null;
@@ -550,14 +553,16 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
             week0Start,
             startYm,
         );
-        if (anchorDate.year > maxYear) {
-            truncated = true;
-            break;
-        }
+        // UNTIL can end the series before the safety horizon, which is not
+        // a truncation: no later occurrence is allowed anyway.
         if (
             untilCutoffDate &&
             Temporal.PlainDate.compare(anchorDate, untilCutoffDate) > 0
         ) {
+            break;
+        }
+        if (anchorDate.year > maxYear) {
+            truncated = true;
             break;
         }
 
@@ -649,7 +654,7 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
 export const rruleTools = [
     [
         "next_rrule_runs",
-        "Evaluate an RFC 5545 RRULE recurrence schedule in an IANA time zone using local wall-clock DST rules (compatible disambiguation). Supports FREQ (DAILY, WEEKLY, MONTHLY, YEARLY), INTERVAL, COUNT, UNTIL, BYDAY (with ordinals for MONTHLY/YEARLY), BYMONTHDAY, BYMONTH, and WKST. When after is provided, returns occurrences strictly after after (exclusive); otherwise starts at dtstart (inclusive). truncated is true if the search horizon was reached before collecting count runs or exhausting COUNT/UNTIL.",
+        "Evaluate an RFC 5545 RRULE recurrence schedule in an IANA time zone using local wall-clock DST rules (compatible disambiguation). Supports FREQ (DAILY, WEEKLY, MONTHLY, YEARLY), INTERVAL, COUNT, UNTIL, BYDAY (with ordinals for MONTHLY/YEARLY), BYMONTHDAY (not with WEEKLY), BYMONTH, and WKST. When after is provided, returns occurrences strictly after after (exclusive); otherwise starts at dtstart (inclusive). truncated is true if the search horizon was reached before collecting count runs or exhausting COUNT/UNTIL.",
         {
             rrule: z
                 .string()

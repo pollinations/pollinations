@@ -54,6 +54,51 @@ describe("onAfterSessionCreate profile sync", () => {
         expect(updatedUser?.githubUsername).toBe("newlogin");
     });
 
+    test("takes the new handle from an account that still holds it", async ({
+        mocks,
+    }) => {
+        const db = drizzle(env.DB);
+        const userId = "test-user-sync-3";
+
+        await db.insert(userTable).values([
+            {
+                id: userId,
+                name: "Old Name",
+                email: "sync3@example.com",
+                githubId: 12345,
+                githubUsername: "oldlogin",
+            },
+            {
+                id: "test-user-stale-handle",
+                name: "Renamed",
+                email: "stale@example.com",
+                githubId: 67890,
+                githubUsername: "NewLogin",
+            },
+        ]);
+
+        await mocks.enable("github", "tinybird");
+        mocks.github.state.user = {
+            ...mocks.github.state.user,
+            login: "newlogin",
+        };
+
+        await syncProfile(userId);
+
+        const users = await db
+            .select({
+                id: userTable.id,
+                githubUsername: userTable.githubUsername,
+            })
+            .from(userTable)
+            .orderBy(userTable.id);
+
+        expect(users).toEqual([
+            { id: "test-user-stale-handle", githubUsername: null },
+            { id: userId, githubUsername: "newlogin" },
+        ]);
+    });
+
     test("falls back to GitHub login when GitHub name is empty", async ({
         mocks,
     }) => {

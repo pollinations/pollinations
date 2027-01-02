@@ -2,7 +2,7 @@
 # Deploys Polli to the discord-bots-azure Pollinations sandbox, where it
 # runs next to CatGPT and Opposite Prompt in its own folder, independent of
 # Polli's VM. Needs `polli` logged in with sandbox access, `polli sandbox
-# ssh-config` done, and sops able to decrypt Polli's env.
+# ssh-config` done, and DISCORD_TOKEN and POLLINATIONS_API_KEY set.
 #
 # Layout under /home/user/discord-bots/polli: releases/<sha> (code, its
 # node_modules and its private .env), current -> the live release, run-bot.sh
@@ -22,10 +22,12 @@ fail() { echo "polli deployment: $*" >&2; exit 1; }
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || fail "checkout SHA must be a full lowercase Git SHA"
 [[ "$(git -C "$REPO_ROOT" rev-parse HEAD)" == "$SHA" ]] || fail "checkout SHA does not match HEAD"
 
-env=$(sops decrypt --output-type dotenv "$APP/secrets/env.json") || fail "Polli's env did not decrypt"
 for name in DISCORD_TOKEN POLLINATIONS_API_KEY; do
-  grep -q "^$name=." <<<"$env" || fail "Polli's env has no $name"
+  [[ -n "${!name:-}" ]] || fail "Polli's env has no $name"
+  [[ "${!name}" != *$'\n'* && "${!name}" != *$'\r'* ]] || fail "invalid $name"
 done
+printf -v env 'DISCORD_TOKEN=%s\nPOLLINATIONS_API_KEY=%s' "$DISCORD_TOKEN" "$POLLINATIONS_API_KEY"
+unset DISCORD_TOKEN POLLINATIONS_API_KEY
 
 # A Discord gateway bot needs a constant connection: keep the sandbox running.
 polli sandbox timeout "$SANDBOX" 0 >/dev/null

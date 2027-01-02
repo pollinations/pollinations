@@ -139,3 +139,32 @@ it("--quest-credit leaves out paid-only models and combines with --type", async 
         { name: "free-image", category: "image" },
     ]);
 });
+
+it("shows single-request models in stats, leaves out zero-request rows", async () => {
+    const rows = [
+        {
+            model: "zero-request",
+            event_type: "generate.text",
+            total_requests: 0,
+            is_rollup: true,
+        },
+        {
+            model: "one-request",
+            event_type: "generate.text",
+            total_requests: 1,
+            is_rollup: true,
+        },
+    ];
+    vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(Response.json({ data: rows })),
+    );
+    const write = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true);
+    setOutputMode("json");
+    await modelsCommand.parseAsync(["--stats", "--type", "all"], {
+        from: "user",
+    });
+    expect(JSON.parse(String(write.mock.calls[0][0]))).toEqual([rows[1]]);
+});

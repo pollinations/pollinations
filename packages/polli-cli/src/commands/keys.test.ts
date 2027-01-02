@@ -243,16 +243,17 @@ describe("keys create --expires-in validation", () => {
         },
     );
 
-    it.each(["0", "-10", "abc", "1.5", ""])(
+    it.each(["0", "-10", "abc", "1.5", "", "9000000000000"])(
         "rejects invalid expiresIn %s",
         async (invalidValue) => {
-            prepare(null);
+            const { fetch } = prepare(null);
             await expect(
                 keysCommand.parseAsync(
                     ["create", "--name", "test", "--expires-in", invalidValue],
                     { from: "user" },
                 ),
             ).rejects.toThrow();
+            expect(fetch).not.toHaveBeenCalled();
         },
     );
 });

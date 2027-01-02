@@ -75,6 +75,7 @@ describe("responses()", () => {
                 parallelToolCalls: false,
                 maxOutputTokens: 50,
                 topP: 0.5,
+                safe: true,
             }),
         ).resolves.toEqual(result);
         expect(fetchMock.mock.calls[0][0]).toBe(
@@ -88,6 +89,7 @@ describe("responses()", () => {
             parallel_tool_calls: false,
             max_output_tokens: 50,
             top_p: 0.5,
+            safe: true,
             stream: false,
         });
     });

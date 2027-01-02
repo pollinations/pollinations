@@ -255,6 +255,35 @@ describe("PolliProvider", () => {
         expect(auth?.error?.message).toBe("Storage unavailable");
     });
 
+    it("keeps apps without an App Key apart when they share an origin", async () => {
+        stubWindow("https://user.github.io/game/");
+        const storage = memoryStorage({
+            "polli:models:openai/gpt-5.4-nano:token": "sk_chat_app",
+        });
+        let apiKey: string | null = null;
+        function Probe() {
+            apiKey = useAuth().apiKey;
+            return null;
+        }
+        const render = (models: string[]) => (
+            <PolliProvider models={models} storage={storage}>
+                <Probe />
+            </PolliProvider>
+        );
+        let renderer: ReturnType<typeof create>;
+        await act(async () => {
+            renderer = create(render(["openai/text-embedding-3-small"]));
+        });
+        expect(apiKey).toBeNull();
+        await act(async () => {
+            renderer.update(render(["openai/gpt-5.4-nano"]));
+        });
+        expect(apiKey).toBe("sk_chat_app");
+        await act(async () => {
+            renderer.unmount();
+        });
+    });
+
     it("disconnects in memory even when browser storage cannot be cleared", async () => {
         stubWindow("https://app.example/");
         const storage = memoryStorage({ "polli:pk_test:token": "sk_stored" });

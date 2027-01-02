@@ -143,7 +143,8 @@ export async function auditD1(account, env, storage, now, notify) {
             ...lines,
             link,
         ].join("\n");
-        if (!(await notify(title, text))) return storage.put("d1-audit", state);
+        if (!(await notify(title, text, fresh.length)))
+            return storage.put("d1-audit", state);
     }
     await storage.put("d1-audit", {
         attempt: now,

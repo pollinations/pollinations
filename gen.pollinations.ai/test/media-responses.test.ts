@@ -198,12 +198,16 @@ describe("media text protocols", () => {
             "microsoft/trellis-2",
             "nvidia/asset-harvester",
             "elevenlabs/scribe-v2",
+            "elevenlabs/voice-design-v4",
         ]) {
             const entry = registry.resolve(model);
             if (!entry) throw new Error(`Missing registry model: ${model}`);
             expect(mediaPromptRoute(entry), model).toBeUndefined();
             expect(entry.info.supported_endpoints).not.toContain(
                 "/v1/responses",
+            );
+            expect(entry.info.supported_endpoints).not.toContain(
+                "/v1/chat/completions",
             );
         }
     });

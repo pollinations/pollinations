@@ -304,6 +304,46 @@ describe("community endpoint 3-hour price-change delay", () => {
         });
     });
 
+    test("unlisted visibility is immediate and cancels queued publication", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const created = await postModel(accountToken, "", {
+            name: "unlisted-price-model",
+            title: "Unlisted price model",
+            visibility: "public",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "tok",
+            promptTextPrice: 0.000002,
+        });
+        expect(created).toMatchObject({
+            visibility: "private",
+            pending: { visibility: "public" },
+        });
+
+        const unlisted = await postModel(
+            accountToken,
+            `/${created.id as string}/update`,
+            { visibility: "unlisted" },
+        );
+        expect(unlisted).toMatchObject({
+            visibility: "unlisted",
+            pending: null,
+            promptTextPrice: 0.000002,
+        });
+
+        // Publishing from unlisted waits like publishing from private.
+        await expect(
+            postModel(accountToken, `/${created.id as string}/update`, {
+                visibility: "public",
+            }),
+        ).resolves.toMatchObject({
+            visibility: "unlisted",
+            pending: { visibility: "public" },
+        });
+    });
+
     test("only explicit private agent updates cancel queued publication", async ({
         accountToken,
     }) => {

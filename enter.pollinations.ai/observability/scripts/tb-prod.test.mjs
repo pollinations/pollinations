@@ -14,34 +14,62 @@ test("production SQL helper distinguishes query failures from empty results", as
     const directory = await mkdtemp(join(tmpdir(), "tb-prod-test-"));
     t.after(() => rm(directory, { recursive: true, force: true }));
     let fixture;
-    const server = createServer((_request, response) => {
+    let workspace = "pollinations_enter";
+    let queries = 0;
+    const server = createServer((request, response) => {
+        assert.equal(request.headers.authorization, "Bearer test-only");
+        if (request.url === "/v1/workspace") {
+            response.end(JSON.stringify({ name: workspace }));
+            return;
+        }
+        assert.equal(request.url, "/v0/sql");
+        queries++;
         response.writeHead(fixture.status);
         response.end(fixture.body);
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     t.after(() => new Promise((resolve) => server.close(resolve)));
+    // Redirect only the Tinybird host. Exercise the real helper, jq and curl.
     const { stdout: curl } = await exec("sh", ["-c", "command -v curl"]);
-
-    // Exercise the real helper, jq, and curl against a local HTTP server.
-    // Only credential loading and the production destination are replaced.
-    await writeFile(
-        join(directory, "sops"),
-        "#!/bin/sh\nprintf '%s\\n' '{\"TINYBIRD_READ_TOKEN\":\"test-only\"}'\n",
-        { mode: 0o755 },
-    );
     await writeFile(
         join(directory, "curl"),
         `#!/bin/bash
+host=https://api.europe-west2.gcp.tinybird.co
 args=()
 for arg; do
-    if [ "$arg" = "https://api.europe-west2.gcp.tinybird.co/v0/sql" ]; then
-        arg="$TB_TEST_URL"
-    fi
-    args+=("$arg")
+    args+=("\${arg/#$host/$TB_TEST_URL}")
 done
 exec "$TB_TEST_CURL" "\${args[@]}"
 `,
         { mode: 0o755 },
+    );
+
+    const run = (token) =>
+        exec(
+            "bash",
+            [
+                fileURLToPath(new URL("./tb-prod.sh", import.meta.url)),
+                "--check",
+            ],
+            {
+                env: {
+                    PATH: `${directory}:${process.env.PATH}`,
+                    TINYBIRD_PROD_SQL_READ_TOKEN: token,
+                    TB_TEST_CURL: curl.trim(),
+                    TB_TEST_URL: `http://127.0.0.1:${server.address().port}`,
+                },
+            },
+        );
+
+    await t.test(
+        "missing token and staging credentials never send SQL",
+        async () => {
+            await assert.rejects(run(""), /TINYBIRD_PROD_SQL_READ_TOKEN/);
+            workspace = "pollinations_enter_staging";
+            await assert.rejects(run("test-only"), /Could not verify/);
+            assert.equal(queries, 0);
+            workspace = "pollinations_enter";
+        },
     );
 
     for (const [name, status, body, ok] of [
@@ -61,21 +89,7 @@ exec "$TB_TEST_CURL" "\${args[@]}"
     ]) {
         await t.test(name, async () => {
             fixture = { status, body };
-            const result = await exec(
-                "bash",
-                [
-                    fileURLToPath(new URL("./tb-prod.sh", import.meta.url)),
-                    "--check",
-                ],
-                {
-                    env: {
-                        ...process.env,
-                        PATH: `${directory}:${process.env.PATH}`,
-                        TB_TEST_CURL: curl.trim(),
-                        TB_TEST_URL: `http://127.0.0.1:${server.address().port}/v0/sql`,
-                    },
-                },
-            ).then(
+            const result = await run("test-only").then(
                 (output) => ({ ...output, code: 0 }),
                 (error) => error,
             );

@@ -67,7 +67,7 @@ export async function probe(value, method) {
             .toLowerCase();
         const isText =
             contentType.startsWith("text/") ||
-            /^application\/(?:json|xml|javascript|ecmascript|x-javascript|x-ndjson|ndjson)$/.test(
+            /^application\/(?:json|xml|javascript|ecmascript|x-javascript|x-ndjson|ndjson|yaml|x-yaml|x-www-form-urlencoded)$/.test(
                 contentType,
             ) ||
             /\+(?:json|xml)$/.test(contentType);

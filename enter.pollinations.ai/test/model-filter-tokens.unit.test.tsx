@@ -3,41 +3,71 @@ import { Children, type ReactElement, type ReactNode } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
 import { ModelFilterTokens } from "../frontend/src/components/models/model-filter-tokens.tsx";
 import {
+    catalogScopeOptions,
     getModelQueryFilterTokens,
+    parseModelQuery,
     replaceModelQueryFilterToken,
 } from "../frontend/src/components/models/model-query.ts";
 
 describe("catalog filter dropdowns", () => {
+    const statuses = ["all", "healthy", "degraded", "down", "No data"];
+    const catalog = [
+        {
+            name: "example",
+            type: "text" as const,
+            capabilities: [],
+            prices: [],
+        },
+    ];
     it.each([
         [
             "source:community status:all llama",
             "source",
             "official",
             "source:official status:all llama",
-            ["community", "official"],
+            ["official", "community"],
+            [],
         ],
         [
             "status:healthy llama source:official",
             "source",
             "community",
             "status:healthy llama source:community",
-            ["community", "official"],
+            ["official", "community"],
+            [],
         ],
         [
             "status:healthy source:community llama",
             "status",
             "all",
             "status:all source:community llama",
-            ["all", "healthy", "reliable"],
+            statuses,
+            [],
+        ],
+        [
+            "status:down",
+            "status",
+            "No data",
+            "status:unknown",
+            statuses,
+            ["healthy", "degraded"],
         ],
     ])(
         "changes %s without editing its other tokens",
-        (initial, key, choice, expected, values) => {
+        (initial, key, choice, expected, values, disabled) => {
             let query = initial;
             const onEdit = vi.fn();
             const close = vi.fn();
             const content = ModelFilterTokens({
                 tokens: getModelQueryFilterTokens(initial),
+                scopeOptions: disabled.length
+                    ? (scope) =>
+                          catalogScopeOptions(
+                              scope,
+                              catalog,
+                              parseModelQuery(initial),
+                          )
+                    : undefined,
                 onEdit,
                 onChange: (token, value) => {
                     query = replaceModelQueryFilterToken(
@@ -72,6 +102,7 @@ describe("catalog filter dropdowns", () => {
             ) as ReactElement<{
                 children: ReactNode;
                 onClick: () => void;
+                disabled: boolean;
                 "aria-pressed": boolean;
             }>[];
             expect(options.every(({ type }) => type === DropdownItem)).toBe(
@@ -84,6 +115,11 @@ describe("catalog filter dropdowns", () => {
             expect(
                 options.map(({ props }) => optionText(props.children)),
             ).toEqual(values);
+            expect(
+                options
+                    .filter(({ props }) => props.disabled)
+                    .map(({ props }) => optionText(props.children)),
+            ).toEqual(disabled);
             expect(
                 options.filter(({ props }) => props["aria-pressed"]),
             ).toHaveLength(1);

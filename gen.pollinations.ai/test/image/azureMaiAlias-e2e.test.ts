@@ -121,3 +121,74 @@ test("old MAI ID with an image-restricted key uses 2.6 routing and billing", asy
         .where(eq(userTable.id, userId));
     expect(user.packBalance).toBeCloseTo(100 - 0.0137115, 8);
 });
+
+test("an empty MAI response records a failed attempt and bills the fallback once across a cache hit", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 100 },
+    });
+    const bindings = withInlineGenerationCoordinator({
+        ...env,
+        AZURE_MYCELI_PROD_API_KEY: "test-azure-key",
+        OPENROUTER_API_KEY: "test-openrouter-key",
+    });
+    syncImageEnv(bindings, ["AZURE_MYCELI_PROD_API_KEY", "OPENROUTER_API_KEY"]);
+    const mocks = createFetchMock({
+        tinybird: createMockTinybird(),
+        providers: {
+            state: null,
+            reset() {},
+            handlerMap: {
+                "content-safety.test": async () =>
+                    Response.json({ categoriesAnalysis: [] }),
+                "myceli-prod-eastus.services.ai.azure.com": async () =>
+                    new Response(""),
+                "openrouter.ai": async () =>
+                    Response.json({
+                        data: [{ b64_json: pngBase64 }],
+                        usage: {
+                            prompt_tokens: 5,
+                            completion_tokens: 1008,
+                            completion_tokens_details: { image_tokens: 1008 },
+                        },
+                    }),
+            },
+        },
+    });
+    await mocks.enable("tinybird", "providers");
+
+    const url = `https://gen.pollinations.ai/image/${crypto.randomUUID()}?model=${currentModel}&seed=42&width=1024&height=1024`;
+    for (const cache of ["MISS", "HIT"]) {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(url, { headers: { authorization: `Bearer ${key}` } }),
+            bindings,
+            ctx,
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("x-cache")).toBe(cache);
+        expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+        await waitOnExecutionContext(ctx);
+    }
+
+    const events = mocks.tinybird.state.events;
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+        modelProviderUsed: "azure",
+        responseStatus: 502,
+        upstreamStatus: 200,
+        isFinal: false,
+        isBilledUsage: false,
+    });
+    expect(events[1]).toMatchObject({
+        modelProviderUsed: "openrouter",
+        responseStatus: 200,
+        isFinal: true,
+        isBilledUsage: true,
+    });
+    expect(events[1].totalPrice).toBeGreaterThan(0);
+    const [user] = await drizzle(env.DB)
+        .select({ packBalance: userTable.packBalance })
+        .from(userTable)
+        .where(eq(userTable.id, userId));
+    expect(user.packBalance).toBeCloseTo(100 - events[1].totalPrice, 8);
+});

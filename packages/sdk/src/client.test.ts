@@ -2948,7 +2948,7 @@ describe("async media jobs", () => {
     it.each([
         ["image", 50, (client: Pollinations) => client.imageAsync("test")],
         ["video", 40, (client: Pollinations) => client.videoAsync("test")],
-        ["audio", 50, (client: Pollinations) => client.audioAsync("test")],
+        ["audio", 20, (client: Pollinations) => client.audioAsync("test")],
         ["model3d", 40, (client: Pollinations) => client.model3dAsync("test")],
     ] as const)(
         "uses the media-specific timeout for async %s",

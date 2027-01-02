@@ -1030,7 +1030,7 @@ export class Pollinations {
     ): Promise<MediaJobSubmission> {
         return this.submitMedia(
             this.buildAudioUrl(text, options),
-            this.imageTimeout,
+            this.textTimeout,
             options.signal,
         );
     }

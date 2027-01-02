@@ -91,6 +91,7 @@ interface CloudflareBindings {
     BEDROCK_SENSITIVE_MESSAGE_CACHE?: "on";
     TERMS_FILTER_IMAGES?: string; // "log" or "block"
     TERMS_CHECK_URL?: string;
+    TERMS_CHECK_TOKEN?: string;
     AZURE_MYCELI_CLASSIC_EASTUS2_API_KEY: string;
     AZURE_MYCELI_PROD_API_KEY: string;
     AZURE_MYCELI_PROD_EASTUS_B_API_KEY: string;

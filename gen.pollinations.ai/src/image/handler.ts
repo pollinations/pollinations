@@ -1,6 +1,9 @@
 import { typedContentRefusal, UpstreamError } from "@shared/error.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
-import { DEFAULT_IMAGE_MODEL } from "@shared/registry/image.ts";
+import {
+    DEFAULT_IMAGE_MODEL,
+    HOTSHOT_XL_MODEL,
+} from "@shared/registry/image.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
 import { secretEquals } from "@shared/secret-equal.ts";
 import type { Context } from "hono";
@@ -16,8 +19,12 @@ import {
     withModelFallback,
 } from "../fallback.ts";
 import {
+    checkedSources,
+    filterMode,
     refuseBannedImage,
     requireImageCheck,
+    TERMS_FILTER_VERSION,
+    TERMS_HEADER,
 } from "../middleware/terms-filter.ts";
 import { fetchUserImage, UserImageError } from "../userImage.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
@@ -349,6 +356,9 @@ async function generateMediaWithFallback(
         return isRetryableFallbackError(error);
     };
     const candidates = fallbackCandidates(c.var.model);
+    const definition = c.var.model.definition;
+    const mode = definition.category === "image" ? filterMode(c) : undefined;
+    let prepared = false;
     const resume = c.var.generationExecution?.providerJob;
     const start = resume
         ? candidates.findIndex((candidate) => candidate.id === resume.model)
@@ -365,6 +375,10 @@ async function generateMediaWithFallback(
                     definition: attempt.entry.definition,
                     communityEndpoint: attempt.communityEndpoint,
                 });
+                if (mode === "block" && prepared) {
+                    parsed.image = safeParams.image;
+                    parsed.reference_images = safeParams.reference_images;
+                }
                 params =
                     attempt.entry.definition.category === "image" &&
                     attempt.entry.definition.inputModalities?.includes("image")
@@ -417,6 +431,48 @@ async function generateMediaWithFallback(
             if (resume && attempt === candidates[start]) {
                 c.set("walletHold", resume.hold);
                 return;
+            }
+            // Admission also runs on a new fallback after resuming a submitted
+            // job. Check inputs once and keep the original bytes for every attempt.
+            if (mode === "block") {
+                const formats = attempt.definition?.outputFormats;
+                if (
+                    safeParams.output_format === "gif" ||
+                    attempt.id === HOTSHOT_XL_MODEL ||
+                    (formats &&
+                        "svg" in formats &&
+                        Object.keys(formats).length === 1)
+                ) {
+                    throw skipsModel(
+                        new UpstreamError(400, {
+                            message:
+                                "The image safety check currently supports still raster images only.",
+                        }),
+                    );
+                }
+                await requireImageCheck(c);
+            }
+            if (!prepared) {
+                if (mode) {
+                    const refs = safeParams.reference_images ?? [];
+                    const images = await checkedSources(c, [
+                        ...safeParams.image,
+                        ...refs,
+                    ]);
+                    if (refs.length)
+                        safeParams.reference_images = images.slice(
+                            safeParams.image.length,
+                        );
+                    safeParams.image = images.slice(0, safeParams.image.length);
+                }
+                if (
+                    definition.category === "image" &&
+                    definition.inputModalities?.includes("image")
+                ) {
+                    safeParams =
+                        await resolveEditDimensionsForImage(safeParams);
+                }
+                prepared = true;
             }
             // An opaque fallback skips transparent requests without an
             // upstream call, so the first failure answers. Community
@@ -506,18 +562,13 @@ export async function generateImageOrVideoResponse(
     const originalPrompt = prompt || "random_prompt";
     const parsedParams = parseImageParams(c, body);
     const definition = c.var.model.definition;
-    const safeParams =
-        definition.category === "image" &&
-        definition.inputModalities?.includes("image")
-            ? await resolveEditDimensionsForImage(parsedParams)
-            : parsedParams;
-
+    const isImage = definition.category === "image";
+    const mode = isImage ? filterMode(c) : undefined;
     try {
-        if (definition.category === "image") await requireImageCheck(c);
         const { result, params, servedIndex } = await generateMediaWithFallback(
             c,
             originalPrompt,
-            safeParams,
+            parsedParams,
             body,
         );
         if (result.trackingData.pricingInput) {
@@ -528,8 +579,30 @@ export async function generateImageOrVideoResponse(
             "stream" in result
                 ? result.mimeType
                 : result.mimeType || detectMimeType(result.buffer);
-        if ("buffer" in result) {
-            await refuseBannedImage(c, result.buffer, contentType);
+        if (mode) {
+            try {
+                if ("buffer" in result) {
+                    await refuseBannedImage(c, result.buffer, "output");
+                } else if (mode === "block") {
+                    await result.stream.cancel();
+                    throw new UpstreamError(502, {
+                        message: "Unable to check streamed image.",
+                    });
+                }
+            } catch (error) {
+                if (!(error instanceof UpstreamError)) throw error;
+                const { usage, providerBilling, pricingInput } =
+                    result.trackingData;
+                throw new UpstreamError(error.status, {
+                    ...error,
+                    message: error.message,
+                    cause: error,
+                    absorbedUsage: usage,
+                    billedPricingInput: providerBilling
+                        ? { ...pricingInput, providerBilling }
+                        : pricingInput,
+                });
+            }
         }
         const headers = mediaHeaders(
             originalPrompt,
@@ -537,6 +610,7 @@ export async function generateImageOrVideoResponse(
             result,
             contentType,
         );
+        if (mode === "block") headers.set(TERMS_HEADER, TERMS_FILTER_VERSION);
         if (
             "buffer" in result &&
             c.var.model.resolved === "black-forest-labs/flux.1-schnell"

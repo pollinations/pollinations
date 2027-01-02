@@ -2,15 +2,17 @@
 # Serves Qwen3-VL and the checker on one 16 GB GPU, restarting either if it
 # dies. check.env exports PLN_GPU_TOKEN. Tested with vllm/vllm-openai:v0.35.0-x86_64.
 export HF_HOME=/root/hf
-cd /root/terms-check || exit 1
+set -eu
 source /root/check.env
+: "${PLN_GPU_TOKEN:?Checker credential required}"
 
 serve() {
     while true; do
-        setsid vllm serve "$@" --host 127.0.0.1 &
-        wait $!
+        env -u PLN_GPU_TOKEN setsid vllm serve "$@" --host 127.0.0.1 &
+        pid=$!
+        wait "$pid" || true
         # A crash can leave the engine behind, still holding the GPU's memory.
-        kill -9 -- -$!
+        kill -9 -- -"$pid" 2>/dev/null || true
         sleep 3
     done
 }
@@ -25,6 +27,6 @@ serve Qwen/Qwen3-VL-4B-Instruct --port 8001 \
 
 while true; do
     /root/venv/bin/python -m uvicorn server:app \
-        --host 127.0.0.1 --port 8002 --log-level warning
+        --host 127.0.0.1 --port 8002 --app-dir /root/terms-check --log-level warning || true
     sleep 2
 done >> /root/check.log 2>&1 &

@@ -18,7 +18,7 @@ from contextlib import asynccontextmanager
 import httpx
 import timm
 import torch
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
 from transformers import AutoModel, AutoProcessor
@@ -133,7 +133,8 @@ async def ask(client: httpx.AsyncClient, url: str):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with httpx.AsyncClient(timeout=20) as client:
+    app.state.capacity = asyncio.Semaphore(16)
+    async with httpx.AsyncClient(timeout=7, trust_env=False) as client:
         app.state.client = client
         yield
 
@@ -141,10 +142,20 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan, docs_url=None, openapi_url=None)
 
 
-async def read(request: Request) -> bytes:
+async def admit(request: Request):
+    # Reject excess work before buffering uploads. Keep the queue bounded
+    # even when every image reaches the slower vision model.
     presented = request.headers.get("authorization", "").encode()
     if not any(hmac.compare_digest(presented, f"Bearer {t}".encode()) for t in TOKENS):
         raise HTTPException(401)
+    capacity = request.app.state.capacity
+    if capacity.locked():
+        raise HTTPException(503, "Checker busy", headers={"Retry-After": "1"})
+    async with capacity:
+        yield
+
+
+async def read(request: Request) -> bytes:
     raw = bytearray()
     async for chunk in request.stream():
         raw += chunk
@@ -153,10 +164,9 @@ async def read(request: Request) -> bytes:
     return bytes(raw)
 
 
-@app.get("/health")
+@app.get("/health", dependencies=[Depends(admit)])
 async def health(request: Request):
     """Asks the vision model, so a check that cannot answer never looks ready."""
-    await read(request)  # Needs the token: every call costs GPU time.
     image = io.BytesIO()
     Image.new("RGB", (64, 64), "gray").save(image, "PNG")
     loop = asyncio.get_running_loop()
@@ -168,7 +178,7 @@ async def health(request: Request):
     return {"images": True}
 
 
-@app.post("/image")
+@app.post("/image", dependencies=[Depends(admit)])
 async def check_image(request: Request):
     raw = await read(request)
     loop = asyncio.get_running_loop()

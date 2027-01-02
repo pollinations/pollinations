@@ -945,7 +945,10 @@ async function emitServerError<TEnv extends ErrorHandlerEnv>(
             vars.requestStartedAt === undefined
                 ? undefined
                 : Date.now() - vars.requestStartedAt,
-        error_code: getErrorCode(status),
+        error_code:
+            upstream?.errorCode === "safety_check_unavailable"
+                ? upstream.errorCode
+                : getErrorCode(status),
         error_class: upstream
             ? "UpstreamError"
             : error instanceof APIError

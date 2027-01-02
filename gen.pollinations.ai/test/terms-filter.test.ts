@@ -26,13 +26,19 @@ const LEGACY_IMAGE_KEY = "lIa3Q9Wdq2jAw1mkdI38g5zpsaZr45qz";
 type Checker = {
     /** What the checker reports for the image. */
     evidence?: Record<string, unknown>;
-    /** The checker's status for /image; /health follows it. */
+    healthy?: boolean;
+    waitForProvider?: Promise<void>;
+    failOnce?: boolean;
+    busyOnce?: boolean;
+    references?: string[];
     status?: number;
 };
 
 /** Stands in for our checker; the image backend always succeeds. */
+let tracked: ReturnType<typeof createMockTinybird>;
 function mockServices(checker: Checker = {}) {
     const tinybird = createMockTinybird();
+    tracked = tinybird;
     const calls = { image: 0, health: 0, generated: 0 };
     const records: Record<string, unknown>[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -40,14 +46,22 @@ function mockServices(checker: Checker = {}) {
         const url = new URL(request.url);
         if (url.host === "terms-check.test") {
             expect(request.headers.get("authorization")).toBe(
-                `Bearer ${env.PLN_GPU_TOKEN}`,
+                `Bearer ${env.TERMS_CHECK_TOKEN}`,
             );
             const status = checker.status ?? 200;
             if (url.pathname === "/health") {
                 calls.health++;
-                return new Response(null, { status });
+                return Response.json(
+                    { images: checker.healthy ?? true },
+                    { status: status >= 500 ? status : 200 },
+                );
             }
             calls.image++;
+            expect(request.redirect).toBe("manual");
+            if (checker.busyOnce && calls.image === 1)
+                return new Response(null, { status: 503 });
+            if (checker.failOnce && calls.image === 1)
+                throw new TypeError("disconnected");
             expect(url.pathname).toBe("/image");
             // The checker gets the image itself, a JPEG here.
             const sent = new Uint8Array(await request.arrayBuffer());
@@ -58,8 +72,15 @@ function mockServices(checker: Checker = {}) {
                 echoed: "not for the table",
             });
         }
+        if (url.host === "res.cloudinary.com" && checker.references) {
+            checker.references.push(request.url);
+            return new Response(Buffer.from(JPEG, "base64"), {
+                headers: { "content-type": "image/jpeg" },
+            });
+        }
         if (url.host === "terms-backend.test") {
             calls.generated++;
+            await checker.waitForProvider;
             return Response.json([
                 { image: JPEG, width: 512, height: 512, seed: 42 },
             ]);
@@ -80,6 +101,7 @@ function mockServices(checker: Checker = {}) {
 const EXPLICIT = { nsfw: 0.9, label: "explicit", minor: 0.1 };
 
 async function generate(key: string, prompt: string = crypto.randomUUID()) {
+    const previous = tracked.state.events.length;
     const ctx = createExecutionContext();
     const response = await worker.fetch(
         new Request(
@@ -91,6 +113,17 @@ async function generate(key: string, prompt: string = crypto.randomUUID()) {
     );
     const body = await response.arrayBuffer();
     await waitOnExecutionContext(ctx);
+    // Detached failure tracking can outlive the response. Keep the emulator
+    // and its fetch handlers alive until the unbilled event has arrived.
+    if ([422, 502, 503].includes(response.status)) {
+        await vi.waitFor(() =>
+            expect(tracked.state.events.length).toBeGreaterThan(previous),
+        );
+        const event = tracked.state.events.at(-1);
+        expect(event?.isBilledUsage).toBe(false);
+        if (response.status === 503)
+            expect(event?.errorResponseCode).toBe("safety_check_unavailable");
+    }
     return {
         status: response.status,
         cache: response.headers.get("x-cache"),
@@ -123,10 +156,13 @@ describe("terms filter", { timeout: 30_000 }, () => {
         __resetCheckerStateForTests();
         await registerServer("https://terms-backend.test", "sana");
         env.TERMS_FILTER_IMAGES = "block";
+        env.TERMS_CHECK_TOKEN = "test-only";
         env.TERMS_CHECK_URL = "https://terms-check.test";
     });
     afterEach(() => {
         env.TERMS_FILTER_IMAGES = undefined;
+        env.TERMS_CHECK_TOKEN = undefined;
+        env.TERMS_CHECK_URL = undefined;
         vi.restoreAllMocks();
     });
 
@@ -142,10 +178,12 @@ describe("terms filter", { timeout: 30_000 }, () => {
         expect(result.text).toMatch(
             /\(sexual content\)\. If this is a mistake, contact hello@pollinations\.ai with request ID [0-9a-f-]{36}/,
         );
-        expect(calls).toEqual({ image: 1, health: 0, generated: 1 });
+        expect(calls).toEqual({ image: 1, health: 1, generated: 1 });
         expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
         expect(tinybird.state.events).toHaveLength(1);
         expect(tinybird.state.events[0].isBilledUsage).toBe(false);
+        expect(tinybird.state.events[0].totalCost).toBeGreaterThan(0);
+        expect(tinybird.state.events[0].totalPrice).toBe(0);
         await vi.waitFor(() =>
             expect(records).toEqual([
                 expect.objectContaining({
@@ -180,6 +218,8 @@ describe("terms filter", { timeout: 30_000 }, () => {
         [{ nsfw: 0.9, label: "fine" }],
         [{ nsfw: 0.9, label: "suggestive" }],
         [{ nsfw: -0.01, label: "not_run" }],
+        [{ nsfw: 0.99, label: "not_run" }],
+        [{ nsfw: 0.01, label: "none" }],
         [{ nsfw: 1.01, label: "none" }],
         [{ nsfw: 0.9, label: "suggestive", minor: -1 }],
         [{ nsfw: 0.9, label: "nonsexual_nudity", minor: 2 }],
@@ -204,13 +244,13 @@ describe("terms filter", { timeout: 30_000 }, () => {
         expect(first.status, first.text).toBe(503);
         expect(first.retryAfter).toBe("5");
         expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
-        // The image that could not be checked is the only one paid for.
+        // Cold starts also check health before buying the first image.
         expect((await generate(key)).status).toBe(503);
-        expect(services.calls).toEqual({ image: 1, health: 1, generated: 1 });
+        expect(services.calls).toEqual({ image: 0, health: 2, generated: 0 });
         services.checker.status = 200;
         expect((await generate(key)).status).toBe(200);
         expect((await generate(key)).status).toBe(200);
-        expect(services.calls).toEqual({ image: 3, health: 2, generated: 3 });
+        expect(services.calls).toEqual({ image: 2, health: 3, generated: 2 });
     });
 
     it("gives a final answer for an image the checker cannot read", async () => {
@@ -220,7 +260,7 @@ describe("terms filter", { timeout: 30_000 }, () => {
         expect(result.retryAfter).toBeNull();
         services.checker.status = 200;
         expect((await generate(key)).status).toBe(200);
-        expect(services.calls.health).toBe(0);
+        expect(services.calls.health).toBe(1);
     });
 
     it("records evidence only, and no request ID when allowed", async () => {
@@ -239,6 +279,7 @@ describe("terms filter", { timeout: 30_000 }, () => {
             "mode",
             "model",
             "nsfw",
+            "stage",
             "timestamp",
             "version",
         ]);
@@ -268,7 +309,7 @@ describe("terms filter", { timeout: 30_000 }, () => {
         expect((await generate(key, prompt)).cache).toBe("HIT");
         env.TERMS_FILTER_IMAGES = "block";
         expect((await generate(key, prompt)).status).toBe(422);
-        expect(calls).toEqual({ image: 1, health: 0, generated: 2 });
+        expect(calls).toEqual({ image: 1, health: 1, generated: 2 });
     });
 
     it("fails before generation on a mistyped setting", async () => {
@@ -278,6 +319,205 @@ describe("terms filter", { timeout: 30_000 }, () => {
         expect(result.status, result.text).toBe(500);
         expect(calls).toEqual({ image: 0, health: 0, generated: 0 });
     });
+
+    it("does not deliver an unchecked response from an exempt cache writer", async () => {
+        const { calls } = mockServices({ evidence: EXPLICIT });
+        const other = await createTestApiKey({ userId });
+        await env.DB.prepare("UPDATE apikey SET id = ? WHERE id = ?")
+            .bind(LEGACY_IMAGE_KEY, other.id)
+            .run();
+        const prompt = crypto.randomUUID();
+        expect((await generate(other.key, prompt)).status).toBe(200);
+        expect((await generate(key, prompt)).status).toBe(422);
+        expect(calls.generated).toBe(2);
+    });
+
+    it("reuses checked images, and rejects invalid settings before cache lookup", async () => {
+        const { calls } = mockServices();
+        const prompt = crypto.randomUUID();
+        expect((await generate(key, prompt)).status).toBe(200);
+        expect((await generate(key, prompt)).cache).toBe("HIT");
+        expect(calls.image).toBe(1);
+        env.TERMS_FILTER_IMAGES = undefined;
+        expect((await generate(key, prompt)).status).toBe(200);
+        env.TERMS_FILTER_IMAGES = "wrong";
+        expect((await generate(key, prompt)).status).toBe(500);
+        expect(calls.generated).toBe(2);
+    });
+
+    it.each([{ failOnce: true }, { busyOnce: true }])(
+        "rechecks the same bytes without a second paid generation %j",
+        async (failure) => {
+            const { calls, tinybird } = mockServices(failure);
+            expect((await generate(key)).status).toBe(200);
+            expect(calls).toEqual({ health: 1, image: 2, generated: 1 });
+            expect(
+                tinybird.state.events.filter((e) => e.isBilledUsage),
+            ).toHaveLength(1);
+        },
+    );
+
+    it("withholds a paid image on a mid-flight failure and checks health before resuming", async () => {
+        const { calls, checker } = mockServices();
+        expect((await generate(key)).status).toBe(200);
+        const before = await getUserBalance(drizzle(env.DB), userId);
+        checker.status = 503;
+        expect((await generate(key)).status).toBe(503);
+        expect((await generate(key)).status).toBe(503);
+        expect(calls.generated).toBe(2);
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
+    });
+
+    it("requires a real health verdict before generating", async () => {
+        const { calls } = mockServices({ healthy: false });
+        expect((await generate(key)).status).toBe(503);
+        expect(calls.generated).toBe(0);
+    });
+
+    it("does not send credentials or images to HTTP or use a fleet token by default", async () => {
+        const { calls } = mockServices();
+        env.TERMS_CHECK_URL = "http://terms-check.test";
+        expect((await generate(key)).status).toBe(503);
+        env.TERMS_CHECK_URL = "https://terms-check.test";
+        env.TERMS_CHECK_TOKEN = undefined;
+        expect((await generate(key)).status).toBe(503);
+        expect(calls).toEqual({ image: 0, health: 0, generated: 0 });
+    });
+
+    it.each([true, false])(
+        "isolates old async image downloads, checked=%s",
+        async (checked) => {
+            let release!: () => void;
+            const waitForProvider = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            const { calls, tinybird } = mockServices({ waitForProvider });
+            env.TERMS_FILTER_IMAGES = checked ? "block" : undefined;
+            const headers = { authorization: `Bearer ${key}` };
+            const before = await getUserBalance(drizzle(env.DB), userId);
+            const prompt = crypto.randomUUID();
+            const request = () =>
+                new Request(
+                    `https://gen.pollinations.ai/image/${prompt}?model=${MODEL}&width=512&height=512`,
+                    { headers: { ...headers, prefer: "respond-async" } },
+                );
+            const ctx = createExecutionContext();
+            const submitted = await worker.fetch(request(), env, ctx);
+            expect(submitted.status).toBe(202);
+            const { id } = await submitted.json<{ id: string }>();
+            try {
+                await vi.waitFor(() => expect(calls.generated).toBe(1));
+                await waitOnExecutionContext(ctx);
+                const again = await worker.fetch(
+                    request(),
+                    env,
+                    createExecutionContext(),
+                );
+                expect(again.status).toBe(202);
+                expect((await again.json<{ id: string }>()).id).toBe(id);
+            } finally {
+                release();
+            }
+            const path = `https://gen.pollinations.ai/v1/jobs/${id}`;
+            await vi.waitFor(
+                async () => {
+                    const status = await worker.fetch(
+                        new Request(path, { headers }),
+                        env,
+                        createExecutionContext(),
+                    );
+                    expect(await status.json()).toMatchObject({
+                        status: "succeeded",
+                    });
+                },
+                { timeout: 10000 },
+            );
+            env.TERMS_FILTER_IMAGES = "block";
+            for (const range of ["", "bytes=0-9"]) {
+                const response = await worker.fetch(
+                    new Request(`${path}/result`, {
+                        headers: range ? { ...headers, range } : headers,
+                    }),
+                    env,
+                    createExecutionContext(),
+                );
+                expect(response.status).toBe(
+                    checked ? (range ? 206 : 200) : 404,
+                );
+                await response.arrayBuffer();
+            }
+            const billed = tinybird.state.events.filter((e) => e.isBilledUsage);
+            expect(billed).toHaveLength(1);
+            const after = await getUserBalance(drizzle(env.DB), userId);
+            expect(billed[0].totalPrice).toBeGreaterThan(0);
+            expect(
+                before.tierBalance +
+                    before.packBalance -
+                    after.tierBalance -
+                    after.packBalance,
+            ).toBeCloseTo(billed[0].totalPrice, 8);
+            expect(calls.image).toBe(checked ? 1 : 0);
+            expect(calls.generated).toBe(1);
+        },
+    );
+
+    it.each([true, false])(
+        "checks and pins references before Klein edits, refused=%s",
+        async (refused) => {
+            const { withInlineGenerationCoordinator } = await import(
+                "./helpers/inline-generation-coordinator.ts"
+            );
+            const references: string[] = [];
+            const { calls, tinybird, records } = mockServices({
+                evidence: refused ? EXPLICIT : undefined,
+                references,
+            });
+            const backend = vi.fn(async (_url: string, init: RequestInit) => {
+                expect(JSON.parse(init.body as string).images).toEqual([
+                    JPEG,
+                    JPEG,
+                ]);
+                return Response.json([{ image: JPEG }]);
+            });
+            const bindings = withInlineGenerationCoordinator({
+                ...env,
+                TERMS_FILTER_IMAGES: "block",
+                TERMS_CHECK_URL: "https://terms-check.test",
+                TERMS_CHECK_TOKEN: "test-only",
+                KLEIN_VPC: { fetch: backend } as unknown as Fetcher,
+            });
+            const urls = [
+                "https://res.cloudinary.com/one.jpg",
+                "https://res.cloudinary.com/two.jpg",
+            ];
+            const query = new URLSearchParams({
+                model: "klein",
+                image: urls.join("|"),
+            });
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(
+                    `https://gen.pollinations.ai/image/${crypto.randomUUID()}?${query}`,
+                    { headers: { authorization: `Bearer ${key}` } },
+                ),
+                bindings,
+                ctx,
+            );
+            const message = response.ok ? "" : await response.text();
+            if (response.ok) await response.arrayBuffer();
+            await waitOnExecutionContext(ctx);
+            expect(response.status, message).toBe(refused ? 422 : 200);
+            expect(backend).toHaveBeenCalledTimes(refused ? 0 : 1);
+            expect(references).toEqual(refused ? urls.slice(0, 1) : urls);
+            expect(calls.image).toBe(refused ? 1 : 3);
+            expect(records.map((r) => r.stage)).toEqual(
+                refused ? ["input"] : ["input", "input", "output"],
+            );
+            expect(
+                tinybird.state.events.filter((e) => e.isBilledUsage),
+            ).toHaveLength(refused ? 0 : 1);
+        },
+    );
 
     it("leaves the legacy API and the off mode alone", async () => {
         const { calls, records } = mockServices({ evidence: EXPLICIT });

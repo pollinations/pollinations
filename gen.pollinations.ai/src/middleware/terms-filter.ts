@@ -1,14 +1,17 @@
+import { Buffer } from "node:buffer";
 import { isLegacyApiKey } from "@shared/billing/internal-automation.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { getTinybirdDatasourceIngestUrl } from "@shared/events.ts";
+import { detectImageMimeType } from "@shared/image-mime.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
-import { getGpuTokens } from "@/image/env.ts";
 import {
     CONTENT_POLICY_ERROR_CODE,
     CONTENT_POLICY_STATUS,
 } from "@/image/utils/contentModeration.ts";
 import { bufferToUint8Array } from "@/image/utils/imageDownload.ts";
+import { fetchUserImage, MAX_IMAGE_SIZE } from "../userImage.ts";
+import type { GenerationCacheEnv } from "./generation-cache.ts";
 
 /**
  * Refuses generated images the Terms of Service forbid, on every request
@@ -23,7 +26,8 @@ const HEALTH_TIMEOUT_MS = 3_000;
  * Part of the media cache key under "block", so an image stored before this
  * policy is not served under it. Change it with the policy or the models.
  */
-export const TERMS_FILTER_VERSION = "2026-12-31";
+export const TERMS_FILTER_VERSION = "2027-01-02";
+export const TERMS_HEADER = "x-terms-checked";
 
 /**
  * What our checker reports (operations/infrastructure/gpu/terms-check):
@@ -62,16 +66,36 @@ const CATEGORY_NAMES: Record<string, string> = {
     sexual: "sexual content",
 };
 
-/** Only our own errors keep their text: a parse error can quote the content. */
+// A network exception may quote a signed URL, headers or response data.
 function errorText(error: unknown): string {
-    if (!(error instanceof Error)) return "Unknown error";
-    return error.name === "Error" ? error.message : error.name;
+    if (
+        error instanceof Error &&
+        /^(Checker returned [0-9]{3}|Image checker returned incomplete evidence)$/.test(
+            error.message,
+        )
+    )
+        return error.message;
+    return "Checker unavailable";
+}
+
+function checkerUrl(c: Context<Env>): URL {
+    const url = new URL(c.env.TERMS_CHECK_URL ?? "");
+    if (
+        url.protocol !== "https:" ||
+        url.username ||
+        url.password ||
+        !c.env.TERMS_CHECK_TOKEN?.trim()
+    ) {
+        throw new Error("Missing checker configuration");
+    }
+    return url;
 }
 
 function askChecker(c: Context<Env>, path: string, init: RequestInit) {
-    return fetch(`${c.env.TERMS_CHECK_URL}${path}`, {
+    return fetch(new URL(path, checkerUrl(c)), {
         ...init,
-        headers: { Authorization: `Bearer ${getGpuTokens()[0]}` },
+        redirect: "manual",
+        headers: { Authorization: `Bearer ${c.env.TERMS_CHECK_TOKEN}` },
     });
 }
 
@@ -84,11 +108,27 @@ async function checkImage(
     c: Context<Env>,
     image: Buffer,
 ): Promise<ImageEvidence | undefined> {
-    const response = await askChecker(c, "/image", {
-        method: "POST",
-        body: bufferToUint8Array(image),
-        signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
-    });
+    // Retry only the check, using the same bytes. Never resubmit the generation.
+    const signal = AbortSignal.timeout(IMAGE_TIMEOUT_MS);
+    const send = () =>
+        askChecker(c, "/image", {
+            method: "POST",
+            body: bufferToUint8Array(image),
+            signal,
+        });
+    // A single short retry can recover a lost connection or a busy host.
+    // Authorization failures and invalid evidence must never be retried.
+    let response = await send().catch(() => undefined);
+    if (
+        (!response || [502, 503, 504].includes(response.status)) &&
+        !signal.aborted &&
+        filterMode(c) === "block"
+    ) {
+        await response?.body?.cancel();
+        await scheduler.wait(200, { signal });
+        response = await send();
+    }
+    if (!response) throw new Error("Checker unavailable");
     if (response.status === 400 || response.status === 413) {
         await response.body?.cancel();
         return;
@@ -102,6 +142,8 @@ async function checkImage(
     if (
         !isScore(nsfw) ||
         !LABELS.includes(label) ||
+        // Marqo routes before rounding. Exactly 0.1000 can occur on either side.
+        (label === "not_run" ? nsfw > 0.1 : nsfw < 0.1) ||
         (asked ? !isScore(minor) : minor !== undefined)
     ) {
         throw new Error("Image checker returned incomplete evidence");
@@ -109,7 +151,8 @@ async function checkImage(
     return { nsfw, label, minor };
 }
 
-function filterMode(c: Context<Env>): "log" | "block" | undefined {
+type FilterContext = Pick<Context<GenerationCacheEnv>, "env" | "var">;
+export function filterMode(c: FilterContext): "log" | "block" | undefined {
     const mode = c.env.TERMS_FILTER_IMAGES;
     const auth = c.var.auth;
     if (!mode || isLegacyApiKey(auth?.user?.id, auth?.apiKey?.id)) return;
@@ -130,37 +173,99 @@ function unavailable(c: Context<Env>) {
     });
 }
 
-// Set when a check gave no verdict. Until /health answers again, requests
-// stop before generation instead of paying for images that cannot be served.
-let checkerDown = false;
+// Cache hits and async job downloads can outlive a policy change.
+export function acceptsStoredImage(
+    c: FilterContext,
+    response: Response,
+): boolean {
+    return (
+        !response.headers
+            .get("content-type")
+            ?.toLowerCase()
+            .startsWith("image/") ||
+        filterMode(c) !== "block" ||
+        response.headers.get(TERMS_HEADER) === TERMS_FILTER_VERSION
+    );
+}
+
+let healthyUntil = 0;
 export function __resetCheckerStateForTests() {
-    checkerDown = false;
+    healthyUntil = 0;
 }
 
-/** Runs before an image is generated, so a broken filter costs nothing. */
+/** Check on cold start and after inactivity or a failed check. */
 export async function requireImageCheck(c: Context<Env>): Promise<void> {
-    if (filterMode(c) !== "block" || !checkerDown) return;
-    const healthy = await askChecker(c, "/health", {
-        signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
-    })
-        .then(async (response) => {
-            await response.body?.cancel();
-            return response.ok;
-        })
-        .catch(() => false);
-    if (!healthy) throw unavailable(c);
-    checkerDown = false;
+    if (filterMode(c) !== "block") return;
+    try {
+        checkerUrl(c);
+        if (healthyUntil > Date.now()) return;
+        const response = await askChecker(c, "/health", {
+            signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+        });
+        if (
+            response.ok &&
+            (await response.json<{ images?: unknown }>()).images === true
+        ) {
+            healthyUntil = Date.now() + 5000;
+            return;
+        }
+        await response.body?.cancel();
+    } catch {
+        /* Treat any invalid or missing health result as an outage. */
+    }
+    throw unavailable(c);
 }
 
-/** Runs before a generated image is stored or returned. */
+/** Check exactly the bytes an edit will consume, even if its URL changes. */
+export async function checkedSources(
+    c: Context<Env>,
+    sources: string[],
+): Promise<string[]> {
+    const mode = filterMode(c);
+    if (!mode || !sources.length) return sources;
+    if (mode === "log") {
+        // Observation cannot delay an edit, rewrite its inputs or reject it.
+        c.executionCtx.waitUntil(
+            checkSources(c, sources, false).catch(() => {
+                console.error("Terms input check unavailable");
+            }),
+        );
+        return sources;
+    }
+    return checkSources(c, sources, true);
+}
+
+async function checkSources(c: Context<Env>, sources: string[], pin: boolean) {
+    const pinned: string[] = [];
+    let remaining = MAX_IMAGE_SIZE;
+    const signal = AbortSignal.timeout(IMAGE_TIMEOUT_MS);
+    for (const source of sources) {
+        const { bytes } = await fetchUserImage(source, {
+            signal,
+            maxBytes: remaining,
+        });
+        remaining -= bytes.byteLength;
+        const mime = detectImageMimeType(bytes);
+        if (!mime)
+            throw new UpstreamError(400, {
+                message: "Unsupported edit image.",
+            });
+        const image = Buffer.from(
+            bytes.buffer,
+            bytes.byteOffset,
+            bytes.byteLength,
+        );
+        await refuseBannedImage(c, image, "input");
+        if (pin) pinned.push(`data:${mime};base64,${image.toString("base64")}`);
+    }
+    return pinned;
+}
+
 export async function refuseBannedImage(
     c: Context<Env>,
     image: Buffer,
-    contentType: string,
+    stage: "input" | "output",
 ): Promise<void> {
-    // ponytail: video and SVG are not checked yet; the model reads neither.
-    if (!contentType.startsWith("image/") || contentType === "image/svg+xml")
-        return;
     const mode = filterMode(c);
     if (!mode) return;
 
@@ -188,6 +293,7 @@ export async function refuseBannedImage(
                         timestamp: new Date(startedAt).toISOString(),
                         environment: c.env.ENVIRONMENT,
                         mode,
+                        stage,
                         version: TERMS_FILTER_VERSION,
                         model: c.var.model?.resolved,
                         // Only a request we refused can be traced back.
@@ -234,10 +340,15 @@ export async function refuseBannedImage(
     const blocked = await run();
     // This layer is mandatory: an image that was not checked is not served.
     if (!blocked) {
-        checkerDown = true;
+        healthyUntil = 0;
         throw unavailable(c);
     }
+    healthyUntil = Date.now() + 5000;
     if (blocked === "unreadable") {
+        if (stage === "input")
+            throw new UpstreamError(400, {
+                message: "The supplied image could not be checked.",
+            });
         throw new UpstreamError(502, {
             message:
                 "The generated image could not be checked and was not returned.",
@@ -248,7 +359,7 @@ export async function refuseBannedImage(
         ", ",
     );
     throw new UpstreamError(CONTENT_POLICY_STATUS, {
-        message: `The generated image is not allowed by our Terms of Service (${why}). If this is a mistake, contact hello@pollinations.ai with request ID ${c.var.requestId}.`,
+        message: `The ${stage === "input" ? "supplied" : "generated"} image is not allowed by our Terms of Service (${why}). If this is a mistake, contact hello@pollinations.ai with request ID ${c.var.requestId}.`,
         errorCode: CONTENT_POLICY_ERROR_CODE,
     });
 }

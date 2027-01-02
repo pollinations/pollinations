@@ -33,6 +33,7 @@ SQL >
             countIf(response_status >= 500 AND traffic_group = 'dev') AS account_failures_dev
         FROM generation_events_classified
         WHERE start_time >= now() - interval least(greatest({{Int32(minutes, 15)}}, 1), 1440) minute
+            AND error_response_code != 'safety_check_unavailable'
             AND is_final
             AND resolved_model_requested = {{String(model, required=True)}}
         GROUP BY user_id

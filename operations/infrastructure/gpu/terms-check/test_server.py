@@ -106,3 +106,18 @@ def test_under_18_score_reads_a_real_image():
     server.Image.new("RGB", (64, 64), "gray").save(out, "JPEG")
     url = "data:image/jpeg;base64," + server.base64.b64encode(out.getvalue()).decode()
     assert 0 <= server.under_18_score(url) < 0.5
+
+
+def test_full_queue_sheds_load_before_reading_and_recovers():
+    with TestClient(server.app) as client:
+        headers = {"authorization": "Bearer new"}
+        slots = server.app.state.capacity
+        server.app.state.capacity = server.asyncio.Semaphore(0)
+        assert client.get("/health").status_code == 401
+        busy = client.post("/image", content=b"bad", headers=headers)
+        assert busy.status_code == 503
+        assert busy.headers["Retry-After"] == "1"
+        assert client.get("/health", headers=headers).status_code == 503
+        server.app.state.capacity = slots
+        assert client.post("/image", content=b"bad", headers=headers).status_code == 400
+        assert not slots.locked()

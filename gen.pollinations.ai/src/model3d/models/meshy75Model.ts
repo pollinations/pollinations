@@ -20,7 +20,7 @@ export async function callMeshy75(
             message: "This model accepts text only, up to 800 characters",
         });
     }
-
+    // Meshy has no seed input; an explicit seed is accepted and only varies the media-cache key (see ../params.ts).
     try {
         const response = await runFalJobResponse({
             endpoint: "meshy/v7.5/text-to-3d",

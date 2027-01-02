@@ -166,6 +166,38 @@ function messageContent(
     });
 }
 
+function toolOutputParts(message: ChatMessage): JsonObject[] {
+    if (typeof message.content === "string") {
+        return message.content
+            ? [{ type: "input_text", text: message.content }]
+            : [];
+    }
+    if (message.content == null) return [];
+    if (!Array.isArray(message.content)) {
+        invalidRequest("messages.content", "Chat tool output must be text");
+    }
+    return message.content.map((raw): JsonObject => {
+        if (
+            !raw ||
+            typeof raw !== "object" ||
+            (raw as JsonObject).type !== "text"
+        ) {
+            invalidRequest(
+                "messages.content",
+                "Only text Chat tool output is supported",
+            );
+        }
+        const part = raw as JsonObject;
+        return withPromptCacheBreakpoint(
+            {
+                type: "input_text",
+                text: requiredText(part.text, "messages.content.text"),
+            },
+            part,
+        );
+    });
+}
+
 function functionCalls(message: ChatMessage): JsonObject[] {
     if (message.function_call != null) {
         invalidRequest(
@@ -248,39 +280,19 @@ function messageItems(message: ChatMessage): JsonObject[] {
                 "Chat tool output requires tool_call_id",
             );
         }
-        const output = (() => {
-            if (typeof message.content === "string") return message.content;
-            if (message.content == null) return "";
-            if (!Array.isArray(message.content)) {
-                invalidRequest(
-                    "messages.content",
-                    "Chat tool output must be text",
-                );
-            }
-            return message.content
-                .map((raw) => {
-                    if (
-                        !raw ||
-                        typeof raw !== "object" ||
-                        (raw as JsonObject).type !== "text"
-                    ) {
-                        invalidRequest(
-                            "messages.content",
-                            "Only text Chat tool output is supported",
-                        );
-                    }
-                    return requiredText(
-                        (raw as JsonObject).text,
-                        "messages.content.text",
-                    );
-                })
-                .join("");
-        })();
+        const parts = toolOutputParts(message);
+        const messageBreakpoint = promptCacheBreakpoint(message);
+        if (messageBreakpoint) {
+            if (!parts.length) parts.push({ type: "input_text", text: "" });
+            parts[parts.length - 1].prompt_cache_breakpoint = messageBreakpoint;
+        }
         return [
             {
                 type: "function_call_output",
                 call_id: message.tool_call_id,
-                output,
+                output: parts.some((part) => part.prompt_cache_breakpoint)
+                    ? parts
+                    : parts.map((part) => part.text).join(""),
             },
         ];
     }

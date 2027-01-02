@@ -38,97 +38,56 @@ function isCacheablePart(part: ChatPart): boolean {
     if (part.type === "thinking" || part.type === "redacted_thinking") {
         return false;
     }
-    if (part.type === "text") {
-        return typeof part.text === "string" && part.text.trim().length > 0;
-    }
-    return true;
-}
-
-function countCacheBreakpoints(messages: ChatMessage[]): number {
-    let count = 0;
-    for (const message of messages) {
-        const record = message as Record<string, unknown>;
-        if (record.cache_control) count++;
-        if (Array.isArray(record.content)) {
-            for (const part of record.content) {
-                if (
-                    part &&
-                    typeof part === "object" &&
-                    (part as ChatPart).cache_control
-                ) {
-                    count++;
-                }
-            }
-        }
-    }
-    return count;
+    return part.type !== "text" || String(part.text ?? "").trim().length > 0;
 }
 
 // Anthropic's top-level `cache_control` marks the last cacheable block, using
 // one of the 4 breakpoint slots. Gateways drop top-level `cache_control`, so
 // translate it into a block-level marker that Anthropic, Bedrock, Vertex, and
 // Responses all honor (and Fireworks strips).
-function applyTopLevelCacheControl(messages: ChatMessage[]): ChatMessage[] {
-    if (countCacheBreakpoints(messages) >= MAX_CACHE_BREAKPOINTS) {
-        return messages;
+function applyTopLevelCacheControl(messages: ChatMessage[]): void {
+    let breakpoints = 0;
+    for (const message of messages as Record<string, unknown>[]) {
+        if (message.cache_control) breakpoints++;
+        if (Array.isArray(message.content)) {
+            breakpoints += (message.content as ChatPart[]).filter(
+                (part) => part.cache_control,
+            ).length;
+        }
     }
+    if (breakpoints >= MAX_CACHE_BREAKPOINTS) return;
+
     for (let i = messages.length - 1; i >= 0; i--) {
         const message = messages[i] as Record<string, unknown>;
         if (message.role === "tool") {
-            if (
-                message.cache_control ||
+            const marked =
+                Boolean(message.cache_control) ||
                 (Array.isArray(message.content) &&
-                    message.content.some(
-                        (part) =>
-                            part &&
-                            typeof part === "object" &&
-                            (part as ChatPart).cache_control,
-                    ))
-            ) {
-                return messages;
+                    (message.content as ChatPart[]).some(
+                        (part) => part.cache_control,
+                    ));
+            if (!marked) {
+                message.cache_control = { ...EPHEMERAL_CACHE_CONTROL };
             }
-            const next = [...messages];
-            next[i] = {
-                ...message,
-                cache_control: { ...EPHEMERAL_CACHE_CONTROL },
-            } as ChatMessage;
-            return next;
+            return;
         }
         if (typeof message.content === "string") {
-            if (message.content.trim().length === 0) continue;
-            if (message.cache_control) return messages;
-            const next = [...messages];
-            next[i] = {
-                ...message,
-                content: [
-                    {
-                        type: "text",
-                        text: message.content,
-                        cache_control: { ...EPHEMERAL_CACHE_CONTROL },
-                    },
-                ],
-            } as ChatMessage;
-            return next;
-        }
-        if (Array.isArray(message.content)) {
-            const parts = message.content as ChatPart[];
-            for (let j = parts.length - 1; j >= 0; j--) {
-                const part = parts[j];
-                if (!part || typeof part !== "object" || !isCacheablePart(part))
-                    continue;
-                if (part.cache_control) return messages;
-                const nextParts = [...parts];
-                nextParts[j] = {
-                    ...part,
+            if (!message.content.trim()) continue;
+            message.content = [
+                {
+                    type: "text",
+                    text: message.content,
                     cache_control: { ...EPHEMERAL_CACHE_CONTROL },
-                };
-                const next = [...messages];
-                next[i] = { ...message, content: nextParts } as ChatMessage;
-                return next;
-            }
+                },
+            ];
+            return;
         }
+        if (!Array.isArray(message.content)) continue;
+        const part = (message.content as ChatPart[]).findLast(isCacheablePart);
+        if (!part) continue;
+        part.cache_control ??= { ...EPHEMERAL_CACHE_CONTROL };
+        return;
     }
-    return messages;
 }
 
 function imagePart(block: Extract<MessagesContentBlock, { type: "image" }>) {
@@ -405,7 +364,7 @@ export function messagesToChatRequest(
                   } as ChatMessage,
               ];
     const effort = reasoningEffort(request);
-    const translatedMessages = [
+    const messages = [
         ...system,
         ...omitOldestImages(request.messages, maxImages, {
             image: "image",
@@ -417,9 +376,7 @@ export function messagesToChatRequest(
             trimNewest: true,
         }).flatMap(chatMessages),
     ];
-    const messages = request.cache_control
-        ? applyTopLevelCacheControl(translatedMessages)
-        : translatedMessages;
+    if (request.cache_control) applyTopLevelCacheControl(messages);
     return {
         model: request.model,
         messages,

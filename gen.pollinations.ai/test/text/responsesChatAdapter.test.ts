@@ -126,6 +126,100 @@ describe("Chat Completions over Responses", () => {
         });
     });
 
+    it("preserves cache breakpoints on tool outputs without forcing explicit mode", () => {
+        const request = chatToResponsesRequest(
+            [
+                {
+                    role: "tool",
+                    tool_call_id: "call_1",
+                    content: "Stable tool result",
+                    cache_control: { type: "ephemeral" },
+                },
+                {
+                    role: "tool",
+                    tool_call_id: "call_2",
+                    content: [
+                        {
+                            type: "text",
+                            text: "Shared prefix",
+                            cache_control: { type: "ephemeral" },
+                        },
+                        { type: "text", text: "Changing tail" },
+                    ],
+                },
+                {
+                    role: "tool",
+                    tool_call_id: "call_3",
+                    content: "",
+                    prompt_cache_breakpoint: { mode: "explicit" },
+                },
+                { role: "tool", tool_call_id: "call_4", content: "Unmarked" },
+                { role: "tool", tool_call_id: "call_5", content: null },
+            ],
+            { model: "provider-model" },
+        );
+        expect(request.prompt_cache_options).toBeUndefined();
+        expect(request.input).toEqual([
+            {
+                type: "function_call_output",
+                call_id: "call_1",
+                output: [
+                    {
+                        type: "input_text",
+                        text: "Stable tool result",
+                        prompt_cache_breakpoint: { mode: "explicit" },
+                    },
+                ],
+            },
+            {
+                type: "function_call_output",
+                call_id: "call_2",
+                output: [
+                    {
+                        type: "input_text",
+                        text: "Shared prefix",
+                        prompt_cache_breakpoint: { mode: "explicit" },
+                    },
+                    { type: "input_text", text: "Changing tail" },
+                ],
+            },
+            {
+                type: "function_call_output",
+                call_id: "call_3",
+                output: [
+                    {
+                        type: "input_text",
+                        text: "",
+                        prompt_cache_breakpoint: { mode: "explicit" },
+                    },
+                ],
+            },
+            {
+                type: "function_call_output",
+                call_id: "call_4",
+                output: "Unmarked",
+            },
+            {
+                type: "function_call_output",
+                call_id: "call_5",
+                output: "",
+            },
+        ]);
+        expect(() =>
+            chatToResponsesRequest(
+                [
+                    {
+                        role: "tool",
+                        tool_call_id: "call_bad",
+                        content: "bad",
+                        cache_control: { type: "invalid" },
+                    } as ChatMessage,
+                ],
+                { model: "provider-model" },
+            ),
+        ).toThrow('cache_control must be { "type": "ephemeral" }');
+    });
+
     it("maps stateless messages, tools, structured output, and parameters", async () => {
         let body: Record<string, unknown> | undefined;
         vi.spyOn(globalThis, "fetch").mockImplementationOnce(

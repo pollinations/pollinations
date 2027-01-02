@@ -16,8 +16,10 @@ import {
     messagesToChatRequest,
     toolUseInput,
 } from "@/text/messages/translate.ts";
+import { chatToResponsesRequest } from "@/text/responses/chatRequest.ts";
 import { responsesToChatCompletion } from "@/text/responses/chatResponse.ts";
 import { limitInputImages } from "@/text/responses/request.ts";
+import type { ChatMessage } from "@/text/types.ts";
 import worker from "../../src/index.ts";
 import { createMessagesRoutes } from "../../src/routes/messages.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
@@ -203,6 +205,66 @@ describe("Messages request translation", () => {
                         type: "image_url",
                         image_url: { url: "data:image/png;base64,AAAA" },
                         cache_control: { type: "ephemeral" },
+                    },
+                ],
+            },
+        ]);
+    });
+
+    it("keeps top-level cache_control on a trailing tool_result through the Responses adapter", () => {
+        const chat = messagesToChatRequest(
+            request({
+                cache_control: { type: "ephemeral", ttl: "1h" },
+                messages: [
+                    { role: "user", content: "Read a.ts" },
+                    {
+                        role: "assistant",
+                        content: [
+                            {
+                                type: "tool_use",
+                                id: "toolu_1",
+                                name: "Read",
+                                input: { path: "a.ts" },
+                            },
+                        ],
+                    },
+                    {
+                        role: "user",
+                        content: [
+                            {
+                                type: "tool_result",
+                                tool_use_id: "toolu_1",
+                                content: "file body",
+                            },
+                        ],
+                    },
+                ],
+            }),
+        );
+        const responses = chatToResponsesRequest(
+            chat.messages as ChatMessage[],
+            { model: "openai/gpt-6-luna" },
+        );
+        expect(responses.prompt_cache_options).toBeUndefined();
+        expect(responses.input).toEqual([
+            {
+                role: "user",
+                content: [{ type: "input_text", text: "Read a.ts" }],
+            },
+            {
+                type: "function_call",
+                call_id: "toolu_1",
+                name: "Read",
+                arguments: '{"path":"a.ts"}',
+            },
+            {
+                type: "function_call_output",
+                call_id: "toolu_1",
+                output: [
+                    {
+                        type: "input_text",
+                        text: "file body",
+                        prompt_cache_breakpoint: { mode: "explicit" },
                     },
                 ],
             },

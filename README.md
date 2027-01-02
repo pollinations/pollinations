@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Zip Lab](https://suraj7450.github.io/zip-lab) | Take apart a moving zipper, inspect its slider and Y-channel, and diagnose three faults. Practice offline, use Quest-only mode, or consent to AI hints using your own balance (including Paid Pollen). | [@Suraj7450](https://github.com/Suraj7450) |
 | [🎮 Night Shift SOC](https://tahmidnil.github.io/night-shift-soc) | An AI runs the security team and you are its junior analyst. Judge five alerts, defend each call and get marked by a Pollinations text model. Play from your own balance; quest credit works. | [@TahmidNil](https://github.com/TahmidNil) |
 | [📚 BENCHMAT](https://armin-git.github.io/benchmat) | Take everyday objects apart layer by layer with verified SVG schematics, failure analysis, Q&A, quizzes, and custom teardowns on quest credit. | [@armin-git](https://github.com/armin-git) |
 | [📚 Pattern Workshop](https://suraj7450.github.io/pattern-workshop) | Teach an AI mosaic apprentice with examples, coaching and transfer. Quest-eligible Pollinations models use visitor balance. Offline rehearsal; live OAuth/generation only mock-tested. | [@Suraj7450](https://github.com/Suraj7450) |
@@ -31,7 +32,6 @@
 | [📚 Teach Zib](https://teach-zib.vercel.app) | Teach a curious visitor from Fennel-9 one thing you know, answer its questions, and watch it try. Pollinations text and image models; sign in and pay with credits. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🖼️ Polli Try-On](https://robloxscripter23.github.io/try-on-extension) | Browser extension and web fitting room to try on clothes from any product image using MAI Image 2.7 Flash (quest credit, multi-image) and Pollinations Pay. | [@RobloxScripter23](https://github.com/RobloxScripter23) |
 | [🖼️ Paint Along](https://paintalong-mmbm.surge.sh) | Give it a subject and watch an AI paint it stroke by stroke. After each round it looks at its own canvas and decides what to add or fix. Sign in with Pollinations; runs on a free model. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
-| [🎬 Claim Check](https://koustavx08.github.io/claim-check) | Fact-checks claims in a video, podcast or transcript and shows each verdict with sources, using Pollinations speech, text and web search. You sign in and pay with your own credits. | [@koustavx08](https://github.com/koustavx08) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

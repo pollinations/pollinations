@@ -16,3 +16,20 @@ export function modelMatchesPickerQuery(
         (value) => value?.toLowerCase().includes(needle),
     );
 }
+
+/** Changing the capability filter must never widen the selected balance. */
+export function searchPickerModels<
+    T extends PickerSearchModel & { paidOnly: boolean },
+>(models: readonly T[], query: string, questOnly: boolean) {
+    const eligibleModels = questOnly
+        ? models.filter((model) => !model.paidOnly)
+        : models;
+    const matches = (model: T) => modelMatchesPickerQuery(model, query);
+    const available = eligibleModels.filter(matches);
+    return {
+        eligibleModels,
+        available,
+        requiresPaid:
+            questOnly && available.length === 0 && models.some(matches),
+    };
+}

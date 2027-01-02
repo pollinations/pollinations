@@ -10,6 +10,7 @@ import { nugetTools } from "./tools/nuget.js";
 import { osvTools } from "./tools/osv.js";
 import { packageTools } from "./tools/packages.js";
 import { spdxTools } from "./tools/spdx.js";
+import { terraformTools } from "./tools/terraform.js";
 import { wordpressTools } from "./tools/wordpress.js";
 
 const handler = createMcpHandler(
@@ -28,6 +29,7 @@ const handler = createMcpHandler(
             ...hfTools,
             ...lifecycleTools,
             ...spdxTools,
+            ...terraformTools,
             ...fdroidTools,
             ...wordpressTools,
         ]) {

@@ -195,7 +195,7 @@ export function start() {
             // The trigger is the thread's starter, sent as `starter`.
             await inOrder(thread.id, () => answerIn(thread, client, message));
         } catch (error) {
-            console.error("polli message failed:", error);
+            console.error("polli message failed:", error.message);
         }
     });
 

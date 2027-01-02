@@ -11,11 +11,12 @@ export function getRealClientIp(c: Context): string {
 // so each Worker owner gets its own bucket instead of sharing one.
 const WORKERS_EGRESS_IP = "2a06:98c0:3600::103";
 
-/** The client IP to count a request under, or the calling Worker's domain on Cloudflare's shared Workers IP. */
+/** The client to count a request under: its IPv4 address or IPv6 /64, or the calling Worker's domain on Cloudflare's shared Workers IP. */
 export function clientBucket(headers: Headers): string | null {
     const ip = headers.get("cf-connecting-ip");
     const worker = headers.get("cf-worker");
-    return ip === WORKERS_EGRESS_IP && worker ? `worker:${worker}` : ip;
+    if (ip === WORKERS_EGRESS_IP && worker) return `worker:${worker}`;
+    return ip && rateLimitAddress(stripIPv4MappedPrefix(ip));
 }
 
 /** Lowercase, zero-padded hex encoding of a byte buffer. */

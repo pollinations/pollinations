@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Pattern Workshop",
+    "url": "https://suraj7450.github.io/pattern-workshop",
+    "description": "Teach an AI mosaic apprentice with examples, coaching and transfer. Quest-eligible Pollinations models use visitor balance. Offline rehearsal; live OAuth/generation only mock-tested.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "Suraj7450",
+    "githubUserId": "110301452",
+    "repositoryUrl": "https://github.com/Suraj7450/pattern-workshop",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24412",
+    "approvedDate": "2027-01-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/5ee1e2ad-59c1-4629-bec5-e41924952aa3"
+  },
+  {
     "emoji": "✍️",
     "name": "Prompt Forge",
     "url": "https://xolvinn-lab.github.io/polli-chat",

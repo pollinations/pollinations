@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Pattern Workshop](https://suraj7450.github.io/pattern-workshop) | Teach an AI mosaic apprentice with examples, coaching and transfer. Quest-eligible Pollinations models use visitor balance. Offline rehearsal; live OAuth/generation only mock-tested. | [@Suraj7450](https://github.com/Suraj7450) |
 | [✍️ Prompt Forge](https://xolvinn-lab.github.io/polli-chat) | Prompt Forge turns a rough task idea into a structured AI prompt (goal, format, constraints) built locally; optional AI improvement uses your own Pollinations balance. | [@xolvinn-lab](https://github.com/xolvinn-lab) |
 | [🎮 Boss of Me](https://giel-arch.github.io/boss-of-me) | You work for an AI boss. Mx. Vex gives three absurd workplace assignments and reviews each on brief, nerve and polish, then decides your rank. Sign in and pay from your own balance. | [@giel-arch](https://github.com/giel-arch) |
 | [📚 The Brass Bench](https://the-brass-bench.vercel.app) | Open up a padlock piece by piece: twelve true parts, a working pin stack, and a guide who answers from the facts. Pollinations text and image models; sign in and pay. | [@GekkeTovie](https://github.com/GekkeTovie) |
@@ -31,7 +32,6 @@
 | [🎬 Claim Check](https://koustavx08.github.io/claim-check) | Fact-checks claims in a video, podcast or transcript and shows each verdict with sources, using Pollinations speech, text and web search. You sign in and pay with your own credits. | [@koustavx08](https://github.com/koustavx08) |
 | [🖼️ Quiet Canvas](https://30behesht.github.io/quiet-canvas) | Watch Pollinations models draw a scene one mark at a time; pause, inspect or remove marks and export a PNG. Users connect their own balance; Quest credit works. | [@30behesht](https://github.com/30behesht) |
 | [🎮 Night Shift at Dispatch 9](https://nightshift-mmbm.surge.sh) | You work the night shift for an AI dispatcher that gives strange orders. Report what you did and it grades you against its secret quirks. Keep its trust up until dawn. Sign in with Pollinations. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
-| [🎮 Lanternford](https://koustavx08.github.io/lanternford) | A village game: pass a rule and watch five AI residents live with it, with side effects you can undo. Built on Pollinations text models; you sign in and pay with your own credits. | [@koustavx08](https://github.com/koustavx08) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

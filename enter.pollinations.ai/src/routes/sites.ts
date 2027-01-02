@@ -1,4 +1,5 @@
 import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
+import { user as userTable } from "@shared/db/better-auth.ts";
 import { site } from "@shared/db/sites.ts";
 import { ValidationError } from "@shared/http/validation-error.ts";
 import { validator } from "@shared/middleware/validator.ts";
@@ -16,6 +17,10 @@ import {
     deleteSite,
     prepareInlineFiles,
     publishSite,
+    SITE_BUSY_MESSAGE,
+    SITE_LOCK_MS,
+    sitesConfig,
+    siteUnlocked,
     startSiteUpload,
     uploadSiteFiles,
 } from "../services/sites.ts";
@@ -163,6 +168,30 @@ async function findSite(db: ReturnType<typeof drizzle>, name: string) {
     return row;
 }
 
+// Held while Cloudflare changes the script, so the name can't be freed and
+// claimed by someone else in between.
+async function lockSite(
+    db: ReturnType<typeof drizzle>,
+    name: string,
+    userId: string,
+) {
+    const [locked] = await db
+        .update(site)
+        .set({ lockedUntil: new Date(Date.now() + SITE_LOCK_MS) })
+        .where(
+            and(
+                eq(site.name, name),
+                eq(site.userId, userId),
+                isNull(site.blockedAt),
+                siteUnlocked(),
+            ),
+        )
+        .returning();
+    if (locked) return;
+    requireUsable(await findSite(db, name), userId);
+    throw new HTTPException(409, { message: SITE_BUSY_MESSAGE });
+}
+
 function siteCountLimit(env: Env["Bindings"], userId: string): number {
     // Keep the numeric limit in the Sites API response for this account, too.
     return env.SITES_UNLIMITED_USER_ID === userId
@@ -171,24 +200,36 @@ function siteCountLimit(env: Env["Bindings"], userId: string): number {
 }
 
 // The first upload claims the name. One statement checks the per-account
-// limit and inserts, so parallel claims can't exceed it.
+// limit and inserts, so parallel claims can't exceed it. It also refuses
+// while the account's sites are being removed.
 async function claimSite(env: Env["Bindings"], name: string, userId: string) {
     const d1 = env.DB;
     const limit = siteCountLimit(env, userId);
     const db = drizzle(d1);
     const existing = await findSite(db, name);
     if (existing) return requireUsable(existing, userId);
+    // Without hosting, a claimed name could never be removed again.
+    sitesConfig(env);
     await d1
         .prepare(
             `INSERT INTO site (name, user_id, created_at)
              SELECT ?, ?, unixepoch()
              WHERE (SELECT count(*) FROM site WHERE user_id = ?) < ?
+               AND EXISTS (SELECT 1 FROM user WHERE id = ?
+                   AND coalesce(sites_locked_until, 0) <= unixepoch())
              ON CONFLICT DO NOTHING`,
         )
-        .bind(name, userId, userId, limit)
+        .bind(name, userId, userId, limit, userId)
         .run();
     const row = await findSite(db, name);
     if (!row) {
+        const [owner] = await db
+            .select({ lockedUntil: userTable.sitesLockedUntil })
+            .from(userTable)
+            .where(eq(userTable.id, userId));
+        if (owner?.lockedUntil && owner.lockedUntil > new Date()) {
+            throw new HTTPException(409, { message: SITE_BUSY_MESSAGE });
+        }
         throw new HTTPException(403, {
             message: `You can have at most ${limit} sites. Delete one with DELETE /account/sites/{name} first.`,
         });
@@ -341,7 +382,10 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
                 400: { description: "Invalid files or expired upload JWT" },
                 ...errors,
                 404: { description: "Site not found" },
-                409: { description: "Site name is taken" },
+                409: {
+                    description:
+                        "Site name is taken, or the site is being published or deleted",
+                },
                 413: {
                     description: `Request body over ${megabytes(SITE_LIMITS.bytesPerInlineDeploy)}`,
                 },
@@ -395,10 +439,22 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
                 const session = await startSiteUpload(c.env, name, manifest);
                 jwt = await uploadSiteFiles(c.env, session, contents);
             }
-            await publishSite(c.env, name, user.id, jwt);
+            await lockSite(db, name, user.id);
+            try {
+                await publishSite(c.env, name, user.id, jwt);
+            } catch (error) {
+                // Cloudflare refused the upload, so nothing can land later.
+                if (error instanceof HTTPException && error.status === 400) {
+                    await db
+                        .update(site)
+                        .set({ lockedUntil: null })
+                        .where(eq(site.name, name));
+                }
+                throw error;
+            }
             const [row] = await db
                 .update(site)
-                .set({ publishedAt: new Date() })
+                .set({ publishedAt: new Date(), lockedUntil: null })
                 .where(
                     and(
                         eq(site.name, name),
@@ -408,10 +464,9 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
                 )
                 .returning();
             if (!row) {
+                // Blocked during the publish.
                 const current = await findSite(db, name);
-                if (!current || current.userId === user.id) {
-                    await deleteSite(c.env, name);
-                }
+                if (current?.userId === user.id) await deleteSite(c.env, name);
                 requireUsable(current, user.id);
                 throw new HTTPException(404, { message: "Site not found" });
             }
@@ -439,6 +494,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
                 },
                 ...errors,
                 404: { description: "Site not found" },
+                409: { description: "The site is being published or deleted" },
             },
         }),
         validator(
@@ -455,7 +511,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
             if (row?.userId !== user.id) {
                 throw new HTTPException(404, { message: "Site not found" });
             }
-            requireUsable(row, user.id);
+            await lockSite(db, name, user.id);
             await deleteSite(c.env, name);
             // A block that lands during deleteSite keeps its row.
             await db

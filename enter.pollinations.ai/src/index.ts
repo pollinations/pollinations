@@ -1,8 +1,9 @@
-import { rateLimitAddress } from "@shared/client-ip.ts";
+import { clientBucket } from "@shared/client-ip.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { ensureConfigured } from "@shared/logger.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
+import { stripTrailingSlash } from "@shared/path.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { isIsolatedStaging } from "@shared/public-urls.ts";
 import {
@@ -29,10 +30,6 @@ import { handleCodeAgentOutbound } from "./services/code-agent-outbound.ts";
 import { enforceCommunityModelHealth } from "./services/community-model-health.ts";
 
 export { LibraryReceipts } from "./services/media-library-receipts.ts";
-
-function stripTrailingSlash(path: string): string {
-    return path.length > 1 ? path.replace(/\/+$/, "") : path;
-}
 
 function isApiDocsPath(path: string): boolean {
     return path === "/api/docs" || path.startsWith("/api/docs/");
@@ -116,12 +113,12 @@ const app = new Hono<Env>()
         );
         if (route) {
             // Gen's internal calls carry no client address, only the total.
-            const ip = c.req.header("cf-connecting-ip");
+            const ip = clientBucket(c.req.raw.headers);
             if (ip)
                 await limit(
                     c,
                     "PUBLIC_ROUTE_IP_RATE_LIMITER",
-                    `${route}:ip:${rateLimitAddress(ip)}`,
+                    `${route}:ip:${ip}`,
                     60,
                     route,
                 );

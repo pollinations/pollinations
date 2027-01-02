@@ -74,32 +74,22 @@ cannot clear an existing incident.
 
 The Durable Object named `elevenlabs:dubbing` lists what waits for a maintainer
 in its table `dubbing_review`. Gen copies the state to its KV every five
-minutes. Infra Watch sends separate alerts for paused purchases, unconfirmed
-billing events and recording cleanup. Production access needs the superadmin account.
+minutes. Infra Watch sends separate alerts for paused purchases and
+recording cleanup. Production access needs the superadmin account.
 
 1. In the Cloudflare dashboard, open **Durable Objects**, the
    `GenerationCoordinatorV2` namespace of `pollinations-gen-production`, then
    **Data Studio**. Enter the name `elevenlabs:dubbing`.
 2. Run `SELECT * FROM dubbing_review WHERE resolved = 0`.
 
-Resolve rows, never delete them: a late retry can add a deleted row again.
+Resolve each row by its ID. A late retry can reopen a deleted row.
 
-**A row of kind `pause`** stops new dubs: ElevenLabs reported more audio than
+An open row stops new dubs because ElevenLabs reported more audio than
 Gen measured. `details` has both lengths and the project ID. Find out why
 first. Then run
-`UPDATE dubbing_review SET resolved = 1 WHERE kind = 'pause'`. Dubbing works
+`UPDATE dubbing_review SET resolved = 1 WHERE id = '<project/language ID>'`. Dubbing works
 again on the next request. Each dub pauses at most once, but another mismatched
 dub adds its own row.
-
-**A row of kind `event`** is a billing event that Tinybird never confirmed in seven
-days. The customer is already charged, so never debit again. The ID is the
-event ID and `details` is the exact row for `generation_event_v2`.
-
-1. In Tinybird, count the rows with that `event_id` and `start_time`.
-2. If there is none, append `details` once with `wait=true`. The answer must
-   have `successful_rows` 1 and `quarantined_rows` 0. If it does not, stop:
-   sending it again can count the event twice.
-3. Run `UPDATE dubbing_review SET resolved = 1 WHERE id = '<event ID>'`.
 
 **Recording cleanup failed** means Gen could not list, verify or delete a
 project, or ran out of time. Infra Watch reads `dubbing-cleanup` directly

@@ -327,7 +327,6 @@ export function dubbingAlert(review, cleanup, open = {}) {
     const found = {};
     for (const [key, active, info] of [
         ["dubbing", review?.paused, { paused: true }],
-        ["dubbingBilling", review?.events, { events: review?.events }],
         ["dubbingCleanup", cleanup?.alert, { cleanupFailed: true }],
     ]) {
         if (active) found[key] = { kind: "DUBBING_REVIEW", ...info };
@@ -1014,7 +1013,6 @@ const SUBJECT = {
     payments: "payments",
     signin: "sign-in (GitHub, Google)",
     dubbing: "ElevenLabs dubbing",
-    dubbingBilling: "ElevenLabs dubbing billing",
     dubbingCleanup: "ElevenLabs recording cleanup",
     memoryFeed: "Worker memory checks",
     holdsFeed: "lockout checks",
@@ -1398,9 +1396,6 @@ function openRows(incident) {
             ...(info.cleanupFailed
                 ? [["PRIVACY", "recording cleanup failed"]]
                 : []),
-            ...(info.events
-                ? [["BILLING", `${info.events} unconfirmed usage events`]]
-                : []),
         ];
     if (kind === "GPU_BACKUP")
         return [
@@ -1555,9 +1550,7 @@ function closedStatus(incident) {
         SOURCE_DOWN: "Data access restored",
         DUBBING_REVIEW: info.paused
             ? "new purchases resumed"
-            : info.events
-              ? "no unconfirmed events left"
-              : "recording cleanup recovered",
+            : "recording cleanup recovered",
     };
     return { status: "RECOVERED", rows: [["CHECK", checks[kind]]], color };
 }

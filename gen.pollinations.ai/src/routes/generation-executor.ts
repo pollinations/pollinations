@@ -35,7 +35,7 @@ import {
 import { GenerateTextRequestQueryParamsSchema } from "@/schemas/text.ts";
 import { generateDecision } from "@/text/decisions/handler.ts";
 import { generateCreateResponse } from "@/text/responses/handler.ts";
-import { voiceChangerCost } from "../audio/dubbing.ts";
+import { finishDub, voiceChangerCost } from "../audio/dubbing.ts";
 import {
     audioUploadCost,
     handleStemSeparation,
@@ -246,6 +246,7 @@ generationExecutorRoutes.post(
         supportedEndpoint: "/v1/audio/voice-changer",
     }),
     track("generate.audio"),
+    finishDub,
     audioExecutionCache,
     voiceChangerCost,
     handleVoiceChanger,

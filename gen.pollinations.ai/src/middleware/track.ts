@@ -126,7 +126,6 @@ import {
     fallbackCandidates,
     upstreamStatus,
 } from "../fallback.ts";
-import { endProviderJob } from "../image/utils/providerJob.ts";
 import { cloudflare530Code } from "../utils/upstream-response.ts";
 import { releaseRequestHold } from "../utils/wallet-hold.ts";
 
@@ -196,6 +195,7 @@ export type TrackVariables = {
         resolvedModelRequested: string;
         streamRequested: boolean;
         detachedExecutionTracked?: boolean;
+        dubbingPriceCap?: number;
         overrideResponseTracking: (
             response: Response,
             streamProtocol?: StreamProtocol,
@@ -291,13 +291,13 @@ export const track = (eventType: EventType) =>
         };
 
         /**
-         * The one place a generation row is built.
+         * The one place a generation row is built and sent.
          *
          * Everything that identifies the request is captured here; callers pass
          * only what differs between a call that failed and the call that
          * settled.
          */
-        const buildRow = async (row: {
+        const emitRow = async (row: {
             startTime: Date;
             endTime: Date;
             attemptStartTime?: Date;
@@ -318,7 +318,7 @@ export const track = (eventType: EventType) =>
                         candidate.communityEndpoint.visibility !== "public" &&
                         candidate.id === id,
                 );
-            return createTrackingEvent({
+            const event = createTrackingEvent({
                 id: generateRandomId(),
                 requestId: c.get("requestId"),
                 requestPath:
@@ -342,14 +342,14 @@ export const track = (eventType: EventType) =>
                 privateModel: isPrivate(requestTracking.resolvedModelRequested),
                 privateRoute: isPrivate(row.responseTracking.modelUsed),
             });
-        };
-        const sendRow = (event: InsertGenerationEvent) =>
-            sendToTinybird(
+            await sendToTinybird(
                 event,
                 c.env.TINYBIRD_INGEST_URL,
                 c.env.TINYBIRD_INGEST_TOKEN,
                 log,
             );
+            return event;
+        };
 
         c.set("track", {
             modelRequested: requestTracking.modelRequested,
@@ -463,20 +463,6 @@ export const track = (eventType: EventType) =>
                 // the settlement row below carries it — under the name only the
                 // loop can supply. So a request emits one row per upstream call.
                 const servedHold = c.var.walletHold;
-                // A saved job keeps its hold until the debit commits, so an
-                // interrupted run can bill it again: a hold is debited once.
-                const savedJob = c.var.generationExecution?.providerJob;
-                const endJob = (billed?: InsertGenerationEvent) =>
-                    endProviderJob(c, billed).then(
-                        () => true,
-                        () => false,
-                    );
-                if (savedJob) {
-                    c.set("walletHold", undefined);
-                    if (!response.ok) return;
-                    // Without a hold a second debit would charge twice.
-                    if (!servedHold && !(await endJob())) return;
-                }
                 let failedBackupCost = 0;
                 for (const attempt of attempts) {
                     if (attempt.settled) continue;
@@ -499,7 +485,7 @@ export const track = (eventType: EventType) =>
                         failedBackupCost += unbilled.cost?.totalCost ?? 0;
                     // Not awaited: reading usage must not wait on these.
                     c.executionCtx.waitUntil(
-                        buildRow({
+                        emitRow({
                             startTime: attempt.startedAt,
                             endTime: attempt.endedAt,
                             attemptStartTime: attempt.startedAt,
@@ -527,7 +513,7 @@ export const track = (eventType: EventType) =>
                                     ? attempt.error
                                     : undefined,
                             ),
-                        }).then(sendRow),
+                        }),
                     );
                 }
                 const tracked = await trackResponse(
@@ -569,11 +555,12 @@ export const track = (eventType: EventType) =>
                                   errorUpstreamRequestId(c.get("error")),
                           };
                 if (responseTracking.cacheHit) return;
-                // Cap only the customer's price. Usage and provider cost stay exact.
-                if (savedJob?.priceCap !== undefined && responseTracking.price)
+                // Record full provider cost even when a dub exceeds its measured length.
+                const priceCap = c.var.track.dubbingPriceCap;
+                if (priceCap !== undefined && responseTracking.price)
                     responseTracking.price.totalPrice = Math.min(
                         responseTracking.price.totalPrice,
-                        savedJob.priceCap,
+                        priceCap,
                     );
                 // trackResponse consumes SSE text and the JSON bodies it reads
                 // (not timestamped TTS), so for those endTime marks actual
@@ -596,7 +583,6 @@ export const track = (eventType: EventType) =>
                 let billedPrice = 0;
                 let packBalanceBeforeCharge: number | null = null;
                 let shouldRunAutoTopUp = false;
-                let debited = false;
                 billingStarted = true;
                 try {
                     const requestedCommunityEndpoint =
@@ -636,7 +622,6 @@ export const track = (eventType: EventType) =>
                             responseTracking.servedPrice,
                         ),
                     });
-                    debited = true;
                     // A settled hold is gone, so it needs no release below.
                     if (servedHold && deduction.payerBucket)
                         c.set("walletHold", undefined);
@@ -644,10 +629,6 @@ export const track = (eventType: EventType) =>
                     communityModelReward = deduction.communityModelReward;
                     payerBucket = deduction.payerBucket;
                     billedPrice = deduction.billedPrice;
-                    if (savedJob && deduction.alreadyBilled) {
-                        payerBucket = servedHold?.bucket ?? null;
-                        billedPrice = deduction.alreadyBilled;
-                    }
                     const totalPrice = responseTracking.price?.totalPrice ?? 0;
                     const packBalance = deduction.postDeductionPackBalance;
                     packBalanceBeforeCharge =
@@ -675,47 +656,6 @@ export const track = (eventType: EventType) =>
                     log.error(
                         "Billing deduction failed after response; continuing tracking",
                     );
-                }
-                const eventSaved = Boolean(savedJob && servedHold);
-                if (eventSaved && !debited) return;
-                const admission = balanceTracking();
-                const committedBalanceTracking = payerBucket
-                    ? {
-                          ...admission,
-                          ...payerBucketToMeter(payerBucket),
-                          ...(packBalanceBeforeCharge != null && {
-                              balances: {
-                                  ...admission.balances,
-                                  "v1:meter:pack": packBalanceBeforeCharge,
-                              },
-                          }),
-                      }
-                    : admission;
-
-                const finalEvent = await buildRow({
-                    startTime,
-                    endTime,
-                    // Keep request timing intact; route timing starts at the
-                    // settled attempt and includes consumption of its stream.
-                    attemptStartTime: finalAttempt?.startedAt,
-                    balanceTracking: committedBalanceTracking,
-                    responseTracking,
-                    markup,
-                    communityModelReward,
-                    billedPrice,
-                    errorTracking:
-                        responseTracking.errorTracking ??
-                        collectErrorData(
-                            response.status,
-                            c.get("error"),
-                            !!modelInfo.communityEndpoint,
-                        ),
-                });
-                // The coordinator saves the event with the end of the job and
-                // sends it, so a debit never goes without its event.
-                if (eventSaved) {
-                    if (!(await endJob(finalEvent))) return;
-                    if (!payerBucket) c.set("walletHold", servedHold);
                 }
                 // One reservation covers the whole backup chain. Providers can
                 // charge for empty completions even when the caller owes nothing.
@@ -747,7 +687,39 @@ export const track = (eventType: EventType) =>
                 // a slow ingest must not run past Cloudflare's cutoff with the
                 // hold still out.
                 await releaseRequestHold(c);
-                if (!eventSaved) await sendRow(finalEvent);
+                const admission = balanceTracking();
+                const committedBalanceTracking = payerBucket
+                    ? {
+                          ...admission,
+                          ...payerBucketToMeter(payerBucket),
+                          ...(packBalanceBeforeCharge != null && {
+                              balances: {
+                                  ...admission.balances,
+                                  "v1:meter:pack": packBalanceBeforeCharge,
+                              },
+                          }),
+                      }
+                    : admission;
+
+                const finalEvent = await emitRow({
+                    startTime,
+                    endTime,
+                    // Keep request timing intact; route timing starts at the
+                    // settled attempt and includes consumption of its stream.
+                    attemptStartTime: finalAttempt?.startedAt,
+                    balanceTracking: committedBalanceTracking,
+                    responseTracking,
+                    markup,
+                    communityModelReward,
+                    billedPrice,
+                    errorTracking:
+                        responseTracking.errorTracking ??
+                        collectErrorData(
+                            response.status,
+                            c.get("error"),
+                            !!modelInfo.communityEndpoint,
+                        ),
+                });
 
                 if (
                     responseTracking.errorTracking &&

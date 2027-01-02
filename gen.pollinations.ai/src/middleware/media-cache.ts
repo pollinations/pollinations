@@ -4,6 +4,7 @@ import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { SAFETY_HEADER_NAME } from "@shared/schemas/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
+import { DUBBING_MODEL } from "../audio/dubbing.ts";
 import { recordMediaDelivery } from "../media/library-receipts.ts";
 import type { AuthVariables } from "./auth.ts";
 import {
@@ -100,14 +101,9 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
             );
         },
         async get(c, cacheKey) {
-            const job = c.var.generationExecution?.providerJob;
-            if (job) {
-                const headers = await c.env.MEDIA.getGenerationUsage(
-                    cacheKey,
-                    job.id,
-                );
-                return headers && new Response(null, { headers });
-            }
+            // Another caller's result cannot replace a dub we already bought.
+            if (c.var.generationExecution?.providerJob?.model === DUBBING_MODEL)
+                return null;
             const response = await c.env.MEDIA.get(cacheKey);
             if (!response) return null;
             if (!c.var.generationExecution) {
@@ -173,7 +169,6 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                             stream.body,
                             stream.length,
                             headers,
-                            c.var.generationExecution?.providerJob?.id,
                         )
                       : c.env.MEDIA.put(
                             cacheKey,

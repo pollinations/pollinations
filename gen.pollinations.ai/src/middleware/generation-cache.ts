@@ -119,10 +119,8 @@ export type GenerationCacheVariables = {
     /** The detached executor writes to the identity chosen by its caller. */
     generationExecution?: {
         admittedAt?: number;
-        /** The saved job this run still has to bill or end. */
         providerJob?: ProviderJob;
         updateProviderJob?: UpdateProviderJob;
-        onJobEnded?: () => void;
         cacheKey: string;
         originalPath?: string;
         originalModel?: string;
@@ -378,15 +376,7 @@ export function createGenerationExecutionCache(
                 cacheKey,
                 "execution_lookup",
             );
-            if (cached) {
-                if (!execution.providerJob) return cached;
-                // Media matched this job's private metadata and returned only
-                // the headers needed to settle its interrupted debit.
-                c.set("generationCache", { adapter, key: cacheKey });
-                execution.registerCacheWrite(Promise.resolve());
-                cached.headers.set("X-Cache", "MISS");
-                return cached;
-            }
+            if (cached) return cached;
         } catch (error) {
             throw new HTTPException(503, {
                 message: "Generation cache is temporarily unavailable",
@@ -414,8 +404,9 @@ export function createGenerationExecutionCache(
             });
         }
 
-        // Text stores what the caller reads, so it cannot wait here.
-        // A failed write leaves a saved job for the coordinator to resume.
+        // Media is only successful once stored: settle before the outer
+        // tracking middleware bills it, so nobody pays for a lost output. Text
+        // stores what the caller reads, so it cannot wait here.
         if (adapter.storage === "media") await cacheWrite;
         execution.registerCacheWrite(cacheWrite);
     });

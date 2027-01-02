@@ -10,7 +10,7 @@ import type { Env } from "../env.ts";
 import { fallbackCandidates, withModelFallbackResponse } from "../fallback.ts";
 import { sleep } from "../image/util.ts";
 import { fetchUpstream } from "../image/utils/fetchUpstream.ts";
-import { providerJob, runProviderAttempt } from "../image/utils/providerJob.ts";
+import type { ProviderJob } from "../middleware/generation-deduplication.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { streamForm, streamParts } from "../utils/stream-form.ts";
 import { type CleanAudio, cleanAudio } from "./clean-audio.ts";
@@ -33,7 +33,7 @@ const DOWNLOAD_TIMEOUT_MS = 4 * 60_000;
 // Includes ElevenLabs' queue: it runs three dubs at once for our account.
 const MAX_WAIT_MS = 60 * 60_000;
 const CLEANUP_KEY = "dubbing-cleanup";
-// Allow the full day of billing recovery plus an hour for generation.
+// Leave ample time for a running job to finish before sweeping orphans.
 const CLEANUP_AGE_MS = 25 * 60 * 60_000;
 const referencePrefix = (environment: string) =>
     `pollinations:dubbing:${environment}:`;
@@ -41,7 +41,7 @@ const referencePrefix = (environment: string) =>
 export type DubbingInput = {
     audio: CleanAudio;
     targetLanguage: string;
-    priceCap: number;
+    downloading?: boolean;
 };
 
 type DubbingError = { code: string; message: string } | null;
@@ -107,9 +107,42 @@ export const voiceChangerCost = createMiddleware<Env>(async (c, next) => {
         usage: createAudioSecondsUsage(audio.seconds),
         servedBy: c.var.model.definition,
     }).price.totalPrice;
-    c.set("dubbing", { audio, targetLanguage, priceCap });
+    c.set("dubbing", { audio, targetLanguage });
+    c.var.track.dubbingPriceCap = priceCap;
     c.set("attemptCost", () => priceCap);
     await next();
+});
+
+async function saveDub(c: Context<Env>, job?: ProviderJob) {
+    const execution = c.var.generationExecution;
+    if (!execution?.updateProviderJob) return;
+    if (
+        !(await execution
+            .updateProviderJob(execution.providerJob?.id, job)
+            .catch(() => false))
+    ) {
+        // Only the active step may release the hold or bill.
+        c.var.track.detachedExecutionTracked = true;
+        throw new UpstreamError(503, { message: "Dubbing step interrupted." });
+    }
+    execution.providerJob = job;
+}
+
+// Keep the purchase through the Media write. Once stored, use normal billing.
+export const finishDub = createMiddleware<Env>(async (c, next) => {
+    await next();
+    const input = c.get("dubbing");
+    if (
+        !input ||
+        !c.var.generationExecution?.providerJob ||
+        c.var.track.detachedExecutionTracked
+    )
+        return;
+    if (!c.res.ok && input.downloading) {
+        c.var.track.detachedExecutionTracked = true;
+        return;
+    }
+    await saveDub(c);
 });
 
 export async function handleDubbing(
@@ -120,15 +153,13 @@ export async function handleDubbing(
     if (!apiKey)
         throw new UpstreamError(500, { message: "Dubbing is not configured." });
     // A resumed run already paid for its dub and still has its hold.
-    const resumed = !!c.var.generationExecution?.providerJob;
+    const resumed = c.var.generationExecution?.providerJob;
+    if (resumed?.hold) c.set("walletHold", resumed.hold);
     return withModelFallbackResponse(
         c.var.model,
         async ({ id }) => {
-            const dub = await runProviderAttempt(c, id, () =>
-                createDub(c, apiKey, input),
-            );
-            // The project is paid. A failed transfer must leave its ID saved
-            // so the coordinator can resume it and obtain a fresh signed URL.
+            const dub = await createDub(c, apiKey, input);
+            input.downloading = true;
             const response = dub.url
                 ? await fetchUpstream(dub.url, {
                       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
@@ -166,11 +197,11 @@ export async function handleDubbing(
 async function createDub(
     c: Context<Env>,
     apiKey: string,
-    { audio, targetLanguage, priceCap }: DubbingInput,
+    { audio, targetLanguage }: DubbingInput,
 ) {
     const log = c.get("log").getChild("dubbing");
     const headers = { "xi-api-key": apiKey };
-    const job = providerJob.getStore();
+    const execution = c.var.generationExecution;
     // Keep the provider's last reported duration even if a later poll omits it.
     let seconds = audio.seconds;
     let logged = false;
@@ -191,7 +222,7 @@ async function createDub(
         logged = true;
         return JSON.stringify(details);
     };
-    let saved = job?.id;
+    let saved = execution?.providerJob?.id;
     if (!saved) {
         const project = await createProject(
             c.env,
@@ -201,7 +232,12 @@ async function createDub(
             c.get("requestId"),
         );
         saved = `${project.project_id}/${project.language_ids[0]}`;
-        await job?.onSubmitted(saved, priceCap, overrunOf(project));
+        await saveDub(c, {
+            id: saved,
+            model: DUBBING_MODEL,
+            hold: c.var.walletHold,
+            overrun: overrunOf(project),
+        });
     }
     const [projectId, languageId] = saved.split("/");
     const projectUrl = `${ENDPOINT}/${projectId}`;
@@ -217,7 +253,7 @@ async function createDub(
     const readLanguage = () =>
         read<Language>(`${projectUrl}/language/${languageId}`);
 
-    const deadline = (job?.admittedAt ?? Date.now()) + MAX_WAIT_MS;
+    const deadline = (execution?.admittedAt ?? Date.now()) + MAX_WAIT_MS;
     while (true) {
         if (Date.now() >= deadline)
             throw UpstreamError.fromProvider(504, {
@@ -235,14 +271,8 @@ async function createDub(
         });
         if (!project || !language) continue;
         const overrun = overrunOf(project);
-        if (overrun)
-            try {
-                // This job's coordinator pauses new dubs, however long that
-                // takes, so this one does not wait.
-                await job?.onOverrun?.(overrun);
-            } catch {
-                continue;
-            }
+        if (overrun && execution?.providerJob)
+            await saveDub(c, { ...execution.providerJob, overrun });
         const failed =
             ["failed", "rejected"].includes(project.status) ||
             language.status === "failed";

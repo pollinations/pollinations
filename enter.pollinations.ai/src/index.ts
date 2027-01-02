@@ -1,4 +1,4 @@
-import { rateLimitAddress } from "@shared/client-ip.ts";
+import { clientBucket } from "@shared/client-ip.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { ensureConfigured } from "@shared/logger.ts";
@@ -116,12 +116,12 @@ const app = new Hono<Env>()
         );
         if (route) {
             // Gen's internal calls carry no client address, only the total.
-            const ip = c.req.header("cf-connecting-ip");
+            const ip = clientBucket(c.req.raw.headers);
             if (ip)
                 await limit(
                     c,
                     "PUBLIC_ROUTE_IP_RATE_LIMITER",
-                    `${route}:ip:${rateLimitAddress(ip)}`,
+                    `${route}:ip:${ip}`,
                     60,
                     route,
                 );

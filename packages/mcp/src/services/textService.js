@@ -50,7 +50,7 @@ async function generateText(params, context) {
     const validation = await validateTextModel(model, context);
     if (!validation.valid) {
         throw new Error(
-            `${validation.error} Did you mean: ${validation.suggestions.join(", ")}? ` +
+            `${validation.error} ` +
                 `Use listModels with type=text to see all ${validation.availableCount} available models.`,
         );
     }

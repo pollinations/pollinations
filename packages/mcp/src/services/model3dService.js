@@ -16,7 +16,7 @@ async function generate3D(params, context) {
         const validation = await validateModel3d(params.model, context);
         if (!validation.valid) {
             throw new Error(
-                `${validation.error} Did you mean: ${validation.suggestions.join(", ")}? ` +
+                `${validation.error} ` +
                     "Use listModels with type=3d to see all available models.",
             );
         }

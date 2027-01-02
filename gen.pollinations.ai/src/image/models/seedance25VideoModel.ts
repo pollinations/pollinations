@@ -1,5 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import debug from "debug";
+import { absorbProviderCost } from "../../model3d/modelUtils.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import type { ImageParams, MediaQuoteParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
@@ -114,17 +115,20 @@ export async function callSeedance25API(
         throw toReplicateUpstreamError(error, "Seedance 2.5 generation failed");
     }
 
-    const videoResponse = await fetchUpstream(videoUrl, {
-        errorLabel: "Failed to download Seedance 2.5 output video",
-    });
     const billedDuration = actualDurationSeconds ?? DURATION;
+    const usage = { completionVideoSeconds: billedDuration };
+    const videoResponse = await absorbProviderCost(usage, { resolution }, () =>
+        fetchUpstream(videoUrl, {
+            errorLabel: "Failed to download Seedance 2.5 output video",
+        }),
+    );
 
     return {
         ...videoBody(videoResponse),
         durationSeconds: billedDuration,
         trackingData: {
             actualModel: "bytedance/seedance-2.5",
-            usage: { completionVideoSeconds: billedDuration },
+            usage,
         },
     };
 }

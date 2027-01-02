@@ -57,7 +57,7 @@ jobs:
       - name: Install dependencies & build
         working-directory: packages/sdk
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
 
       - name: Check if version already published
@@ -104,7 +104,7 @@ jobs:
 
       - name: Install dependencies & build
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build --workspace @pollinations/sdk
           npm run build --workspace @pollinations/ui
 
@@ -153,7 +153,7 @@ jobs:
       - name: Install dependencies & build
         working-directory: packages/polli-cli
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
 
       - name: Check if version already published

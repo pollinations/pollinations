@@ -10,6 +10,7 @@ import type { GenerationJob } from "@/middleware/generation-deduplication.ts";
 import worker from "../src/index.ts";
 import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
+import { silentWav } from "./helpers/silent-wav.ts";
 
 const TRANSCRIPTION_MODEL_IDS = [
     "openai/whisper-large-v3",
@@ -2336,7 +2337,7 @@ fixtureTest(
                     expect(request.headers.get("User-Agent")).toBe(
                         "Pollinations/1.0",
                     );
-                    return new Response(new Uint8Array([73, 68, 51, 4]), {
+                    return new Response(silentWav(12), {
                         headers: {
                             "Content-Type":
                                 "Application/Octet-Stream; charset=binary",
@@ -2442,7 +2443,7 @@ fixtureTest(
                 const request = new Request(input, init);
                 calls.push(request.url);
                 if (request.url === referenceAudioUrl) {
-                    return new Response(new Uint8Array([73, 68, 51, 4]), {
+                    return new Response(silentWav(12), {
                         headers: { "Content-Type": "audio/mpeg" },
                     });
                 }

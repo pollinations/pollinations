@@ -30,7 +30,7 @@ import {
     resolver,
     validator,
 } from "hono-openapi";
-import { removeMetadata } from "picscrub";
+import { detectFormat, removeMetadata } from "picscrub";
 import { z } from "zod";
 import type { CatalogItem, CatalogPage } from "./catalog.ts";
 import {
@@ -95,8 +95,79 @@ const DEFAULT_MAX_SIZE = 104857600; // 100 MB
 const MAX_BUFFERED_SIZE = 25 * 1024 * 1024;
 const MAX_PRIVACY_IMAGE_SIZE = 32 * 1024 * 1024;
 
+const IMAGE_SNIFF_BYTES = 32;
+const PRIVACY_IMAGE_FORMATS = new Set(["jpeg", "png", "webp", "gif", "heic"]);
+
 function isImage(contentType: string): boolean {
     return contentType.toLowerCase().startsWith("image/");
+}
+
+function isUntypedContentType(contentType: string): boolean {
+    const essence = contentType.split(";", 1)[0].trim().toLowerCase();
+    return (
+        essence === "" ||
+        essence === "text/plain" ||
+        essence === "application/octet-stream"
+    );
+}
+
+function isPrivacyImageBytes(bytes: Uint8Array | undefined): boolean {
+    return (
+        bytes !== undefined && PRIVACY_IMAGE_FORMATS.has(detectFormat(bytes))
+    );
+}
+
+async function peekStreamHead(
+    source: ReadableStream<Uint8Array>,
+    maxBytes = IMAGE_SNIFF_BYTES,
+): Promise<{ head: Uint8Array; stream: ReadableStream<Uint8Array> }> {
+    const reader = source.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    let done = false;
+    try {
+        while (total < maxBytes) {
+            const result = await reader.read();
+            if (result.done) {
+                done = true;
+                break;
+            }
+            chunks.push(result.value);
+            total += result.value.byteLength;
+        }
+    } catch (error) {
+        await reader.cancel(error).catch(() => {});
+        reader.releaseLock();
+        throw error;
+    }
+    const head = new Uint8Array(Math.min(total, maxBytes));
+    let offset = 0;
+    for (const chunk of chunks) {
+        const remaining = head.byteLength - offset;
+        if (remaining <= 0) break;
+        head.set(chunk.subarray(0, remaining), offset);
+        offset += Math.min(chunk.byteLength, remaining);
+    }
+    const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+            for (const chunk of chunks) {
+                controller.enqueue(chunk);
+            }
+            if (done) controller.close();
+        },
+        async pull(controller) {
+            const result = await reader.read();
+            if (result.done) {
+                controller.close();
+                return;
+            }
+            controller.enqueue(result.value);
+        },
+        cancel(reason) {
+            return reader.cancel(reason);
+        },
+    });
+    return { head, stream };
 }
 
 async function stripImageMetadata(bytes: Uint8Array): Promise<Uint8Array> {
@@ -772,32 +843,46 @@ api.post(
                 return c.json(fileTooLargeError(uploadMaxSize), 413);
             }
 
-            let body: ReadableStream<Uint8Array> = c.req.raw.body;
-            let bodySize = size;
-            if (privacyRequested && isImage(requestContentType)) {
-                if (size > MAX_PRIVACY_IMAGE_SIZE) {
-                    return c.json(
-                        fileTooLargeError(MAX_PRIVACY_IMAGE_SIZE),
-                        413,
-                    );
-                }
-                let cleaned: Uint8Array;
-                try {
-                    cleaned = await stripImageMetadata(
-                        new Uint8Array(await c.req.raw.arrayBuffer()),
-                    );
-                } catch {
-                    return c.json(
-                        { error: "Unable to process image metadata" },
-                        400,
-                    );
-                }
-                body = new Blob([cleaned]).stream();
-                bodySize = cleaned.byteLength;
-                privacyApplied = true;
-            }
-
             try {
+                let body: ReadableStream<Uint8Array> = c.req.raw.body;
+                let bodySize = size;
+                let shouldStripPrivacy =
+                    privacyRequested && isImage(requestContentType);
+                if (
+                    privacyRequested &&
+                    !shouldStripPrivacy &&
+                    isUntypedContentType(requestContentType)
+                ) {
+                    const peeked = await peekStreamHead(c.req.raw.body);
+                    body = peeked.stream;
+                    shouldStripPrivacy = isPrivacyImageBytes(peeked.head);
+                }
+                if (shouldStripPrivacy) {
+                    if (size > MAX_PRIVACY_IMAGE_SIZE) {
+                        await body.cancel().catch(() => {});
+                        return c.json(
+                            fileTooLargeError(MAX_PRIVACY_IMAGE_SIZE),
+                            413,
+                        );
+                    }
+                    let cleaned: Uint8Array;
+                    try {
+                        cleaned = await stripImageMetadata(
+                            new Uint8Array(
+                                await new Response(body).arrayBuffer(),
+                            ),
+                        );
+                    } catch {
+                        return c.json(
+                            { error: "Unable to process image metadata" },
+                            400,
+                        );
+                    }
+                    body = new Blob([cleaned]).stream();
+                    bodySize = cleaned.byteLength;
+                    privacyApplied = true;
+                }
+
                 const storedAt = new Date().toISOString();
                 const fileName = rawUploadFileName(c.req.raw.headers);
                 const id = crypto.randomUUID();
@@ -1003,7 +1088,21 @@ api.post(
                     ? UNCACHED_CACHE_CONTROL
                     : DELETABLE_CACHE_CONTROL;
 
-            if (privacyRequested && isImage(contentType)) {
+            const uploadHead = fileBuffer
+                ? new Uint8Array(
+                      fileBuffer,
+                      0,
+                      Math.min(IMAGE_SNIFF_BYTES, fileBuffer.byteLength),
+                  )
+                : stagedUpload?.bytes
+                  ? stagedUpload.bytes.subarray(0, IMAGE_SNIFF_BYTES)
+                  : stagedUpload?.head;
+            if (
+                privacyRequested &&
+                (isImage(contentType) ||
+                    (isUntypedContentType(contentType) &&
+                        isPrivacyImageBytes(uploadHead)))
+            ) {
                 if (fileSize > MAX_PRIVACY_IMAGE_SIZE) {
                     return c.json(
                         fileTooLargeError(MAX_PRIVACY_IMAGE_SIZE),

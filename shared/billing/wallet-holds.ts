@@ -19,16 +19,16 @@ export type HoldBucket = "tier" | "pack";
 export const HOLD_TTL_SECONDS = 1200;
 
 /**
- * Requests an account that has never bought a pack can run at once, across
+ * Requests an account without a qualifying purchase can run at once, across
  * all its keys. Each running paid request holds one row until it ends; free
  * models hold none and are not counted.
  */
 export const UNPAID_REQUESTS_AT_ONCE = 5;
 
-/** One completed Stripe pack purchase of $2 or more lifts the limit for good. */
+/** At least one unrefunded Stripe purchase of $2 or more lifts the limit. */
 const boughtPackSql = (userId: string) => sql`EXISTS (
     SELECT 1 FROM stripe_checkout_credits
-    WHERE user_id = ${userId} AND pollen_credited >= 2
+    WHERE user_id = ${userId} AND pollen_credited >= 2 AND refund_id IS NULL
 )`;
 
 const withinRequestLimit = (userId: string) => sql`(${boughtPackSql(userId)}

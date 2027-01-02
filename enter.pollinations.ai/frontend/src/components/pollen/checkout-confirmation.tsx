@@ -12,7 +12,7 @@ const POLL_ATTEMPTS = 20;
 /** GET /api/stripe/checkout/sessions/:id */
 type SessionStatus =
     | { status: "credited"; pollen: number }
-    | { status: "pending" | "expired" | "failed" };
+    | { status: "pending" | "expired" | "failed" | "refunded" };
 
 type CheckoutConfirmationProps = {
     sessionId: string;
@@ -55,7 +55,11 @@ export const CheckoutConfirmation: FC<CheckoutConfirmationProps> = ({
                 onCreditedRef.current?.();
                 return;
             }
-            if (next?.status === "expired" || next?.status === "failed")
+            if (
+                next?.status === "expired" ||
+                next?.status === "failed" ||
+                next?.status === "refunded"
+            )
                 return setState({ status: next.status });
             if (attempt + 1 >= POLL_ATTEMPTS) {
                 setState({ status: "timeout" });

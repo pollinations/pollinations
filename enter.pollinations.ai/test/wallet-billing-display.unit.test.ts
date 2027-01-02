@@ -460,7 +460,7 @@ describe("out-of-credit banner", () => {
             ),
         );
         expect(html).toContain(
-            "Buying a credit pack ($2 or more) removes this limit for good.",
+            "Buying a credit pack ($2 or more) removes this limit.",
         );
         expect(html).toContain('href="/pollen#buy-pollen"');
         expect(

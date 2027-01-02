@@ -102,10 +102,11 @@ export const stripeRoutes = new Hono<Env>()
         const sessionId = c.req.param("sessionId");
 
         const credit = await c.env.DB.prepare(
-            "SELECT pollen_credited FROM stripe_checkout_credits WHERE session_id = ? AND user_id = ?",
+            "SELECT pollen_credited, refund_id FROM stripe_checkout_credits WHERE session_id = ? AND user_id = ?",
         )
             .bind(sessionId, user.id)
-            .first<{ pollen_credited: number }>();
+            .first<{ pollen_credited: number; refund_id: string | null }>();
+        if (credit?.refund_id) return c.json({ status: "refunded" as const });
         if (credit) {
             return c.json({
                 status: "credited" as const,
@@ -391,7 +392,7 @@ async function createPackCheckoutSession(
         // authentication can shift fraud liability; requesting it alone does
         // not guarantee authentication or eliminate dispute fees.
         const priorCredit = await c.env.DB.prepare(
-            "SELECT 1 FROM stripe_checkout_credits WHERE user_id = ? LIMIT 1",
+            "SELECT 1 FROM stripe_checkout_credits WHERE user_id = ? AND refund_id IS NULL LIMIT 1",
         )
             .bind(userId)
             .first();

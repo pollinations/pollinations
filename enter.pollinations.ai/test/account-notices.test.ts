@@ -1,5 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { expect } from "vitest";
+import { alertReversedRefund } from "@/services/account-notices.ts";
 import { processAutoTopUpForUser } from "@/utils/stripe-billing/auto-top-up.ts";
 import { test } from "./fixtures.ts";
 
@@ -65,6 +66,52 @@ const unsubscribedAt = async (userId: string) =>
             .bind(userId)
             .first<{ at: number | null }>()
     )?.at;
+
+test("billing gets one review email only for a refund already debited, retrying mail failure", async () => {
+    const { sent, notifyEnv } = withOutbox();
+    await addUser("refunded", { packBalance: -3 });
+    await env.DB.prepare(
+        `INSERT INTO stripe_checkout_credits
+         (session_id, event_id, event_type, user_id, pollen_credited, refund_id)
+         VALUES ('cs_review', 'evt_purchase', 'checkout.session.completed', 'refunded', 10, 're_review')`,
+    ).run();
+    const refund = {
+        id: "re_review",
+        amount: 1278,
+        currency: "usd",
+        status: "failed",
+    };
+    await alertReversedRefund(notifyEnv, { ...refund, id: "re_other" });
+    await alertReversedRefund(notifyEnv, { ...refund, status: "pending" });
+    expect(sent).toHaveLength(0);
+    const unavailable = {
+        ...notifyEnv,
+        EMAIL: {
+            send: async () => {
+                throw new Error("mail unavailable");
+            },
+        },
+    } as unknown as CloudflareBindings;
+    await expect(alertReversedRefund(unavailable, refund)).rejects.toThrow(
+        "mail unavailable",
+    );
+    await Promise.all([
+        alertReversedRefund(notifyEnv, { ...refund, status: "canceled" }),
+        alertReversedRefund(notifyEnv, { ...refund, status: "canceled" }),
+    ]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe("billing@pollinations.ai");
+    expect(sent[0].subject).toContain("re_review");
+    expect(sent[0].text).toContain("canceled");
+    expect(sent[0].text).toContain("cs_review");
+    expect(sent[0].text).toContain("$12.78");
+    expect(sent[0].text).toContain("$10");
+    expect(
+        await env.DB.prepare(
+            "SELECT pack_balance FROM user WHERE id = 'refunded'",
+        ).first("pack_balance"),
+    ).toBe(-3);
+});
 
 test("running-low email goes out once per pack below 20% of the last pack", async () => {
     const { sent, notifyEnv } = withOutbox();

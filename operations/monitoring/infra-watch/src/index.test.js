@@ -1114,6 +1114,51 @@ it("gives up on a closed card's last edit after a day", async () => {
 const SINCE = 1_793_404_800;
 const BURST = [{ domain: "farm.com", accounts: 31, since: SINCE }];
 
+it("tracks only purchase-based clearances and forgets them on a domain release", async ({
+    onTestFinished,
+}) => {
+    onTestFinished(async () => {
+        await env.DB.prepare(
+            "DELETE FROM user WHERE email LIKE '%@refund.test'",
+        ).run();
+        await env.SETUP_HOLDS.delete("decision:reviewed");
+    });
+    for (const id of ["refunded", "buyer", "reviewed"]) {
+        await env.DB.prepare(
+            "INSERT INTO user (id, name, email, created_at, updated_at) VALUES (?, ?, ?, ?, 1)",
+        )
+            .bind(id, id, `${id}@refund.test`, SINCE + 5)
+            .run();
+        await env.DB.prepare(
+            `INSERT INTO stripe_checkout_credits (session_id, event_id, event_type, user_id, pollen_credited, refund_id)
+             VALUES (?, ?, 'checkout.session.completed', ?, 10, ?)`,
+        )
+            .bind(id, id, id, id === "refunded" ? "re_full" : null)
+            .run();
+    }
+    await env.SETUP_HOLDS.put("decision:reviewed", "approved");
+    await restrictDomain(env.DB, env.SETUP_HOLDS, "refund.test", SINCE);
+    const holds = () =>
+        env.DB.prepare(
+            "SELECT id, quest_pollen_restricted AS held, quest_hold_lifted_by_purchase AS lifted FROM user WHERE email LIKE '%@refund.test' ORDER BY id",
+        ).raw();
+    expect(await holds()).toEqual([
+        ["buyer", 0, 1],
+        ["refunded", 1, 0],
+        ["reviewed", 0, 0],
+    ]);
+    await releasePage(env.DB, "refund.test", {
+        since: SINCE,
+        rowid: 0,
+        until: SINCE + 10,
+    });
+    expect(await holds()).toEqual([
+        ["buyer", 0, 0],
+        ["refunded", 0, 0],
+        ["reviewed", 0, 0],
+    ]);
+});
+
 it("restricts domain accounts once, preserves approvals and purchases, and leaves balances intact", async () => {
     const plan = await env.DB.prepare(
         `EXPLAIN QUERY PLAN SELECT id, ${PURCHASED_SQL} FROM user`,

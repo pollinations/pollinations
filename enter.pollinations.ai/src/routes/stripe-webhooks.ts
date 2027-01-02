@@ -1,14 +1,15 @@
+import { AUTO_TOP_UP_THRESHOLD_POLLEN } from "@shared/billing/auto-top-up.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
-import { user as userTable } from "@shared/db/better-auth.ts";
+import { PURCHASED_SQL } from "@shared/billing/quest-purchases.ts";
 import { getPollenPackByKey } from "@shared/pollen-packs.ts";
-import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type Stripe from "stripe";
 import type { Env } from "../env.ts";
+import { alertReversedRefund } from "../services/account-notices.ts";
 import { createStripeClient, verifyWebhookSignature } from "../utils/stripe.ts";
 import { METADATA_USER_ID } from "../utils/stripe-billing/constants.ts";
+import { getStripeId } from "../utils/stripe-billing/customer.ts";
 import {
     creditAutoTopUpInvoice,
     markAutoTopUpInvoiceFailed,
@@ -243,7 +244,11 @@ async function creditCheckoutSessionOnce({
                     ${POLLEN_BILLING_PRECISION}
                 ),
                 last_pack_pollen = ?,
-                quest_pollen_restricted = 0,
+                -- Leave unchecked accounts eligible for later domain sweeps.
+                quest_hold_lifted_by_purchase = CASE WHEN quest_pollen_restricted = 1
+                    THEN 1 ELSE quest_hold_lifted_by_purchase END,
+                quest_pollen_restricted = CASE WHEN quest_pollen_restricted = 1
+                    THEN 0 ELSE quest_pollen_restricted END,
                 low_balance_notified_at = NULL
                 WHERE id = ?`,
             ).bind(creditsToAdd, creditsToAdd, userId),
@@ -261,6 +266,115 @@ async function creditCheckoutSessionOnce({
             return { credited: false };
         }
         throw error;
+    }
+}
+
+// A refund arriving before fulfillment should only retry for a checkout
+// the purchase webhook would actually credit.
+async function readCheckoutPurchase(
+    db: D1Database,
+    session: Stripe.Checkout.Session,
+) {
+    const { userId, packKey } = session.metadata ?? {};
+    if (!userId) return { message: "Missing required metadata" };
+    if (Math.round((session.amount_subtotal ?? 0) / 100) <= 0)
+        return { message: "Invalid payment amount" };
+    const pack = packKey ? getPollenPackByKey(packKey) : undefined;
+    if (!pack) return { message: "Missing or invalid pack metadata" };
+    const user = await db
+        .prepare("SELECT 1 FROM user WHERE id = ?")
+        .bind(userId)
+        .first();
+    if (!user) return { message: "User not found" };
+    return { userId, pack };
+}
+
+async function reverseCheckoutRefund(
+    db: D1Database,
+    stripe: Stripe,
+    refund: Stripe.Refund,
+) {
+    // An old refund can receive a new status change or be replayed after launch.
+    const cutoff = await db
+        .prepare("SELECT starts_at FROM stripe_refund_cutoff")
+        .first<number>("starts_at");
+    if (cutoff == null) throw new Error("Missing Stripe refund cutoff");
+    if (refund.created < cutoff) return;
+
+    const intent = getStripeId(refund.payment_intent);
+    if (!intent) {
+        console.warn("Refund without a payment intent needs review", refund.id);
+        return;
+    }
+
+    const {
+        data: [session],
+    } = await stripe.checkout.sessions.list({
+        payment_intent: intent,
+        limit: 1,
+    });
+    // Compare the entire payment, including fees and tax. Only the original
+    // USD credit in D1 belongs in the wallet calculation.
+    if (
+        session?.mode !== "payment" ||
+        session.amount_total !== refund.amount ||
+        session.currency !== refund.currency
+    ) {
+        console.warn("Partial or non-checkout refund needs review", refund.id);
+        return;
+    }
+
+    // A delayed or retried event keeps its old status. Take the credit only if
+    // the buyer's money is still going back.
+    const current = await stripe.refunds.retrieve(refund.id);
+    if (current.status !== "succeeded") return;
+
+    // D1 serializes batches. Both writes see the same unrefunded purchase,
+    // even if two deliveries race. Keep the session key to block re-credit.
+    const remaining = `ROUND(COALESCE(pack_balance, 0) - purchase.pollen_credited, ${POLLEN_BILLING_PRECISION})`;
+    const [debit] = await db.batch([
+        db
+            .prepare(
+                `UPDATE user
+                 SET pack_balance = ${remaining},
+                     auto_top_up_enabled = CASE WHEN ${remaining} <= ${AUTO_TOP_UP_THRESHOLD_POLLEN}
+                         THEN 0 ELSE auto_top_up_enabled END
+                 FROM stripe_checkout_credits AS purchase
+                 WHERE purchase.session_id = ? AND purchase.refund_id IS NULL
+                   AND user.id = purchase.user_id`,
+            )
+            .bind(session.id),
+        db
+            .prepare(
+                `UPDATE stripe_checkout_credits SET refund_id = ?
+                 WHERE session_id = ? AND refund_id IS NULL`,
+            )
+            .bind(refund.id, session.id),
+        // Only a freshly marked refund can restore a hold. An unrefunded
+        // checkout, paid auto top-up or historical purchase still exempts it.
+        db
+            .prepare(
+                `UPDATE user SET quest_pollen_restricted = 1, quest_hold_lifted_by_purchase = 0
+                 WHERE changes() = 1 AND quest_hold_lifted_by_purchase = 1
+                   AND id = (SELECT user_id FROM stripe_checkout_credits WHERE session_id = ?)
+                   AND NOT (${PURCHASED_SQL})`,
+            )
+            .bind(session.id),
+    ]);
+    if (debit.meta.changes) return;
+
+    // Fulfillment may arrive even between the batch and this read. Only a
+    // recorded reversal (not a newly arrived credit) rules out a retry.
+    const reversed = await db
+        .prepare(
+            "SELECT 1 FROM stripe_checkout_credits WHERE session_id = ? AND refund_id IS NOT NULL",
+        )
+        .bind(session.id)
+        .first();
+    if (!reversed && (await readCheckoutPurchase(db, session)).pack) {
+        throw new HTTPException(500, {
+            message: "Refund awaiting checkout credit",
+        });
     }
 }
 
@@ -388,7 +502,7 @@ function emitCheckoutSessionAnalytics(
             ).catch(logStripeIngestFailure),
         );
     } else {
-        console.error(failureLabel, result.message);
+        console.error(failureLabel, session.id, result.message);
     }
 }
 
@@ -469,52 +583,11 @@ const handleCheckoutSessionCompleted = async (
     session: Stripe.Checkout.Session,
     env: CloudflareBindings,
 ): Promise<CheckoutSessionResult> => {
-    const metadata = session.metadata;
-
-    if (!metadata?.userId) {
-        console.error("Missing userId in checkout session:", session.id);
-        return { success: false, message: "Missing required metadata" };
-    }
-
-    const userId = metadata.userId;
-    // Localized presentment subtotal (Adaptive Pricing), used only to confirm
-    // the session was actually paid — never as a credit source. The amount credited
-    // is the pack's fixed USD amount, looked up from packKey below.
-    const presentmentSubtotal = Math.round(
-        (session.amount_subtotal || 0) / 100,
+    const { userId, pack, message } = await readCheckoutPurchase(
+        env.DB,
+        session,
     );
-    const packKey = metadata.packKey;
-    const pack = packKey ? getPollenPackByKey(packKey) : undefined;
-
-    if (presentmentSubtotal <= 0) {
-        console.error("Invalid payment amount:", session.amount_total);
-        return { success: false, message: "Invalid payment amount" };
-    }
-
-    if (!pack) {
-        console.error("Missing or invalid pack in checkout session:", {
-            sessionId: session.id,
-        });
-        return {
-            success: false,
-            message: "Missing or invalid pack metadata",
-        };
-    }
-
-    // Credit the pack's USD amount. Pack prices are fixed
-    // constants, so the packKey from metadata is enough to look it up.
-    const db = drizzle(env.DB);
-
-    const [user] = await db
-        .select({ id: userTable.id, packBalance: userTable.packBalance })
-        .from(userTable)
-        .where(eq(userTable.id, userId))
-        .limit(1);
-
-    if (!user) {
-        console.error("User not found for checkout session:", session.id);
-        return { success: false, message: "User not found" };
-    }
+    if (!pack) return { success: false, message };
 
     // Card-issuer country, brand, network, and Radar score arrive on the
     // separate charge.succeeded webhook and are written to Tinybird from
@@ -837,12 +910,26 @@ export const stripeWebhooksRoutes = new Hono<Env>()
             case "refund.failed": {
                 const refund = event.data.object as Stripe.Refund;
                 console.log(`Refund ${event.type}: ${refund.id}`);
+                // Ignore later metadata changes to old, manually handled refunds.
+                if (
+                    refund.status === "succeeded" &&
+                    (event.type === "refund.created" ||
+                        (event.type === "refund.updated" &&
+                            event.data.previous_attributes?.status))
+                ) {
+                    await reverseCheckoutRefund(c.env.DB, stripe, refund);
+                } else if (
+                    c.env.ENVIRONMENT === "production" &&
+                    event.livemode
+                ) {
+                    await alertReversedRefund(c.env, refund);
+                }
                 c.executionCtx.waitUntil(
                     sendStripeEventToTinybird(c.env, {
                         eventType: event.type,
                         eventId: event.id,
                         sessionId:
-                            refund.payment_intent?.toString() || refund.id,
+                            getStripeId(refund.payment_intent) || refund.id,
                         userId: refund.metadata?.userId || "",
                         amountCents: refund.amount || 0,
                         currency: refund.currency || "usd",

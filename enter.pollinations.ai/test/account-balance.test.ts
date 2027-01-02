@@ -54,7 +54,7 @@ async function getBalance(headers: Record<string, string>) {
 }
 
 describe("GET /api/account/balance", () => {
-    test("balance reads reuse the authenticated wallet and confirmed purchases", async ({
+    test("balance reads reuse the authenticated wallet and cache only confirmed purchases", async ({
         accountToken,
         sessionToken,
     }) => {
@@ -319,7 +319,7 @@ describe("GET /api/account/balance", () => {
         });
     });
 
-    test("shows the request limit until the first pack of $2 or more", async ({
+    test("a qualifying purchase hides the limit immediately and a refund restores it after cache expiry", async ({
         sessionToken,
         mocks,
         accountToken,
@@ -327,9 +327,14 @@ describe("GET /api/account/balance", () => {
         await mocks.enable("tinybird");
         const userId = await sessionUserId(sessionToken);
         const requestLimit = async () => {
-            const res = await getBalance({
-                Authorization: `Bearer ${accountToken}`,
-            });
+            const res = await worker.fetch(
+                new Request("http://localhost:3000/api/account/balance", {
+                    headers: { Authorization: `Bearer ${accountToken}` },
+                }),
+                env,
+                createExecutionContext(),
+            );
+            expect(res.status).toBe(200);
             const body = (await res.json()) as {
                 accountBalance: { requestLimit?: number };
             };
@@ -340,5 +345,18 @@ describe("GET /api/account/balance", () => {
         expect(await requestLimit()).toBe(UNPAID_REQUESTS_AT_ONCE);
         await buyPack(userId, 2);
         expect(await requestLimit()).toBeUndefined();
+        await env.DB.prepare(
+            "UPDATE stripe_checkout_credits SET refund_id = 're_2' WHERE user_id = ? AND pollen_credited = 2",
+        )
+            .bind(userId)
+            .run();
+        const clock = vi
+            .spyOn(Date, "now")
+            .mockReturnValue(Date.now() + 30_000);
+        try {
+            expect(await requestLimit()).toBe(UNPAID_REQUESTS_AT_ONCE);
+        } finally {
+            clock.mockRestore();
+        }
     });
 });

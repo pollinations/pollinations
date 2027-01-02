@@ -348,13 +348,13 @@ export function walletHoldRefused(
     return balanceRefusal(c, needed, balance, { paidOnly }, running);
 }
 
-/** An account that has never bought a pack already runs its limit of requests. */
+/** An account without a qualifying purchase has reached its request limit. */
 export function requestLimitReached(c: RefusalContext): PaymentRequiredError {
     const topUp = fixLink(c, "/top-up", { ref: "agent_concurrency_limit" });
     return new PaymentRequiredError(
         "CONCURRENCY_LIMIT",
         (link) =>
-            `This account is at its limit of ${UNPAID_REQUESTS_AT_ONCE} concurrent paid requests. Wait for one to finish, or ${link("buy a credit pack ($2 or more)", topUp)} to remove this limit for good.`,
+            `This account is at its limit of ${UNPAID_REQUESTS_AT_ONCE} concurrent paid requests. Wait for one to finish, or ${link("buy a credit pack ($2 or more)", topUp)} to remove this limit.`,
         topUp,
         true,
         429,

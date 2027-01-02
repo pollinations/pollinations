@@ -38,7 +38,7 @@ async function readRequest(file?: string): Promise<object> {
         fail("No request provided. Pass a JSON file or pipe JSON via stdin.");
     let request: unknown;
     try {
-        request = JSON.parse(text);
+        request = JSON.parse(text.replace(/^\uFEFF/, ""));
     } catch (error) {
         fail(`Invalid JSON in the request: ${(error as Error).message}`);
     }

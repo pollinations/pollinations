@@ -1,7 +1,7 @@
 import { AGENT_RUN_TOKEN_PREFIX } from "@shared/auth/agent-run-token.ts";
 import { extractApiKey } from "@shared/auth/api-key.ts";
 import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
-import { bytesToHex } from "@shared/client-ip.ts";
+import { bytesToHex, clientBucket } from "@shared/client-ip.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { DELETABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import {
@@ -212,7 +212,7 @@ async function checkCallerKey(
     c: Context<{ Bindings: Env }>,
     apiKey: string,
 ): Promise<AuthResult | null> {
-    const ip = c.req.header("cf-connecting-ip");
+    const ip = clientBucket(c.req.raw.headers);
     if (!ip) return verifyApiKey(c.env.ENTER, apiKey);
 
     const cache = await caches.open("key-guessing");
@@ -1680,6 +1680,7 @@ const MIME_TYPES: Record<string, string> = {
     png: "image/png",
     gif: "image/gif",
     webp: "image/webp",
+    avif: "image/avif",
     svg: "image/svg+xml",
     bmp: "image/bmp",
     ico: "image/x-icon",
@@ -1689,6 +1690,7 @@ const MIME_TYPES: Record<string, string> = {
     m4a: "audio/mp4",
     flac: "audio/flac",
     aac: "audio/aac",
+    opus: "audio/ogg",
     mp4: "video/mp4",
     webm: "video/webm",
     mov: "video/quicktime",

@@ -1,6 +1,7 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { FalError, runFalJobResponse } from "../../model3d/models/falClient.ts";
+import { absorbProviderCost } from "../../model3d/modelUtils.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
@@ -100,35 +101,46 @@ export async function callHeygenAvatar6(
             key,
         );
         const units = falBillableUnits(response);
-        const payload = (await response.json()) as {
-            video?: { url?: string; duration?: number; content_type?: string };
-        };
-        if (!payload.video?.url)
-            throw UpstreamError.fromProvider(502, {
-                message: "Fal Avatar 6 returned no video URL",
-            });
-        const downloaded = await fetchUpstream(payload.video.url, {
-            errorLabel: "Fal Avatar 6 download failed",
-        });
-        const seconds =
-            payload.video.duration &&
-            Number.isFinite(payload.video.duration) &&
-            payload.video.duration > 0
-                ? payload.video.duration
-                : (units * unitCost) / rate;
-        return {
-            ...videoBody(downloaded),
-            mimeType:
-                payload.video.content_type ||
-                downloaded.headers.get("content-type") ||
-                "video/mp4",
-            durationSeconds: seconds,
-            trackingData: {
-                actualModel: params.model,
-                usage: { completionVideoSeconds: seconds },
-                providerBilling: { units, unitCost },
+        const providerBilling = { units, unitCost };
+        return await absorbProviderCost(
+            { completionVideoSeconds: (units * unitCost) / rate },
+            { providerBilling },
+            async () => {
+                const payload = (await response.json()) as {
+                    video?: {
+                        url?: string;
+                        duration?: number;
+                        content_type?: string;
+                    };
+                };
+                if (!payload.video?.url)
+                    throw UpstreamError.fromProvider(502, {
+                        message: "Fal Avatar 6 returned no video URL",
+                    });
+                const downloaded = await fetchUpstream(payload.video.url, {
+                    errorLabel: "Fal Avatar 6 download failed",
+                });
+                const seconds =
+                    payload.video.duration &&
+                    Number.isFinite(payload.video.duration) &&
+                    payload.video.duration > 0
+                        ? payload.video.duration
+                        : (units * unitCost) / rate;
+                return {
+                    ...videoBody(downloaded),
+                    mimeType:
+                        payload.video.content_type ||
+                        downloaded.headers.get("content-type") ||
+                        "video/mp4",
+                    durationSeconds: seconds,
+                    trackingData: {
+                        actualModel: params.model,
+                        usage: { completionVideoSeconds: seconds },
+                        providerBilling,
+                    },
+                };
             },
-        };
+        );
     } catch (error) {
         if (error instanceof UpstreamError) throw error;
         if (error instanceof FalError)

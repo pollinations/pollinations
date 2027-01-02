@@ -1,0 +1,36 @@
+name: Guard / Outside pull requests
+# The script finds a pull request's earlier runs by this name.
+run-name: "PR ${{ github.event.pull_request.number }}"
+
+# Tells the private operators' channel when a pull request from outside the
+# team changes files that CI runs with rights, or asks for tokens or secrets.
+# Runs from main, so a pull request can't switch it off, and only reads names
+# and patches through the API: never check out or run the pull request here.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+# Every push gets its own check, in order.
+concurrency:
+  group: guard-outside-pr-${{ github.event.pull_request.number }}
+  queue: max
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Check changed files and added lines
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_FRAUD_WEBHOOK_URL }}
+        run: node .github/scripts/guard-outside-pull-requests.mjs

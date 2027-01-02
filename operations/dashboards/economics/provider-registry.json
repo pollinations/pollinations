@@ -5078,6 +5078,7 @@
       "id": "mistral",
       "aliases": [],
       "modelLabels": {
+        "mistral-5-flash": "mistralai/mistral-5-flash",
         "mistral-ocr": "mistral-ocr",
         "Mistral Small 2603": [
           {

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Zip Lab",
+    "url": "https://suraj7450.github.io/zip-lab",
+    "description": "Take apart a moving zipper, inspect its slider and Y-channel, and diagnose three faults. Practice offline, use Quest-only mode, or consent to AI hints using your own balance (including Paid Pollen).",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "Suraj7450",
+    "githubUserId": "110301452",
+    "repositoryUrl": "https://github.com/Suraj7450/zip-lab",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24084",
+    "approvedDate": "2027-01-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/5851a616-06b6-4950-8162-70b6f0c4d8bc"
+  },
+  {
     "emoji": "🎮",
     "name": "Night Shift SOC",
     "url": "https://tahmidnil.github.io/night-shift-soc",

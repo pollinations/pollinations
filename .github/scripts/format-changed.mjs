@@ -46,6 +46,8 @@ export function changedFiles(cwd = process.cwd(), baseRef = "origin/main") {
         .map((path) => `./${path}`);
 }
 
+export const BATCH_SIZE = 100;
+
 export function biomeArgs(files, extraArgs = []) {
     return [
         "check",
@@ -68,19 +70,32 @@ export function formatChanged({
         return 0;
     }
 
-    const args = biomeArgs(files, argv);
-    // Biome's Node entry works on every platform and avoids the .cmd wrappers
-    // on Windows, which need a shell.
-    const result = spawn(
-        process.execPath,
-        [
-            resolve(cwd, "node_modules", "@biomejs", "biome", "bin", "biome"),
-            ...args,
-        ],
-        { cwd, stdio: "inherit", shell: false },
-    );
-    if (result.error) throw result.error;
-    return result.status ?? 1;
+    let status = 0;
+    for (let i = 0; i < files.length; i += BATCH_SIZE) {
+        const args = biomeArgs(files.slice(i, i + BATCH_SIZE), argv);
+        // Biome's Node entry works on every platform and avoids the .cmd wrappers
+        // on Windows, which need a shell.
+        const result = spawn(
+            process.execPath,
+            [
+                resolve(
+                    cwd,
+                    "node_modules",
+                    "@biomejs",
+                    "biome",
+                    "bin",
+                    "biome",
+                ),
+                ...args,
+            ],
+            { cwd, stdio: "inherit", shell: false },
+        );
+        if (result.error) throw result.error;
+        if (result.status !== 0 && status === 0) {
+            status = result.status ?? 1;
+        }
+    }
+    return status;
 }
 
 if (resolve(process.argv[1] ?? "") === resolve(import.meta.filename)) {

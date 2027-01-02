@@ -18,8 +18,8 @@ const TABLES = [
     {
         datasource: "d1_user",
         query: `SELECT id, name, email, email_verified, image, created_at, updated_at,
-                       role, banned, ban_reason, ban_expires, github_id, github_username,
-                       tier, tier_balance, pack_balance, last_tier_grant
+                       role, banned, ban_reason, ban_expires, quest_pollen_restricted,
+                       github_id, github_username, tier, tier_balance, pack_balance, last_tier_grant
                 FROM user
                 WHERE id > ?
                 ORDER BY id

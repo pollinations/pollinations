@@ -57,7 +57,7 @@ const useVideoModelQuest: QuestDefinition = {
     id: "use_video_model",
     title: "Use a video model",
     description:
-        "Make one billed, successful request from any of the [video](https://gen.pollinations.ai/docs/tag/video) models. Every video model is paid-only, so this needs a paid balance — Quest balance does not cover them.",
+        "Make one billed, successful request from any of the [video](https://gen.pollinations.ai/docs/tag/video) models, paid with paid credit. Quest credit does not count.",
     category: "setup",
     scope: "perUser",
     rewardAmount: 1,

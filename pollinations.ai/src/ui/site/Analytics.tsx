@@ -2,9 +2,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { knownPage } from "../../routeMeta";
 
-// Enter records the site's page views: pollinations.ai → enter.pollinations.ai,
-// staging.pollinations.ai → staging.enter.pollinations.ai. Other hosts
-// (localhost, previews) send nothing.
+// Only sites on pollinations.ai send page views to Enter.
 const ENTER_ORIGIN = location.hostname.endsWith("pollinations.ai")
     ? `https://${location.hostname.replace(/pollinations\.ai$/, "enter.pollinations.ai")}`
     : "";

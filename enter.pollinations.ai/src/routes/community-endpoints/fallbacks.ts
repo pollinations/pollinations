@@ -4,6 +4,7 @@ import {
     type CommunityEndpointModality,
     type CommunityEndpointPrices,
     type CommunityModelParts,
+    canAccessCommunityModel,
     communityModelId,
     effectiveCommunityEndpointVisibility,
     isCommunityFallbackBalanceAllowed,
@@ -21,7 +22,7 @@ import {
     type ModelName,
     resolveModelName,
 } from "@shared/registry/registry.ts";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { drizzle } from "drizzle-orm/d1";
 import { HTTPException } from "hono/http-exception";
 
@@ -44,8 +45,9 @@ function missingTargetMessage(modelId: string): string {
     return `Fallback target ${modelId} does not exist`;
 }
 
-// Private rows owned by someone else must look identical to a
-// missing row. Distinct validation errors would expose whether a model exists.
+// Nonpublic rows owned by someone else must look identical to a missing row:
+// unlisted listings are never third-party fallbacks, and distinct validation
+// errors would expose whether a private model exists.
 function shouldConcealTarget(
     ownerUserId: string,
     target: CommunityEndpointRow,
@@ -56,7 +58,7 @@ function shouldConcealTarget(
             target.visibility,
             target.pendingVisibility,
             target.pendingAt,
-        ) === "private"
+        ) !== "public"
     );
 }
 
@@ -137,9 +139,13 @@ export async function findReferenceableCommunityModel(
     ownerUserId: string,
     parsed: CommunityModelParts,
 ): Promise<CommunityEndpointRow | undefined> {
+    // The unique index is on lower(github_username); keep the exact match.
     const owner = await db.query.user.findFirst({
         columns: { id: true },
-        where: eq(schema.user.githubUsername, parsed.ownerGithubUsername),
+        where: and(
+            sql`lower(${schema.user.githubUsername}) = lower(${parsed.ownerGithubUsername})`,
+            eq(schema.user.githubUsername, parsed.ownerGithubUsername),
+        ),
     });
     const target = owner
         ? await db.query.communityEndpoint.findFirst({
@@ -149,7 +155,18 @@ export async function findReferenceableCommunityModel(
               ),
           })
         : undefined;
-    return target && !shouldConcealTarget(ownerUserId, target)
+    return target &&
+        canAccessCommunityModel(
+            {
+                ownerUserId: target.ownerUserId,
+                visibility: effectiveCommunityEndpointVisibility(
+                    target.visibility,
+                    target.pendingVisibility,
+                    target.pendingAt,
+                ),
+            },
+            ownerUserId,
+        )
         ? target
         : undefined;
 }

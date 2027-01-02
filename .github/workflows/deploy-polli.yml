@@ -21,30 +21,32 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    environment: deploy-polli
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-
-      - name: Setup SOPS
-        uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
 
       # Machines access only. The key pays for the shared sandbox runtime.
       - name: Connect polli to the sandbox
         env:
           DISCORD_BOTS_SANDBOX_KEY: ${{ secrets.DISCORD_BOTS_SANDBOX_KEY }}
         run: |
+          : "${DISCORD_BOTS_SANDBOX_KEY:?DISCORD_BOTS_SANDBOX_KEY is required}"
           npm install --global --ignore-scripts --no-audit --no-fund @pollinations/cli@0.1.93
           printf '%s' "$DISCORD_BOTS_SANDBOX_KEY" | polli auth login --with-token
           polli sandbox ssh-config
 
       - name: Deploy Polli
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          DISCORD_TOKEN: ${{ secrets.POLLI_DISCORD_TOKEN }}
+          POLLINATIONS_API_KEY: ${{ secrets.POLLI_POLLINATIONS_API_KEY }}
         run: bash operations/infrastructure/deployment/polli-sandbox-deploy.sh "$GITHUB_SHA"
 
       - name: Report failure as an issue

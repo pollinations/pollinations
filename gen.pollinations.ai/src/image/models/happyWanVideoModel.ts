@@ -1,9 +1,10 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { runFalJobResponse } from "../../model3d/models/falClient.ts";
+import { toUpstreamError } from "../../model3d/modelUtils.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
-import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
@@ -22,7 +23,6 @@ const HAPPYWAN_MODELS = {
 type HappyWanVariant = keyof typeof HAPPYWAN_MODELS;
 
 const HAPPYWAN_RATIOS = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const;
-const PREDICTION_DEADLINE_MINUTES = 15;
 
 /** Requested aspect ratio if Replicate supports it, else the closest match. */
 function happyWanAspect(safeParams: ImageParams): string | undefined {
@@ -34,7 +34,8 @@ function happyWanAspect(safeParams: ImageParams): string | undefined {
     ) {
         return requested;
     }
-    if (safeParams.width && safeParams.height) {
+    // Default dimensions are not a request: leave the provider's adaptive shape.
+    if (safeParams.dimensionsExplicit) {
         return closestRatioLogSpace(
             safeParams.width,
             safeParams.height,
@@ -42,6 +43,22 @@ function happyWanAspect(safeParams: ImageParams): string | undefined {
         );
     }
     return undefined;
+}
+
+/**
+ * Alibaba: extend "only accepts reference_video. Do not mix in reference_image
+ * or reference_audio." Replicate's flat schema doesn't show it; fal's extend
+ * endpoint has no field for them.
+ */
+function rejectExtendReferences(params: ImageParams) {
+    if (
+        params.task_type === "extend" &&
+        (params.reference_images?.length || params.reference_audios?.length)
+    ) {
+        throw UpstreamError.fromProvider(400, {
+            message: "HappyWan extend accepts only reference_videos.",
+        });
+    }
 }
 
 export async function callHappyWanAPI(
@@ -64,16 +81,22 @@ export async function callHappyWanAPI(
 
     const frames =
         images.length > 0 ? await Promise.all(images.map(toDataUri)) : [];
+    rejectExtendReferences(safeParams);
     const requestedDuration = safeParams.duration ?? 5;
-    const aspect = happyWanAspect(safeParams);
+    const taskType = safeParams.task_type;
+    // Edit and extend need "adaptive"; edit also needs -1 to keep the
+    // source video's length.
+    const followsSource = taskType === "edit" || taskType === "extend";
+    const aspect = followsSource ? "adaptive" : happyWanAspect(safeParams);
 
     const input = {
         prompt,
-        duration: requestedDuration,
+        duration: taskType === "edit" ? -1 : requestedDuration,
         // 480p is the cheapest tier and the registry's base rate.
         resolution: safeParams.resolution ?? "480p",
         generate_audio: safeParams.audio ?? true,
         ...(aspect ? { aspect_ratio: aspect } : {}),
+        ...(taskType ? { task_type: taskType } : {}),
         ...(frames[0] ? { first_frame_image: frames[0] } : {}),
         ...(frames[1] ? { last_frame_image: frames[1] } : {}),
         ...(safeParams.reference_images?.length
@@ -93,7 +116,6 @@ export async function callHappyWanAPI(
     >({
         model: HAPPYWAN_MODELS[variant],
         input,
-        predictionDeadlineMinutes: PREDICTION_DEADLINE_MINUTES,
     }).catch((err) => {
         throw toReplicateUpstreamError(err, "HappyWan generation failed");
     });
@@ -152,61 +174,56 @@ export async function callHappyWanFalAPI(
         });
     }
 
-    const mode = hasReferences
-        ? "reference-to-video"
-        : first
-          ? "image-to-video"
-          : "text-to-video";
+    // fal serves edit and extend as their own endpoints. The first reference
+    // video is the source; any others stay references.
+    const taskType = params.task_type;
+    const sourceTask =
+        taskType === "edit" || taskType === "extend" ? taskType : undefined;
+    const [source, ...otherVideos] = params.reference_videos ?? [];
+    rejectExtendReferences(params);
+    const mode = sourceTask
+        ? `${sourceTask}-video`
+        : hasReferences
+          ? "reference-to-video"
+          : first
+            ? "image-to-video"
+            : "text-to-video";
     const endpoint = `alibaba/happy-wan/${variant === "prime" ? "prime/" : ""}${mode}`;
-    const headers = { Authorization: `Key ${key}` };
     const resolution = params.resolution ?? "480p";
+    const duration = params.duration ?? 5;
+    const audio = params.audio ?? true;
+    const body = sourceTask
+        ? {
+              prompt,
+              resolution,
+              audio,
+              video_url: source,
+              reference_video_urls: otherVideos,
+              ...(sourceTask === "extend"
+                  ? { duration }
+                  : {
+                        reference_image_urls: params.reference_images,
+                        reference_audio_urls: params.reference_audios,
+                    }),
+          }
+        : {
+              prompt,
+              resolution,
+              aspect_ratio: happyWanAspect(params),
+              duration,
+              audio,
+              ...(first ? { start_image_url: first } : {}),
+              ...(last ? { end_image_url: last } : {}),
+              reference_image_urls: params.reference_images,
+              reference_video_urls: params.reference_videos,
+              reference_audio_urls: params.reference_audios,
+          };
     const unitCost = await falUnitPrice(endpoint, key);
-    const submission = await fetchUpstream(
-        `https://queue.fal.run/${endpoint}`,
-        {
-            method: "POST",
-            headers: { ...headers, "Content-Type": "application/json" },
-            body: JSON.stringify({
-                prompt,
-                resolution,
-                aspect_ratio: happyWanAspect(params),
-                duration: params.duration ?? 5,
-                audio: params.audio ?? true,
-                ...(first ? { start_image_url: first } : {}),
-                ...(last ? { end_image_url: last } : {}),
-                reference_image_urls: params.reference_images,
-                reference_video_urls: params.reference_videos,
-                reference_audio_urls: params.reference_audios,
-            }),
-            errorLabel: "HappyWan fal submission failed",
-        },
-    );
-    const { status_url, response_url } = (await submission.json()) as {
-        status_url?: string;
-        response_url?: string;
-    };
-    if (!status_url || !response_url) {
-        throw UpstreamError.fromProvider(502, {
-            message: "HappyWan fal returned no job URLs",
-        });
-    }
-    for (;;) {
-        const response = await fetchUpstream(status_url, {
-            headers,
-            errorLabel: "HappyWan fal status check failed",
-        });
-        const { status } = (await response.json()) as { status?: string };
-        if (status === "COMPLETED") break;
-        if (status !== "IN_QUEUE" && status !== "IN_PROGRESS") {
-            throw UpstreamError.fromProvider(502, {
-                message: "HappyWan fal generation failed",
-            });
-        }
-        await sleep(2000);
-    }
-    const response = await fetchUpstream(response_url, {
-        headers,
-        errorLabel: "HappyWan fal result fetch failed",
+    const response = await runFalJobResponse(
+        { endpoint, input: body },
+        key,
+    ).catch((error) => {
+        throw toUpstreamError(error, "HappyWan fal generation failed");
     });
     const units = falBillableUnits(response);
     const result = (await response.json()) as {
@@ -224,13 +241,16 @@ export async function callHappyWanFalAPI(
         });
     }
 
-    const primary = IMAGE_SERVICES[HAPPYWAN_MODELS[variant]];
+    const listing = IMAGE_SERVICES[HAPPYWAN_MODELS[variant]];
     const outputRate =
-        primary.costVariants?.[resolution]?.completionVideoSeconds ??
-        primary.cost.completionVideoSeconds;
-    // fal's reported units are weighted relative to Standard 480p ($0.05 list).
+        listing.costVariants?.[resolution]?.completionVideoSeconds ??
+        listing.cost.completionVideoSeconds;
+    // fal's reported units are weighted relative to Standard 480p.
     // The catalog API supplies the actual unit price, including a promotion.
-    const billedSeconds = (units * 0.05) / outputRate;
+    const billedSeconds =
+        (units *
+            IMAGE_SERVICES["alibaba/happywan"].cost.completionVideoSeconds) /
+        outputRate;
     return downloadHappyWan(result.video.url, result.duration, {
         actualModel: params.model,
         usage: { completionVideoSeconds: billedSeconds },

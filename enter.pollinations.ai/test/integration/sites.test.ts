@@ -280,6 +280,33 @@ describe("/api/account/sites", () => {
         });
     });
 
+    test("a takedown during a delete keeps the name reserved", async ({
+        accountToken,
+    }) => {
+        fakeCloudflare();
+        await upload(accountToken, "late-block");
+        // The admin blocks while the owner's delete waits on Cloudflare.
+        const faked = globalThis.fetch;
+        globalThis.fetch = (async (
+            input: RequestInfo | URL,
+            init?: RequestInit,
+        ) => {
+            const request = new Request(input, init);
+            if (request.method === "DELETE") {
+                await drizzle(env.DB)
+                    .update(siteTable)
+                    .set({ blockedAt: new Date() })
+                    .where(eq(siteTable.name, "late-block"));
+            }
+            return faked(input, init);
+        }) as typeof fetch;
+
+        expect(
+            (await sites(accountToken, "DELETE", "/late-block")).status,
+        ).toBe(200);
+        expect((await upload(accountToken, "late-block")).status).toBe(403);
+    });
+
     test("publishes inline files in one request", async ({ accountToken }) => {
         const calls = fakeCloudflare((manifest) => [
             Object.values(manifest).map((file) => file.hash),

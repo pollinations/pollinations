@@ -46,6 +46,17 @@ const snapshotFiles = () => {
 const read = (path: string) => readFileSync(path, "utf-8");
 
 describe("dsh harness", () => {
+    it("names a settings file it cannot parse and leaves it alone", () => {
+        mkdirSync(join(home, ".dsh"), { recursive: true });
+        const original = "api-key: sk_secret_value\nbroken: [\n";
+        writeFileSync(settingsFile(), original);
+        expect(() => configureDsh(ctx, settings)).toThrow(
+            `Cannot parse ${settingsFile()}`,
+        );
+        expect(() => dsh.status(ctx)).toThrow("Cannot parse");
+        expect(read(settingsFile())).toBe(original);
+    });
+
     it("writes the provider, MCP, skill, and credential from scratch", () => {
         const result = configureDsh(ctx, settings);
         expect(result).toMatchObject({

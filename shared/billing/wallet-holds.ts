@@ -88,6 +88,31 @@ export async function reserveWalletHold(
 }
 
 /**
+ * Move a live Quest hold in place, keeping its concurrency slot and key budget.
+ * A fixed quote must fit in full. An unsized hold can use a smaller paid
+ * balance down to its original minimum, just as at admission.
+ */
+export async function moveWalletHoldToPaid(
+    db: DrizzleD1Database,
+    userId: string,
+    id: string,
+    minimum?: number,
+): Promise<number | undefined> {
+    const target =
+        minimum === undefined ? sql`amount` : sql`MIN(amount, pack_balance)`;
+    const row = await db.get<{ amount: number }>(sql`
+        UPDATE wallet_hold SET bucket = 'pack', amount = ${target}
+        FROM user
+        WHERE wallet_hold.id = ${id} AND wallet_hold.user_id = ${userId}
+            AND user.id = wallet_hold.user_id AND bucket = 'tier'
+            AND wallet_hold.created_at > unixepoch() - ${HOLD_TTL_SECONDS}
+            AND pack_balance > 0 AND pack_balance >= ${minimum ?? 0}
+            AND ROUND(pack_balance - ${held(userId, "pack")}, ${POLLEN_BILLING_PRECISION}) >= ${target}
+        RETURNING amount`);
+    return row?.amount;
+}
+
+/**
  * Raises a running hold to `amount` if its bucket still has that much after
  * every other hold, for a session that spends as it goes. Raising restarts the
  * hold's HOLD_TTL_SECONDS, so a long session keeps counting. The key budget
@@ -124,6 +149,22 @@ export async function raiseWalletHold(
         ), key_amount) >= key_amount
         RETURNING id`);
     return row?.id === id;
+}
+
+/**
+ * Restarts a hold's HOLD_TTL_SECONDS while its charge is still pending, wallet
+ * and key amounts alike. The money is already spent, so unlike raiseWalletHold
+ * this never refuses: a balance other charges have since lowered must keep
+ * counting it. A hold already settled is not brought back.
+ */
+export async function renewWalletHold(
+    db: DrizzleD1Database,
+    userId: string,
+    id: string,
+): Promise<void> {
+    await db.run(sql`
+        UPDATE wallet_hold SET created_at = unixepoch()
+        WHERE id = ${id} AND user_id = ${userId}`);
 }
 
 /**
@@ -189,17 +230,19 @@ export async function hasBoughtPack(
 }
 
 /**
- * Gives a hold's money and key budget back. A hold already settled or released
- * is a no-op.
+ * Gives a hold's money and key budget back. False for a hold already settled or
+ * released: there is nothing left to give back.
  */
 export async function releaseWalletHold(
     db: DrizzleD1Database,
     userId: string,
     id: string,
-): Promise<void> {
-    await db
+): Promise<boolean> {
+    const released = await db
         .delete(walletHold)
-        .where(and(eq(walletHold.id, id), eq(walletHold.userId, userId)));
+        .where(and(eq(walletHold.id, id), eq(walletHold.userId, userId)))
+        .returning({ id: walletHold.id });
+    return released.length > 0;
 }
 
 /**

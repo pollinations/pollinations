@@ -18,7 +18,6 @@ const PROVIDER_NAMES: Record<string, string> = {
     fal: "fal.ai",
     fireworks: "Fireworks AI",
     google: "Google",
-    inception: "Inception Labs",
     inferenceport: "InferencePort",
     mistral: "Mistral AI",
     novita: "Novita AI",
@@ -32,7 +31,6 @@ const PROVIDER_NAMES: Record<string, string> = {
     stability: "Stability AI",
     vast: "Vast.ai",
     vercel: "Vercel AI Gateway",
-    "vllm-sr": "vLLM Semantic Router",
     xai: "xAI",
 };
 

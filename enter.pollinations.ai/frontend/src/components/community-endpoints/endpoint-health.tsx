@@ -5,7 +5,6 @@ import {
     Collapsible,
     formatCount,
     InlineLink,
-    LoadingStatus,
     XIcon,
 } from "@pollinations/ui";
 import {
@@ -21,6 +20,7 @@ import {
     formatActivityPollen,
     withDollar,
 } from "../activity/format-activity-pollen.ts";
+import { CardLoading } from "../layout/dashboard-loading.tsx";
 import { type CommunityEndpointTestResponse, readError } from "./types.ts";
 
 type Health = InferResponseType<
@@ -117,7 +117,7 @@ export function EndpointHealth({
                             type="button"
                             size="sm"
                             intent="info"
-                            disabled={testing}
+                            loading={testing}
                             onClick={() => void runTest()}
                         >
                             {testing ? "Testing…" : "Test now"}
@@ -144,7 +144,7 @@ export function EndpointHealth({
                         {loadError}
                     </Alert>
                 ) : !health ? (
-                    <LoadingStatus>Loading…</LoadingStatus>
+                    <CardLoading className="h-16" />
                 ) : health.failures.length === 0 ? (
                     <p className="text-theme-text-muted">
                         No failed calls in the last 7 days.

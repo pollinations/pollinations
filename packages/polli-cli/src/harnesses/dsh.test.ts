@@ -46,6 +46,17 @@ const snapshotFiles = () => {
 const read = (path: string) => readFileSync(path, "utf-8");
 
 describe("dsh harness", () => {
+    it("names a settings file it cannot parse and leaves it alone", () => {
+        mkdirSync(join(home, ".dsh"), { recursive: true });
+        const original = "api-key: sk_secret_value\nbroken: [\n";
+        writeFileSync(settingsFile(), original);
+        expect(() => configureDsh(ctx, settings)).toThrow(
+            `Cannot parse ${settingsFile()}`,
+        );
+        expect(() => dsh.status(ctx)).toThrow("Cannot parse");
+        expect(read(settingsFile())).toBe(original);
+    });
+
     it("writes the provider, MCP, skill, and credential from scratch", () => {
         const result = configureDsh(ctx, settings);
         expect(result).toMatchObject({
@@ -167,6 +178,41 @@ describe("dsh harness", () => {
 
     it("reports unchanged when off runs on a harness that was never on", () => {
         expect(disableDsh(ctx).outcome).toBe("unchanged");
+    });
+
+    it("leaves a manually configured provider and its default model alone", () => {
+        mkdirSync(join(home, ".dsh"), { recursive: true });
+        const original = stringify({
+            "llm-pi-ai": {
+                providers: {
+                    pollinations: {
+                        apiKeyEnv: "MY_API_KEY",
+                        api: "openai-completions",
+                        baseURL: "https://gen.pollinations.ai/v1",
+                    },
+                },
+            },
+            "agent-default-model": {
+                provider: "pollinations",
+                model: "my-model",
+            },
+        });
+        writeFileSync(settingsFile(), original);
+
+        expect(disableDsh(ctx).outcome).toBe("unchanged");
+        expect(read(settingsFile())).toBe(original);
+    });
+
+    it("keeps a replacement provider when stripping an edited setup", () => {
+        configureDsh(ctx, settings);
+        const edited = parse(read(settingsFile()));
+        edited["llm-pi-ai"].providers.pollinations.apiKeyEnv = "MY_API_KEY";
+        writeFileSync(settingsFile(), stringify(edited));
+
+        expect(disableDsh(ctx).outcome).toBe("stripped");
+        expect(parse(read(settingsFile()))).toEqual(edited);
+        expect(parseEnv(read(envFile())).POLLI_DSH_API_KEY).toBeUndefined();
+        expect(read(patchFile())).not.toContain("mcp-pollinations");
     });
 
     it("can skip MCP configuration", () => {

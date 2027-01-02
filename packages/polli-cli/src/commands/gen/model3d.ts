@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { statSync, writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import { fail, getOutputMode, printInfo, printMeta } from "../../lib/output.js";
@@ -20,9 +20,10 @@ export function createModel3dCommand() {
         )
         .option(
             "--resolution <res>",
-            "low/medium/high (microsoft/trellis-2 only)",
+            "Model-specific resolution tier (low/medium/high; see models --type 3d)",
         )
         .option("--seed <n>", "Seed for varied generations")
+        .option("--safe", "Enable safety filters")
         .option(
             "--image <url...>",
             "Reference image URL(s) for image-to-3D (repeatable)",
@@ -51,6 +52,7 @@ export function createModel3dCommand() {
             const params = new URLSearchParams({ model });
             if (opts.resolution) params.set("resolution", opts.resolution);
             if (opts.seed) params.set("seed", opts.seed);
+            if (opts.safe) params.set("safe", "true");
             if (images.length) params.set("image", images.join("|"));
 
             const encodedPrompt = encodeURIComponent(promptArg || "model");
@@ -58,6 +60,26 @@ export function createModel3dCommand() {
 
             // Before the paid request, so a bad --output folder costs nothing.
             if (opts.output !== undefined) prepareOutputPath(opts.output);
+            else {
+                // The response decides between .glb and .ply, so either default
+                // name can be the destination; reject an occupied directory now.
+                for (const extension of ["glb", "ply"]) {
+                    const candidate = `model.${extension}`;
+                    let occupied = false;
+                    try {
+                        occupied =
+                            statSync(candidate, {
+                                throwIfNoEntry: false,
+                            })?.isDirectory() === true;
+                    } catch {
+                        // Let the save path report unexpected stat failures.
+                    }
+                    if (occupied)
+                        fail(
+                            `Cannot write to ${candidate}: it is a directory, not a file. Pass --output <path> to choose another file.`,
+                        );
+                }
+            }
             if (isHuman)
                 printInfo("Generating 3D model (this can take a while)...");
 

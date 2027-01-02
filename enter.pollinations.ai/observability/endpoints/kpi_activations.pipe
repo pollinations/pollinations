@@ -4,7 +4,7 @@ DESCRIPTION >
     user_first_activity_mv so dashboard requests do not scan raw
     generation_event_v2.
 
-TOKEN tinybird_read READ
+TOKEN tinybird_kpi_read READ
 
 NODE registrations
 SQL >

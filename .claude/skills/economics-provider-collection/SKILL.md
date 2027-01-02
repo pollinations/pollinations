@@ -441,8 +441,6 @@ Validate staging first; production requires separate approval.
 
 Staging verification uses
 `operations/dashboards/economics/secrets/web.dev.json:TINYBIRD_ECONOMICS_READ_TOKEN`.
-Never use deprecated `TINYBIRD_OPS_READ_TOKEN` to verify the Economics staging
-app because it can resolve to another workspace.
 
 For raw ledger backups and approved appends, run the one-off uploader under
 `sops exec-env --pristine` with

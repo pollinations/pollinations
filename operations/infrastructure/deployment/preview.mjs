@@ -300,7 +300,14 @@ async function dashboard(request, url, env, ctx) {
         ? `${env.BETTER_AUTH_URL}/account`
         : dashboardTarget(URL.parse(input.callbackURL), env);
     const social = new Request(request, {
-        body: JSON.stringify({ provider: input.provider, callbackURL }),
+        body: JSON.stringify({
+            provider: input.provider,
+            callbackURL,
+            // Connect names the provider on its error page.
+            ...(link && {
+                errorCallbackURL: `${env.BETTER_AUTH_URL}/error?provider=${input.provider}`,
+            }),
+        }),
     });
     social.headers.set("Content-Type", "application/json");
     return worker.fetch(social, env, ctx);

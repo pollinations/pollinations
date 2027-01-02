@@ -80,7 +80,6 @@ describe("provider transform passthrough", () => {
     it.each([
         ["moonshotai/kimi-k3.1-pro-highspeed", { effort: "low" }, "low"],
         ["moonshotai/kimi-k3.1-pro-highspeed", { enabled: false }, "none"],
-        ["inception/mercury-3", { enabled: false }, "instant"],
     ])(
         "maps the reasoning object to reasoning_effort for %s",
         async (modelName, reasoning, effort) => {
@@ -93,12 +92,9 @@ describe("provider transform passthrough", () => {
         },
     );
 
-    it.each(["mistral", "mimo-v2.5"])(
-        "does not transform %s requests",
-        (modelName) => {
-            expect(findModelByName(modelName)?.transform).toBeUndefined();
-        },
-    );
+    it.each(["mistral"])("does not transform %s requests", (modelName) => {
+        expect(findModelByName(modelName)?.transform).toBeUndefined();
+    });
 });
 
 describe("stop parameter support", () => {
@@ -120,6 +116,8 @@ describe("stop parameter support", () => {
         "openai/gpt-6.3-astra",
         "openai/gpt-5.4-nano:openai",
         "openai/gpt-5.5:aws",
+        "openai/gpt-audio-mini",
+        "openai/gpt-audio-1.5",
         "pollinations/midijourney",
         "pollinations/midijourney-large",
         "x-ai/grok-4.6",

@@ -18,6 +18,12 @@
       "pattern": "mama-barbara.myceli.ai",
       "zone_name": "myceli.ai",
       "custom_domain": true
+    },
+    {
+      // A route, not a custom domain: Gen's *.pollinations.app/* route for
+      // user sites wins over a custom domain, but not over a more specific route.
+      "pattern": "mama-barbara.pollinations.app/*",
+      "zone_name": "pollinations.app"
     }
   ]
 }

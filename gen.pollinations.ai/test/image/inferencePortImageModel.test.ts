@@ -256,4 +256,55 @@ describe("callInferencePortImage", () => {
             totalTokenCount: 1,
         });
     });
+
+    it("rejects an unsafe input image as typed 422 content_policy_violation before calling InferencePort", async () => {
+        syncImageEnv(
+            {
+                AZURE_MYCELI_PROD_API_KEY: "test-azure-key",
+                INFERENCEPORT_API_KEY: "test-ip-key",
+            } as CloudflareBindings,
+            ["AZURE_MYCELI_PROD_API_KEY", "INFERENCEPORT_API_KEY"],
+        );
+        const providerCall = vi.fn(() => {
+            throw new Error("provider should not be called");
+        });
+        vi.stubGlobal("fetch", (input: Parameters<typeof fetch>[0]) => {
+            const url = new URL(input instanceof Request ? input.url : input);
+            if (url.toString() === INPUT_IMAGE_URL) {
+                return Promise.resolve(
+                    new Response(INPUT_IMAGE, {
+                        headers: { "Content-Type": "image/png" },
+                    }),
+                );
+            }
+            if (url.pathname === "/contentsafety/text:analyze") {
+                return Promise.resolve(
+                    Response.json({ categoriesAnalysis: [] }),
+                );
+            }
+            if (url.pathname === "/contentsafety/image:analyze") {
+                return Promise.resolve(
+                    Response.json({
+                        categoriesAnalysis: [
+                            { category: "Sexual", severity: 6 },
+                        ],
+                    }),
+                );
+            }
+            return providerCall();
+        });
+
+        await expect(
+            callInferencePortImage(
+                "edit",
+                { ...baseParams, image: [INPUT_IMAGE_URL] },
+                USER_INFO,
+            ),
+        ).rejects.toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+            upstreamStatus: undefined,
+        });
+        expect(providerCall).not.toHaveBeenCalled();
+    });
 });

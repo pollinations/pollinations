@@ -1,6 +1,6 @@
 {
   "target": "worker",
-  "credentials": "myceli",
+  "credentials": "workers",
   "install": "npm ci && npm ci --prefix ../../.. --workspaces=false",
   "build": "npm run test",
   "deploy": "npm run deploy",

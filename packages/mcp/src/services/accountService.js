@@ -49,20 +49,47 @@ async function getBalance(_params, context) {
     ]);
 }
 
-const getUsage = ({ daily, days, limit, model, key }, context) =>
+const getUsage = (
+    {
+        daily,
+        days,
+        limit,
+        model,
+        key,
+        before,
+        before_event_id,
+        granularity,
+        period,
+        timezone,
+    },
+    context,
+) =>
     callAccount(daily ? "/account/usage/daily" : "/account/usage", context, {
         params: daily
-            ? { days, api_key_ids: key?.join(",") }
+            ? {
+                  days,
+                  granularity,
+                  period,
+                  timezone,
+                  api_key_ids: key?.join(","),
+              }
             : {
                   days,
                   limit,
+                  granularity,
+                  period,
+                  timezone,
+                  before,
+                  before_event_id,
                   models: model?.join(","),
                   api_key_ids: key?.join(","),
               },
     });
 
-const getEarnings = ({ days }, context) =>
-    callAccount("/account/earnings", context, { params: { days } });
+const getEarnings = ({ days, granularity, period, timezone }, context) =>
+    callAccount("/account/earnings", context, {
+        params: { days, granularity, period, timezone },
+    });
 
 const listQuests = (_params, context) =>
     callAccount("/account/quests", context);
@@ -122,6 +149,22 @@ const siteName = z
         "Site name: 3-32 lowercase letters, digits and hyphens, starting with a letter",
     );
 
+const calendarWindowSchema = {
+    granularity: z
+        .enum(["day", "week", "month"])
+        .optional()
+        .describe(
+            "Size of the calendar period; needs period. day returns hourly rows in daily usage and earnings",
+        ),
+    period: z
+        .string()
+        .optional()
+        .describe(
+            "Exact calendar period; needs granularity. YYYY-MM-DD for day, YYYY-WNN for week, YYYY-MM for month",
+        ),
+    timezone: z.string().optional().describe("IANA time zone; default UTC"),
+};
+
 export const accountTools = [
     [
         "getBalance",
@@ -138,6 +181,7 @@ export const accountTools = [
             "A call to an agent is listed under the models the agent called, not under the agent. " +
             "Requires 'account:usage' permission.",
         {
+            ...calendarWindowSchema,
             daily: z
                 .boolean()
                 .optional()
@@ -155,6 +199,16 @@ export const accountTools = [
                 .min(1)
                 .default(20)
                 .describe("Number of requests to return (history only)"),
+            before: z
+                .string()
+                .optional()
+                .describe("Last history timestamp, as returned by the API"),
+            before_event_id: z
+                .string()
+                .optional()
+                .describe(
+                    "Last cursor_event_id; use with before for stable pagination",
+                ),
             model: z
                 .array(z.string())
                 .optional()
@@ -171,6 +225,7 @@ export const accountTools = [
         "Show developer earnings from apps using Pollinations Pay and community models, per day and per entity " +
             "(`polli earnings`). Requires 'account:usage' permission.",
         {
+            ...calendarWindowSchema,
             days: z
                 .number()
                 .int()
@@ -221,7 +276,7 @@ export const accountTools = [
                 .array(z.string())
                 .optional()
                 .describe(
-                    "Restrict the key to these model categories (text, image, video, audio, 3d, embedding, realtime, decision) or model IDs; a model ID allows only that model",
+                    "Restrict the key to these model categories (text, image, video, audio, 3d, embedding, realtime, decision, safety) or model IDs; a model ID allows only that model",
                 ),
             budget: z
                 .number()

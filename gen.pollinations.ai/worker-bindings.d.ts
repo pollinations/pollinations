@@ -20,12 +20,14 @@ interface CloudflareBindings {
     KLEIN_VPC?: Fetcher;
     ZONOS3_CONTAINER?: Fetcher;
     BETTER_AUTH_SECRET: string;
+    TINYBIRD_GEN_STATS_READ_TOKEN: string;
     TINYBIRD_INGEST_TOKEN: string;
     ELEVENLABS_API_KEY: string;
     ASSEMBLYAI_API_KEY?: string;
     OVHCLOUD_API_KEY: string;
     PLN_ENTER_TOKEN: string;
     PLN_GPU_TOKEN: string;
+    GPU_BACKUP_ROUTES?: Record<string, string>;
     D3_KEY?: string;
     DASHSCOPE_API_KEY: string;
     DEEPINFRA_API_KEY: string;
@@ -101,11 +103,7 @@ interface CloudflareBindings {
     AZURE_MYCELI_PROD_IMG_MINI_WESTUS3_API_KEY: string;
     AZURE_MYCELI_PROD_POLANDCENTRAL_API_KEY: string;
     AZURE_MYCELI_PROD_SWEDEN_API_KEY: string;
-    AZURE_MYCELI_PROD_UAENORTH_API_KEY: string;
     AZURE_MYCELI_PROD_WESTUS3_API_KEY: string;
-    AZURE_CONTENT_SAFETY_API_KEY: string;
-    AZURE_CONTENT_SAFETY_ENDPOINT: string;
-    FIREWORKS_API_KEY: string;
     FIREWORKS_NEO_API_KEY: string;
     FIREWORKS_API_KEY_2?: string;
     GEMINI_API_KEY?: string;
@@ -119,7 +117,6 @@ interface CloudflareBindings {
     NOVITA_API_KEY?: string;
     NOVA_REEL_S3_BUCKET: string;
     OPENAI_API_KEY: string;
-    BFL_API_KEY?: string;
     OPENROUTER_API_KEY: string;
     PERPLEXITY_API_KEY: string;
     REPLICATE_API_TOKEN: string;
@@ -128,8 +125,10 @@ interface CloudflareBindings {
     ACTION_RATE_LIMITER?: RateLimit;
     EDGE_RATE_LIMITER?: RateLimit;
     EDGE_IP_RATE_LIMITER?: RateLimit;
+    FFMPEG_RATE_LIMITER?: RateLimit;
     REFUSAL_METRICS?: AnalyticsEngineDataset;
     REFUSAL_SERVICE?: string;
+    HEALTH_RATE_LIMITER?: RateLimit;
     REPO_SEARCH_RATE_LIMITER?: RateLimit;
     UNKNOWN_SANDBOX_RATE_LIMITER?: RateLimit;
 }

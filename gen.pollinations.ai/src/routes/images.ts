@@ -33,7 +33,7 @@ import {
 import { quoteMediaRequest } from "@/image/quote.ts";
 import { normalizedJsonBody } from "@/middleware/generation-cache.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
-import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
+import { IMAGE_DIMENSIONS_HEADER, MAX_SEED } from "@/schemas/image.ts";
 import { inlineImageIdentity } from "@/userImage.ts";
 
 /** The most reference images any image model takes in one edit. */
@@ -228,7 +228,7 @@ async function parseEditInput(c: Context): Promise<{
         );
         if (!seed.success)
             throw new UpstreamError(400, {
-                message: "seed must be an integer between -1 and 2147483647",
+                message: `seed must be an integer between -1 and ${MAX_SEED}`,
             });
 
         const size = CreateImageEditRequestSchema.shape.size.safeParse(
@@ -260,13 +260,23 @@ async function parseEditInput(c: Context): Promise<{
         };
     }
 
-    // JSON body
-    const body = (await c.req.json()) as CreateImageEditRequest &
-        Record<string, unknown>;
+    // JSON body. Any other content type also lands here, with the default model.
+    const body = (await c.req.json().catch(() => {
+        throw new UpstreamError(400, {
+            message: "Send a JSON or multipart/form-data body",
+        });
+    })) as CreateImageEditRequest & Record<string, unknown>;
     const parsed = CreateImageEditRequestSchema.safeParse(body);
     if (!parsed.success)
         throw new UpstreamError(400, {
-            message: parsed.error.issues.map((i) => i.message).join(", "),
+            // Name the field: a missing `image` is only "Invalid input" on its own.
+            message: parsed.error.issues
+                .map((i) =>
+                    i.path.length
+                        ? `${i.path.join(".")}: ${i.message}`
+                        : i.message,
+                )
+                .join(", "),
         });
 
     const imageUrls =
@@ -312,7 +322,10 @@ export async function prepareImageEditRequest(
         model: c.var.model.requested,
         quality: input.quality || "medium",
         safe: normalizeSafeValue(input.safe),
-        prompt: await applySafetyToInput(c, input.prompt, input.safe),
+        // The executor replays the prompt admission already checked.
+        prompt: c.var.generationExecution
+            ? input.prompt
+            : await applySafetyToInput(c, input.prompt, input.safe),
         image: imageUrls.map((image_url) => ({ image_url })),
     };
     // Replay the JSON edits contract even when the caller uploaded multipart files.
@@ -448,11 +461,10 @@ export const prepareOpenAIImageGeneration = createMiddleware<Env>(
         // so persist the effective size instead of only changing this local copy.
         if (ratioSize) body.size = ratioSize;
         const resolved = resolveParams(body);
-        const safePrompt = await applySafetyToInput(
-            c,
-            body.prompt,
-            body.safe as SafeValue,
-        );
+        // The executor replays the prompt admission already checked.
+        const safePrompt = c.var.generationExecution
+            ? body.prompt
+            : await applySafetyToInput(c, body.prompt, body.safe as SafeValue);
         Object.assign(body, resolved, {
             model: c.var.model.requested,
             prompt: safePrompt,
@@ -584,7 +596,7 @@ export async function handleImageGeneration(c: Context<Env>) {
         // only after the cache lookup: the identity above stays stable so a
         // retry shares the first generation instead of billing a second one.
         ...(resolved.seed === undefined
-            ? { seed: Math.floor(Math.random() * 2147483647) }
+            ? { seed: Math.floor(Math.random() * MAX_SEED) }
             : {}),
         ...collectPassthrough(body, "image"),
         model,

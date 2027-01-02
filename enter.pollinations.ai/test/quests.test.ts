@@ -1006,6 +1006,50 @@ test("top-up quests ignore paid top-ups before quest launch", async ({
     expect(questIds.has(LEGACY_TOP_UP_100_QUEST_ID)).toBe(false);
 });
 
+test("top-up quests ignore a fully refunded checkout", async ({
+    apiKey: _apiKey,
+    mocks,
+}) => {
+    const db = drizzle(env.DB, { schema });
+    const user = await getOnlyUser();
+    await mocks.enable("github", "tinybird");
+
+    const row = { userId: user.id, createdAt: AFTER_QUEST_REWARDS_LAUNCH_DATE };
+    await db.insert(schema.stripeCheckoutCredits).values([
+        {
+            ...row,
+            sessionId: "cs_test_refunded",
+            eventId: "evt_refunded_purchase",
+            eventType: "checkout.session.completed",
+            pollenCredited: 100,
+        },
+        // The refund webhook writes the reversal as a negative row.
+        {
+            ...row,
+            sessionId: "reversal:cs_test_refunded:re_test",
+            eventId: "evt_refund",
+            eventType: "refund.created",
+            pollenCredited: -100,
+        },
+    ]);
+
+    const result = await checkQuestsForUser(env, user.id);
+
+    expect(result.progress).toContainEqual({
+        questId: TOP_UP_100_SINCE_LAUNCH_QUEST_ID,
+        current: 0,
+        target: 100,
+        unit: "pollen",
+    });
+    const rewards = await db
+        .select({ questId: schema.rewards.questId })
+        .from(schema.rewards)
+        .where(eq(schema.rewards.userId, user.id));
+    const questIds = new Set(rewards.map((reward) => reward.questId));
+    expect(questIds.has(TOP_UP_SINCE_LAUNCH_QUEST_ID)).toBe(false);
+    expect(questIds.has(TOP_UP_100_SINCE_LAUNCH_QUEST_ID)).toBe(false);
+});
+
 test("top-up quests ignore Polar top-ups", async ({
     apiKey: _apiKey,
     mocks,
@@ -2523,6 +2567,8 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if fix
     };
     const issues = [
         { number: 9101, labels: [], mergedAt: afterLaunch },
+        { number: 9123, labels: [], mergedAt: afterLaunch },
+        { number: 9124, labels: [], mergedAt: afterLaunch },
         { number: 9102, labels: [{ name: "BUG" }], mergedAt: afterLaunch },
         { number: 9103, labels: [], mergedAt: "2026-06-25T19:45:45Z" },
         {
@@ -2540,7 +2586,7 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if fix
         { number: 9108, labels: [], mergedAt: "2026-06-25T19:45:46Z" },
         { number: 9109, labels: [], mergedAt: afterLaunch },
         { number: 9110, labels: [], mergedAt: afterLaunch },
-        { number: 9111, labels: [], mergedAt: afterLaunch },
+        { number: 9111, labels: [{ name: "QUEST" }], mergedAt: afterLaunch },
         { number: 9112, labels: [], mergedAt: null },
         { number: 9113, labels: [], mergedAt: null },
         // Fixed from the cutoff, so it earns the lower amount.
@@ -2595,6 +2641,10 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if fix
         mocks.github.state.questIssues.push({
             number: issue.number,
             state: "closed",
+            originalTitle:
+                issue.number === 9124 || issue.number === 9111
+                    ? "[Community Publisher Access]: Example"
+                    : undefined,
             title: excludedTitles[issue.number] ?? `Issue ${issue.number}`,
             html_url: `https://github.com/pollinations/pollinations/issues/${issue.number}`,
             body: "A useful issue report",
@@ -2609,19 +2659,16 @@ test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if fix
             closedByPullRequestsReferences: [
                 {
                     number: issue.number + 1000,
-                    mergedAt: issue.mergedAt,
+                    closedByMerge: ![9112, 9113, 9123].includes(issue.number),
+                    connected: issue.number === 9112 || issue.number === 9113,
+                    disconnected: issue.number === 9113,
+                    mergedAt:
+                        issue.number === 9112 || issue.number === 9113
+                            ? afterLaunch
+                            : issue.mergedAt,
                     author: { databaseId: 999999 },
                 },
             ],
-            crossReferencedPullRequests:
-                issue.number === 9112 || issue.number === 9113
-                    ? [
-                          {
-                              mergedAt: afterLaunch,
-                              willCloseTarget: issue.number === 9112,
-                          },
-                      ]
-                    : [],
         });
     }
 
@@ -2905,7 +2952,7 @@ test("a merged PR pays the highest bounty it closes, else 5; from the 16 Dec 202
             mergedAt: "2026-11-01T00:00:00Z",
             author: { databaseId: user.githubId },
         }));
-    await env.KV.delete("quests:github-issues:v3");
+    await env.KV.delete("quests:github-issues:v4");
     mocks.github.state.mergedPullRequests.push(
         pr(9500, { mergedAt: "2026-11-01T00:00:00Z", closingIssues: [9401] }),
     );
@@ -2914,6 +2961,57 @@ test("a merged PR pays the highest bounty it closes, else 5; from the 16 Dec 202
         { questId: "github:issue:9401", pollenAmount: 3 },
         ...paid.slice(2),
         { questId: "merged_pr", pollenAmount: 5 },
+    ]);
+});
+
+test("quest winners come from closing merges and recorded follow-ups, independent of live PR links", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const user = await getOnlyUser();
+    await mocks.enable("github", "tinybird");
+    seedQuestIssue(mocks.github.state, {
+        issueNumber: 9850,
+        title: "Several winners",
+        goal: "**This quest can have several winners:** every merged PR wins.",
+        reward: 25,
+        closed: true,
+    });
+    const issue = mocks.github.state.questIssues.at(-1);
+    if (!issue) throw new Error("Missing quest");
+    const mergedAt = "2026-12-17T00:00:00Z";
+    issue.closedByPullRequestsReferences = [
+        { number: 9851, closedByMerge: true },
+        { number: 9852, closedByMerge: false, connected: true },
+        { number: 9853, closedByMerge: false },
+        {
+            number: 9854,
+            closedByMerge: false,
+            mergedAt: "2026-10-12T00:00:00Z",
+        },
+    ].map((pr) => ({ mergedAt, author: { databaseId: user.githubId }, ...pr }));
+    for (const number of [9851, 9852, 9853])
+        mocks.github.state.mergedPullRequests.push({
+            number,
+            mergedAt,
+            authorLogin: user.githubUsername ?? "",
+            labels: ["reward-substantial"],
+        });
+    // A cached copy fetched before close processing must not lock in $10.
+    await env.KV.put(
+        "quests:github-issues:v4",
+        JSON.stringify({
+            issues: [],
+            checkedAt: Date.now(),
+            fetchedAt: Date.parse(mergedAt) + 1000,
+        }),
+    );
+    expect(await checkPrRewards(user.id)).toEqual([]);
+    await env.KV.delete("quests:github-issues:v4");
+    expect(await checkPrRewards(user.id)).toEqual([
+        { questId: "github:merged_pr:9851", pollenAmount: 25 },
+        { questId: "github:merged_pr:9852", pollenAmount: 25 },
+        { questId: "github:merged_pr:9853", pollenAmount: 10 },
     ]);
 });
 
@@ -3114,7 +3212,7 @@ test("a merged PR pays once, whatever changes after it paid", async ({
         goal: "Build it.",
         reward: 10,
     });
-    await env.KV.delete("quests:github-issues:v3");
+    await env.KV.delete("quests:github-issues:v4");
     const repaid = [
         paid[0],
         { questId: "github:merged_pr:9799", pollenAmount: 5 },
@@ -3244,6 +3342,9 @@ test("per-PR quest bounties backfill only unpaid merges and preserve manual cred
         closingIssues: [issue],
     });
     mocks.github.state.mergedPullRequests.push(
+        // Only 15142 belongs to 15054 when both live links are absent.
+        { number: 15142, authorLogin: login, mergedAt: "2026-09-25T14:23:04Z" },
+        { number: 15213, authorLogin: login, mergedAt: "2026-09-28T10:00:00Z" },
         pr(17441, "2026-10-20T12:00:00Z", 15054),
         pr(19697, "2026-11-16T09:00:00Z"),
         pr(19698, "2026-11-16T10:44:33Z"),
@@ -3260,6 +3361,7 @@ test("per-PR quest bounties backfill only unpaid merges and preserve manual cred
     const expected = [
         { questId: "github:issue:9405", pollenAmount: 10 },
         { questId: "github:issue:9406", pollenAmount: 3 },
+        { questId: "github:merged_pr:15142", pollenAmount: 10 },
         { questId: "github:merged_pr:17441", pollenAmount: 10 },
         { questId: "github:merged_pr:19595", pollenAmount: 5 },
         { questId: "github:merged_pr:19702", pollenAmount: 5 },

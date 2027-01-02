@@ -561,4 +561,52 @@ describe("Azure Flux malformed success bodies", () => {
             upstreamStatus: 200,
         });
     });
+
+    it("rejects an unsafe input image as typed 422 content_policy_violation before calling Azure", async () => {
+        const providerCall = vi.fn(() => {
+            throw new Error("provider should not be called");
+        });
+        vi.stubGlobal("fetch", (input: Parameters<typeof fetch>[0]) => {
+            const url = new URL(input instanceof Request ? input.url : input);
+            if (url.toString() === INPUT_IMAGE_URL) {
+                return Promise.resolve(
+                    new Response(INPUT_IMAGE, {
+                        headers: { "Content-Type": "image/jpeg" },
+                    }),
+                );
+            }
+            if (url.pathname === "/contentsafety/text:analyze") {
+                return Promise.resolve(
+                    Response.json({ categoriesAnalysis: [] }),
+                );
+            }
+            if (url.pathname === "/contentsafety/image:analyze") {
+                return Promise.resolve(
+                    Response.json({
+                        categoriesAnalysis: [
+                            { category: "Sexual", severity: 6 },
+                        ],
+                    }),
+                );
+            }
+            return providerCall();
+        });
+
+        await expect(
+            callAzureFlux2(
+                "edit",
+                {
+                    ...baseParams,
+                    model: "black-forest-labs/flux.2-pro",
+                    image: [INPUT_IMAGE_URL],
+                },
+                USER_INFO,
+            ),
+        ).rejects.toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+            upstreamStatus: undefined,
+        });
+        expect(providerCall).not.toHaveBeenCalled();
+    });
 });

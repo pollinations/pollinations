@@ -13,7 +13,6 @@ const log = debug("app:cli");
  */
 function parseArgs(): {
     model: string;
-    token: string;
     name?: string;
     personality?: string;
     channels?: string[];
@@ -21,13 +20,20 @@ function parseArgs(): {
 } {
     const args = process.argv.slice(2);
 
-    if (args.length < 2) {
+    // A model name never starts with "-", so --help and -h print usage.
+    if (
+        !args.length ||
+        args[0].startsWith("-") ||
+        (args[1] && !args[1].startsWith("--"))
+    ) {
         console.error(`
-Usage: ts-node src-functional/cli.ts <model> <token> [options]
+Usage: npm run start-bot -- <model> [options]
 
 Arguments:
   model       Bot model name (e.g., 'geminisearch', 'deepseek', 'chickytutor')
-  token       Discord bot token
+
+Environment:
+  DISCORD_BOT_TOKEN          Discord bot token
 
 Options:
   --name <name>              Bot display name (defaults to model name)
@@ -35,15 +41,14 @@ Options:
   --channels <id1,id2,...>   Comma-separated conversation channel IDs
   
 Examples:
-  ts-node src-functional/cli.ts geminisearch BOT_TOKEN_HERE
-  ts-node src-functional/cli.ts deepseek BOT_TOKEN_HERE --name "DeepSeek AI" --personality "A thoughtful AI researcher"
-  ts-node src-functional/cli.ts chickytutor BOT_TOKEN_HERE --channels "1370368057641533440,1234567890123456789"
+  npm run start-bot -- geminisearch
+  npm run start-bot -- deepseek --name "DeepSeek AI" --personality "A thoughtful AI researcher"
+  npm run start-bot -- chickytutor --channels "1370368057641533440,1234567890123456789"
 `);
         process.exit(1);
     }
 
     const model = args[0];
-    const token = args[1];
 
     let name: string | undefined;
     let personality: string | undefined;
@@ -51,7 +56,7 @@ Examples:
     let globalChannels: string[] | undefined;
 
     // Parse optional arguments
-    for (let i = 2; i < args.length; i++) {
+    for (let i = 1; i < args.length; i++) {
         const arg = args[i];
 
         if (arg === "--name" && i + 1 < args.length) {
@@ -75,20 +80,20 @@ Examples:
         }
     }
 
-    return { model, token, name, personality, channels, globalChannels };
+    return { model, name, personality, channels, globalChannels };
 }
 
 /**
  * Create bot configuration from CLI arguments
  */
-function createBotConfig(args: ReturnType<typeof parseArgs>): BotConfig {
+function createBotConfig(
+    args: ReturnType<typeof parseArgs>,
+    token: string,
+): BotConfig {
     // Get global conversation channels from environment as fallback
     let globalChannels: string[] | undefined;
 
-    if (
-        process.env.CONVERSATION_CHANNELS &&
-        process.env.CONVERSATION_CHANNELS.trim()
-    ) {
+    if (process.env.CONVERSATION_CHANNELS?.trim()) {
         globalChannels = process.env.CONVERSATION_CHANNELS.split(",")
             .map((id) => id.trim())
             .filter(Boolean);
@@ -100,7 +105,7 @@ function createBotConfig(args: ReturnType<typeof parseArgs>): BotConfig {
 
     return {
         name: args.name || args.model,
-        token: args.token,
+        token,
         model: args.model,
         personality: args.personality || "A helpful AI assistant",
         conversationChannelIds: args.channels || globalChannels,
@@ -117,16 +122,16 @@ async function main() {
 
         // Parse command line arguments
         const args = parseArgs();
-        log("Parsed arguments:", args);
 
         // Validate token
-        if (!args.token || args.token.includes("YOUR_BOT_TOKEN")) {
-            console.error("Error: Invalid or missing Discord bot token");
+        const token = process.env.DISCORD_BOT_TOKEN;
+        if (!token || token.includes("YOUR_BOT_TOKEN")) {
+            console.error("Error: Invalid or missing DISCORD_BOT_TOKEN");
             process.exit(1);
         }
 
         // Create bot configuration
-        const config = createBotConfig(args);
+        const config = createBotConfig(args, token);
         log("Created bot config:", { name: config.name, model: config.model });
 
         // Create text generation function

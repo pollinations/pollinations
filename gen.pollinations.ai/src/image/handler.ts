@@ -62,7 +62,7 @@ import {
     readImageDimensions,
 } from "./utils/imageDownload.ts";
 import { setImagesBinding } from "./utils/imageTransform.ts";
-import { runProviderAttempt } from "./utils/providerJob.ts";
+import { endProviderJob, runProviderAttempt } from "./utils/providerJob.ts";
 import { buildTrackingHeaders } from "./utils/trackingHeaders.ts";
 
 type ImageContext = Context<Env>;
@@ -349,7 +349,10 @@ async function generateMediaWithFallback(
     const start = resume
         ? candidates.findIndex((candidate) => candidate.id === resume.model)
         : 0;
-    if (start < 0) throw new Error("Submitted model is no longer available");
+    if (start < 0) {
+        await endProviderJob(c);
+        throw new Error("Submitted model is no longer available");
+    }
     const { result, index } = await withModelFallback(
         candidates.slice(start),
         async (attempt) => {
@@ -401,6 +404,7 @@ async function generateMediaWithFallback(
                     ? generateVideoResult(prompt, params)
                     : generateImageResult(c, prompt, params),
             );
+            await endProviderJob(c);
             if ("buffer" in generated)
                 assertNonEmptyMedia(
                     generated.buffer,
@@ -410,10 +414,7 @@ async function generateMediaWithFallback(
         },
         c.var.track?.attempts,
         async (attempt) => {
-            if (resume && attempt === candidates[start]) {
-                c.set("walletHold", resume.hold);
-                return;
-            }
+            if (resume && attempt === candidates[start]) return;
             // An opaque fallback skips transparent requests without an
             // upstream call, so the first failure answers. Community
             // endpoints get the flag and decide for themselves.

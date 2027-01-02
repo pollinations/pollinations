@@ -15,6 +15,7 @@ import type {
     GenerationJob,
     GenerationOutcome,
 } from "@/middleware/generation-deduplication.ts";
+import { executeGeneration } from "@/utils/execute-generation.ts";
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
 import worker from "../src/index.ts";
 import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
@@ -1607,6 +1608,35 @@ describe("GenerationCoordinator", () => {
             expect(before.packBalance - after.packBalance).toBeCloseTo(
                 billed[0].totalPrice,
                 8,
+            );
+        },
+    );
+
+    it.each(["image", "video"])(
+        "ends a saved %s job when its model was retired",
+        async (route) => {
+            const job = testJob(crypto.randomUUID());
+            const model = "retired-model";
+            job.request.url = `https://gen.pollinations.ai/${route}/test?model=${model}`;
+            job.cache.storage = "media";
+            job.providerJob = { id: "paid-job", model };
+            const update = vi.fn(async () => true);
+            const { result, settlement } = await executeGeneration(
+                job,
+                undefined,
+                env,
+                update,
+            );
+            await settlement;
+            expect(result).toMatchObject({
+                status: "failed",
+                error: { httpStatus: 400 },
+            });
+            expect(update).toHaveBeenCalledOnce();
+            expect(update).toHaveBeenCalledWith(
+                "paid-job",
+                undefined,
+                undefined,
             );
         },
     );

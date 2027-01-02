@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import type { Env } from "@/env.ts";
 import { authFromSnapshot } from "@/middleware/auth.ts";
 import { balance } from "@/middleware/balance.ts";
+import type { GenerationCacheVariables } from "@/middleware/generation-cache.ts";
 import type {
     GenerationErrorSnapshot,
     GenerationJob,
@@ -14,6 +15,8 @@ import type {
 import { logger } from "@/middleware/logger.ts";
 import { generationExecutorRoutes } from "@/routes/generation-executor.ts";
 import { isTextResultHeader } from "@/utils/text-cache.ts";
+import { endProviderJob } from "../image/utils/providerJob.ts";
+import { releaseRequestHold } from "./wallet-hold.ts";
 
 async function drainResponse(response: Response, prefixLength = 0) {
     const reader = response.body?.getReader();
@@ -35,6 +38,10 @@ async function drainResponse(response: Response, prefixLength = 0) {
 const ERROR_BODY_BYTES = 64 * 1024;
 const ERROR_HEADERS = new Set(["content-type", "retry-after"]);
 const ERROR_HEADER_PREFIXES = ["x-moderation-", "x-safety-"];
+
+type GenerationExecution = NonNullable<
+    GenerationCacheVariables["generationExecution"]
+>;
 
 type RefusalDetails = Pick<
     GenerationErrorSnapshot,
@@ -69,9 +76,8 @@ export type DetachedGeneration = {
 
 function generationExecutor(
     job: GenerationJob,
-    registerCacheWrite: (promise: Promise<void>) => void,
+    execution: GenerationExecution,
     refusal: RefusalDetails,
-    updateProviderJob?: UpdateProviderJob,
 ): Hono<Env> {
     const executor = new Hono<Env>()
         .use("*", async (c, next) => {
@@ -85,16 +91,23 @@ function generationExecutor(
         .use("*", logger)
         .use("*", authFromSnapshot(job.auth))
         .use("*", async (c, next) => {
-            c.set("generationExecution", {
-                admittedAt: job.admittedAt,
-                providerJob: job.providerJob,
-                updateProviderJob,
-                cacheKey: job.cache.key,
-                originalPath: job.request.originalPath,
-                originalModel: job.request.originalModel,
-                registerCacheWrite,
-            });
+            c.set("generationExecution", execution);
+            // Billing can resume from stored usage without entering the model handler.
+            const hold = job.providerJob?.hold;
+            if (hold) c.set("walletHold", hold);
             await next();
+            // A retired model can reject a replay before the handler runs.
+            const status = c.res.status;
+            if (
+                execution.providerJob &&
+                !c.var.track &&
+                status >= 400 &&
+                status < 500 &&
+                ![408, 425, 429].includes(status)
+            ) {
+                await endProviderJob(c);
+                await releaseRequestHold(c);
+            }
         })
         .use("*", balance)
         .use("*", async (c, next) => {
@@ -143,6 +156,19 @@ export async function executeGeneration(
     let cacheWrite: Promise<void> | undefined;
     const refusal: RefusalDetails = {};
     const { ctx: executionCtx, settled } = detachedContext();
+    const jobEnded = Promise.withResolvers<void>();
+    const execution: GenerationExecution = {
+        admittedAt: job.admittedAt,
+        providerJob: job.providerJob,
+        updateProviderJob,
+        onJobEnded: jobEnded.resolve,
+        cacheKey: job.cache.key,
+        originalPath: job.request.originalPath,
+        originalModel: job.request.originalModel,
+        registerCacheWrite(promise) {
+            cacheWrite = promise;
+        },
+    };
 
     const request = new Request(job.request.url, { ...job.request, body });
     const response = await withD1Calls(
@@ -152,18 +178,21 @@ export async function executeGeneration(
         // The method only: the job URL can carry the prompt.
         () => ({ route_path: "generation", method: request.method }),
         () =>
-            generationExecutor(
-                job,
-                (promise) => {
-                    cacheWrite = promise;
-                },
-                refusal,
-                updateProviderJob,
-            ).fetch(request, env, executionCtx),
+            generationExecutor(job, execution, refusal).fetch(
+                request,
+                env,
+                executionCtx,
+            ),
     );
     const settlement = settled();
 
     try {
+        // Finishing drops the job, so it must be billed first. Throwing makes
+        // the coordinator run it again.
+        if (execution.providerJob)
+            await Promise.race([jobEnded.promise, settlement]);
+        if (execution.providerJob)
+            throw new Error("Provider job is not billed yet");
         const failed = !response.ok;
         const error = failed
             ? await captureError(response, refusal)
@@ -266,8 +295,7 @@ export const generationHandoffRoutes = new Hono<Env>().post(
                 ? undefined
                 : (c.req.raw.body ?? undefined),
             c.env,
-            (expectedId, providerJob) =>
-                stub.updateProviderJob(nonce, expectedId, providerJob),
+            (...update) => stub.updateProviderJob(nonce, ...update),
         );
         c.executionCtx.waitUntil(settlement);
         return c.json(handoffOutcome(result));

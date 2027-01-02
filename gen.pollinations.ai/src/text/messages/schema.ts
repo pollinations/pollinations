@@ -1,3 +1,4 @@
+import { SafeSchema } from "@shared/schemas/safety.ts";
 import { z } from "zod";
 
 // Anthropic Messages API request and response shapes. Objects pass unknown
@@ -231,6 +232,7 @@ export const CreateMessageRequestSchema = z
             })
             .passthrough()
             .optional(),
+        safe: SafeSchema.optional(),
     })
     .passthrough()
     .meta({ $id: "CreateMessageRequest" });

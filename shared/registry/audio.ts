@@ -623,6 +623,27 @@ const AUDIO_BASE_SERVICES = {
         voices: ELEVENLABS_VOICES as string[],
         supportedEndpoints: ["/v1/audio/voice-changer"],
     },
+    "elevenlabs/dubbing-v2.5": {
+        aliases: [],
+        provider: "elevenlabs",
+        publisher: "ElevenLabs",
+        category: "audio",
+        paidOnly: true,
+        addedDate: new Date("2026-12-29").getTime(),
+        priceMultiplier: 1,
+        cost: {
+            // ElevenLabs charges our account $1.54 per source minute, measured
+            // 2026-12-29. Its list price is $2.20, with no published reason or
+            // end date for the lower charge.
+            promptAudioSeconds: 1.54 / 60,
+        },
+        title: "Dubbing v2.5",
+        description:
+            "Translate the speech in a recording into another language, keeping each speaker's own voice and timing.",
+        inputModalities: ["audio"],
+        outputModalities: ["audio"],
+        supportedEndpoints: ["/v1/audio/voice-changer"],
+    },
     "elevenlabs/voice-design-v4": {
         aliases: [],
         provider: "elevenlabs",
@@ -1054,10 +1075,11 @@ const AUDIO_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // Gemini Developer API standard pricing through 2026-12-31.
+            // Gemini Developer API standard pricing from 2027-01-01, after
+            // the introductory pricing ended on 2026-12-31.
             // https://ai.google.dev/gemini-api/docs/pricing
-            promptTextTokens: 0.5 / 1_000_000,
-            completionAudioTokens: 9 / 1_000_000,
+            promptTextTokens: 1 / 1_000_000,
+            completionAudioTokens: 18 / 1_000_000,
         },
         priceUnits: { completionAudioTokens: { unit: "token" } },
         title: "Gemini 3.8 Flash TTS",
@@ -1076,10 +1098,11 @@ const AUDIO_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // Gemini Developer API standard pricing through 2026-12-31.
+            // Gemini Developer API standard pricing from 2027-01-01, after
+            // the introductory pricing ended on 2026-12-31.
             // https://ai.google.dev/gemini-api/docs/pricing
-            promptTextTokens: 0.5 / 1_000_000,
-            completionAudioTokens: 6 / 1_000_000,
+            promptTextTokens: 1 / 1_000_000,
+            completionAudioTokens: 12 / 1_000_000,
         },
         priceUnits: { completionAudioTokens: { unit: "token" } },
         title: "Gemini 3.8 Flash Lite TTS",

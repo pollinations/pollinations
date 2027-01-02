@@ -34,6 +34,7 @@ export function audioEndpoint(model: {
 
 // Gen reads these uploads itself and takes files up to 50 MB.
 const directUploadEndpoints: readonly string[] = [
+    "/v1/audio/transcriptions",
     "/alpha/audio/stem-separation",
     "/v1/audio/voice-changer",
     "/v1/audio/voice-isolator",

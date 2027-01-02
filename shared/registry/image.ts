@@ -1,7 +1,30 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
+import {
+    fluxKleinHold,
+    geminiImageHold,
+    geminiOmniHold,
+    gptImageHold,
+    happyWanHold,
+    heygenAvatarHold,
+    klingFlashHold,
+    maiImageHold,
+    megapixelHold,
+    minimaxH3ImageHold,
+    minimaxH3MaxHold,
+    qwenImageHold,
+    receiptHold,
+    seedanceTokenHold,
+    unitsHold,
+    wan27Hold,
+} from "./hold-usage";
 import { IMAGE_FALLBACKS } from "./image-fallbacks";
 import { mergeFallbacks } from "./merge-fallbacks";
-import { flux31ImageCost, flux31VideoCost, perMillion } from "./price-helpers";
+import {
+    flux31ImageCost,
+    flux31VideoCost,
+    GEMINI_OMNI_VIDEO_TOKENS_PER_SECOND,
+    perMillion,
+} from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
 const MUSE_VIDEO_PROMO_START = Date.parse("2026-12-16T00:00:00Z");
@@ -91,6 +114,7 @@ const GPT_IMAGE_26_BILLING: BillingRules = {
 export type ImageModelName = keyof typeof IMAGE_SERVICES;
 
 const MINIMAX_H3_IMAGE = {
+    holdUsage: minimaxH3ImageHold,
     provider: "fal",
     publisher: "MiniMax",
     category: "image",
@@ -133,6 +157,8 @@ const MINIMAX_H3_IMAGE = {
 function heygenAvatar6(title: string, baseRate: number, rate2k: number) {
     return {
         aliases: [],
+        billedSecondsFollowSpeech: true,
+        holdUsage: heygenAvatarHold,
         provider: "fal",
         publisher: "HeyGen",
         category: "video",
@@ -178,6 +204,8 @@ function heygenAvatar6(title: string, baseRate: number, rate2k: number) {
 
 const IMAGE_BASE_SERVICES = {
     [HOTSHOT_XL_MODEL]: {
+        // GPU seconds; the 99th percentile is 12.6.
+        holdUsage: receiptHold(13, HOTSHOT_XL_GPU_SECOND_COST),
         aliases: [],
         provider: "replicate",
         publisher: "Hotshot",
@@ -322,6 +350,7 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
     },
     "black-forest-labs/flux.2-pro": {
+        holdUsage: megapixelHold(2),
         aliases: ["flux-2-pro"],
         provider: "azure",
         publisher: "Black Forest Labs",
@@ -453,6 +482,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 10,
     },
     "black-forest-labs/flux-3-image-klein": {
+        holdUsage: fluxKleinHold,
         aliases: [],
         provider: "fal",
         publisher: "Black Forest Labs",
@@ -477,6 +507,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 10,
     },
     "black-forest-labs/flux.2-flex": {
+        holdUsage: megapixelHold(2),
         aliases: ["flux-2-flex"],
         provider: "azure",
         publisher: "Black Forest Labs",
@@ -503,6 +534,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 10,
     },
     "black-forest-labs/flux.2-max": {
+        holdUsage: megapixelHold(4),
         aliases: [],
         provider: "replicate",
         publisher: "Black Forest Labs",
@@ -545,6 +577,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 8, // Replicate and OpenRouter both cap the API at 8 reference images.
     },
     "microsoft/mai-image-2.6-flash": {
+        holdUsage: maiImageHold,
         aliases: ["microsoft/mai-image-2.5-flash"],
         provider: "azure",
         publisher: "Microsoft",
@@ -568,6 +601,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 5, // Azure MAI edits accept 1 to 5 `image` parts.
     },
     "microsoft/mai-image-2.6": {
+        holdUsage: maiImageHold,
         aliases: [],
         provider: "azure",
         publisher: "Microsoft",
@@ -591,6 +625,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 5, // Azure MAI edits accept 1 to 5 `image` parts.
     },
     "microsoft/mai-image-2.7": {
+        holdUsage: maiImageHold,
         aliases: [],
         provider: "azure",
         publisher: "Microsoft",
@@ -614,6 +649,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 5, // Azure MAI edits accept 1 to 5 `image` parts.
     },
     "microsoft/mai-image-2.7-flash": {
+        holdUsage: maiImageHold,
         aliases: [],
         provider: "azure",
         publisher: "Microsoft",
@@ -637,6 +673,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 5, // Azure MAI edits accept 1 to 5 `image` parts.
     },
     "google/gemini-2.5-flash-image": {
+        holdUsage: geminiImageHold([1_290, 1_290, 1_290], 30),
         aliases: ["nanobanana"],
         provider: "google",
         publisher: "Google",
@@ -661,6 +698,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 3, // Pollinations cap for Gemini 2.5 Flash Image route.
     },
     "google/gemini-3.1-flash-image": {
+        holdUsage: geminiImageHold([1_120, 1_680, 2_520], 0),
         aliases: ["nanobanana2", "nanobanana-2"],
         provider: "google",
         publisher: "Google",
@@ -684,6 +722,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 14, // Pollinations cap for Gemini 3.1 Flash Image route.
     },
     "google/gemini-3.1-flash-lite-image": {
+        holdUsage: geminiImageHold([1_120, 1_120, 1_120], 0),
         aliases: ["nanobanana2lite", "nanobanana-lite", "nanobanana-2-lite"],
         provider: "google",
         publisher: "Google",
@@ -707,6 +746,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 14, // Pollinations cap for Gemini 3.1 Flash-Lite Image route.
     },
     "google/gemini-nano-banana-3": {
+        holdUsage: geminiImageHold([1_120, 1_680, 3_780], 4_000),
         aliases: [],
         provider: "google",
         publisher: "Google",
@@ -730,6 +770,7 @@ const IMAGE_BASE_SERVICES = {
         supportsTransparency: true,
     },
     "google/gemini-nano-banana-2.1": {
+        holdUsage: geminiImageHold([1_120, 1_680, 1_680], 1_900),
         aliases: [],
         provider: "google",
         publisher: "Google",
@@ -753,6 +794,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 14, // Gemini Nano Banana 2.1 provider limit.
     },
     "google/gemini-3-pro-image": {
+        holdUsage: geminiImageHold([1_120, 1_120, 2_000], 470),
         aliases: ["nanobanana-pro"],
         provider: "google",
         publisher: "Google",
@@ -966,6 +1008,8 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
     },
     "ideogram-ai/ideogram-vector-1": {
+        // fal bills 16 cents, sometimes up to 20.
+        holdUsage: unitsHold({ completionImageTokens: 20 }),
         aliases: [],
         provider: "fal",
         publisher: "Ideogram",
@@ -1019,6 +1063,7 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
     },
     "openai/gpt-image-1-mini": {
+        holdUsage: gptImageHold(1_584, true),
         aliases: ["gpt-image", "gpt-image-1-mini", "gptimage"],
         provider: "azure",
         publisher: "OpenAI",
@@ -1043,6 +1088,7 @@ const IMAGE_BASE_SERVICES = {
         supportsTransparency: true,
     },
     "openai/gpt-image-1.5": {
+        holdUsage: gptImageHold(1_584, true),
         aliases: ["gpt-image-1.5", "gpt-image-large", "gptimage-large"],
         provider: "azure",
         publisher: "OpenAI",
@@ -1069,6 +1115,7 @@ const IMAGE_BASE_SERVICES = {
         supportsTransparency: true,
     },
     "openai/gpt-image-2": {
+        holdUsage: gptImageHold(1_756),
         aliases: ["gpt-image-2"],
         provider: "azure",
         publisher: "OpenAI",
@@ -1092,6 +1139,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 16, // GPT Image edit endpoint accepts up to 16 input images.
     },
     "openai/gpt-image-2.5-flare": {
+        holdUsage: gptImageHold(439),
         aliases: [],
         provider: "azure",
         publisher: "OpenAI",
@@ -1117,6 +1165,7 @@ const IMAGE_BASE_SERVICES = {
         supportsTransparency: true,
     },
     "openai/gpt-image-2.5-sunburst": {
+        holdUsage: gptImageHold(1_834),
         aliases: [],
         provider: "azure",
         publisher: "OpenAI",
@@ -1142,6 +1191,7 @@ const IMAGE_BASE_SERVICES = {
         supportsTransparency: true,
     },
     "openai/gpt-image-2.6-flare": {
+        holdUsage: gptImageHold(1_758),
         aliases: [],
         provider: "openai",
         publisher: "OpenAI",
@@ -1172,6 +1222,7 @@ const IMAGE_BASE_SERVICES = {
         supportsTransparency: true,
     },
     "openai/gpt-image-2.6-sunburst": {
+        holdUsage: gptImageHold(2_127),
         aliases: [],
         provider: "openai",
         publisher: "OpenAI",
@@ -1336,6 +1387,8 @@ const IMAGE_BASE_SERVICES = {
         allowedDurations: [4, 6, 8],
     },
     "google/gemini-omni-1.2-flash": {
+        maxReferenceVideoSeconds: 15,
+        holdUsage: geminiOmniHold(GEMINI_OMNI_VIDEO_TOKENS_PER_SECOND),
         aliases: [],
         provider: "google",
         publisher: "Google",
@@ -1791,6 +1844,8 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5,
     },
     "alibaba/wan-2.7": {
+        maxReferenceVideoSeconds: 10,
+        holdUsage: wan27Hold,
         aliases: [
             "wan2.7",
             "wan-2.7",
@@ -1964,6 +2019,8 @@ const IMAGE_BASE_SERVICES = {
         billedSecondsFollowReference: true,
     },
     "alibaba/happywan": {
+        maxReferenceVideoSeconds: 45,
+        holdUsage: happyWanHold(1),
         aliases: [],
         provider: "fal",
         publisher: "Alibaba",
@@ -2030,11 +2087,11 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
-        // Reference and source videos add billed seconds the options cannot predict.
-        billedSecondsFollowReference: true,
         videoTasks: ["auto", "reference", "edit", "extend"],
     },
     "alibaba/happywan-prime": {
+        maxReferenceVideoSeconds: 45,
+        holdUsage: happyWanHold(0.6),
         aliases: [],
         provider: "fal",
         publisher: "Alibaba",
@@ -2101,8 +2158,6 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 2,
         maxDuration: 45,
         defaultDuration: 5,
-        // Reference and source videos add billed seconds the options cannot predict.
-        billedSecondsFollowReference: true,
         videoTasks: ["auto", "reference", "edit", "extend"],
     },
     "alibaba/wan-2.7-image": {
@@ -2197,6 +2252,7 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 3, // Replicate qwen-image-edit-plus works best with 1 to 3.
     },
     "qwen/qwen-image-2.1": {
+        holdUsage: qwenImageHold,
         aliases: [],
         provider: "fal",
         publisher: "Qwen",
@@ -2456,6 +2512,11 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 0,
     },
     "sourceful/riverflow-v2.7-pro": {
+        // Complex jobs bill up to 2.5 times the listed starting price.
+        holdUsage: unitsHold(
+            { completionImageTokens: 2.5 },
+            { completionImageTokens: 1 },
+        ),
         aliases: [],
         provider: "openrouter",
         publisher: "Sourceful",
@@ -2530,6 +2591,11 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 1,
     },
     "quiverai/arrow-2": {
+        // Reserve near p95 when possible. Accept a balance near the median.
+        holdUsage: unitsHold(
+            { completionTextTokens: 31_000 },
+            { completionTextTokens: 10_000 },
+        ),
         aliases: [],
         provider: "quiverai",
         publisher: "QuiverAI",
@@ -2625,6 +2691,9 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 15,
         defaultDuration: 5,
         videoTasks: ["edit"],
+        // An edit keeps the source length, up to 8.7 seconds.
+        billedSecondsFollowReference: true,
+        maxPickedSeconds: 8.7,
     },
     "x-ai/grok-imagine-video-1.5": {
         aliases: ["grok-imagine-video-1.5"],
@@ -2747,6 +2816,8 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5,
     },
     "bytedance/seedance-2.5-flash": {
+        maxReferenceVideoSeconds: 30,
+        holdUsage: seedanceTokenHold,
         aliases: ["seedance-2.5-flash"],
         provider: "vercel",
         publisher: "ByteDance",
@@ -2945,6 +3016,8 @@ const IMAGE_BASE_SERVICES = {
         maxPickedSeconds: 30,
     },
     "bytedance/seedance-2.6": {
+        maxReferenceVideoSeconds: 30,
+        holdUsage: seedanceTokenHold,
         aliases: ["seedance-2.6"],
         provider: "vercel",
         publisher: "ByteDance",
@@ -3042,6 +3115,8 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5,
     },
     "bytedance/seedance-2.6-flash": {
+        maxReferenceVideoSeconds: 30,
+        holdUsage: seedanceTokenHold,
         aliases: [],
         provider: "vercel",
         publisher: "ByteDance",
@@ -3227,6 +3302,8 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5,
     },
     "kwaivgi/kling-v4.0-flash": {
+        maxReferenceVideoSeconds: 20,
+        holdUsage: klingFlashHold,
         aliases: [],
         provider: "fal",
         publisher: "Kuaishou",
@@ -3277,7 +3354,6 @@ const IMAGE_BASE_SERVICES = {
         videoTasks: ["reference", "edit"],
         maxReferenceImages: 10,
         maxReferenceVideos: 5,
-        billedSecondsFollowReference: true,
         minDuration: 3,
         maxDuration: 20,
         defaultDuration: 5,
@@ -3550,6 +3626,7 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5,
     },
     "meta/muse-video-2": {
+        maxReferenceVideoSeconds: 30,
         aliases: [],
         provider: "fal",
         publisher: "Meta",
@@ -3588,8 +3665,6 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 20,
         maxReferenceVideos: 5,
         maxReferenceAudios: 5,
-        // fal bills the input video seconds on top of the output.
-        billedSecondsFollowReference: true,
         minDuration: 4,
         maxDuration: 30,
         defaultDuration: 5,
@@ -3673,6 +3748,8 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5,
     },
     "minimax/minimax-h3-max": {
+        maxReferenceVideoSeconds: 15,
+        holdUsage: minimaxH3MaxHold(0.05, 0.02),
         aliases: [],
         provider: "fal",
         publisher: "MiniMax",
@@ -3763,6 +3840,8 @@ const IMAGE_BASE_SERVICES = {
         allowedDurations: [5, 10, 15],
     },
     "minimax/minimax-h3-max-turbo": {
+        maxReferenceVideoSeconds: 15,
+        holdUsage: minimaxH3MaxHold(0.025, 0.02),
         aliases: [],
         provider: "fal",
         publisher: "MiniMax",

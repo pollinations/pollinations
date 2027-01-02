@@ -1,4 +1,5 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
+import { receiptHold } from "./hold-usage";
 import { mergeFallbacks } from "./merge-fallbacks";
 import { MODEL3D_FALLBACKS } from "./model3d-fallbacks";
 import type { ModelDefinition } from "./registry";
@@ -107,12 +108,16 @@ const MODEL3D_BASE_SERVICES = {
     },
     "sandflow/sand3d-instant-v1:paid": {
         ...paidSandflow,
+        // Highest charge so far is $0.007.
+        holdUsage: receiptHold(0.01),
         title: "Sand3D Instant (Paid)",
         description:
             "Guide a mesh with text and up to four images. Cost varies with usage.",
     },
     "sandflow/sand3d-object-v1": {
         ...paidSandflow,
+        // Highest charge so far is $0.483.
+        holdUsage: receiptHold(0.5),
         title: "Sand3D Object",
         description:
             "Iteratively refine a 3D object from text or reference images. Cost varies with usage.",

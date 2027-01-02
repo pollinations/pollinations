@@ -133,6 +133,11 @@ async function fake(input, init = {}) {
         if (world.statusDown)
             return new Response("unavailable", { status: 503 });
         const regular = url.searchParams.get("traffic") === "regular";
+        if (!regular)
+            world.statusWindows.push([
+                Number(url.searchParams.get("minutes")),
+                url.searchParams.get("window_by"),
+            ]);
         return Response.json({
             data: regular ? (world.regular ?? usedModels()) : world.rows,
         });
@@ -311,6 +316,7 @@ beforeEach(async () => {
         aiGate: null,
         aiDelay: 0,
         modelSample: [sample(25, 2), routeSample(40)],
+        statusWindows: [],
         sampleReads: [],
         dailyRows: [],
         dailyReads: [],
@@ -599,6 +605,15 @@ async function incidentClock() {
     await healthyGpuPools();
     return { start, time };
 }
+
+it("uses completion time for the alert and its traffic baseline", async () => {
+    await watch().check();
+    expect(world.statusWindows.sort()).toEqual([
+        [10, "end"],
+        [15, "end"],
+        [60, "end"],
+    ]);
+});
 
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {
     const stub = watch();
@@ -3066,6 +3081,48 @@ it("alerts once for confirmed backup failure, holds on missing data, then edits 
     expect((await stored(stub, "state")).open[key]).toBeUndefined();
     expect(edits(messageId).at(-1).text).toContain("BACKUP RESTORED");
     expect(world.posts).toBe(1);
+});
+
+it("pings separately for dubbing cleanup and pause, holding each on missing data", async () => {
+    const stub = watch();
+    const check = async () => {
+        await stub.check();
+        await settle(stub);
+        return (await stored(stub, "state")).open;
+    };
+    const cleanup = (alert) =>
+        env.GEN_KV.put("dubbing-cleanup", JSON.stringify({ alert }));
+    const review = (paused) =>
+        env.GEN_KV.put("dubbing-review", JSON.stringify({ paused }));
+    await cleanup(false);
+    await review(false);
+    await check();
+    expect(world.posts).toBe(0);
+    await env.GEN_KV.delete("dubbing-review");
+    await cleanup(true);
+    const cleanupId = (await check()).dubbingCleanup.messageId;
+    await review(true);
+    const pauseId = (await check()).dubbing.messageId;
+    const posts = world.writes.filter((w) => w.ok && w.method === "POST");
+    expect(posts).toHaveLength(2);
+    expect(posts[0].text).toContain("recording cleanup failed");
+    expect(posts[1].text).toContain("new dubs: length mismatch");
+    for (const post of posts) {
+        expect(post.text).toContain("#dubbing-review");
+        expect(post.users.length).toBeGreaterThan(0);
+    }
+    await env.GEN_KV.delete("dubbing-review");
+    await env.GEN_KV.delete("dubbing-cleanup");
+    const open = await check();
+    expect(open.dubbingCleanup.messageId).toBe(cleanupId);
+    expect(open.dubbing.messageId).toBe(pauseId);
+    await cleanup(false);
+    expect((await check()).dubbingCleanup).toBeUndefined();
+    expect(edits(cleanupId).at(-1).text).toContain("RECOVERED");
+    await review(false);
+    expect((await check()).dubbing).toBeUndefined();
+    expect(edits(pauseId).at(-1).text).toContain("RECOVERED");
+    expect(world.posts).toBe(2);
 });
 
 it("distinguishes a retired backup from a successful probe", async () => {

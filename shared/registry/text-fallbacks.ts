@@ -33,6 +33,20 @@ const OPENAI_CHAT_AUDIO_VOICES = [
 
 /** Exact-checkpoint provider routes used when a text model's primary fails. */
 export const TEXT_FALLBACKS = {
+    "particle-ai/particle-1": {
+        "particle-ai/particle-1:openrouter": {
+            provider: "openrouter",
+            paidOnly: true,
+            cost: {
+                promptTextTokens: perMillion(0.07) * 1.055,
+                promptCachedTokens: perMillion(0.03) * 1.055,
+                promptImageTokens: perMillion(0.07) * 1.055,
+                completionTextTokens: perMillion(0.5) * 1.055,
+            },
+            // Customer pricing stays on the Vercel rate.
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
+        },
+    },
     "openai/gpt-5.5": {
         // Global rates are inferred by removing AWS's documented 10% regional
         // premium; using them before confirmation is a maintainer-approved risk.
@@ -1577,17 +1591,17 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
             addedDate: new Date("2026-09-21").getTime(),
             cost: {
-                promptTextTokens: perMillion(0.75) * 1.055,
-                promptCachedTokens: perMillion(0.075) * 1.055,
-                promptCacheWriteTokens: perMillion(0.75) * 1.055,
-                promptAudioTokens: perMillion(0.75) * 1.055,
-                promptImageTokens: perMillion(0.75) * 1.055,
-                promptVideoTokens: perMillion(0.75) * 1.055,
-                completionTextTokens: perMillion(3.75) * 1.055,
+                promptTextTokens: perMillion(1.5) * 1.055,
+                promptCachedTokens: perMillion(0.15) * 1.055,
+                promptCacheWriteTokens: perMillion(1.5) * 1.055,
+                promptAudioTokens: perMillion(1.5) * 1.055,
+                promptImageTokens: perMillion(1.5) * 1.055,
+                promptVideoTokens: perMillion(1.5) * 1.055,
+                completionTextTokens: perMillion(7.5) * 1.055,
             },
             billing: openRouterGeminiBilling({
                 searchCostPerThousandRequests: 14 * 1.055,
-                storageCostPerMillionTokenHours: 0.5 * 1.055,
+                storageCostPerMillionTokenHours: 1 * 1.055,
             }),
         },
     },
@@ -1599,17 +1613,17 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
             addedDate: new Date("2026-09-21").getTime(),
             cost: {
-                promptTextTokens: perMillion(0.75) * 1.055,
-                promptCachedTokens: perMillion(0.075) * 1.055,
-                promptCacheWriteTokens: perMillion(0.75) * 1.055,
-                promptAudioTokens: perMillion(0.75) * 1.055,
-                promptImageTokens: perMillion(0.75) * 1.055,
-                promptVideoTokens: perMillion(0.75) * 1.055,
-                completionTextTokens: perMillion(3.75) * 1.055,
+                promptTextTokens: perMillion(1.5) * 1.055,
+                promptCachedTokens: perMillion(0.15) * 1.055,
+                promptCacheWriteTokens: perMillion(1.5) * 1.055,
+                promptAudioTokens: perMillion(1.5) * 1.055,
+                promptImageTokens: perMillion(1.5) * 1.055,
+                promptVideoTokens: perMillion(1.5) * 1.055,
+                completionTextTokens: perMillion(7.5) * 1.055,
             },
             billing: openRouterGeminiBilling({
                 searchCostPerThousandRequests: 14 * 1.055,
-                storageCostPerMillionTokenHours: 0.5 * 1.055,
+                storageCostPerMillionTokenHours: 1 * 1.055,
             }),
         },
     },

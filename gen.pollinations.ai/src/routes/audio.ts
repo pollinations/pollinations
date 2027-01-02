@@ -70,6 +70,7 @@ import {
     callCommunitySpeechEndpoint,
     callCommunityTranscriptionEndpoint,
 } from "../audio/communityEndpoint.ts";
+import { handleDubbing, voiceChangerCost } from "../audio/dubbing.ts";
 import { generateLyria35 } from "../audio/lyria.ts";
 import { transcribeMai } from "../audio/mai-transcription.ts";
 import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
@@ -81,6 +82,7 @@ import {
     withModelFallbackResponse,
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
+import { readMediaDuration } from "../image/utils/mediaDuration.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { streamForm } from "../utils/stream-form.ts";
 import { audioAttemptCost } from "../utils/wallet-hold.ts";
@@ -1843,6 +1845,9 @@ async function uploadMusicReference(opts: {
     song_id?: string;
     composition_plan?: { chunks?: { duration_ms?: unknown }[] };
 }> {
+    // A copyright rejection is charged but reports no duration, so the length
+    // must be readable before the upload.
+    const seconds = await stemInputSeconds(opts.file);
     const uploadUrl = "https://api.elevenlabs.io/v1/music/upload";
     const formData = new FormData();
     const filename =
@@ -1868,17 +1873,13 @@ async function uploadMusicReference(opts: {
     const response = await ensureUpstreamOk(rawResponse, uploadUrl).catch(
         async (error: UpstreamError) => {
             if (!isCopyrightRejection(error)) throw error;
-            // ElevenLabs keeps half the upload price for a copyright rejection,
-            // which reports no duration. An unreadable file bills nothing.
-            const seconds = await stemInputSeconds(opts.file).catch(() => 0);
+            // ElevenLabs keeps half the upload price for a copyright rejection.
             throw UpstreamError.fromProvider(error.upstreamStatus ?? 400, {
                 message: error.message,
                 requestUrl: error.requestUrl,
                 responseBody: error.responseBody,
                 upstreamHeaders: error.upstreamHeaders,
-                billedUsage: seconds
-                    ? createAudioSecondsUsage(seconds / 2)
-                    : undefined,
+                billedUsage: createAudioSecondsUsage(seconds / 2),
             });
         },
     );
@@ -4442,8 +4443,11 @@ async function generateAudioFromSpeechRequest(
             });
         };
     };
+    const referenceVideoSeconds = request.reference_video
+        ? await readMediaDuration(request.reference_video, "video")
+        : undefined;
     c.set("attemptCost", ({ definition }) =>
-        audioAttemptCost(definition, request),
+        audioAttemptCost(definition, request, referenceVideoSeconds),
     );
     // Speech learns which text to scan from the candidate (dialogue has
     // separate turns). Settle any scan fee before reserving generation funds:
@@ -4510,6 +4514,8 @@ export async function handleSimpleAudio(c: AudioContext): Promise<Response> {
 }
 
 export async function handleVoiceChanger(c: AudioContext): Promise<Response> {
+    const dubbing = c.get("dubbing");
+    if (dubbing) return handleDubbing(c, dubbing);
     const log = c.get("log").getChild("voice-changer");
     const formData = c.get("formData");
     if (!formData) {
@@ -4946,7 +4952,7 @@ export const audioRoutes = new Hono<Env>()
             tags: ["🔊 Audio"],
             summary: "Transform a Voice",
             description:
-                "Transform the speaker identity in an audio file while preserving its words, timing, emotion, and delivery. Accepts preset voice names or custom ElevenLabs voice IDs.",
+                "Transform the speaker identity in an audio file while preserving its words, timing, emotion, and delivery. Accepts preset voice names or custom ElevenLabs voice IDs.\n\nWith `elevenlabs/dubbing-v2.5` and `target_language`, the speech is translated instead and keeps the original voices. A long recording can take several minutes; send `Prefer: respond-async` to get a job to poll.",
             requestBody: {
                 required: true,
                 content: {
@@ -4964,25 +4970,39 @@ export const audioRoutes = new Hono<Env>()
                                     type: "string",
                                     format: "binary",
                                     description:
-                                        "Source audio, up to 50 MB. ElevenLabs supports clips up to five minutes. `audio` is accepted as an alias.",
+                                        "Source audio, up to 50 MB. ElevenLabs supports clips up to five minutes. `audio` is accepted as an alias. `elevenlabs/dubbing-v2.5` takes MP3 or uncompressed WAV up to ten minutes.",
+                                },
+                                target_language: {
+                                    type: "string",
+                                    description:
+                                        "Language to translate the speech into, as a BCP-47 tag such as `es` or `pt-BR`. Required by `elevenlabs/dubbing-v2.5`; every other model returns a 400 error for it.",
                                 },
                                 voice: {
                                     type: "string",
                                     default: "alloy",
                                     description:
-                                        "Target preset voice name or custom ElevenLabs voice ID.",
+                                        "Target preset voice name or custom ElevenLabs voice ID. `elevenlabs/dubbing-v2.5` returns a 400 error for it.",
                                 },
                                 mode: {
                                     type: "string",
                                     enum: ["speech", "singing"],
                                     default: "speech",
                                     description:
-                                        "`singing` keeps the melody of a sung recording and requires `elevenlabs/eleven-voice-changer-v2`. Upload vocals without accompaniment; copyrighted music is refused with a 400 error. `elevenlabs/eleven-multilingual-sts-v2` (the default model) returns a 400 error for `singing` and ignores any other value; `elevenlabs/eleven-voice-changer-v2` returns a 400 error for an unknown value.",
+                                        "`singing` keeps the melody of a sung recording and requires `elevenlabs/eleven-voice-changer-v2`. Upload vocals without accompaniment; copyrighted music is refused with a 400 error. `elevenlabs/eleven-multilingual-sts-v2` (the default model) returns a 400 error for `singing` and ignores any other value; `elevenlabs/eleven-voice-changer-v2` returns a 400 error for an unknown value. `elevenlabs/dubbing-v2.5` returns a 400 error for any value.",
                                 },
                                 response_format: {
                                     type: "string",
-                                    enum: ["mp3", "opus", "aac", "wav", "pcm"],
+                                    enum: [
+                                        "mp3",
+                                        "opus",
+                                        "aac",
+                                        "wav",
+                                        "pcm",
+                                        "flac",
+                                    ],
                                     default: "mp3",
+                                    description:
+                                        "`flac` is the only format of `elevenlabs/dubbing-v2.5`, which returns it by default, and is not available from other models.",
                                 },
                             },
                         },
@@ -5009,6 +5029,9 @@ export const audioRoutes = new Hono<Env>()
                         "audio/pcm": {
                             schema: { type: "string", format: "binary" },
                         },
+                        "audio/flac": {
+                            schema: { type: "string", format: "binary" },
+                        },
                     },
                 },
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
@@ -5021,7 +5044,7 @@ export const audioRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         audioCache,
-        every(audioUploadCost, generationAccess),
+        every(voiceChangerCost, generationAccess),
         deduplicateGeneration,
         handleVoiceChanger,
     )

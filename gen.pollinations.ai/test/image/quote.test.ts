@@ -3,20 +3,31 @@ import {
     calculatePrice,
     calculateUsageBilling,
     getVisibleImageModels,
+    isFreeModel,
+    type ModelDefinition,
     type PricingInput,
     type Usage,
 } from "@shared/registry/registry.ts";
 import { describe, expect, it, vi } from "vitest";
 import { ImageParamsSchema } from "../../src/image/params.ts";
-import { quoteMediaRequest } from "../../src/image/quote.ts";
+import {
+    type MediaMeasurements,
+    quoteMediaRequest,
+} from "../../src/image/quote.ts";
 
 /** The quote for a request as the media routes would parse it. */
-function quote(model: ImageModelName, options: Record<string, unknown> = {}) {
-    return quoteMediaRequest(
+function quote(
+    model: ImageModelName,
+    options: Record<string, unknown> = {},
+    measured?: MediaMeasurements,
+) {
+    const price = quoteMediaRequest(
         model,
         IMAGE_SERVICES[model],
         ImageParamsSchema.parse({ model, ...options }),
+        measured,
     );
+    return typeof price === "object" ? price.target : price;
 }
 
 /** What billing charges for this usage on the same model. */
@@ -25,6 +36,215 @@ const billed = (model: ImageModelName, usage: Usage, input?: PricingInput) =>
 
 const referenceVideo = "https://example.com/clip.mp4";
 const referenceImage = "https://example.com/frame.png";
+
+describe("holds against production charges", () => {
+    const reference_videos = referenceVideo;
+    const speech = {
+        image: referenceImage,
+        reference_audios: ["https://example.com/speech.mp3"],
+    };
+    // Production charges at current rates, before any app markup.
+    it.each<
+        [
+            ImageModelName,
+            Record<string, unknown>,
+            MediaMeasurements,
+            number,
+            number,
+        ]
+    >([
+        // 488,025 tokens on a $2 wallet: the request behind this audit.
+        [
+            "bytedance/seedance-2.6",
+            { resolution: "1080p", duration: 10 },
+            {},
+            6.24672,
+            6.5,
+        ],
+        // 39.5 s edited in place billed 63.2: the output plus 0.6 of the source.
+        [
+            "alibaba/happywan-prime",
+            { task_type: "edit", reference_videos, resolution: "1080p" },
+            { video: 39.5 },
+            8.848,
+            8.85,
+        ],
+        [
+            "minimax/minimax-h3-max",
+            { resolution: "1080p", duration: 10 },
+            {},
+            1.6,
+            1.61,
+        ],
+        [
+            "minimax/minimax-h3-max",
+            { resolution: "768p", duration: 15, reference_videos },
+            { video: 15 },
+            3.36672,
+            3.5,
+        ],
+        ["heygen/heygen-avatar-6-turbo", speech, { speech: 108 }, 5.4, 5.41],
+        ["heygen/heygen-avatar-6", speech, { speech: 42 }, 4.2, 4.21],
+        ["ideogram-ai/ideogram-vector-1", {}, {}, 0.16, 0.21],
+        ["sourceful/riverflow-v2.7-pro", {}, {}, 0.3344, 0.35],
+        [
+            "black-forest-labs/flux.2-flex",
+            { image: referenceImage },
+            {},
+            0.075,
+            0.12,
+        ],
+        ["microsoft/mai-image-2.7", {}, {}, 0.0262, 0.035],
+        ["openai/gpt-image-2", {}, {}, 0.0395, 0.05],
+        ["openai/gpt-image-2", { quality: "high" }, {}, 0.158, 0.17],
+        [
+            "google/gemini-3-pro-image",
+            { width: 4096, height: 4096 },
+            {},
+            0.2456,
+            0.26,
+        ],
+        ["quiverai/arrow-2", {}, {}, 0.615, 0.7],
+    ])("covers %s %o", (model, options, measured, charged, ceiling) => {
+        const held = quote(model, options, measured);
+        expect(held).toBeGreaterThanOrEqual(charged);
+        expect(held).toBeLessThan(ceiling);
+    });
+
+    it("prices Seedance tokens exactly as settlement does", () => {
+        const model = "bytedance/seedance-2.6";
+        const options = { resolution: "1080p", duration: 10 };
+        expect(
+            billed(model, { completionVideoTokens: 488025 }, options),
+        ).toBeCloseTo(6.24672, 7);
+        expect(quote(model, options)).toBe(
+            billed(model, { completionVideoTokens: 500000 }, options),
+        );
+    });
+
+    it("counts source and output seconds once each", () => {
+        const input = { hasReferenceVideo: true, resolution: "720p" };
+        const options = { reference_videos, resolution: "720p" };
+        const seedance = "bytedance/seedance-2.6-flash";
+        // 10 s in and 10 s out billed 432,900 tokens in production.
+        expect(
+            quote(seedance, { ...options, duration: 10 }, { video: 10 }),
+        ).toBe(billed(seedance, { completionVideoTokens: 450000 }, input));
+        // No length or shape: the output follows the source.
+        expect(quote(seedance, options, { video: 8 })).toBe(
+            billed(seedance, { completionVideoTokens: 360000 }, input),
+        );
+        const kling = "kwaivgi/kling-v4.0-flash";
+        // Output plus the longer of input and output.
+        expect(
+            quote(kling, { reference_videos, duration: 5 }, { video: 12 }),
+        ).toBe(billed(kling, { completionVideoSeconds: 17 }, input));
+        const muse = "meta/muse-video-2";
+        expect(
+            quote(muse, { reference_videos, task_type: "edit" }, { video: 12 }),
+        ).toBe(
+            billed(
+                muse,
+                { completionVideoSeconds: 5, promptVideoSeconds: 12 },
+                input,
+            ),
+        );
+        const wan = "alibaba/wan-2.7";
+        // 3 s in and 3 s out billed 6.
+        expect(
+            quote(wan, { reference_videos, task_type: "edit" }, { video: 3 }),
+        ).toBe(billed(wan, { completionVideoSeconds: 6 }, input));
+    });
+
+    it("holds the clip's real length, or the longest accepted when unreadable", () => {
+        const options = { reference_videos };
+        for (const [model, longest] of [
+            ["mirelo/sfx-2.0", 120],
+            ["prunaai/p-video-2-pro-lipsync", 60],
+            ["prunaai/p-video-2-pro-replace", 10],
+        ] as const) {
+            const seconds = (completionVideoSeconds: number) =>
+                billed(
+                    model,
+                    { completionVideoSeconds },
+                    { hasReferenceVideo: true },
+                );
+            const request = {
+                ...options,
+                ...(model.endsWith("lipsync") && {
+                    reference_audios: "https://example.com/speech.mp3",
+                }),
+                ...(model.endsWith("replace") && {
+                    reference_images: referenceImage,
+                }),
+            };
+            expect(quote(model, request, { video: 6 }), model).toBe(seconds(6));
+            expect(quote(model, request, { video: 500 }), model).toBe(
+                seconds(longest),
+            );
+            expect(quote(model, request), model).toBe(seconds(longest));
+        }
+        // Wan 3.0 obeys a requested length, whatever the source's.
+        expect(
+            quote(
+                "alibaba/wan-3.0",
+                { ...options, duration: 10 },
+                { video: 3 },
+            ),
+        ).toBe(
+            billed(
+                "alibaba/wan-3.0",
+                { completionVideoSeconds: 10, promptVideoSeconds: 3 },
+                { hasReferenceVideo: true },
+            ),
+        );
+    });
+
+    it("sizes every selectable paid model for every option it accepts", () => {
+        const media = {
+            image: { image: referenceImage },
+            video: { reference_videos },
+            images: { reference_images: referenceImage },
+            dub: {
+                reference_videos,
+                reference_audios: ["https://example.com/speech.mp3"],
+            },
+        };
+        const sized = new Set<string>();
+        for (const [id, listing] of Object.entries(IMAGE_SERVICES)) {
+            const definition: ModelDefinition = listing;
+            if (definition.fallbackOnly || isFreeModel(definition)) continue;
+            const model = id as ImageModelName;
+            for (const resolution of [
+                undefined,
+                ...(definition.resolutions ?? []),
+            ])
+                for (const task_type of [
+                    undefined,
+                    ...(definition.videoTasks ?? []),
+                ])
+                    for (const inputs of [
+                        {},
+                        ...Object.values(media),
+                        speech,
+                    ]) {
+                        const options = { resolution, task_type, ...inputs };
+                        const parsed = ImageParamsSchema.safeParse({
+                            model,
+                            ...options,
+                        });
+                        // Options the model refuses never reach a provider.
+                        if (!parsed.success) continue;
+                        sized.add(model);
+                        expect(
+                            quote(model, options),
+                            `${model} ${JSON.stringify(options)}`,
+                        ).toBeGreaterThan(0);
+                    }
+            expect(sized, model).toContain(model);
+        }
+    });
+});
 
 describe("quoteMediaRequest", () => {
     it.each([
@@ -231,18 +451,6 @@ describe("quoteMediaRequest", () => {
         );
     });
 
-    it("gives no price when tokens set the charge", () => {
-        expect(quote("openai/gpt-image-2")).toBeUndefined();
-        expect(quote("google/gemini-3.1-flash-image")).toBeUndefined();
-        expect(quote("google/gemini-omni-1.2-flash")).toBeUndefined();
-    });
-
-    it("gives no price when the provider meters the output", () => {
-        expect(quote("black-forest-labs/flux.2-pro")).toBeUndefined();
-        expect(quote("qwen/qwen-image-2.1")).toBeUndefined();
-        expect(quote("minimax/minimax-h3-max")).toBeUndefined();
-    });
-
     it("quotes the longest length the provider can pick from a reference video", () => {
         const withVideo = { reference_videos: referenceVideo };
         const inVideo = { hasReferenceVideo: true };
@@ -382,54 +590,6 @@ describe("quoteMediaRequest", () => {
         );
     });
 
-    it("gives no price when the reference media sets the charge", () => {
-        expect(
-            quote("black-forest-labs/flux.2-pro", { image: referenceImage }),
-        ).toBeUndefined();
-        // These bill the source video's seconds as well as the output's.
-        for (const model of [
-            "alibaba/happywan",
-            "alibaba/happywan-prime",
-            "kwaivgi/kling-v4.0-flash",
-        ] as const) {
-            expect(
-                quote(model, { reference_videos: referenceVideo }),
-            ).toBeUndefined();
-        }
-    });
-
-    it("gives no price when an edit or extend follows the source length", () => {
-        for (const task_type of ["edit", "extend"]) {
-            expect(
-                quote("alibaba/happywan", {
-                    task_type,
-                    reference_videos: referenceVideo,
-                }),
-                task_type,
-            ).toBeUndefined();
-        }
-    });
-
-    it.each([
-        "heygen/heygen-avatar-6",
-        "heygen/heygen-avatar-6-turbo",
-    ] as const)(
-        "defers the %s price until the provider measures the supplied speech",
-        (model) => {
-            for (const refs of [
-                { image: [referenceImage] },
-                { reference_videos: [referenceVideo] },
-            ]) {
-                expect(
-                    quote(model, {
-                        ...refs,
-                        reference_audios: ["https://example.com/speech.mp3"],
-                    }),
-                ).toBeUndefined();
-            }
-        },
-    );
-
     it("never quotes a listed model at zero", () => {
         for (const model of getVisibleImageModels()) {
             const options =
@@ -440,7 +600,7 @@ describe("quoteMediaRequest", () => {
                           reference_audios: ["https://example.com/speech.mp3"],
                       }
                     : {};
-            expect(quote(model, options) ?? 1, model).toBeGreaterThan(0);
+            expect(quote(model, options), model).toBeGreaterThan(0);
         }
     });
 });

@@ -3348,6 +3348,7 @@
       "aliases": [],
       "modelLabels": {
         "audio_isolation": "eleven-voice-isolator",
+        "dubbing_v2_5": "elevenlabs/dubbing-v2.5",
         "eleven_flash_v2_5": "elevenflash",
         "eleven_flash_v2": "elevenlabs/eleven-flash-v2",
         "eleven_multilingual_sts_v2": "eleven-voice-changer",
@@ -5250,6 +5251,7 @@
         "google/gemini-decision-2-20261215": "google/gemini-decision-2",
         "mistralai/mistral-5-flash-20261217": "mistralai/mistral-5-flash",
         "mistralai/mistral-5-nano-20261217": "mistralai/mistral-5-nano",
+        "particle-ai/particle-1-20261027": "particle-ai/particle-1",
         "alibaba/happyhorse-1.1": "happyhorse-1.1",
         "black-forest-labs/flux-3-1-video": "black-forest-labs/flux-3.1-video",
         "black-forest-labs/flux-3-1-video-20261209": "black-forest-labs/flux-3.1-video",
@@ -6845,6 +6847,7 @@
       "aliases": [],
       "modelLabels": {
         "bfl/flux-3.1-image": "black-forest-labs/flux-3-1-image",
+        "particle/particle-1": "particle-ai/particle-1",
         "meta/muse-image-2.0": "meta/muse-image-2:vercel",
         "meta/muse-video-2.0": "meta/muse-video-2:vercel",
         "meta/muse-spark-1.1": "muse-spark-1.1",

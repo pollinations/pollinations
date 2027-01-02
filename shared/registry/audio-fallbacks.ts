@@ -89,8 +89,8 @@ export const AUDIO_FALLBACKS = {
             provider: "openrouter",
             paidOnly: true,
             cost: {
-                promptTextTokens: (0.5 / 1_000_000) * 1.055,
-                completionAudioTokens: (9 / 1_000_000) * 1.055,
+                promptTextTokens: (1 / 1_000_000) * 1.055,
+                completionAudioTokens: (18 / 1_000_000) * 1.055,
             },
         },
     },
@@ -99,8 +99,8 @@ export const AUDIO_FALLBACKS = {
             provider: "openrouter",
             paidOnly: true,
             cost: {
-                promptTextTokens: (0.5 / 1_000_000) * 1.055,
-                completionAudioTokens: (6 / 1_000_000) * 1.055,
+                promptTextTokens: (1 / 1_000_000) * 1.055,
+                completionAudioTokens: (12 / 1_000_000) * 1.055,
             },
         },
     },

@@ -86,6 +86,29 @@ flag for review. Never assume a pending label proves no one replied.
 - Preserve read state. Verify sender, recipients, thread and both bodies after
   saving a draft and after sending.
 
+## Support reader
+
+For authorized account investigations, use `tinybird_support_read` in
+`pollinations_enter`. It reads `current_d1_user`, `current_d1_account`,
+`current_d1_apikey`, `generation_event_v2` (including errors) and `quest_reward`.
+On macOS, load it from Keychain for this command only. Run from the repository root.
+
+```bash
+set +x
+support_query() (
+    TINYBIRD_PROD_SQL_READ_TOKEN="$(security find-generic-password -a "$USER" -s tinybird-prod-support-read -w)" || return 1
+    export TINYBIRD_PROD_SQL_READ_TOKEN
+    enter.pollinations.ai/observability/scripts/tb-prod.sh "$1"
+)
+support_query "SELECT max(synced_at) AS snapshot_utc FROM current_d1_user FORMAT JSON"
+```
+
+Check and report the latest UTC sync for each snapshot used. Limit lookups to
+the case IDs and necessary columns. For claimed rewards use `quest_reward FINAL`
+with `environment = 'production'` and `claimed_at IS NOT NULL`. If access fails or
+data is stale, report the gap. Never use an admin token or query live D1.
+The separate `tinybird-staging-support-read` Keychain item is for staging tests only.
+
 ## Production evidence
 
 | System | Existing access and checks |

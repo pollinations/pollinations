@@ -24,6 +24,7 @@ import {
 } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
+import { stripTrailingSlash } from "@shared/path.ts";
 import { getPublicOrigin, siblingOrigin } from "@shared/public-origin.ts";
 import { isIsolatedStaging } from "@shared/public-urls.ts";
 import { recordDenial } from "@shared/rate-limit.ts";
@@ -46,6 +47,7 @@ import {
     GENERATION_HANDOFF_PATH,
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
+import { cleanupDubs, reportDubbingReview } from "./audio/dubbing.ts";
 import { refreshCommunityCatalog } from "./community-models.ts";
 import { checkGpuBackups } from "./image/gpuBackup.ts";
 import {
@@ -224,10 +226,6 @@ function llmsTxt(c: Context<Env>): Response {
 async function fetchEnter(c: Context<Env>, url: URL): Promise<Response> {
     const response = await c.env.ENTER.fetch(rewriteRequest(c.req.raw, url));
     return noIndex(response);
-}
-
-function stripTrailingSlash(path: string): string {
-    return path.length > 1 ? path.replace(/\/+$/, "") : path;
 }
 
 function isDocsPath(path: string): boolean {
@@ -471,7 +469,17 @@ async function runScheduled(
             console.error("GPU backup health snapshot failed");
         }),
     );
+    ctx.waitUntil(
+        reportDubbingReview(env).catch((error) => {
+            console.error("Dubbing review report failed", error);
+        }),
+    );
     if (isIsolatedStaging(env)) return keepSandboxes(env, ctx);
+    ctx.waitUntil(
+        cleanupDubs(env, controller.scheduledTime).catch(() => {
+            console.error("Dubbing cleanup failed");
+        }),
+    );
     ctx.waitUntil(
         deleteLeftoverVoices(
             env.DASHSCOPE_API_KEY,

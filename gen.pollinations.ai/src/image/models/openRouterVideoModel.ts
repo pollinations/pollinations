@@ -3,10 +3,11 @@ import {
     FLUX31_VIDEO_ASPECT_RATIOS,
     IMAGE_SERVICES,
 } from "@shared/registry/image.ts";
+import { GEMINI_OMNI_VIDEO_TOKENS_PER_SECOND } from "@shared/registry/price-helpers.ts";
 import debug from "debug";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
-import type { ImageParams } from "../params.ts";
+import type { ImageParams, MediaQuoteParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import {
     ASPECT_RATIOS,
@@ -38,14 +39,6 @@ const FLUX31_OPENROUTER_MODEL = "black-forest-labs/flux-3-1-video";
 const FLUX31_POLL_TIMEOUT_MS = 5 * 60 * 1000;
 const GEMINI_OMNI_MODEL = "google/gemini-omni-1.2-flash";
 const GEMINI_OMNI_POLL_TIMEOUT_MS = 10 * 60 * 1000;
-// Google's video tokens per output second (with audio). OpenRouter reports
-// only the charge, which equals these tokens at $12/M (verified 2026-12-18).
-const GEMINI_OMNI_VIDEO_TOKENS_PER_SECOND = {
-    "360p": 1931,
-    "720p": 5792,
-    "1080p": 8688,
-    "4k": 17376,
-} as const;
 const GROK_VIDEO_15_LITE_MODEL = "x-ai/grok-imagine-video-1.5-lite";
 const POLL_INTERVAL_MS = 3000;
 const MAX_POLL_DELAY_MS = 30000;
@@ -231,6 +224,14 @@ export async function callHeyGenVideoAPI(
     };
 }
 
+export function seedanceAdaptiveReference(params: MediaQuoteParams) {
+    const callerShape =
+        (params.aspectRatio ?? "adaptive") !== "adaptive" ||
+        params.dimensionsExplicit ||
+        params.duration !== undefined;
+    return !!params.reference_videos?.length && !callerShape;
+}
+
 /**
  * Seedance 2.5 Flash output shape. ByteDance edits keep the source video's
  * ratio and length (adaptive, -1) and extensions keep its ratio. A reference
@@ -239,15 +240,8 @@ export async function callHeyGenVideoAPI(
  */
 export function seedanceFlashShape(params: ImageParams) {
     const task = params.task_type;
-    const callerShape =
-        (params.aspectRatio ?? "adaptive") !== "adaptive" ||
-        params.dimensionsExplicit ||
-        params.duration !== undefined;
     if (task === "edit") return { duration: -1 };
-    if (
-        task === "extend" ||
-        (params.reference_videos?.length && !callerShape)
-    ) {
+    if (task === "extend" || seedanceAdaptiveReference(params)) {
         return { duration: params.duration ?? -1 };
     }
     return {

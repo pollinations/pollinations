@@ -56,6 +56,7 @@ import logoOpenai from "../../brand/organizations/openai.svg";
 import logoOpenmoss from "../../brand/organizations/openmoss.svg";
 import logoOpenrouter from "../../brand/organizations/openrouter.svg";
 import logoOvhcloud from "../../brand/organizations/ovhcloud.svg";
+import logoParticleAi from "../../brand/organizations/particle-ai.svg";
 import logoPerplexity from "../../brand/organizations/perplexity.svg";
 import logoPollinations from "../../brand/organizations/pollinations.svg";
 import logoPoolside from "../../brand/organizations/poolside.svg";
@@ -148,6 +149,7 @@ const logos: Record<string, string> = {
     "OpenMOSS": logoOpenmoss,
     "OpenRouter": logoOpenrouter,
     "OVHcloud": logoOvhcloud,
+    "Particle AI": logoParticleAi,
     "Perplexity": logoPerplexity,
     "Pollinations": logoPollinations,
     "Poolside": logoPoolside,

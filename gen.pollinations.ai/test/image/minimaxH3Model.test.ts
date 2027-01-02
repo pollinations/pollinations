@@ -6,8 +6,10 @@ import {
     callMinimaxH3API,
     callMinimaxH3MaxAPI,
     callMinimaxH3MaxTurboAPI,
+    minimaxHoldPrice,
 } from "../../src/image/models/minimaxH3Model.ts";
 import type { ImageParams } from "../../src/image/params.ts";
+import { quoteMediaRequest } from "../../src/image/quote.ts";
 
 const H3_ENDPOINT = "https://queue.fal.run/minimax/h3/text-to-video";
 const H3_MAX_TEXT_ENDPOINT =
@@ -172,6 +174,45 @@ describe("callMinimaxH3API", () => {
             usage: { completionVideoSeconds: 5 },
         });
     });
+
+    it.each([0.015, 0.025])(
+        "shares the endpoint rate %s between reservation and dispatch",
+        async (unitPrice) => {
+            const requests: ProviderRequest[] = [];
+            mockH3Fetch(requests, "COMPLETED", "8", unitPrice);
+            const model = "minimax/minimax-h3-max-turbo";
+            const params: ImageParams = {
+                ...baseParams,
+                model,
+                duration: 5,
+                resolution: "768p",
+                image: ["https://example.com/start.png"],
+            };
+            const falPrice = await minimaxHoldPrice(model, params, "test");
+            expect(falPrice?.endpoint).toBe(
+                "minimax/h3-max-turbo/image-to-video",
+            );
+            const held = quoteMediaRequest(
+                model,
+                IMAGE_SERVICES[model],
+                params,
+                { falPrice },
+            );
+            expect(held).toBeCloseTo(8 * unitPrice, 7);
+            const result = await callMinimaxH3MaxTurboAPI(
+                "price",
+                params,
+                falPrice,
+            );
+            expect(result.trackingData.providerBilling).toEqual({
+                units: 8,
+                unitCost: unitPrice,
+            });
+            expect(
+                requests.filter((r) => r.url.includes("/pricing?")),
+            ).toHaveLength(1);
+        },
+    );
 
     it("surfaces a terminal provider failure", async () => {
         mockH3Fetch([], "FAILED");

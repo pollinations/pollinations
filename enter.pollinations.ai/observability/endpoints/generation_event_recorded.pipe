@@ -1,0 +1,17 @@
+DESCRIPTION >
+Whether one generation event is stored: 1 or 0. Gen checks uncertain writes
+without resending them, because generation_event_v2 keeps repeated rows.
+`start_time` is the event's own start in Unix seconds; it is the first
+primary key column, so a lookup reads one granule.
+
+TOKEN tinybird_gen_stats_read READ
+
+NODE endpoint
+SQL >
+    %
+    SELECT count() > 0 AS recorded
+    FROM generation_event_v2
+    WHERE start_time = toDateTime({{UInt32(start_time, required=True)}})
+        AND event_id = {{String(event_id, required=True)}}
+
+TYPE endpoint

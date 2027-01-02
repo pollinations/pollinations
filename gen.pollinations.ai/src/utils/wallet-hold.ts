@@ -99,8 +99,11 @@ const MEDIA_PARTS = new Set([
 ]);
 const LINKED = /"(?:file_id|file_url)"|"https?:\/\//;
 
-/** A cost known before the request runs, or the least it will bill. */
-export type AttemptCost = number | { atLeast: number } | undefined;
+/** A strict reservation, or a minimum with an optional preferred hold. */
+export type AttemptCost =
+    | number
+    | { atLeast: number; target?: number }
+    | undefined;
 
 type SizedRequest = {
     n?: unknown;
@@ -255,7 +258,7 @@ const roundUp = (amount: number) => {
 /**
  * Sets `cost` aside from the first wallet that can pay it, Quest first, by
  * the same rule for both. A request whose cost is not known before it runs
- * sets aside its least cost or UNSIZED_HOLD, whichever is more, or what is
+ * sets aside its target (default UNSIZED_HOLD) or its minimum, whichever is more, or what is
  * left of a smaller balance that still covers its least cost. A key with a
  * budget sets aside the same amount, or for an unsized cost what it has left
  * down to the least cost: the key budget limits the user's spending, the
@@ -288,7 +291,14 @@ export async function reserveFunds(
         roundUp(withByopMarkup(amount, applyMarkup));
     const least = typeof cost === "number" ? 0 : priced(cost?.atLeast ?? 0);
     const amount =
-        typeof cost === "number" ? priced(cost) : Math.max(UNSIZED_HOLD, least);
+        typeof cost === "number"
+            ? priced(cost)
+            : Math.max(
+                  cost?.target === undefined
+                      ? UNSIZED_HOLD
+                      : priced(cost.target),
+                  least,
+              );
     const holds = buckets.map((bucket) => ({ bucket, amount }));
     // An unsized request can also take all that is left of a smaller balance.
     if (typeof cost !== "number")
@@ -325,7 +335,10 @@ export async function reserveFunds(
         throw requestLimitReached(c);
     }
     throw walletHoldRefused(c, {
-        needed: amount,
+        needed:
+            typeof cost === "object" && cost.target !== undefined
+                ? least
+                : amount,
         paidOnly,
         balance: {
             tierBalance: balance("tier") ?? 0,
@@ -440,10 +453,23 @@ export async function releaseRequestHold(c: {
     c.set("walletHold", undefined);
 }
 
+/** Output seconds a music plan asks for, or undefined when it has no lengths. */
+function planSeconds(plan: unknown): number | undefined {
+    const chunks = (plan as { chunks?: { duration_ms?: unknown }[] } | null)
+        ?.chunks;
+    if (!Array.isArray(chunks)) return undefined;
+    const total = chunks.reduce(
+        (sum, chunk) => sum + (positiveInteger(chunk?.duration_ms) ?? 0),
+        0,
+    );
+    return total ? total / 1000 : undefined;
+}
+
 /**
  * The most a speech, music or sound request can bill: characters or bytes of
  * its text, or seconds of output. Undefined when token-metered or shaped by
- * reference media, which only the provider's receipt prices.
+ * reference audio, which only the provider's receipt prices, or by a
+ * reference video whose length could not be read.
  */
 export function audioAttemptCost(
     definition: ModelDefinition | undefined,
@@ -456,19 +482,25 @@ export function audioAttemptCost(
         reference_video?: unknown;
         conditioning_ref?: unknown;
     },
+    referenceVideoSeconds?: number,
 ): number | undefined {
     const { input } = request;
+    const followed = request.composition_plan
+        ? planSeconds(request.composition_plan)
+        : request.reference_video
+          ? referenceVideoSeconds
+          : undefined;
     if (
         definition?.category !== "audio" ||
         definition.billing ||
         typeof input !== "string" ||
-        request.composition_plan ||
+        ((request.composition_plan || request.reference_video) && !followed) ||
         request.reference_audio ||
-        request.reference_video ||
         request.conditioning_ref
     )
         return undefined;
     const seconds =
+        followed ??
         request.duration ??
         request.seconds ??
         definition.defaultDuration ??

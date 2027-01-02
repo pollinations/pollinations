@@ -60,11 +60,14 @@ export function validateUserMediaUrl(
 export async function fetchUserMedia(
     url: URL,
     signal?: AbortSignal,
+    headers?: HeadersInit,
 ): Promise<Response> {
+    const requestHeaders = new Headers(headers);
+    requestHeaders.set("User-Agent", "Pollinations/1.0");
     for (let hop = 0; ; hop++) {
         const response = await fetch(url, {
             redirect: "manual",
-            headers: { "User-Agent": "Pollinations/1.0" },
+            headers: requestHeaders,
             signal,
         });
         const location = response.headers.get("location");

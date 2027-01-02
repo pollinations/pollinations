@@ -91,6 +91,19 @@ polli gen chat --model openai/gpt-5.4-nano            # interactive multi-turn
 
 On Windows, `cmd.exe` ends a quoted argument at the first newline, so a multi-line `polli gen text "..."` prompt can lose every flag after the first line. Pipe multi-line prompts through stdin instead (`echo ... | polli gen text "question" --image <url>`), or call `polli` from a wrapper that passes an argv array without a shell.
 
+## Media
+
+```bash
+polli upload cat.png                 # upload a file, prints its public URL
+polli media list                     # your uploads + generated files, newest first, with expiry
+polli media list --source uploaded --search cat
+polli media list --all --json        # every item, for scripts
+polli media extend <id>              # renew a file for 30 days (opens in its last 15 days)
+polli media delete <id>              # delete an upload, or remove a generated file from your library
+```
+
+This is the same library as the dashboard's Media page. Files expire 30 days after they are stored; `media list` shows each expiry, `media extend` renews a file in its last 15 days, and `media delete` removes it. Generated files are shared by everyone who sent the same request, so deleting one only removes it from your library — it stays at its URL until it expires. `<id>` also accepts the file's URL. Listing pages with `--limit`/`--cursor` (or `--all`); filters: `--source uploaded|generated`, `--type image|video|audio|other`, `--search <text>`.
+
 ## Discover
 
 ```bash

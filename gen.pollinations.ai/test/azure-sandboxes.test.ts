@@ -26,10 +26,10 @@ const azureEnv = {
     AZURE_SANDBOX_GROUP_URL: GROUP,
     AZURE_SANDBOX_IMAGE: "image",
 };
-// A second of the 2 vCPU, 2 GiB template: what Azure charges us, and the 25%
-// of it the caller pays.
+// A second of the 2 vCPU, 2 GiB template: what Azure charges us, and what
+// the caller pays.
 const COST_SECOND = 2 * 0.000024 + 2 * 0.000003;
-const PRICE_SECOND = COST_SECOND * 0.25;
+const PRICE_SECOND = COST_SECOND;
 const INGRESS_TOKEN = `e30.${btoa(JSON.stringify({ oid: "gen", tid: "tenant" }))}.test`;
 
 type Box = {
@@ -625,7 +625,7 @@ test("signed Discord slash commands acknowledge while stopped and buy one Azure 
     expect(azure.leases()).toHaveLength(2);
 });
 
-test("an Azure template runs on Azure behind E2B's API, paid at 25% of Azure's rates", async () => {
+test("an Azure template runs on Azure behind E2B's API, paid at Azure's rates", async () => {
     const azure = stubAzure();
     const owner = await sandboxKey();
     const other = await sandboxKey();

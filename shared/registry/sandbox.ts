@@ -18,13 +18,13 @@ export const SANDBOX_PROVIDERS: Record<
         name: "E2B",
         vcpuSecond: 0.000014,
         gibSecond: 0.0000045,
-        share: 0.25,
+        share: 1,
     },
     azure: {
         name: "Azure",
         vcpuSecond: 0.000024,
         gibSecond: 0.000003,
-        share: 0.25,
+        share: 1,
     },
 };
 

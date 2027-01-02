@@ -323,8 +323,10 @@ export type ModelDefinition = {
     supportsMultipleChoices?: boolean;
     /** False when the fallback's Chat adapter cannot forward verbosity. */
     supportsChatVerbosity?: boolean;
-    /** False when the fallback only supports automatic prompt caching. */
+    /** False when the route only supports automatic prompt caching. */
     supportsExplicitPromptCache?: boolean;
+    /** False when repetition and presence/frequency penalties are mutually exclusive. */
+    supportsCombinedPenalties?: boolean;
     /** False when the upstream has no SSE; Gen buffers `stream: true` calls. */
     supportsStreaming?: boolean;
 };

@@ -17,10 +17,11 @@ export async function enforceModelRateLimit(
     candidate: FallbackCandidate,
     /** In a caller's model list, the limit skips just this model. */
     inList = false,
-): Promise<void> {
+) {
     const limit = candidate.definition?.perUserRpm;
     if (limit != null) {
-        await checkLimit(c, candidate.id, limit, inList);
+        const release = await checkLimit(c, candidate.id, limit, inList);
+        if (release) return release;
     }
 
     // A provider fallback serves the original request. A caller's list can
@@ -50,20 +51,39 @@ async function checkLimit(
     const stub = namespace.get(
         namespace.idFromName(`${model ?? "free-models"}:${userId}`),
     ) as DurableObjectStub<CommunityModelRateLimiter>;
+    // A single MOSS GPU has eight slots shared by all accounts.
+    const concurrentLimit = model === "openmoss/moss-image" ? 3 : undefined;
     const result = await stub.check(
         limit,
         model === null ? FREE_MODEL_DAILY_LIMIT : undefined,
+        concurrentLimit,
     );
-    if (result.allowed) return;
+    if (result.allowed) {
+        const { ticket } = result;
+        if (!ticket) return;
+        return async () => {
+            try {
+                await stub.release(ticket);
+            } catch (error) {
+                // A failed cleanup must not retry a completed generation.
+                c.var.log.error(
+                    "Model slot release failed for {model}: {error}",
+                    { model, error },
+                );
+            }
+        };
+    }
 
     recordRateLimitRefusal(c, "COMMUNITY_MODEL_RATE_LIMITER");
     const error = new UpstreamError(429, {
-        message: model
-            ? `Per-user limit of ${limit} RPM exceeded for model ${model}`
-            : result.daily
-              ? `This account has reached the shared limit of ${FREE_MODEL_DAILY_LIMIT.toLocaleString("en-US")} requests in the past 24 hours across all free models and API keys. To continue, choose a priced model your balance covers at ${PUBLIC_URLS.enter.production}/models`
-              : `This account has reached the shared limit of ${limit} requests per minute across all free models and API keys.`,
-        // Kept for API compatibility and the existing model-health exclusion.
+        message: result.concurrent
+            ? `This account already has ${concurrentLimit} concurrent requests for ${model}. Wait for one to finish.`
+            : model
+              ? `Per-user limit of ${limit} RPM exceeded for model ${model}`
+              : result.daily
+                ? `This account has reached the shared limit of ${FREE_MODEL_DAILY_LIMIT.toLocaleString("en-US")} requests in the past 24 hours across all free models and API keys. To continue, choose a priced model your balance covers at ${PUBLIC_URLS.enter.production}/models`
+                : `This account has reached the shared limit of ${limit} requests per minute across all free models and API keys.`,
+        // Infra Watch reserves CONCURRENCY_LIMIT for wallet lockouts.
         errorCode: "community_model_rate_limit",
     });
     const retryAfter = () =>

@@ -7,6 +7,10 @@ describe("extractProviderErrorMessage", () => {
         ["an object error", { error: { message: "content policy violation" } }],
         ["a top-level message", { message: "content policy violation" }],
         [
+            "a message beside an error code",
+            { error: "invalid_request", message: "content policy violation" },
+        ],
+        [
             "a blank error with a message",
             { error: " ", message: "content policy violation" },
         ],

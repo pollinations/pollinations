@@ -9,11 +9,12 @@ export function extractProviderErrorMessage(details: unknown): string | null {
         error?: unknown;
         message?: unknown;
     };
-    const errorText =
+    // A string error may be only a code, so a message beside it comes first.
+    const candidates =
         typeof error === "string"
-            ? error
-            : (error as { message?: unknown } | undefined)?.message;
-    for (const candidate of [errorText, message]) {
+            ? [message, error]
+            : [(error as { message?: unknown } | undefined)?.message, message];
+    for (const candidate of candidates) {
         const text = typeof candidate === "string" ? candidate.trim() : "";
         if (text) return text;
     }

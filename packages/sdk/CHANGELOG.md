@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.71] - 2027-01-02
+
+### Fixed
+
+- Async image, video, audio and 3D submissions use the matching media timeout instead of the text timeout (#23389 by @kreggscode).
+
 ## [5.1.0-alpha.67] - 2026-12-30
 
 ### Added

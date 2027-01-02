@@ -3068,35 +3068,54 @@ it("alerts once for confirmed backup failure, holds on missing data, then edits 
     expect(world.posts).toBe(1);
 });
 
-it("alerts once for a dubbing review, holds on missing data, then closes when it is cleared", async () => {
+it("pings separately for dubbing cleanup, pause and billing, holding each on missing data", async () => {
     const stub = watch();
-    const report = async (review) => {
-        if (review)
-            await env.GEN_KV.put("dubbing-review", JSON.stringify(review));
-        else await env.GEN_KV.delete("dubbing-review");
+    const check = async () => {
         await stub.check();
         await settle(stub);
+        return (await stored(stub, "state")).open;
     };
-    await report({ paused: false, events: 0 });
+    const cleanup = (alert) =>
+        env.GEN_KV.put("dubbing-cleanup", JSON.stringify({ alert }));
+    const review = (paused, events) =>
+        env.GEN_KV.put("dubbing-review", JSON.stringify({ paused, events }));
+    await cleanup(false);
+    await review(false, 0);
+    await check();
     expect(world.posts).toBe(0);
-    await report({ paused: true, events: 0 });
-    const { messageId } = (await stored(stub, "state")).open.dubbing;
-    const posted = world.writes.find((w) => w.ok && w.method === "POST");
-    expect(posted.text).toContain("new dubs: length mismatch");
-    expect(posted.text).toContain("#dubbing-review");
-    expect(posted.users.length).toBeGreaterThan(0);
-    await report(null);
-    expect((await stored(stub, "state")).open.dubbing.messageId).toBe(
-        messageId,
-    );
-    await report({ paused: false, events: 2 });
-    expect(edits(messageId).at(-1).text).toContain("2 unconfirmed");
-    await report({ paused: false, events: 0, cleanupFailed: true });
-    expect(edits(messageId).at(-1).text).toContain("recording cleanup failed");
-    await report({ paused: false, events: 0 });
-    expect((await stored(stub, "state")).open.dubbing).toBeUndefined();
-    expect(edits(messageId).at(-1).text).toContain("RECOVERED");
-    expect(world.posts).toBe(1);
+    await env.GEN_KV.delete("dubbing-review");
+    await cleanup(true);
+    const cleanupId = (await check()).dubbingCleanup.messageId;
+    await review(true, 0);
+    const pauseId = (await check()).dubbing.messageId;
+    await review(true, 2);
+    const billingId = (await check()).dubbingBilling.messageId;
+    const posts = world.writes.filter((w) => w.ok && w.method === "POST");
+    expect(posts).toHaveLength(3);
+    expect(posts[0].text).toContain("recording cleanup failed");
+    expect(posts[1].text).toContain("new dubs: length mismatch");
+    expect(posts[2].text).toContain("2 unconfirmed");
+    for (const post of posts) {
+        expect(post.text).toContain("#dubbing-review");
+        expect(post.users.length).toBeGreaterThan(0);
+    }
+    await env.GEN_KV.delete("dubbing-review");
+    await env.GEN_KV.delete("dubbing-cleanup");
+    const open = await check();
+    expect(open.dubbingCleanup.messageId).toBe(cleanupId);
+    expect(open.dubbing.messageId).toBe(pauseId);
+    expect(open.dubbingBilling.messageId).toBe(billingId);
+    await cleanup(false);
+    expect((await check()).dubbingCleanup).toBeUndefined();
+    expect(edits(cleanupId).at(-1).text).toContain("RECOVERED");
+    await review(false, 1);
+    expect((await check()).dubbing).toBeUndefined();
+    expect(edits(pauseId).at(-1).text).toContain("RECOVERED");
+    expect(edits(billingId).at(-1).text).toContain("1 unconfirmed");
+    await review(false, 0);
+    expect((await check()).dubbingBilling).toBeUndefined();
+    expect(edits(billingId).at(-1).text).toContain("RECOVERED");
+    expect(world.posts).toBe(3);
 });
 
 it("distinguishes a retired backup from a successful probe", async () => {

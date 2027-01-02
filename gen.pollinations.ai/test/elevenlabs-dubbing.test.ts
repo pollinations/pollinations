@@ -927,7 +927,7 @@ describe("ElevenLabs Dubbing", () => {
         };
         const other = String(reference).replace(":test:", ":production:");
         const forged = `pollinations:dubbing:test:${crypto.randomUUID()}`;
-        const earlier = new Date(now - 3600_000).toISOString();
+        const earlier = new Date(now - 30 * 60_000).toISOString();
         const unrelated = [
             {
                 ...project,
@@ -955,7 +955,7 @@ describe("ElevenLabs Dubbing", () => {
             cursors.push(cursor);
             return Response.json(
                 cursor
-                    ? { projects: [project] }
+                    ? { projects: deleted.length < 2 ? [project] : [] }
                     : { projects: unrelated, next_cursor: "second+page" },
             );
         });
@@ -964,37 +964,126 @@ describe("ElevenLabs Dubbing", () => {
             await cleanupDubs(env, now + hours * 3600_000 + 300_000);
         };
         await sweep(24);
+        // Only the unreadable date cannot be shown to be under 25 hours.
+        expect(await env.KV.get("dubbing-cleanup", "json")).toMatchObject({
+            alert: true,
+        });
         expect(cursors).toEqual([null, "second+page"]);
         expect(deleted).toEqual([]);
         await sweep(26);
         expect(deleted).toEqual([PROJECT]);
-        await reportDubbingReview(env);
-        expect(await env.KV.get("dubbing-review", "json")).toMatchObject({
-            cleanupFailed: true,
+        expect(await env.KV.get("dubbing-cleanup", "json")).toMatchObject({
+            alert: true,
         });
         await sweep(27);
         expect(deleted).toEqual([PROJECT, PROJECT]);
-        await reportDubbingReview(env);
-        expect(await env.KV.get("dubbing-review", "json")).not.toHaveProperty(
-            "cleanupFailed",
-        );
+        // The malformed and unverified projects still need review.
+        expect(await env.KV.get("dubbing-cleanup", "json")).toMatchObject({
+            alert: true,
+        });
+        unrelated.splice(2);
+        await sweep(28);
+        expect(await env.KV.get("dubbing-cleanup", "json")).toMatchObject({
+            alert: false,
+        });
     }, 20_000);
+
+    it("keeps a failed deletion visible after its proof expires, without deleting again", async () => {
+        const created = Date.now();
+        const reference = `pollinations:dubbing:test:${crypto.randomUUID()}`;
+        await env.KV.put(reference, String(created));
+        const project = {
+            project_id: "proj_1",
+            reference,
+            created_at: new Date(created).toISOString(),
+        };
+        const deletes: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                if (req.method === "DELETE") {
+                    deletes.push(new URL(req.url).pathname);
+                    return new Response(null, { status: 503 });
+                }
+                return Response.json({ projects: [project] });
+            },
+        );
+        await cleanupDubs(env, created + 29 * 86400_000);
+        expect(await env.KV.get("dubbing-cleanup", "json")).toMatchObject({
+            alert: true,
+        });
+        await env.KV.delete(reference);
+        await cleanupDubs(env, created + 31 * 86400_000);
+        expect(await env.KV.get("dubbing-cleanup", "json")).toMatchObject({
+            alert: true,
+        });
+        expect(deletes).toEqual([PROJECT]);
+    });
+
+    it("bounds slow deletions and reaches the rest of the page and the next page", async () => {
+        const now = Date.now();
+        const created = now - 2 * 86400_000;
+        const projects = Array.from({ length: 13 }, (_, i) => ({
+            project_id: `proj_${i}`,
+            reference: `pollinations:dubbing:test:${crypto.randomUUID()}`,
+            created_at: new Date(created).toISOString(),
+        }));
+        for (const project of projects)
+            await env.KV.put(project.reference, String(created));
+        let time = now;
+        vi.spyOn(Date, "now").mockImplementation(() => time);
+        const attempted: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                const url = new URL(req.url);
+                if (req.method === "DELETE") {
+                    attempted.push(
+                        url.pathname.slice(url.pathname.lastIndexOf("/") + 1),
+                    );
+                    time += 30_000;
+                    return new Response(null, { status: 503 });
+                }
+                return Response.json(
+                    url.searchParams.has("cursor")
+                        ? { projects: projects.slice(-1) }
+                        : {
+                              projects: projects.slice(0, -1),
+                              next_cursor: "last",
+                          },
+                );
+            },
+        );
+        for (
+            let tick = 0;
+            tick < 5 && attempted.length < projects.length;
+            tick++
+        ) {
+            const start = time;
+            await cleanupDubs(env, time);
+            expect(time - start).toBeLessThanOrEqual(180_000);
+            expect(await env.KV.get("dubbing-cleanup", "json")).toMatchObject({
+                alert: true,
+            });
+            time = start + 300_000;
+        }
+        expect(attempted).toEqual(projects.map((p) => p.project_id));
+    });
 
     it("keeps a failed listing visible until a full scan succeeds", async () => {
         const { upstream } = mockElevenLabs();
         upstream.down = true;
         const scan = async () => {
             await cleanupDubs(env, Date.now());
-            await reportDubbingReview(env);
-            return env.KV.get("dubbing-review", "json");
+            return env.KV.get("dubbing-cleanup", "json");
         };
-        expect(await scan()).toMatchObject({ cleanupFailed: true });
+        expect(await scan()).toMatchObject({ alert: true });
         upstream.down = false;
         vi.mocked(fetch).mockResolvedValueOnce(
             Response.json({ projects: [], next_cursor: "next" }),
         );
-        expect(await scan()).toMatchObject({ cleanupFailed: true });
-        expect(await scan()).not.toHaveProperty("cleanupFailed");
+        expect(await scan()).toMatchObject({ alert: true });
+        expect(await scan()).toMatchObject({ alert: false });
     });
 
     it("finds the project when the answer to its purchase is lost", async () => {

@@ -322,12 +322,18 @@ export function gpuBackupAlerts(snapshot, open, now) {
 }
 
 // Gen reports every five minutes. A failed read keeps an open alert.
-export function dubbingAlert(review, open = {}) {
-    if (!review) return open.dubbing ? { dubbing: open.dubbing.info } : {};
-    const { paused, events, cleanupFailed } = review;
-    return paused || events || cleanupFailed
-        ? { dubbing: { kind: "DUBBING_REVIEW", paused, events, cleanupFailed } }
-        : {};
+export function dubbingAlert(review, cleanup, open = {}) {
+    // Only a new card pings. A pending cleanup must not silence a pause.
+    const found = {};
+    for (const [key, active, info] of [
+        ["dubbing", review?.paused, { paused: true }],
+        ["dubbingBilling", review?.events, { events: review?.events }],
+        ["dubbingCleanup", cleanup?.alert, { cleanupFailed: true }],
+    ]) {
+        if (active) found[key] = { kind: "DUBBING_REVIEW", ...info };
+        else if (active == null && open[key]) found[key] = open[key].info;
+    }
+    return found;
 }
 
 // The community cycle (community.js) runs every half hour. It is down after
@@ -1008,6 +1014,8 @@ const SUBJECT = {
     payments: "payments",
     signin: "sign-in (GitHub, Google)",
     dubbing: "ElevenLabs dubbing",
+    dubbingBilling: "ElevenLabs dubbing billing",
+    dubbingCleanup: "ElevenLabs recording cleanup",
     memoryFeed: "Worker memory checks",
     holdsFeed: "lockout checks",
     "backup:monitor": "GPU backup checks",
@@ -1545,7 +1553,11 @@ function closedStatus(incident) {
         WATCH_DOWN: "monitor checks resumed",
         SIGN_IN_FAILING: "sign-ins complete again",
         SOURCE_DOWN: "Data access restored",
-        DUBBING_REVIEW: "no open dubbing issues",
+        DUBBING_REVIEW: info.paused
+            ? "new purchases resumed"
+            : info.events
+              ? "no unconfirmed events left"
+              : "recording cleanup recovered",
     };
     return { status: "RECOVERED", rows: [["CHECK", checks[kind]]], color };
 }

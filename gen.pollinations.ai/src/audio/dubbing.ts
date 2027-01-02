@@ -193,7 +193,6 @@ async function createDub(
     };
     let saved = job?.id;
     if (!saved) {
-        await refuseWhilePaused(c.env);
         const project = await createProject(
             c.env,
             headers,
@@ -273,13 +272,7 @@ export async function reportDubbingReview(
         await env.GENERATION_COORDINATOR.getByName(
             DUBBING_GUARD,
         ).dubbingReview();
-    const cleanup = await env.KV.get<{ alert: boolean }>(CLEANUP_KEY, "json");
-    await env.KV.put(
-        "dubbing-review",
-        JSON.stringify(
-            cleanup?.alert ? { ...review, cleanupFailed: true } : review,
-        ),
-    );
+    await env.KV.put("dubbing-review", JSON.stringify(review));
 }
 
 /**
@@ -342,6 +335,13 @@ async function createProject(
     targetLanguage: string,
     requestId: string,
 ): Promise<Project> {
+    // Another workspace user can copy a project reference.
+    // Leave proof before buying, even if we never receive the project ID.
+    const reference = referencePrefix(env.ENVIRONMENT) + requestId;
+    await env.KV.put(reference, String(Date.now()), {
+        expirationTtl: 30 * 86400,
+    });
+    await refuseWhilePaused(env);
     let source: [string, string | CleanAudio] = ["file", audio];
     if (audio.size > MAX_DIRECT_BYTES) {
         // Like other models' large inputs, a large file is fetched from Media,
@@ -353,14 +353,8 @@ async function createProject(
             audio.type,
         );
         source = ["source_url", url];
+        await refuseWhilePaused(env);
     }
-    // A project reference alone is editable by other workspace users.
-    // Leave proof before buying, even if we never receive the project ID.
-    const reference = referencePrefix(env.ENVIRONMENT) + requestId;
-    await env.KV.put(reference, String(Date.now()), {
-        expirationTtl: 30 * 86400,
-    });
-    await refuseWhilePaused(env);
     const { body, contentType } = streamForm([
         ["model_id", "dubbing_v2.5"],
         ["target_language", targetLanguage],
@@ -428,34 +422,45 @@ export async function cleanupDubs(
 ) {
     const key = env.ELEVENLABS_API_KEY;
     if (!key) return;
-    const state = await env.KV.get<{
-        cursor?: string;
-        failed?: boolean;
-        alert: boolean;
-    }>(CLEANUP_KEY, "json");
+    // Leave room for the last request and save progress before the next tick.
+    const stopAt = Date.now() + 3 * 60_000 - REQUEST_TIMEOUT_MS;
+    type Position = { cursor?: string; offset?: number };
+    const state = await env.KV.get<
+        Position & { failed?: boolean; alert: boolean }
+    >(CLEANUP_KEY, "json");
     const prefix = referencePrefix(env.ENVIRONMENT);
     let failed = state?.failed ?? false;
-    let cursor: string | null | undefined;
+    let next: Position | undefined;
     try {
         const page = await listProjects({ "xi-api-key": key }, state?.cursor);
-        for (const { project_id, reference, created_at } of page.projects) {
+        for (let i = state?.offset ?? 0; i < page.projects.length; i++) {
+            if (Date.now() >= stopAt) {
+                // A slow first batch must not starve the rest of the page.
+                next = { cursor: state?.cursor, offset: i };
+                failed = true;
+                break;
+            }
+            const { project_id, reference, created_at } = page.projects[i];
+            if (!reference?.startsWith(prefix)) continue;
             const created = Date.parse(created_at);
+            if (now - created < CLEANUP_AGE_MS) continue;
+            // Keep unverified projects for manual review, even after KV expiry.
             if (
-                !reference?.startsWith(prefix) ||
-                reference.length !== prefix.length + 36 ||
                 !Number.isFinite(created) ||
-                now - created < CLEANUP_AGE_MS ||
+                reference.length !== prefix.length + 36 ||
                 typeof project_id !== "string" ||
                 !/^[a-zA-Z0-9_-]+$/.test(project_id)
-            )
+            ) {
+                failed = true;
                 continue;
+            }
             const started = Number(await env.KV.get(reference));
             // Allow time for the five-minute upload and clock skew.
-            if (!(started > 0 && Math.abs(started - created) < 15 * 60_000))
-                continue;
-            if (!(await deleteDub(key, project_id))) failed = true;
+            const verified =
+                started > 0 && Math.abs(started - created) < 15 * 60_000;
+            if (!verified || !(await deleteDub(key, project_id))) failed = true;
         }
-        cursor = page.next_cursor;
+        if (!next && page.next_cursor) next = { cursor: page.next_cursor };
     } catch {
         failed = true;
     }
@@ -463,8 +468,8 @@ export async function cleanupDubs(
     await env.KV.put(
         CLEANUP_KEY,
         JSON.stringify(
-            cursor
-                ? { cursor, failed, alert: failed || !!state?.alert }
+            next
+                ? { ...next, failed, alert: failed || !!state?.alert }
                 : { alert: failed },
         ),
     );

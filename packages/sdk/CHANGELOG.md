@@ -2,6 +2,24 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.75] - 2027-01-02
+
+### Fixed
+
+- `NoulQuestion` criteria accept `null` for `true` and `false` (#23045 by @Suraj7450).
+
+## [5.1.0-alpha.74] - 2027-01-02
+
+### Added
+
+- `useEmbeddings()` creates embeddings with the signed-in user's key (#23058 by @Suraj7450).
+
+## [5.1.0-alpha.73] - 2027-01-02
+
+### Added
+
+- `authorizeDevice()` accepts `authBaseUrl` for its device code and token requests (#23418 by @kreggscode).
+
 ## [5.1.0-alpha.72] - 2027-01-02
 
 ### Fixed

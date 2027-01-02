@@ -1002,8 +1002,8 @@ export interface NoulQuestion {
     instructions: DecisionContent;
     /** Optional descriptions of what true and false mean */
     criteria?: {
-        true?: DecisionContent;
-        false?: DecisionContent;
+        true?: DecisionContent | null;
+        false?: DecisionContent | null;
     };
 }
 
@@ -1614,6 +1614,8 @@ export interface AuthorizeDeviceOptions extends RequestOptions {
     clientId?: string;
     /** Space-separated scope string (default: "generate keys usage") */
     scope?: string;
+    /** Authorization host (defaults to https://enter.pollinations.ai) */
+    authBaseUrl?: string;
 }
 
 /**

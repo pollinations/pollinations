@@ -232,8 +232,8 @@ inside a `"use client"` component:
 ### React generation hooks
 
 `useImageGeneration`, `useTextGeneration`, `useAudioGeneration`,
-`useVideoGeneration`, and `useTranscription` run one request with the signed-in
-user's key and render nothing. Each returns `{ data, isLoading, error, run, rerun, cancel }`.
+`useVideoGeneration`, `useTranscription`, and `useEmbeddings` run one request
+with the signed-in user's key and render nothing. Each returns `{ data, isLoading, error, run, rerun, cancel }`.
 Nothing is sent until `run(...)`; calling `run` again cancels the request in
 flight. A logout, a key change, or unmounting cancels it too, so a late response
 never reaches the next user. `cancel()` keeps the last result.

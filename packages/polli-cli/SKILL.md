@@ -49,6 +49,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Split a song into stems | `polli gen audio-stems song.mp3` (`--stems 6` for drums, bass, guitar, piano) |
 | Speech + character timings | `polli gen audio "<text>" --timestamps` (also writes `speech.mp3.json`) |
 | Transcribe audio | `polli gen transcribe path/to.mp3` |
+| Manage your library | `polli media list --json`, then `polli media extend`, `delete` or `hide` |
 | Upload a local file | `polli upload path/to.png` (prints public URL) |
 | List all models | `polli models` |
 | Search models | `polli models <query>` (`--source official\|community`, `--reliability all`) |
@@ -84,6 +85,19 @@ For isolated staging (pollinations.dev), set `export POLLINATIONS_ENV=isolated-s
 polli gen image "a fox reading a book, studio ghibli style" --output fox.png
 ```
 Defaults: `tongyi-mai/z-image-turbo` at the model's default size; an edit without `--width`/`--height` keeps the source image's aspect ratio. Without `--output` the file is `image.<ext>`, with the extension inferred from the response's `Content-Type` (`tongyi-mai/z-image-turbo` and `black-forest-labs/flux.1-schnell` return JPEG, so `image.jpg`); an explicit `--output` is used as given. Pick a different model with `--model black-forest-labs/flux.1-schnell` (see `polli models --type image`). For edits / img2img, pass one or more `--image <url>` flags — **must be public http(s) URLs**, local paths are rejected client-side. **Only models that list `"image"` in `input_modalities` actually consume the flag** — `black-forest-labs/flux.1-schnell` and `tongyi-mai/z-image-turbo` are text-only and will silently ignore `--image`. Find i2i-capable models with `polli models --type image --json | jq -r '.[] | select(.input_modalities | contains(["image"])) | .name'` (common choices: `google/gemini-2.5-flash-image`, `black-forest-labs/flux.1-kontext-pro`, `prunaai/p-image-edit`). To use a local file, upload it first with `polli upload` (see next recipe). **Img2img models may treat `--width`/`--height` as a hint** and keep the source aspect — check the output with `file`/`ffprobe`; if the aspect matters, pre-crop the source or crop afterwards.
+
+### Manage your media
+
+```bash
+polli media list --source uploaded --type image --search cover --limit 25 --json
+polli media extend <id> --stored-at <storedAt> --json
+polli media delete <upload-id> --yes --json
+polli media hide <generated-id> --yes --json
+```
+
+List filters are optional. Use `--source uploaded|generated` and `--type image|video|audio|other`. While `hasMore` is true, repeat the same filters with `--cursor <nextCursor>`, even if `items` is empty. Use the item's `id` and `storedAt` to renew that version in its last 15 days. Omitting `--stored-at` looks up the current version. Check the returned `expiresAt`.
+
+Confirm the target and effect with the user before using `--yes`. Delete breaks an upload's public URL. Hide removes a generated item from the list while leaving its public URL intact.
 
 ### Upload a local file to get a public URL
 ```bash

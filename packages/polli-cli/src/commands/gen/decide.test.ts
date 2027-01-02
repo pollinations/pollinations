@@ -107,6 +107,17 @@ describe("gen decide", () => {
         );
     });
 
+    it("strips a leading UTF-8 BOM from a request file", async () => {
+        await run(save("\uFEFF" + JSON.stringify(request)));
+
+        expect(requests).toEqual([
+            {
+                url: "https://gen.pollinations.ai/alpha/decisions",
+                body: request,
+            },
+        ]);
+    });
+
     it("reads stdin, and --model overrides the model of the request", async () => {
         pipeText(JSON.stringify({ ...request, model: "jev" }));
         await run("--model", "microsoft/microsoft-decision-1.1");

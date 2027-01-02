@@ -1,5 +1,7 @@
 import { Buffer } from "node:buffer";
 import { UpstreamError } from "@shared/error.ts";
+import type { PricingInput } from "@shared/registry/cost-variants.ts";
+import type { Usage } from "@shared/registry/registry.ts";
 import { FalError } from "./models/falClient.ts";
 import { InferenceportError } from "./models/inferenceportClient.ts";
 import type { Model3dParams } from "./params.ts";
@@ -40,6 +42,30 @@ export function chargedError(
         billedUsage: { completionImageTokens: 1 },
         billedPricingInput: { providerBilling },
     });
+}
+
+/**
+ * Run the steps after the provider reported its charge. If one fails, the
+ * customer gets no result and pays nothing; the error carries the charge so
+ * tracking records it as our cost.
+ */
+export async function absorbProviderCost<T>(
+    usage: Usage,
+    pricingInput: PricingInput | undefined,
+    run: () => Promise<T>,
+): Promise<T> {
+    try {
+        return await run();
+    } catch (err) {
+        const error = toUpstreamError(err);
+        throw new UpstreamError(error.status, {
+            ...error,
+            message: error.message,
+            cause: err,
+            absorbedUsage: usage,
+            billedPricingInput: pricingInput,
+        });
+    }
 }
 
 export function requireImages(params: Model3dParams, modelLabel: string): void {

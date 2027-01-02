@@ -44,11 +44,14 @@ function extractDate(item) {
         .map((date) => date?.["date-parts"]?.[0])
         .find((date) => Array.isArray(date) && date[0]);
     if (parts) {
-        return parts
-            .map((part, index) =>
-                index === 0 ? String(part) : String(part).padStart(2, "0"),
-            )
-            .join("-");
+        const [year, month, day] = parts;
+        if (!year) return null;
+        let date = String(year);
+        if (month != null) {
+            date += `-${String(month).padStart(2, "0")}`;
+            if (day != null) date += `-${String(day).padStart(2, "0")}`;
+        }
+        return date;
     }
     return null;
 }

@@ -58,6 +58,8 @@ export const user = sqliteTable("user", {
   lowBalanceNotifiedAt: integer("low_balance_notified_at"),
   emailUnsubscribedAt: integer("email_unsubscribed_at"),
   lastPackPollen: real("last_pack_pollen"),
+  // Set while the account's sites are removed: it can't claim new ones.
+  sitesLockedUntil: integer("sites_locked_until", { mode: "timestamp" }),
   // The invite link owner or BYOP app owner this user signed up through.
   referredBy: text("referred_by").references((): AnySQLiteColumn => user.id, {
     onDelete: "set null",
@@ -399,14 +401,14 @@ export const stripeAutoTopUpAttempt = sqliteTable("stripe_auto_top_up_attempt", 
   amountUsd: integer("amount_usd").notNull(),
   status: text("status").notNull(),
   failureReason: text("failure_reason"),
-  createdAt: integer("created_at", { mode: "timestamp" })
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
     .defaultNow()
     .notNull(),
-  updatedAt: integer("updated_at", { mode: "timestamp" })
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .defaultNow()
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
-  completedAt: integer("completed_at", { mode: "timestamp" }),
+  completedAt: integer("completed_at", { mode: "timestamp_ms" }),
 }, (table) => [
   index("idx_stripe_auto_top_up_attempt_user_id").on(table.userId),
   index("idx_stripe_auto_top_up_attempt_status").on(table.status),

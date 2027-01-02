@@ -5,7 +5,7 @@ import { ATTRIBUTION_HEADERS, addAttributionHeaders } from "./attribution.ts";
 import type { Env } from "./env";
 import { exactCache } from "./middleware/exact-cache";
 import { turnstileVerification } from "./middleware/turnstile.ts";
-import { generate, logFailure, utility } from "./origin.ts";
+import { childSafety, generate, logFailure, utility } from "./origin.ts";
 
 const app = new Hono<Env>();
 
@@ -30,6 +30,8 @@ app.use("*", async (c, next) => {
         addAttributionHeaders(c.res.headers);
     }
 });
+
+app.use("*", childSafety);
 
 const generateCachedImage = async (c: Context<Env>) => {
     const url = c.var.imageUrl ?? new URL(c.req.url);

@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { callerHeaders } from "../../../shared/gen-caller.js";
 import { slotKey, takeSlot } from "../../../shared/ip-slot.js";
 import {
@@ -6,8 +6,10 @@ import {
     failure,
     genAnswer,
     REFUSED,
+    withScreen,
 } from "../../../shared/messages.js";
 import type { CardKind } from "./cards.ts";
+import { sexualizesChild } from "./child-safety.ts";
 import { type ImageParams, ImageParamsSchema, MODELS } from "./params.ts";
 
 // The legacy image API that ran on the OVH VM (image.pollinations.ai/src on
@@ -231,7 +233,11 @@ const wantsImage = (request: Request) => {
  * The answer for an <img>: its status and headers, with the image card at the
  * requested size in place of the JSON
  */
-async function withCard(answer: Response, kind: CardKind, job: Job) {
+async function withCard(
+    answer: Response,
+    kind: CardKind,
+    job: Pick<Job, "request" | "safeParams">,
+) {
     if (!wantsImage(job.request)) return answer;
     const { card } = await import("./cards.ts");
     const headers = new Headers(answer.headers);
@@ -244,6 +250,32 @@ async function withCard(answer: Response, kind: CardKind, job: Job) {
         headers,
     });
 }
+
+/**
+ * Refuses a prompt that sexualizes a child, before the cache so that stored
+ * images of such prompts are not served either.
+ */
+export const childSafety: MiddlewareHandler = async (c, next) => {
+    const request = c.req.raw;
+    const url = new URL(request.url);
+    const prompt = urldecode(url.pathname);
+    if (typeof prompt !== "string" || !sexualizesChild(prompt)) return next();
+
+    // The prompt itself is never logged
+    logFailure("*", { error: "child_safety" });
+    const { status, body, headers } = genAnswer(
+        400,
+        REFUSED.childSafety,
+        { "Cache-Control": "no-store" },
+        "image",
+    );
+    const answer = await withCard(
+        vmResponse(body, status, headers),
+        "refused",
+        { request, safeParams: ImageParamsSchema.parse(queryOf(url)) },
+    );
+    return withScreen(request, answer, "image");
+};
 
 /** The VM's error JSON; timingInfo holds the steps this request reached */
 function errorJson(job: Job, error: Error & { status?: number }) {

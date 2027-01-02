@@ -333,21 +333,20 @@ const TEXT_BASE_SERVICES = {
         // Provider retires this route on 2028-01-11.
         priceMultiplier: 0.75,
         paidOnly: false,
-        // Azure Global Standard rates (retail prices API and billed meters,
-        // 2026-10-12).
+        // Azure Global Standard pre-promotion rates return on 2027-01-01.
         cost: {
-            promptTextTokens: perMillion(4.0),
-            promptCachedTokens: perMillion(0.4),
-            promptCacheWriteTokens: perMillion(5.0),
-            completionTextTokens: perMillion(20.0),
+            promptTextTokens: perMillion(5.0),
+            promptCachedTokens: perMillion(0.5),
+            promptCacheWriteTokens: perMillion(6.25),
+            completionTextTokens: perMillion(30.0),
         },
         ...defineCostVariants(
             {
                 long_context: {
-                    promptTextTokens: perMillion(8.0),
-                    promptCachedTokens: perMillion(0.8),
-                    promptCacheWriteTokens: perMillion(10.0),
-                    completionTextTokens: perMillion(30.0),
+                    promptTextTokens: perMillion(10.0),
+                    promptCachedTokens: perMillion(1.0),
+                    promptCacheWriteTokens: perMillion(12.5),
+                    completionTextTokens: perMillion(45.0),
                 },
             },
             longContextAbove(272_000),

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Boss of Me",
+    "url": "https://giel-arch.github.io/boss-of-me",
+    "description": "You work for an AI boss. Mx. Vex gives three absurd workplace assignments and reviews each on brief, nerve and polish, then decides your rank. Sign in and pay from your own balance.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "giel-arch",
+    "githubUserId": "207438009",
+    "repositoryUrl": "https://github.com/giel-arch/boss-of-me",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/24367",
+    "approvedDate": "2027-01-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/5cfdfdc4-e5ec-4b4c-9cae-0be2f8063a68"
+  },
+  {
     "emoji": "📚",
     "name": "The Brass Bench",
     "url": "https://the-brass-bench.vercel.app",

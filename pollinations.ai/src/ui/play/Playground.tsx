@@ -1457,10 +1457,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                 )
                 .map(playgroundModel)
                 .filter((model): model is PlaygroundModel => model !== null)
-                // Audio endpoints Play cannot call yet stay off the menu.
+                // Audio endpoints and models Play cannot call yet stay off the menu.
                 .filter(
                     (model) =>
-                        model.category !== "audio" || !!audioEndpoint(model),
+                        (model.category !== "audio" ||
+                            !!audioEndpoint(model)) &&
+                        !playgroundModelOverride(model.id)?.hidden,
                 ),
         [catalog.models],
     );
@@ -1821,6 +1823,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                   clipDurations,
                   videoReferences.image.length + videoReferences.video.length >
                       0,
+                  // Only Avatar 6 takes the first frame as its photo; Seedance
+                  // still needs a reference image or video with the audio.
+                  hasFrames &&
+                      !!currentModel?.id.startsWith("heygen/heygen-avatar-6"),
               )
             : null;
     const inputError =
@@ -2404,11 +2410,14 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             });
         }
     }
+    function clearAgentAttachments() {
+        setReferenceImages([]);
+        setReferenceQueue([]);
+    }
     function sendToAgent() {
         if (agentChat.busy) return agentChat.stop();
         agentChat.send(agentChat.draft.trim(), agentFiles);
-        setReferenceImages([]);
-        setReferenceQueue([]);
+        clearAgentAttachments();
     }
     const run = needsSignIn ? connect : isAgent ? sendToAgent : generate;
     const modelStats = stats?.find((stat) => stat.model === currentModel?.id);
@@ -3362,7 +3371,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 <NewChatButton
                                     agentTitle={currentModel.title}
                                     disabled={agentChat.busy}
-                                    onClear={agentChat.clear}
+                                    onClear={() => {
+                                        agentChat.clear();
+                                        clearAgentAttachments();
+                                    }}
                                 />
                             )}
                         <Text

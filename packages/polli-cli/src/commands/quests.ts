@@ -87,7 +87,8 @@ function rewardLabel(quest: DisplayQuest): string {
     }
     const bucket = quest.reward?.balanceBucket ?? quest.balanceBucket;
     const amount = quest.reward?.pollenAmount ?? quest.rewardAmount;
-    return `${bucketIcon(bucket)} $${amount}`;
+    // 0 marks a quest without a fixed amount, such as a security report.
+    return `${bucketIcon(bucket)} ${amount === 0 ? "varies" : `$${amount}`}`;
 }
 
 function filterQuests(

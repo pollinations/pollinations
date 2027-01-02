@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.69] - 2027-01-02
+
+### Fixed
+
+- Apps on one origin without an App Key keep separate connections when their `models` differ. People using such an app sign in once more, also when it changes `models` (#24736 by @ayamazohor-ux).
+
 ## [5.1.0-alpha.68] - 2027-01-02
 
 ### Fixed

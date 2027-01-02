@@ -186,6 +186,9 @@ test("subtitle_shift rejects invalid input without returning a partial file", as
         { text: cue, offset_ms: Number.MAX_SAFE_INTEGER },
         { text: "WEBVTT\n\nNOTE no cues" },
         {
+            text: "WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n\nNOTE glued\n00:03.000 --> 00:04.000\nBye",
+        },
+        {
             text: "WEBVTT\n\n00:00.000 --> 00:01.000\na\n00:02.000 --> 00:03.000 align:start\nb",
         },
         {

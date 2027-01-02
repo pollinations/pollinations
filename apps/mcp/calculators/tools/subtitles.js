@@ -51,13 +51,19 @@ function shiftSubtitles({ text, offset_ms }) {
                 );
             continue;
         }
-        if (vtt && /^NOTE(?:[ \t]|$)/.test(lines[first])) continue;
         if (
             vtt &&
-            /^(STYLE|REGION)[ \t]*$/.test(lines[first]) &&
-            !lines[first + 2]?.includes("-->")
-        )
+            (/^NOTE(?:[ \t]|$)/.test(lines[first]) ||
+                (/^(STYLE|REGION)[ \t]*$/.test(lines[first]) &&
+                    !lines[first + 2]?.includes("-->")))
+        ) {
+            // WebVTT forbids an arrow here, so a cue has run into this block.
+            if (lines.slice(first, i).some((s) => s.includes("-->")))
+                throw new Error(
+                    `Missing blank line after the block on line ${first / 2 + 1}.`,
+                );
             continue;
+        }
 
         // A timing line is either first in a block or follows one cue identifier.
         const index = lines[first].includes("-->") ? first : first + 2;

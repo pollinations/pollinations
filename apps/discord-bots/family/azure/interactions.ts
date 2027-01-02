@@ -4,18 +4,42 @@ type Command = {
     id: string;
     application_id: string;
     token: string;
-    data?: { name?: string; options?: { name: string; value: unknown }[] };
+    data?: {
+        name?: string;
+        options?: { name: string; value: unknown }[];
+        resolved?: {
+            attachments?: Record<
+                string,
+                { url: string; content_type?: string }
+            >;
+        };
+    };
     member?: { user?: DiscordUser };
     user?: DiscordUser;
 };
 
-type DiscordUser = { id: string; avatar?: string | null };
+type DiscordUser = { id: string };
+
+// The file types CatGPT's image model reads.
+export const PICTURE_TYPE = /^image\/(jpeg|png)\b/;
+export const UNSUPPORTED_PICTURE = "I can only read JPEG and PNG pictures.";
+
+export function failureMessage(
+    status: number | undefined,
+    hasPicture: boolean,
+): string {
+    if (status === 422)
+        return "The image safety filter blocked this one. Try something else.";
+    if (status === 400 && hasPicture)
+        return "I couldn't read that picture. Try another one.";
+    return "Generation failed. Please try again.";
+}
 
 export function serveInteractions(
     port: number,
     command: string,
     filename: string,
-    generate: (prompt: string, avatarUrl: string | null) => Promise<Buffer>,
+    generate: (prompt: string, pictureUrl: string | null) => Promise<Buffer>,
     publish: (image: Buffer) => Promise<void>,
     allowed: (userId: string) => boolean,
 ) {
@@ -62,12 +86,11 @@ export function serveInteractions(
         processed.add(interaction.id);
         setTimeout(() => processed.delete(interaction.id), 15 * 60_000).unref();
         const author = interaction.member?.user ?? interaction.user;
-        const avatarUrl =
-            author &&
-            /^\d{16,22}$/.test(author.id) &&
-            /^[\da-f_]{32,34}$/.test(author.avatar ?? "")
-                ? `https://cdn.discordapp.com/avatars/${author.id}/${author.avatar}.jpg?size=1024`
-                : null;
+        const pictureId = interaction.data.options?.find(
+            (option) => option.name === "image",
+        )?.value;
+        const picture =
+            interaction.data.resolved?.attachments?.[String(pictureId)];
         const url = `https://discord.com/api/v10/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`;
         const say = async (content: string) => {
             const reply = await fetch(url, {
@@ -79,6 +102,10 @@ export function serveInteractions(
             }).catch(() => null);
             await reply?.body?.cancel().catch(() => {});
         };
+        if (picture && !PICTURE_TYPE.test(picture.content_type ?? "")) {
+            await say(UNSUPPORTED_PICTURE);
+            return;
+        }
         // The same per-user hourly cap as mentions: each command spends the
         // shared org key.
         if (!allowed(author?.id ?? "")) {
@@ -88,7 +115,7 @@ export function serveInteractions(
             return;
         }
         try {
-            const image = await generate(prompt.trim(), avatarUrl);
+            const image = await generate(prompt.trim(), picture?.url ?? null);
             const form = new FormData();
             form.set(
                 "payload_json",
@@ -108,9 +135,11 @@ export function serveInteractions(
             await reply.body?.cancel();
             if (!reply.ok) throw new Error("Discord reply failed");
             await publish(image);
-        } catch {
-            await say("Generation failed. Please try again.");
-            console.error(`Discord command ${command} failed`);
+        } catch (error: any) {
+            await say(failureMessage(error.response?.status, Boolean(picture)));
+            console.error(
+                `Discord command ${command} failed: ${error.message}`,
+            );
         }
     });
     server.listen(port, "0.0.0.0");

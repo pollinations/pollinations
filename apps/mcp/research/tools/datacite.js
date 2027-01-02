@@ -32,9 +32,14 @@ function truncateCodePoints(text, limit) {
 
 function normalizeDoi(input) {
     const trimmed = input.trim();
-    const doi = DOI_PREFIX.test(trimmed)
-        ? trimmed.replace(DOI_PREFIX, "").split(/[?#]/, 1)[0]
-        : trimmed;
+    let doi = trimmed;
+    if (DOI_PREFIX.test(trimmed)) {
+        doi = trimmed.replace(DOI_PREFIX, "").split(/[?#]/, 1)[0];
+        // Only links are URL-encoded. A bad escape keeps its % and fails below.
+        try {
+            doi = decodeURIComponent(doi);
+        } catch {}
+    }
     if (!DOI_PATTERN.test(doi) || doi.includes("..")) {
         throw new Error(
             "Invalid DOI. Use a DataCite DOI such as 10.5281/zenodo.1234567 or https://doi.org/10.5281/zenodo.1234567.",

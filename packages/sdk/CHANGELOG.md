@@ -8,6 +8,18 @@ All notable changes to `@pollinations/sdk` will be documented in this file.
 
 - `responses()` and `responsesStream()` send the `safe` option (#23257 by @patbing).
 
+## [5.1.0-alpha.69] - 2027-01-02
+
+### Fixed
+
+- Apps on one origin without an App Key keep separate connections when their `models` differ. People using such an app sign in once more, also when it changes `models` (#24736 by @ayamazohor-ux).
+
+## [5.1.0-alpha.68] - 2027-01-02
+
+### Fixed
+
+- `ChatChoice.finish_reason` accepts provider-specific reasons such as `"max_tokens"`, `null` and a missing value (#24732 by @khushiiii24).
+
 ## [5.1.0-alpha.67] - 2026-12-30
 
 ### Added

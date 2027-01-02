@@ -448,7 +448,8 @@ export interface ChatChoice {
         } | null;
         reasoning_content?: string | null;
     };
-    finish_reason: "stop" | "length" | "tool_calls" | "content_filter" | null;
+    /** Providers may omit this field or return their own reason, e.g. "max_tokens". */
+    finish_reason?: string | null;
     logprobs?: {
         content?: Array<{
             token: string;

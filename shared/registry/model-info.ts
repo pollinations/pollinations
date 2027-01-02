@@ -74,7 +74,7 @@ export const AGENT_FIELD_DESCRIPTIONS = {
     agent: "True for agents. An agent's charges are the model and tool calls it makes, billed to the caller under those models.",
     verified: "True for agents published by an official Pollinations account.",
     base_model:
-        "Model a prompt agent runs on; `pricing` shows its rates. Absent when Gen cannot see which models an agent calls.",
+        "Model a prompt agent runs on; `pricing` shows its rates. Absent when Gen cannot see which models an agent calls, or when its base model is not publicly listed.",
     mcp_servers:
         "MCP servers a prompt agent can call tools on, by server id. Absent when Gen cannot see an agent's tools.",
     pricing:

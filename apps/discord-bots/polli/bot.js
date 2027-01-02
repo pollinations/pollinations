@@ -14,9 +14,11 @@ import {
     chatMessages,
     HISTORY_LIMIT,
     hourlyLimit,
+    isReply,
     splitImages,
     splitReply,
     threadName,
+    withoutThread,
     withoutToolCalls,
     withTrigger,
 } from "./context.js";
@@ -31,7 +33,7 @@ const allowed = hourlyLimit(ANSWERS_PER_HOUR);
 // Never ping anyone, whatever the agent writes.
 const NO_PINGS = { parse: [] };
 const BLOCKED =
-    "Polli's safety filter blocked something in this thread. Mention Polli in a channel to start a new one, without the flagged text.";
+    "Polli's safety filter blocked your message. Try again without the flagged text.";
 
 async function ask(messages) {
     const response = await fetch(`${BASE_URL}/v1/chat/completions`, {
@@ -46,9 +48,7 @@ async function ask(messages) {
     });
     if (!response.ok) {
         const error = await response.text();
-        // The safety check reads the thread's recent messages, so one flagged
-        // message also blocks the next answers here.
-        if (error.includes('"content_blocked"')) return BLOCKED;
+        if (error.includes('"content_blocked"')) return null;
         throw new Error(`HTTP ${response.status}: ${error.slice(0, 200)}`);
     }
     const body = await response.json();
@@ -70,8 +70,16 @@ async function answerIn(thread, client, trigger) {
     ]);
     const upToTrigger = (m) =>
         m.author.id === client.user.id || BigInt(m.id) <= BigInt(trigger.id);
+    // Replies are resolved from the thread already fetched; the trigger's own
+    // target may sit outside it, so that one is fetched.
+    const known = new Map([...history.values()].map((m) => [m.id, m]));
+    if (starter) known.set(starter.id, starter);
+    const target = isReply(trigger)
+        ? await trigger.fetchReference().catch(() => null)
+        : null;
+    if (target) known.set(target.id, target);
     const botRoleId = thread.guild?.roles.botRoleFor(client.user)?.id;
-    const messages = chatMessages({
+    const request = {
         threadName: thread.name,
         starter: starter ?? undefined,
         // Oldest first, without Discord's notices ("thread created", pins).
@@ -83,11 +91,17 @@ async function answerIn(thread, client, trigger) {
             starter,
         ),
         botId: client.user.id,
+        repliedTo: (message) => known.get(message.reference.messageId),
         botRoleId,
-    });
+    };
     let reply;
     try {
-        reply = await ask(messages);
+        reply = await ask(chatMessages(request));
+        // The safety check reads the whole request, so an older flagged
+        // message would block every later question in the thread.
+        const alone = reply === null && withoutThread(request, trigger);
+        if (alone) reply = await ask(alone);
+        reply ??= BLOCKED;
     } catch (error) {
         console.error("polli request failed:", error.message);
         reply = "Polli couldn't answer that just now. Try again in a moment.";
@@ -127,7 +141,7 @@ function inOrder(threadId, task) {
 }
 
 async function isReplyToMe(message, client) {
-    if (!message.reference?.messageId) return false;
+    if (!isReply(message)) return false;
     const replied = await message.fetchReference().catch(() => null);
     return replied?.author.id === client.user.id;
 }
@@ -185,7 +199,7 @@ export function start() {
             // The trigger is the thread's starter, sent as `starter`.
             await inOrder(thread.id, () => answerIn(thread, client, message));
         } catch (error) {
-            console.error("polli message failed:", error);
+            console.error("polli message failed:", error.message);
         }
     });
 

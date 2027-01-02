@@ -9,6 +9,11 @@ import { JSONParser } from "@streamparser/json";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "../env.ts";
+import { isPlainObject } from "../text/utils/objectCleaners.js";
+import type { StoredInput } from "./multipart-inputs.ts";
+
+type Protocol = "chat" | "responses";
+export const TEXT_BODY_BYTES = 32 * 1024 * 1024;
 
 export const MAX_LARGE_CHAT_BODY = 100 * 1024 * 1024;
 // Validation and caching each copy the compact body.
@@ -68,15 +73,58 @@ function inlineMedia(value: unknown): InlineMedia | undefined {
     };
 }
 
+// Responses uses flat content parts, including screenshots in tool results.
+function responsesMedia(value: unknown): InlineMedia | undefined {
+    if (!isPlainObject(value) || value.file_id != null) return;
+    if (value.type === "input_image" || value.type === "input_video") {
+        const field = value.type === "input_image" ? "image_url" : "video_url";
+        const dataUrl = value[field];
+        if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) return;
+        return { type: field, field, container: value, dataUrl };
+    }
+    if (value.type !== "input_file") return;
+    const data = value.file_data;
+    const url = value.file_url;
+    if (data != null && url != null) return;
+    const source = data ?? url;
+    if (typeof source !== "string") return;
+    let dataUrl = source;
+    if (
+        data != null &&
+        !dataUrl.startsWith("data:") &&
+        typeof value.filename === "string" &&
+        /[.]pdf$/i.test(value.filename)
+    ) {
+        dataUrl = `data:application/pdf;base64,${dataUrl}`;
+    }
+    if (!dataUrl.startsWith("data:application/pdf;base64,")) return;
+    return {
+        type: "file",
+        field: "file_url",
+        container: value,
+        dataUrl,
+        removeField: data != null ? "file_data" : undefined,
+    };
+}
+
 export async function readLargeChatBody(
     stream: ReadableStream<Uint8Array>,
     uploadMedia: (
         dataUrl: string,
         type: InlineMedia["type"],
     ) => Promise<string>,
+    protocol: Protocol = "chat",
 ): Promise<string> {
     const parser = new JSONParser({
-        paths: ["$.messages.*.content.*", "$"],
+        paths:
+            protocol === "responses"
+                ? [
+                      "$.input.*",
+                      "$.input.*.content.*",
+                      "$.input.*.output.*",
+                      "$",
+                  ]
+                : ["$.messages.*.content.*", "$"],
     });
     const pending: InlineMedia[] = [];
     let parsed: unknown;
@@ -90,7 +138,10 @@ export async function readLargeChatBody(
             parsed = value;
             return;
         }
-        const media = inlineMedia(value);
+        const media =
+            protocol === "responses"
+                ? responsesMedia(value)
+                : inlineMedia(value);
         if (!media) return;
         if (media.dataUrl.length > MAX_MEDIA_DATA_URL) {
             throw new HTTPException(413, {
@@ -158,7 +209,7 @@ export async function readLargeChatBody(
     if (!parser.isEnded || typeof parsed !== "object" || parsed === null) {
         throw new HTTPException(400, { message: "Invalid JSON body" });
     }
-    if (offloadedFileData) {
+    if (protocol === "chat" && offloadedFileData) {
         const model = (parsed as Record<string, unknown>).model;
         let provider: string | undefined;
         if (typeof model === "string") {
@@ -188,68 +239,85 @@ export async function readLargeChatBody(
 }
 
 /** Large inline media become URLs before Hono or the provider constructs another JSON copy. */
-export const largeChatBody = createMiddleware<Env>(async (c, next) => {
-    // Validation and caching copy bodies Hono reads whole, so larger ones stream.
-    // Bodies without Content-Length (internal /v1/messages and coordinator
-    // replays) keep the 32 MiB body limit.
-    const contentLength = Number(c.req.header("content-length"));
-    if (
-        !Number.isFinite(contentLength) ||
-        contentLength <= MAX_REWRITTEN_BODY
-    ) {
-        return next();
-    }
-    if (contentLength > MAX_LARGE_CHAT_BODY) {
-        throw new HTTPException(413, {
-            message: "Request body exceeds the 100 MiB limit",
-        });
-    }
-    const stream = c.req.raw.body;
-    if (!stream) return next();
-
-    const body = await readLargeChatBody(stream, async (dataUrl, type) => {
-        const user = c.var.auth.requireUser();
-        const match =
-            /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
-                dataUrl,
-            );
-        if (
-            !match ||
-            (type === "image_url" &&
-                !/^image\/(?:jpeg|png|webp|gif)$/.test(match[1])) ||
-            (type === "video_url" && !match[1].startsWith("video/"))
-        ) {
-            throw new HTTPException(400, {
-                message: "Invalid inline media data URL",
+export function largeTextBody(protocol: Protocol) {
+    // Responses already accepts 32 MiB inline. Keep those requests out of storage.
+    const threshold =
+        protocol === "responses" ? TEXT_BODY_BYTES : MAX_REWRITTEN_BODY;
+    return createMiddleware<Env>(async (c, next) => {
+        // Validation and caching copy bodies Hono reads whole, so larger ones stream.
+        // Bodies without Content-Length (internal /v1/messages and coordinator
+        // replays) keep the 32 MiB body limit.
+        const contentLength = Number(c.req.header("content-length"));
+        if (!Number.isFinite(contentLength) || contentLength <= threshold) {
+            return next();
+        }
+        if (contentLength > MAX_LARGE_CHAT_BODY) {
+            throw new HTTPException(413, {
+                message: "Request body exceeds the 100 MiB limit",
             });
         }
-        const bytes = Buffer.from(match[2], "base64");
-        if (!bytes.byteLength)
-            throw new HTTPException(400, {
-                message: "Invalid inline media data URL",
-            });
-        const id = storedInputId(
-            inputIdKey(
-                c.env.BETTER_AUTH_SECRET,
-                user.id,
-                signInApp(c.var.auth.apiKey) ?? null,
-            ),
-            match[1],
-            createHash("sha256").update(bytes).digest("hex"),
-        );
-        return c.env.MEDIA.storeInput(
-            id,
-            new Blob([bytes]).stream(),
-            bytes.byteLength,
-            match[1],
-        );
-    });
+        const stream = c.req.raw.body;
+        if (!stream) return next();
 
-    const headers = new Headers(c.req.raw.headers);
-    headers.set(
-        "content-length",
-        String(new TextEncoder().encode(body).byteLength),
-    );
-    c.req.raw = new Request(c.req.raw, { body, headers });
-    await next();
-});
+        if (protocol === "responses") c.var.auth.requireUser();
+        const storedInputs = new Map<string, StoredInput>();
+        const body = await readLargeChatBody(
+            stream,
+            async (dataUrl, type) => {
+                const user = c.var.auth.requireUser();
+                const match =
+                    /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
+                        dataUrl,
+                    );
+                if (
+                    !match ||
+                    (type === "image_url" &&
+                        !/^image\/(?:jpeg|png|webp|gif)$/.test(match[1])) ||
+                    (type === "video_url" && !match[1].startsWith("video/"))
+                ) {
+                    throw new HTTPException(400, {
+                        message: "Invalid inline media data URL",
+                    });
+                }
+                const bytes = Buffer.from(match[2], "base64");
+                if (!bytes.byteLength)
+                    throw new HTTPException(400, {
+                        message: "Invalid inline media data URL",
+                    });
+                const sha256 = createHash("sha256").update(bytes).digest("hex");
+                const id = storedInputId(
+                    inputIdKey(
+                        c.env.BETTER_AUTH_SECRET,
+                        user.id,
+                        signInApp(c.var.auth.apiKey) ?? null,
+                    ),
+                    match[1],
+                    sha256,
+                );
+                const url = await c.env.MEDIA.storeInput(
+                    id,
+                    new Blob([bytes]).stream(),
+                    bytes.byteLength,
+                    match[1],
+                );
+                if (protocol === "responses")
+                    storedInputs.set(url, {
+                        sha256,
+                        contentType: match[1],
+                        byteLength: bytes.byteLength,
+                    });
+                return url;
+            },
+            protocol,
+        );
+        if (storedInputs.size) c.set("storedInputs", storedInputs);
+
+        const headers = new Headers(c.req.raw.headers);
+        headers.set(
+            "content-length",
+            String(new TextEncoder().encode(body).byteLength),
+        );
+        c.req.raw = new Request(c.req.raw, { body, headers });
+        await next();
+    });
+}

@@ -6,17 +6,20 @@ DESCRIPTION >
     the denominator so they can't dilute the failure rate — matching the model
     monitor (model_health). generation_event_v2 contains only requests that
     reached a model/provider; cache hits are never stored.
-    Supports start_date param for single-week queries to avoid Tinybird timeouts.
+    Latency uses exact interpolated percentiles of successful requests.
+    Read start_date ranges from source events so older weeks remain available.
     Public: aggregate request volume, availability, and latency only — no
     per-user, revenue, or cost data.
 
 TOKEN tinybird_gen_stats_read READ
 TOKEN tinybird_kpi_read READ
-TOKEN tinybird_read READ
 
 NODE weekly_health_stats_node
 SQL >
     %
+    WITH quantilesExactInclusiveIf(0.50, 0.95)(
+        toFloat64(response_time), response_status >= 200 AND response_status < 300
+    ) AS latency
     SELECT
         formatDateTime(toStartOfWeek(start_time, 1), '%Y-%m-%d') AS week,
         count() AS total_requests,
@@ -31,21 +34,20 @@ SQL >
             ),
             2
         ) AS availability,
-        round(quantileIf(0.50)(response_time, response_status >= 200 AND response_status < 300), 0) AS latency_p50_ms,
-        round(quantileIf(0.95)(response_time, response_status >= 200 AND response_status < 300), 0) AS latency_p95_ms
+        round(latency[1], 0) AS latency_p50_ms,
+        round(latency[2], 0) AS latency_p95_ms
+    {% if defined(start_date) %}
     FROM generation_events_classified
-    WHERE
-        traffic_group = 'regular'  -- exclude legacy, company operations and development tests
-        AND
-        {% if defined(start_date) %}
-        start_time >= toDate({{ String(start_date) }})
+    WHERE traffic_group = 'regular'
+        AND start_time >= toDate({{ String(start_date) }})
         AND start_time < toDate({{ String(start_date) }}) + INTERVAL 7 DAY
-        {% else %}
-        start_time >= now() - INTERVAL least(greatest({{Int32(weeks_back, 12)}}, 0), 12) WEEK
-        {% end %}
         AND is_final  -- one row per request; attempts counted separately
         AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
         AND model_provider_used != 'community'
+    {% else %}
+    FROM weekly_health_events
+    WHERE start_time >= now() - INTERVAL least(greatest({{Int32(weeks_back, 12)}}, 0), 12) WEEK
+    {% end %}
     GROUP BY week
     ORDER BY week ASC
 

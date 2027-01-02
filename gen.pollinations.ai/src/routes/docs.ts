@@ -367,6 +367,8 @@ const REALTIME_DOCS = [
     "",
     "With `google/gemini-3.8-live`, send text, base64 JPEG frames, or mono 24 kHz PCM16 audio. Responses stream audio and a transcript. Manual audio turns use `input_audio_buffer.commit` followed by `response.create`. Only manual turn detection is supported. Configure instructions and function tools with `session.update` before the first `response.create`. Later changes return a client error and the socket stays open. Send `response.cancel` to interrupt generation. Cancelling before input reaches Vertex incurs no charge for that turn. After dispatch, the response includes usage incurred through the interruption. A response that finished first reports completion. Output arriving after cancellation is suppressed, so the client may receive only part of a completed response. Continue on the same socket. A text or camera turn immediately following an interruption includes 20 ms of silence in the provider input.",
     "",
+    'With `elevenlabs/eleven-realtime-v1-mini` and `elevenlabs/eleven-realtime-v1-max`, send text or mono 24 kHz PCM16 audio. Image input closes the session. Billing covers connected time from the first input until the session closes, including silence, plus tokens. Sessions whose `output_modalities` is `["text"]` are billed per reply plus tokens instead. Sessions close after 10 minutes; set `session.max_duration_seconds` (60 to 7200) before the first input to change this. Set `session.audio.output.voice` to a voice listed for the model.',
+    "",
     "Events sent and received over both routes use the OpenAI Realtime protocol. See OpenAI's [Realtime conversations guide](https://developers.openai.com/api/docs/guides/realtime-conversations).",
     "",
     "```js",

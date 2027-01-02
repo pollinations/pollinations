@@ -42,8 +42,9 @@ describe("transcribeWithXai", () => {
         expect(request[0]).toBe("https://api.x.ai/v1/stt");
         expect(request[1].headers).toEqual({
             Authorization: "Bearer test-key",
+            "Content-Type": expect.stringContaining("multipart/form-data"),
         });
-        const form = request[1].body as FormData;
+        const form = await new Response(request[1].body, request[1]).formData();
         expect([...form.keys()]).toEqual([
             "language",
             "format",

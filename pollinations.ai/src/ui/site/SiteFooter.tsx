@@ -67,7 +67,7 @@ export function SiteFooter() {
                     {COLUMNS.map((column) => (
                         <div
                             key={column.heading}
-                            className="flex flex-col gap-1.5 min-[880px]:gap-2"
+                            className="flex flex-col min-[880px]:gap-2"
                         >
                             <Eyebrow size="chrome">{column.heading}</Eyebrow>
                             {/* One quiet link style; ↗ marks only the ones that leave the site. */}
@@ -80,7 +80,7 @@ export function SiteFooter() {
                                         external={false}
                                         tone="quiet"
                                         size="footer"
-                                        className="flex min-h-6 w-fit items-center py-0.5 min-[880px]:py-0"
+                                        className="flex min-h-11 w-fit items-center min-[880px]:min-h-6"
                                     >
                                         {link.label}
                                     </InlineLink>
@@ -90,7 +90,7 @@ export function SiteFooter() {
                                         href={link.href}
                                         tone="quiet"
                                         size="footer"
-                                        className="flex min-h-6 w-fit items-center py-0.5 min-[880px]:py-0"
+                                        className="flex min-h-11 w-fit items-center min-[880px]:min-h-6"
                                     >
                                         {link.label}
                                     </InlineLink>

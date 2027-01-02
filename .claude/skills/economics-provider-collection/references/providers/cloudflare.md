@@ -65,20 +65,15 @@ Primary evidence sources:
 Collection steps:
 
 1. For invoices, place PDFs in `<collection-dir>/evidence/`.
-2. For billing history API evidence, query per account token. Required env vars for the known local accounts:
-   - `CLOUDFLARE_POLLINATIONS_BILLING_TOKEN`
-   - `CLOUDFLARE_MYCELI_API_TOKEN`
-
-   The token must have access to the Cloudflare user/account billing context being collected. Do not print token values.
+2. For the legacy Pollinations account, use archived invoices or the account's
+   Invoices page. For Myceli billing history, use the Myceli account ID and token.
 
    ```bash
-   token_name="CLOUDFLARE_POLLINATIONS_BILLING_TOKEN" # or CLOUDFLARE_MYCELI_API_TOKEN
-   token_value="$(eval "printf %s \"\${$token_name}\"")"
-   test -n "$token_value" || { echo "$token_name missing"; exit 1; }
-
-   curl --fail-with-body --silent --show-error \
-     "https://api.cloudflare.com/client/v4/accounts/$account_id/billing/history?per_page=50" \
-     -H "Authorization: Bearer $token_value"
+   : "${CLOUDFLARE_MYCELI_API_TOKEN:?missing Myceli billing token}"
+   : "${CLOUDFLARE_MYCELI_ACCOUNT_ID:?missing Myceli account ID}"
+   printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_MYCELI_API_TOKEN" |
+     curl --fail-with-body --silent --show-error --header @- \
+       "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_MYCELI_ACCOUNT_ID/billing/history?per_page=50"
    ```
 
    Save raw JSON to `<collection-dir>/evidence/cloudflare-<account>-<period>-billing-history.json`.

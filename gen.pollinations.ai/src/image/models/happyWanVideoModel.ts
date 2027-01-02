@@ -1,7 +1,10 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { runFalJobResponse } from "../../model3d/models/falClient.ts";
-import { toUpstreamError } from "../../model3d/modelUtils.ts";
+import {
+    absorbProviderCost,
+    toUpstreamError,
+} from "../../model3d/modelUtils.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
@@ -137,18 +140,21 @@ export async function callHappyWanAPI(
         });
     }
     // With reference video, this receipt field already includes weighted input seconds.
-    const output = Array.isArray(result.output)
-        ? result.output[0]
-        : result.output;
-    if (typeof output !== "string" || !output) {
-        throw UpstreamError.fromProvider(502, {
-            message: "Replicate returned no HappyWan video URL.",
+    const usage = { completionVideoSeconds: billedSeconds };
+    return absorbProviderCost(usage, { resolution }, async () => {
+        const output = Array.isArray(result.output)
+            ? result.output[0]
+            : result.output;
+        if (typeof output !== "string" || !output) {
+            throw UpstreamError.fromProvider(502, {
+                message: "Replicate returned no HappyWan video URL.",
+            });
+        }
+        return downloadHappyWan(output, requestedDuration, {
+            actualModel: safeParams.model,
+            usage,
+            pricingInput: { resolution },
         });
-    }
-    return downloadHappyWan(output, requestedDuration, {
-        actualModel: safeParams.model,
-        usage: { completionVideoSeconds: billedSeconds },
-        pricingInput: { resolution },
     });
 }
 
@@ -226,34 +232,44 @@ export async function callHappyWanFalAPI(
         throw toUpstreamError(error, "HappyWan fal generation failed");
     });
     const units = falBillableUnits(response);
-    const result = (await response.json()) as {
-        duration?: number;
-        video?: { url?: string };
-    };
-    if (
-        !result.video?.url ||
-        !Number.isFinite(result.duration) ||
-        !result.duration ||
-        result.duration <= 0
-    ) {
-        throw UpstreamError.fromProvider(502, {
-            message: "HappyWan fal returned incomplete video metadata",
-        });
-    }
-
-    const primary = IMAGE_SERVICES[HAPPYWAN_MODELS[variant]];
+    const listing = IMAGE_SERVICES[HAPPYWAN_MODELS[variant]];
     const outputRate =
-        primary.costVariants?.[resolution]?.completionVideoSeconds ??
-        primary.cost.completionVideoSeconds;
-    // fal's reported units are weighted relative to Standard 480p ($0.05 list).
+        listing.costVariants?.[resolution]?.completionVideoSeconds ??
+        listing.cost.completionVideoSeconds;
+    // fal's reported units are weighted relative to Standard 480p.
     // The catalog API supplies the actual unit price, including a promotion.
-    const billedSeconds = (units * 0.05) / outputRate;
-    return downloadHappyWan(result.video.url, result.duration, {
-        actualModel: params.model,
-        usage: { completionVideoSeconds: billedSeconds },
-        pricingInput: { resolution },
-        providerBilling: { units, unitCost },
-    });
+    const billedSeconds =
+        (units *
+            IMAGE_SERVICES["alibaba/happywan"].cost.completionVideoSeconds) /
+        outputRate;
+    const usage = { completionVideoSeconds: billedSeconds };
+    const providerBilling = { units, unitCost };
+    return absorbProviderCost(
+        usage,
+        { resolution, providerBilling },
+        async () => {
+            const result = (await response.json()) as {
+                duration?: number;
+                video?: { url?: string };
+            };
+            if (
+                !result.video?.url ||
+                !Number.isFinite(result.duration) ||
+                !result.duration ||
+                result.duration <= 0
+            ) {
+                throw UpstreamError.fromProvider(502, {
+                    message: "HappyWan fal returned incomplete video metadata",
+                });
+            }
+            return downloadHappyWan(result.video.url, result.duration, {
+                actualModel: params.model,
+                usage,
+                pricingInput: { resolution },
+                providerBilling,
+            });
+        },
+    );
 }
 
 async function downloadHappyWan(

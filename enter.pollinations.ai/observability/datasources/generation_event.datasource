@@ -1,4 +1,3 @@
-TOKEN tinybird_read READ
 
 DESCRIPTION >
 Historical generation events retained for audit after the v2 cutover.

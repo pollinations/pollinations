@@ -3,6 +3,9 @@ import {
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
+import { TEXT_SERVICES, type TextModelName } from "@shared/registry/text.ts";
+import { fallbackCandidates } from "../fallback.ts";
+import type { ModelVariables } from "../middleware/model.ts";
 
 import { requestsAudioOutput } from "./requestUtils.ts";
 import { isGoogleSearchTool } from "./transforms/createGeminiToolsTransform.ts";
@@ -107,6 +110,54 @@ function requestsGoogleSearch(request: Record<string, unknown>): boolean {
     );
 }
 
+/** Some requests need a different provider for the same public model. */
+function supportsProviderOptions(
+    definition: ModelDefinition | undefined,
+    request: Record<string, unknown>,
+): boolean {
+    if (
+        definition?.supportsCombinedPenalties === false &&
+        request.repetition_penalty != null &&
+        (request.presence_penalty != null || request.frequency_penalty != null)
+    )
+        return false;
+    return !(
+        definition?.supportsExplicitPromptCache === false &&
+        (request.prompt_cache_options != null ||
+            request.cache_control != null ||
+            hasPromptCacheBreakpoint(request.messages ?? request.input))
+    );
+}
+
+export function textRouteCandidates(
+    model: ModelVariables["model"] | undefined,
+    request: Record<string, unknown>,
+) {
+    return fallbackCandidates(model)
+        .map((candidate, originalIndex) => {
+            const { definition } = candidate;
+            // A caller list replaces the configured fallback chain. Substitute
+            // the compatible route in place, keeping the caller's order.
+            if (
+                model?.requested.includes(",") &&
+                definition?.fallbacks?.length &&
+                !supportsProviderOptions(definition, request)
+            ) {
+                const id = definition.fallbacks[0] as TextModelName;
+                return {
+                    ...candidate,
+                    id,
+                    definition: TEXT_SERVICES[id],
+                    originalIndex,
+                };
+            }
+            return { ...candidate, originalIndex };
+        })
+        .filter(({ definition, originalIndex }) =>
+            supportsTextRouteRequest(definition, request, originalIndex === 0),
+        );
+}
+
 /** Apply route availability after validating the public model contract. */
 export function supportsTextRouteRequest(
     definition: ModelDefinition | undefined,
@@ -114,8 +165,9 @@ export function supportsTextRouteRequest(
     isPrimary: boolean,
 ): boolean {
     return isPrimary
-        ? definition?.primarySupportsSearch !== false ||
-              !requestsGoogleSearch(request)
+        ? supportsProviderOptions(definition, request) &&
+              (definition?.primarySupportsSearch !== false ||
+                  !requestsGoogleSearch(request))
         : supportsTextFallbackRequest(definition, request);
 }
 
@@ -236,15 +288,16 @@ export function supportsTextFallbackRequest(
     )
         return false;
     if (
+        definition?.supportsMultipleChoices === false &&
+        typeof request.n === "number" &&
+        request.n > 1
+    )
+        return false;
+    if (
         definition?.supportsChatVerbosity === false &&
         request.verbosity != null
     )
         return false;
-    if (
-        definition?.supportsExplicitPromptCache === false &&
-        (request.prompt_cache_options != null ||
-            hasPromptCacheBreakpoint(request.messages ?? request.input))
-    )
-        return false;
+    if (!supportsProviderOptions(definition, request)) return false;
     return textCapabilityError(definition, request) === undefined;
 }

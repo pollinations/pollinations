@@ -3091,6 +3091,8 @@ it("alerts once for a dubbing review, holds on missing data, then closes when it
     );
     await report({ paused: false, events: 2 });
     expect(edits(messageId).at(-1).text).toContain("2 unconfirmed");
+    await report({ paused: false, events: 0, cleanupFailed: true });
+    expect(edits(messageId).at(-1).text).toContain("recording cleanup failed");
     await report({ paused: false, events: 0 });
     expect((await stored(stub, "state")).open.dubbing).toBeUndefined();
     expect(edits(messageId).at(-1).text).toContain("RECOVERED");

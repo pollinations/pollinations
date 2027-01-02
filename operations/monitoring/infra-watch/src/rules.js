@@ -321,13 +321,12 @@ export function gpuBackupAlerts(snapshot, open, now) {
     return found;
 }
 
-// New dubs are paused, or billing events wait for a maintainer. Gen's
-// 5-minute cron copies both from its guard; a failed read keeps an open alert.
+// Gen reports every five minutes. A failed read keeps an open alert.
 export function dubbingAlert(review, open = {}) {
     if (!review) return open.dubbing ? { dubbing: open.dubbing.info } : {};
-    const { paused, events } = review;
-    return paused || events
-        ? { dubbing: { kind: "DUBBING_REVIEW", paused, events } }
+    const { paused, events, cleanupFailed } = review;
+    return paused || events || cleanupFailed
+        ? { dubbing: { kind: "DUBBING_REVIEW", paused, events, cleanupFailed } }
         : {};
 }
 
@@ -1388,6 +1387,9 @@ function openRows(incident) {
     if (kind === "DUBBING_REVIEW")
         return [
             ...(info.paused ? [["PAUSED", "new dubs: length mismatch"]] : []),
+            ...(info.cleanupFailed
+                ? [["PRIVACY", "recording cleanup failed"]]
+                : []),
             ...(info.events
                 ? [["BILLING", `${info.events} unconfirmed usage events`]]
                 : []),
@@ -1543,7 +1545,7 @@ function closedStatus(incident) {
         WATCH_DOWN: "monitor checks resumed",
         SIGN_IN_FAILING: "sign-ins complete again",
         SOURCE_DOWN: "Data access restored",
-        DUBBING_REVIEW: "no pause or billing event left",
+        DUBBING_REVIEW: "no open dubbing issues",
     };
     return { status: "RECOVERED", rows: [["CHECK", checks[kind]]], color };
 }

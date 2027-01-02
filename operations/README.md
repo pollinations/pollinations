@@ -74,7 +74,7 @@ cannot clear an existing incident.
 
 The Durable Object named `elevenlabs:dubbing` lists what waits for a maintainer
 in its table `dubbing_review`. Gen copies the state to its KV every five
-minutes, and Infra Watch pings once until every row is resolved. Production
+minutes, and Infra Watch pings once until all issues are resolved. Production
 access needs the superadmin account.
 
 1. In the Cloudflare dashboard, open **Durable Objects**, the
@@ -100,6 +100,16 @@ event ID and `details` is the exact row for `generation_event_v2`.
    have `successful_rows` 1 and `quarantined_rows` 0. If it does not, stop:
    sending it again can count the event twice.
 3. Run `UPDATE dubbing_review SET resolved = 1 WHERE id = '<event ID>'`.
+
+**Recording cleanup failed** means Gen could not check or delete leftover
+ElevenLabs projects. Check the production key's list and delete permissions.
+Gen scans one page every five minutes and retries on the next pass. The alert
+clears after a clean pass. This alert has no row to resolve.
+
+Gen only deletes projects at least 25 hours old in this scan. Their reference
+and creation time must match a production purchase attempt in Gen KV. Those
+records expire after 30 days. Check older projects and legacy references
+manually and verify ownership before deleting anything.
 
 ### Signup domain releases
 

@@ -32,6 +32,11 @@ const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 const DOWNLOAD_TIMEOUT_MS = 4 * 60_000;
 // Includes ElevenLabs' queue: it runs three dubs at once for our account.
 const MAX_WAIT_MS = 60 * 60_000;
+const CLEANUP_KEY = "dubbing-cleanup";
+// Allow the full day of billing recovery plus an hour for generation.
+const CLEANUP_AGE_MS = 25 * 60 * 60_000;
+const referencePrefix = (environment: string) =>
+    `pollinations:dubbing:${environment}:`;
 
 export type DubbingInput = {
     audio: CleanAudio;
@@ -268,7 +273,13 @@ export async function reportDubbingReview(
         await env.GENERATION_COORDINATOR.getByName(
             DUBBING_GUARD,
         ).dubbingReview();
-    await env.KV.put("dubbing-review", JSON.stringify(review));
+    const cleanup = await env.KV.get<{ alert: boolean }>(CLEANUP_KEY, "json");
+    await env.KV.put(
+        "dubbing-review",
+        JSON.stringify(
+            cleanup?.alert ? { ...review, cleanupFailed: true } : review,
+        ),
+    );
 }
 
 /**
@@ -322,11 +333,14 @@ async function refuseWhilePaused(
 }
 
 async function createProject(
-    env: Pick<CloudflareBindings, "GENERATION_COORDINATOR" | "MEDIA">,
+    env: Pick<
+        CloudflareBindings,
+        "GENERATION_COORDINATOR" | "MEDIA" | "KV" | "ENVIRONMENT"
+    >,
     headers: Record<string, string>,
     audio: CleanAudio,
     targetLanguage: string,
-    reference: string,
+    requestId: string,
 ): Promise<Project> {
     let source: [string, string | CleanAudio] = ["file", audio];
     if (audio.size > MAX_DIRECT_BYTES) {
@@ -339,9 +353,14 @@ async function createProject(
             audio.type,
         );
         source = ["source_url", url];
-        // Storing takes seconds, and nothing is bought before the next request.
-        await refuseWhilePaused(env);
     }
+    // A project reference alone is editable by other workspace users.
+    // Leave proof before buying, even if we never receive the project ID.
+    const reference = referencePrefix(env.ENVIRONMENT) + requestId;
+    await env.KV.put(reference, String(Date.now()), {
+        expirationTtl: 30 * 86400,
+    });
+    await refuseWhilePaused(env);
     const { body, contentType } = streamForm([
         ["model_id", "dubbing_v2.5"],
         ["target_language", targetLanguage],
@@ -369,23 +388,84 @@ async function createProject(
     }
 }
 
+async function listProjects(headers: Record<string, string>, cursor?: string) {
+    const url = new URL(ENDPOINT);
+    url.searchParams.set("page_size", "100");
+    if (cursor) url.searchParams.set("cursor", cursor);
+    const response = await fetchUpstream(url.href, {
+        headers,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    return response.json<{
+        projects: {
+            project_id: string;
+            reference?: string | null;
+            created_at: string;
+        }[];
+        next_cursor?: string | null;
+    }>();
+}
+
 async function findProject(
     headers: Record<string, string>,
     reference: string,
 ): Promise<Project | undefined> {
-    const read = async (url: string) =>
-        (
-            await fetchUpstream(url, {
-                headers,
-                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-            })
-        ).json();
     // Newest first. Only a single project lists its languages.
-    const { projects } = (await read(`${ENDPOINT}?page_size=100`)) as {
-        projects: Project[];
-    };
+    const { projects } = await listProjects(headers);
     const found = projects.find((project) => project.reference === reference);
-    return (
-        found && ((await read(`${ENDPOINT}/${found.project_id}`)) as Project)
+    if (!found) return;
+    const response = await fetchUpstream(`${ENDPOINT}/${found.project_id}`, {
+        headers,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    return response.json();
+}
+
+/** One page per scheduled run. Retry leftovers on the next pass. */
+export async function cleanupDubs(
+    env: Pick<CloudflareBindings, "ENVIRONMENT" | "KV" | "ELEVENLABS_API_KEY">,
+    now: number,
+) {
+    const key = env.ELEVENLABS_API_KEY;
+    if (!key) return;
+    const state = await env.KV.get<{
+        cursor?: string;
+        failed?: boolean;
+        alert: boolean;
+    }>(CLEANUP_KEY, "json");
+    const prefix = referencePrefix(env.ENVIRONMENT);
+    let failed = state?.failed ?? false;
+    let cursor: string | null | undefined;
+    try {
+        const page = await listProjects({ "xi-api-key": key }, state?.cursor);
+        for (const { project_id, reference, created_at } of page.projects) {
+            const created = Date.parse(created_at);
+            if (
+                !reference?.startsWith(prefix) ||
+                reference.length !== prefix.length + 36 ||
+                !Number.isFinite(created) ||
+                now - created < CLEANUP_AGE_MS ||
+                typeof project_id !== "string" ||
+                !/^[a-zA-Z0-9_-]+$/.test(project_id)
+            )
+                continue;
+            const started = Number(await env.KV.get(reference));
+            // Allow time for the five-minute upload and clock skew.
+            if (!(started > 0 && Math.abs(started - created) < 15 * 60_000))
+                continue;
+            if (!(await deleteDub(key, project_id))) failed = true;
+        }
+        cursor = page.next_cursor;
+    } catch {
+        failed = true;
+    }
+    // Clear an existing alert only after a full successful pass.
+    await env.KV.put(
+        CLEANUP_KEY,
+        JSON.stringify(
+            cursor
+                ? { cursor, failed, alert: failed || !!state?.alert }
+                : { alert: failed },
+        ),
     );
 }

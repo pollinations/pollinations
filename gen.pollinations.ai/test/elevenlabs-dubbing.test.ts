@@ -16,7 +16,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { GenerationJob } from "@/middleware/generation-deduplication.ts";
 import { cleanAudio } from "../src/audio/clean-audio.ts";
-import { DUBBING_GUARD, reportDubbingReview } from "../src/audio/dubbing.ts";
+import {
+    cleanupDubs,
+    DUBBING_GUARD,
+    reportDubbingReview,
+} from "../src/audio/dubbing.ts";
 import { GenerationCoordinatorV2 } from "../src/durable-objects/GenerationCoordinator.ts";
 import worker from "../src/index.ts";
 import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
@@ -899,6 +903,99 @@ describe("ElevenLabs Dubbing", () => {
         },
         30_000,
     );
+
+    it("cleans up a purchase whose save never reached the coordinator", async () => {
+        const { upstream, billed } = mockElevenLabs();
+        const { key } = await createTestApiKey({ user: { packBalance: 100 } });
+        vi.spyOn(
+            GenerationCoordinatorV2.prototype,
+            "updateProviderJob",
+        ).mockRejectedValueOnce(new Error("Save never arrived"));
+        const { response } = await send(dubRequest(key));
+        expect(response.status).toBe(503);
+        expect(billed()).toEqual([]);
+        expect(upstream.count("POST /v1/dubbing/project")).toBe(1);
+        const reference = upstream.form?.get("reference");
+        expect(reference).toBe(
+            `pollinations:dubbing:test:${response.headers.get("x-request-id")}`,
+        );
+        const now = Date.now();
+        const project = {
+            project_id: "proj_1",
+            reference,
+            created_at: new Date(now).toISOString(),
+        };
+        const other = String(reference).replace(":test:", ":production:");
+        const forged = `pollinations:dubbing:test:${crypto.randomUUID()}`;
+        const earlier = new Date(now - 3600_000).toISOString();
+        const unrelated = [
+            {
+                ...project,
+                project_id: "legacy",
+                reference: crypto.randomUUID(),
+            },
+            { ...project, project_id: "other", reference: other },
+            { ...project, project_id: "forged", reference: forged },
+            { ...project, project_id: "unknown", created_at: "invalid" },
+            { ...project, project_id: "copy", created_at: earlier },
+            { ...project, project_id: "../another" },
+        ];
+        const deleted: string[] = [];
+        const cursors: (string | null)[] = [];
+        vi.mocked(fetch).mockImplementation(async (input, init) => {
+            const req = new Request(input, init);
+            const url = new URL(req.url);
+            if (req.method === "DELETE") {
+                deleted.push(url.pathname);
+                return new Response(null, {
+                    status: deleted.length === 1 ? 503 : 204,
+                });
+            }
+            const cursor = url.searchParams.get("cursor");
+            cursors.push(cursor);
+            return Response.json(
+                cursor
+                    ? { projects: [project] }
+                    : { projects: unrelated, next_cursor: "second+page" },
+            );
+        });
+        const sweep = async (hours: number) => {
+            await cleanupDubs(env, now + hours * 3600_000);
+            await cleanupDubs(env, now + hours * 3600_000 + 300_000);
+        };
+        await sweep(24);
+        expect(cursors).toEqual([null, "second+page"]);
+        expect(deleted).toEqual([]);
+        await sweep(26);
+        expect(deleted).toEqual([PROJECT]);
+        await reportDubbingReview(env);
+        expect(await env.KV.get("dubbing-review", "json")).toMatchObject({
+            cleanupFailed: true,
+        });
+        await sweep(27);
+        expect(deleted).toEqual([PROJECT, PROJECT]);
+        await reportDubbingReview(env);
+        expect(await env.KV.get("dubbing-review", "json")).not.toHaveProperty(
+            "cleanupFailed",
+        );
+    }, 20_000);
+
+    it("keeps a failed listing visible until a full scan succeeds", async () => {
+        const { upstream } = mockElevenLabs();
+        upstream.down = true;
+        const scan = async () => {
+            await cleanupDubs(env, Date.now());
+            await reportDubbingReview(env);
+            return env.KV.get("dubbing-review", "json");
+        };
+        expect(await scan()).toMatchObject({ cleanupFailed: true });
+        upstream.down = false;
+        vi.mocked(fetch).mockResolvedValueOnce(
+            Response.json({ projects: [], next_cursor: "next" }),
+        );
+        expect(await scan()).toMatchObject({ cleanupFailed: true });
+        expect(await scan()).not.toHaveProperty("cleanupFailed");
+    });
 
     it("finds the project when the answer to its purchase is lost", async () => {
         const { upstream, billed } = mockElevenLabs();

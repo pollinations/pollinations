@@ -659,8 +659,13 @@ const jsonTableIds =
 const claudeConfigFile = (ctx: McpContext) =>
     join(ctx.env.CLAUDE_CONFIG_DIR || ctx.home, ".claude.json");
 
+// An empty CODEX_HOME means unset, as in Codex and harnesses/codex.ts;
+// with ?? it became "" and the key landed in ./.env of the current folder.
+const codexHome = (ctx: McpContext) =>
+    ctx.env.CODEX_HOME?.trim() || join(ctx.home, ".codex");
+
 const codexConfigToml = (ctx: McpContext) =>
-    join(ctx.env.CODEX_HOME ?? join(ctx.home, ".codex"), "config.toml");
+    join(codexHome(ctx), "config.toml");
 
 /** Parse [mcp_servers.<id>] sections from Codex's config.toml. */
 export const codexInstalledIds = (toml: string, baseUrl = BASE_URL) => {
@@ -749,20 +754,14 @@ const cliClients: McpClientAdapter[] = [
                     (match) => match[1].replaceAll('"', ""),
                 ),
             recoverKey: (ctx) => {
-                const envFile = join(
-                    ctx.env.CODEX_HOME ?? join(ctx.home, ".codex"),
-                    ".env",
-                );
+                const envFile = join(codexHome(ctx), ".env");
                 const line = (readTextIfExists(envFile) ?? "")
                     .split("\n")
                     .find((l) => new RegExp(`^${CODEX_KEY_ENV}\\s*=`).test(l));
                 return line?.split("=").slice(1).join("=").trim() || null;
             },
             afterAdd: (ctx, key) => {
-                const envFile = join(
-                    ctx.env.CODEX_HOME ?? join(ctx.home, ".codex"),
-                    ".env",
-                );
+                const envFile = join(codexHome(ctx), ".env");
                 upsertEnvFile(envFile, { [CODEX_KEY_ENV]: key });
                 return {
                     files: [envFile],

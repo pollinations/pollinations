@@ -55,3 +55,62 @@ test("createEmbeddings retains valid text and multimodal inputs", () => {
         false,
     );
 });
+
+test("createEmbeddings validates dimensions", () => {
+    for (const dimensions of [128, 256, 4096]) {
+        assert.equal(
+            schema.safeParse({ input: "hello", dimensions }).success,
+            true,
+        );
+    }
+
+    for (const dimensions of [127, 4097, 128.5, 0, -1]) {
+        assert.equal(
+            schema.safeParse({ input: "hello", dimensions }).success,
+            false,
+        );
+    }
+});
+
+test("createEmbeddings validates configuration enums", () => {
+    for (const task_type of [
+        "SEMANTIC_SIMILARITY",
+        "CLASSIFICATION",
+        "CLUSTERING",
+        "RETRIEVAL_DOCUMENT",
+        "RETRIEVAL_QUERY",
+        "CODE_RETRIEVAL_QUERY",
+        "QUESTION_ANSWERING",
+        "FACT_VERIFICATION",
+    ]) {
+        assert.equal(
+            schema.safeParse({ input: "hello", task_type }).success,
+            true,
+        );
+    }
+
+    for (const input_type of ["query", "document"]) {
+        assert.equal(
+            schema.safeParse({ input: "hello", input_type }).success,
+            true,
+        );
+    }
+
+    for (const encoding_format of ["float", "base64"]) {
+        assert.equal(
+            schema.safeParse({ input: "hello", encoding_format }).success,
+            true,
+        );
+    }
+
+    for (const [field, value] of [
+        ["task_type", "INVALID_TASK"],
+        ["input_type", "invalid"],
+        ["encoding_format", "json"],
+    ]) {
+        assert.equal(
+            schema.safeParse({ input: "hello", [field]: value }).success,
+            false,
+        );
+    }
+});

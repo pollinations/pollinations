@@ -16,6 +16,8 @@ type GeminiBillingOutput = {
             web_search_requests?: unknown;
         };
     };
+    /** Charge of a failed stream, kept out of `usage` so it is not billed. */
+    unbilledUsage?: { cost?: unknown };
     choices?: {
         groundingMetadata?: GroundingMetadata;
         message?: { provider_metadata?: GatewaySearchMetadata };
@@ -148,7 +150,7 @@ export function reportedTextCost(
             const cost =
                 (metadataSource === "deepinfra"
                     ? response.usage?.estimated_cost
-                    : response.usage?.cost) ??
+                    : (response.usage ?? response.unbilledUsage)?.cost) ??
                 (metadataSource === "vercel" &&
                 typeof gatewayCost === "string" &&
                 gatewayCost.trim()

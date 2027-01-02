@@ -15,7 +15,8 @@ on:
         default: false
 
 concurrency:
-  group: app-pre-review-${{ github.event.issue.number || inputs.issue_number }}
+  # A closed quest gets its own group: edits can't cancel its waiting requeue job, another close restarts it.
+  group: app-pre-review-${{ github.event.action == 'closed' && contains(github.event.issue.labels.*.name, 'QUEST') && 'quest-' || '' }}${{ github.event.issue.number || inputs.issue_number }}
   cancel-in-progress: true
 
 jobs:
@@ -29,7 +30,7 @@ jobs:
       contents: read
       issues: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
@@ -38,6 +39,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           QUEST: ${{ github.event.issue.number }}
         run: |
+          # Publishing an app closes its quest; a maintainer often reopens it for more entries.
+          sleep 180
+          state=$(gh issue view "$QUEST" --repo "$GITHUB_REPOSITORY" --json state --jq .state)
+          if [ "$state" = OPEN ]; then exit 0; fi
           gh issue list --repo "$GITHUB_REPOSITORY" --label APP-SUBMISSION --state open --limit 500 --json number,body |
             node -e '
               const { parseSubmission } = require("./operations/app-management/ingestion/submission.js");
@@ -75,11 +80,11 @@ jobs:
           echo "number=$ISSUE_NUMBER" >> "$GITHUB_OUTPUT"
           echo "author=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}" --jq .user.login)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
           check-latest: true
@@ -109,29 +114,30 @@ jobs:
 
   post:
     needs: review
-    if: ${{ !cancelled() && needs.review.result != 'skipped' && !inputs.dry_run }}
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.review.result != 'skipped' && !inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:
+      id-token: write
       contents: read
 
     steps:
       - name: Generate app token
         id: token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ secrets.POLLY_BOT_APP_ID }}
-          private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.POLLINATIONS_APP_CLIENT_ID }}
+          permission-issues: write
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
 
       - name: Install poster dependency
-        run: pip install requests
+        run: pip install --require-hashes -r .github/requirements.txt
 
       - name: Post review
         env:

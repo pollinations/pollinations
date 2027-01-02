@@ -93,7 +93,6 @@ export function parseModel3dParams(
 ): Model3dParams {
     const queryParams = Object.fromEntries(new URL(c.req.url).searchParams);
     const mergedParams = {
-        resolution: "low",
         ...queryParams,
         ...body,
         model: c.var.model.resolved,

@@ -48,7 +48,12 @@ const files = (ctx: HarnessContext) => [
 const loadJson = (path: string): Record<string, unknown> => {
     const text = readTextIfExists(path);
     if (!text?.trim()) return {};
-    return JSON.parse(text) as Record<string, unknown>;
+    try {
+        return JSON.parse(text) as Record<string, unknown>;
+    } catch {
+        // Parser errors quote the file, which can hold an API key.
+        throw new Error(`Cannot parse ${path}; leaving it unchanged.`);
+    }
 };
 
 const saveJson = (path: string, data: Record<string, unknown>) => {
@@ -119,39 +124,27 @@ const writeConfig = (ctx: HarnessContext, settings: PiSettings) => {
 const stripConfig = (ctx: HarnessContext): boolean => {
     let changed = false;
 
-    const modelsText = readTextIfExists(modelsPath(ctx));
-    if (modelsText?.trim()) {
-        const data = JSON.parse(modelsText) as Record<string, unknown>;
-        if (
-            data.providers &&
-            typeof data.providers === "object" &&
-            PROVIDER in (data.providers as Record<string, unknown>)
-        ) {
-            delete (data.providers as Record<string, unknown>)[PROVIDER];
-            saveJson(modelsPath(ctx), data);
-            changed = true;
-        }
+    const models = loadJson(modelsPath(ctx));
+    const providers = models.providers as Record<string, unknown> | undefined;
+    if (providers && typeof providers === "object" && PROVIDER in providers) {
+        delete providers[PROVIDER];
+        saveJson(modelsPath(ctx), models);
+        changed = true;
     }
 
-    const authText = readTextIfExists(authPath(ctx));
-    if (authText?.trim()) {
-        const data = JSON.parse(authText) as Record<string, unknown>;
-        if (PROVIDER in data) {
-            delete data[PROVIDER];
-            saveJson(authPath(ctx), data);
-            changed = true;
-        }
+    const auth = loadJson(authPath(ctx));
+    if (PROVIDER in auth) {
+        delete auth[PROVIDER];
+        saveJson(authPath(ctx), auth);
+        changed = true;
     }
 
-    const settingsText = readTextIfExists(settingsPath(ctx));
-    if (settingsText?.trim()) {
-        const data = JSON.parse(settingsText) as Record<string, unknown>;
-        if (data.defaultProvider === PROVIDER) {
-            delete data.defaultProvider;
-            delete data.defaultModel;
-            saveJson(settingsPath(ctx), data);
-            changed = true;
-        }
+    const settings = loadJson(settingsPath(ctx));
+    if (settings.defaultProvider === PROVIDER) {
+        delete settings.defaultProvider;
+        delete settings.defaultModel;
+        saveJson(settingsPath(ctx), settings);
+        changed = true;
     }
 
     if (readTextIfExists(skillFile(ctx)) === polliSkill) {

@@ -20,7 +20,7 @@ Write a file by passing its content in \`stdin\` and running \`cat > path\`; std
 
 The bundled jq has no --arg, --argjson or --rawfile: read shell variables with \`env.NAME\` instead. In jq, write a literal parenthesis in a regex as \`[(]\`, not \`\\\\(\`, and bind function arguments with \`def f(a): a as $a | ...\`, because \`def f($a)\` binds them wrongly.
 
-Send files out with \`assets publish <path>\`, which copies one file to media storage and prints an unlisted URL kept 30 days (tar a folder first).
+Send files out with \`assets publish <path>\`, which copies one file to media storage and prints two lines: an unlisted URL, then \`expiresAt: <ISO time>\` (files last 30 days; tar a folder first). To capture only the URL, pipe to \`head -n 1\`.
 
 Output is stdout and stderr, truncated at 64 KB; a non-zero exit is an error.`;
 
@@ -40,10 +40,23 @@ export const JAVASCRIPT_BACKEND = "javascript";
 const TMP_DIR = "/tmp";
 const COMMAND_TIMEOUT_MS = 60_000;
 
+type TmpState = { active: number; cleanup: Promise<void> | null };
+const tmpStates = new WeakMap<object, TmpState>();
+
+function tmpState(owner: object): TmpState {
+    let state = tmpStates.get(owner);
+    if (!state) {
+        state = { active: 0, cleanup: null };
+        tmpStates.set(owner, state);
+    }
+    return state;
+}
+
 /** `onExec` runs once per call whose command started: the billable fact. */
 export function createComputerMcpServer(
     workspace: WorkspaceClient,
     onExec: () => void,
+    owner: object = workspace,
 ): McpServer {
     const server = new McpServer(
         { name: "computer", version: "0.1.0" },
@@ -66,7 +79,14 @@ export function createComputerMcpServer(
             },
         },
         ({ command, stdin, cwd = HOME }, context) =>
-            run(workspace, command, { cwd, stdin }, context.signal, onExec),
+            run(
+                workspace,
+                command,
+                { cwd, stdin },
+                context.signal,
+                onExec,
+                owner,
+            ),
     );
     server.registerTool(
         "javascript",
@@ -87,6 +107,7 @@ export function createComputerMcpServer(
                 { cwd, backend: JAVASCRIPT_BACKEND },
                 context.signal,
                 onExec,
+                owner,
             ),
     );
     return server;
@@ -99,8 +120,12 @@ async function run(
     options: { cwd: string; stdin?: string; backend?: string },
     signal: AbortSignal,
     onExec: () => void,
+    owner: object,
 ): Promise<CallToolResult> {
+    const state = tmpState(owner);
+    state.active += 1;
     try {
+        if (state.cleanup) await state.cleanup;
         await workspace.fs
             .mkdir(options.cwd, { recursive: true })
             .catch(() => undefined);
@@ -123,10 +148,6 @@ async function run(
             };
         } finally {
             signal.removeEventListener("abort", onAbort);
-            // /tmp does not persist: it is emptied after every call.
-            await workspace.fs
-                .rm(TMP_DIR, { recursive: true })
-                .catch(() => undefined);
         }
     } catch (error) {
         return {
@@ -139,6 +160,19 @@ async function run(
                 },
             ],
         };
+    } finally {
+        state.active -= 1;
+        if (state.active === 0) {
+            // /tmp does not persist between calls, but concurrent calls share
+            // it: empty it only after the last in-flight call finishes.
+            state.cleanup = workspace.fs
+                .rm(TMP_DIR, { recursive: true })
+                .catch(() => undefined)
+                .finally(() => {
+                    state.cleanup = null;
+                });
+            await state.cleanup;
+        }
     }
 }
 

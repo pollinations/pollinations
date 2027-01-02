@@ -4,6 +4,8 @@ import { textEnvironmentValue } from "../environment.js";
 // Shared Types
 // =============================================================================
 
+export const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
+
 interface ProviderConfig {
     provider: string;
     [key: string]: unknown;
@@ -130,13 +132,15 @@ export function createBedrockChatConfig(model: string): ProviderConfig {
 
 export function createFireworksModelConfig(
     overrides: ModelOverride = {},
+    keyName:
+        | "FIREWORKS_NEO_API_KEY"
+        | "FIREWORKS_API_KEY_2" = "FIREWORKS_NEO_API_KEY",
 ): ProviderConfig {
     return createOpenAICompatibleConfig(
-        "https://api.fireworks.ai/inference/v1",
-        textEnvironmentValue("FIREWORKS_NEO_API_KEY"),
+        FIREWORKS_BASE_URL,
+        textEnvironmentValue(keyName),
         {
-            responsesEndpoint:
-                "https://api.fireworks.ai/inference/v1/responses",
+            responsesEndpoint: `${FIREWORKS_BASE_URL}/responses`,
             ...overrides,
         },
     );
@@ -150,16 +154,6 @@ export function createDeepInfraModelConfig(
         textEnvironmentValue("DEEPINFRA_API_KEY"),
         overrides,
     );
-}
-
-export function createInceptionModelConfig(model: string): ProviderConfig {
-    return {
-        provider: "openai",
-        model,
-        directEndpoint: "https://api.inceptionlabs.ai/v1/chat/completions",
-        authKey: textEnvironmentValue("INCEPTION_API_KEY"),
-        supportsMaxCompletionTokens: true,
-    };
 }
 
 export function createInferencePortModelConfig(
@@ -225,6 +219,7 @@ export function createVercelAIGatewayModelConfig(
         textEnvironmentValue("AI_GATEWAY_API_KEY"),
         {
             responsesEndpoint: "https://ai-gateway.vercel.sh/v1/responses",
+            aiSdkFinishReasons: true,
             ...overrides,
         },
     );
@@ -237,15 +232,24 @@ export function createVercelAIGatewayModelConfig(
  * of the returned search results.
  */
 export function createPerplexityAgentConfig(
-    model: string,
+    route: "perplexity" | "vercel",
     webSearch: unknown = {},
 ): ProviderConfig {
+    const viaVercel = route === "vercel";
     return createOpenAICompatibleConfig(
-        "https://api.perplexity.ai",
-        textEnvironmentValue("PERPLEXITY_API_KEY"),
+        viaVercel
+            ? "https://ai-gateway.vercel.sh"
+            : "https://api.perplexity.ai",
+        textEnvironmentValue(
+            viaVercel ? "AI_GATEWAY_API_KEY" : "PERPLEXITY_API_KEY",
+        ),
         {
-            model,
-            responsesEndpoint: "https://api.perplexity.ai/v1/agent",
+            model: "perplexity/sonar",
+            responsesEndpoint: viaVercel
+                ? "https://ai-gateway.vercel.sh/v4/ai/language-model"
+                : "https://api.perplexity.ai/v1/agent",
+            vercelSonar: viaVercel,
+            responsesStreamUpstream: viaVercel,
             responsesDefaults: {
                 instructions:
                     "Cite sources inline with bracketed numbers that match the search result IDs, like [1][2].",

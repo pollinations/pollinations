@@ -15,6 +15,7 @@ import {
     Field,
     InlineLink,
     Input,
+    LoadingStatus,
     PauseIcon,
     PlayIcon,
     PlusIcon,
@@ -40,7 +41,7 @@ import { generateFunName } from "../lib/fun-name.ts";
 import { ModelFormRow } from "./community-endpoints/model-form-row.tsx";
 import { ResourceConfirmationContent } from "./community-endpoints/resource-confirmation-content.tsx";
 import { CopyDocs } from "./copy-docs.tsx";
-import { LoadError, SectionContent } from "./layout/dashboard-loading.tsx";
+import { CardLoading, LoadError } from "./layout/dashboard-loading.tsx";
 import { ResourceDialog } from "./layout/resource-dialog.tsx";
 import { Footnotes } from "./pollen/pollen-balance.tsx";
 import { type SandboxError, sandboxError } from "./sandbox-error.ts";
@@ -156,7 +157,9 @@ const templateSource = (id: string) => {
 const TemplateName = ({ id, size }: { id: string; size?: Size }) => (
     <>
         {templateTitle(id, size)}{" "}
-        <span className="font-normal opacity-60">({templateSource(id)})</span>
+        <span className="font-normal text-theme-text-muted">
+            ({templateSource(id)})
+        </span>
     </>
 );
 
@@ -353,6 +356,7 @@ function SandboxCard({
                             {stops ? `until ${stops}` : "until you stop it"}
                         </span>
                     )}
+                    {busy && <LoadingStatus>Updating…</LoadingStatus>}
                 </div>
                 <span className="text-sm text-theme-text-muted">
                     {templateTitle(template, sandbox)} (
@@ -702,40 +706,37 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
                 )}
                 {/* A create that fails before you have any sandbox. */}
                 {!hasSandboxes && actionAlert}
-                <SectionContent loading={loading}>
-                    {/* Gen's pricing lists the templates that can start, so
+                {loading && <CardLoading className="h-55 sm:h-32" count={5} />}
+                {/* Gen's pricing lists the templates that can start, so
                         the cards and the create picker always agree. */}
-                    {pricing && (
-                        <SandboxTemplateList
-                            prices={Object.fromEntries(
-                                Object.entries(pricing.templates).map(
-                                    ([id, size]) => [
-                                        id,
-                                        perSecond(pricing, id, size) * 3600,
-                                    ],
-                                ),
-                            )}
-                            create={
-                                signedIn
-                                    ? {
-                                          label: creating
-                                              ? "Creating…"
-                                              : "Create",
-                                          disabled: full || creating,
-                                          onCreate: (template) => {
-                                              setRuntime();
-                                              setPending({
-                                                  action: "create",
-                                                  name: generateFunName(),
-                                                  template,
-                                              });
-                                          },
-                                      }
-                                    : undefined
-                            }
-                        />
-                    )}
-                </SectionContent>
+                {pricing && (
+                    <SandboxTemplateList
+                        prices={Object.fromEntries(
+                            Object.entries(pricing.templates).map(
+                                ([id, size]) => [
+                                    id,
+                                    perSecond(pricing, id, size) * 3600,
+                                ],
+                            ),
+                        )}
+                        create={
+                            signedIn
+                                ? {
+                                      label: creating ? "Creating…" : "Create",
+                                      disabled: full || creating,
+                                      onCreate: (template) => {
+                                          setRuntime();
+                                          setPending({
+                                              action: "create",
+                                              name: generateFunName(),
+                                              template,
+                                          });
+                                      },
+                                  }
+                                : undefined
+                        }
+                    />
+                )}
                 <Footnotes>
                     <p className="flex items-start gap-1.5">
                         <WalletIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />

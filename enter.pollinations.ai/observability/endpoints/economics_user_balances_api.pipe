@@ -1,5 +1,5 @@
 DESCRIPTION >
-    Current non-cashable paid and quest credit exposure from the daily D1 user
+    Current non-cashable paid and quest credit exposure from the latest complete D1 user
     snapshot. Returns one aggregate row and no user identity fields.
 
 TOKEN "operations_read" READ
@@ -15,6 +15,6 @@ SQL >
         sumIf(ifNull(tier_balance, 0), ifNull(tier_balance, 0) > 0)
             AS quest_balance,
         toString(max(synced_at)) AS synced_at
-    FROM d1_user
+    FROM current_d1_user
 
 TYPE ENDPOINT

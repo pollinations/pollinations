@@ -1,39 +1,28 @@
-import { findUsableApiKey } from "@shared/auth/api-key.ts";
+import { type ClientKey, findClientKey } from "@shared/auth/api-key.ts";
 import {
     getRedirectUris,
     parseMetadata,
+    redirectUrisOf,
 } from "@shared/auth/api-key-metadata.ts";
 import { isClientMetadataUrl } from "@shared/auth/authorize-config.ts";
-import { isUserBanned } from "@shared/auth/ban.ts";
-import * as schema from "@shared/db/better-auth.ts";
+import { redirectUriMatchesAllowlist } from "@shared/auth/redirect-uri.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
 import { fetchClientMetadata } from "../services/client-metadata.ts";
-import { redirectUriMatchesAllowlist } from "./url-utils.ts";
 
-async function resolveAttribution(
-    db: ReturnType<typeof drizzle<typeof schema>>,
-    keyRow: typeof schema.apikey.$inferSelect,
-) {
-    const meta = parseMetadata(keyRow.metadata);
-    const user = await db.query.user.findFirst({
-        where: eq(schema.user.id, keyRow.referenceId),
-    });
-    const redirectUris = getRedirectUris(meta);
-    if (!user || isUserBanned(user)) return { found: false as const };
+function attributionOf(client: ClientKey) {
+    const meta = parseMetadata(client.key.metadata);
     return {
         found: true as const,
-        clientId: keyRow.id,
-        userId: keyRow.referenceId,
-        userName: user?.name,
-        githubUsername: user?.githubUsername || undefined,
-        appName: keyRow.name,
-        redirectUris,
+        clientId: client.key.id,
+        userId: client.key.referenceId,
+        userName: client.owner.name,
+        githubUsername: client.owner.githubUsername || undefined,
+        appName: client.key.name,
+        redirectUris: getRedirectUris(meta),
         earningsEnabled: meta.earningsEnabled === true,
     };
 }
@@ -103,8 +92,8 @@ export const appLookupRoutes = new Hono<Env>().get(
             });
         }
 
-        const keyRow = await findUsableApiKey(c.env, resolvedAppKey);
-        if (!keyRow) return c.json({ found: false });
+        const client = await findClientKey(c.env, resolvedAppKey);
+        if (!client) return c.json({ found: false });
 
         // Bind client_id to redirect_uri before delivering attribution.
         // Without this, a stolen client_id could be paired with any
@@ -112,8 +101,7 @@ export const appLookupRoutes = new Hono<Env>().get(
         // (confused-deputy) and the minted sk_ would land at the
         // attacker's URL. RFC 6749 §3.1.2 / RFC 8252 §7.3.
         if (redirectUri) {
-            const meta = parseMetadata(keyRow.metadata);
-            const allowlist = getRedirectUris(meta);
+            const allowlist = redirectUrisOf(client.key);
             if (!redirectUriMatchesAllowlist(redirectUri, allowlist)) {
                 return c.json({
                     found: false as const,
@@ -121,7 +109,6 @@ export const appLookupRoutes = new Hono<Env>().get(
                 });
             }
         }
-        const db = drizzle(c.env.DB, { schema });
-        return c.json(await resolveAttribution(db, keyRow));
+        return c.json(attributionOf(client));
     },
 );

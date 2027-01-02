@@ -6,14 +6,15 @@ export type MediaService = {
     upload(
         body: ReadableStream<Uint8Array>,
         input: { contentType: string; fileName?: string; size: number },
-    ): Promise<{ id: string; url: string; contentType: string; size: number }>;
+    ): Promise<{ url: string; expiresAt: string }>;
     get(id: string): Promise<Response | null>;
 };
 
 // Backs the in-shell `assets publish <path>` command with the Pollinations
 // media service: the file is copied to media storage and its public URL is
-// printed. The command's expiry argument is ignored; media keeps files for
-// 30 days and refreshes that on every read.
+// printed, then its `expiresAt` on a second line. The command's expiry argument
+// is ignored; media keeps files for 30 days, and a read of a file at least 15
+// days old restarts them.
 export function createMediaAssets(
     workspace: WorkspaceLike,
     media: MediaService,
@@ -27,7 +28,8 @@ export function createMediaAssets(
                 fileName: path.slice(path.lastIndexOf("/") + 1),
                 size,
             });
-            return upload.url;
+            // The shell command prints only this string.
+            return `${upload.url}\nexpiresAt: ${upload.expiresAt}`;
         },
     };
 }

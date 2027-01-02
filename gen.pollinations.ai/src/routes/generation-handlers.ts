@@ -16,6 +16,7 @@ import {
     generateEmbeddings,
     getEmbeddingProviderModelId,
 } from "@/embeddings/handler.ts";
+import { hasImageInput } from "@/embeddings/input.ts";
 import type { Env } from "@/env.ts";
 import { handleImagePrompt } from "@/image/handler.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
@@ -27,16 +28,18 @@ import {
     handleSimpleTextLocal,
     handleTextContentLocal,
 } from "@/text/handler.ts";
-import { withModelFallbackResponse } from "../fallback.ts";
+import { limitInputImages } from "@/text/responses/request.ts";
+import { skipsModel, withModelFallbackResponse } from "../fallback.ts";
+import { TEXT_BODY_BYTES } from "../middleware/large-chat-body.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { assertStreamContentType } from "../utils/upstream-response.ts";
 import { textAttemptCost } from "../utils/wallet-hold.ts";
 
 /**
- * What each text attempt sets aside, sized from the request as sent. The
- * entry check uses the same number, so it refuses before a shared run. An
- * agent's work is its own model calls, each set aside when it runs, so the
- * call to the agent itself holds nothing.
+ * What each text attempt sets aside, sized from the request as sent, less the
+ * images `/v1/responses` leaves out. The entry check uses the same number, so
+ * it refuses before a shared run. An agent's work is its own model calls, each
+ * set aside when it runs, so the call to the agent itself holds nothing.
  */
 export const textRequestCost = createMiddleware<Env>(async (c, next) => {
     const body =
@@ -49,13 +52,17 @@ export const textRequestCost = createMiddleware<Env>(async (c, next) => {
     c.set("attemptCost", ({ definition, communityEndpoint }) =>
         communityEndpoint && usesAgentRunToken(communityEndpoint)
             ? 0
-            : textAttemptCost(definition, body),
+            : textAttemptCost(
+                  definition,
+                  limitInputImages(body, definition?.maxReferenceImages),
+                  c.var.storedInputs,
+              ),
     );
     await next();
 });
 
 export const textBodyLimit = bodyLimit({
-    maxSize: 32 * 1024 * 1024,
+    maxSize: TEXT_BODY_BYTES,
     onError: () => {
         throw new HTTPException(413, {
             message:
@@ -99,7 +106,7 @@ export const simpleAudioQuerySchema = z.object({
         .optional()
         .meta({
             description:
-                "Audio output format. Defaults to mp3 except Gemini TTS (wav). Gemini TTS supports wav and raw 24 kHz pcm; other explicit formats are rejected. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; CSM and Kokoro support mp3, opus, flac, wav, and pcm; Qwen TTS currently returns WAV regardless of this setting; `google/lyria-3.5`, `google/lyria-3-clip-preview`, ElevenLabs sound effects, and `sonilo/sonilo-1.1-sfx` support mp3 only.",
+                "Audio output format. Defaults to mp3 except Gemini TTS (wav). Gemini TTS supports wav and raw 24 kHz pcm; other explicit formats are rejected. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; CSM and Kokoro support mp3, opus, flac, wav, and pcm; Qwen-Audio 3.1 supports mp3, opus, wav, and pcm; other Qwen TTS models return WAV regardless of this setting; `google/lyria-3.5`, `google/lyria-3-clip-preview`, ElevenLabs sound effects, and `sonilo/sonilo-1.1-sfx` support mp3 only; `elevenlabs/voice-design-v4` supports mp3, opus, and pcm.",
             example: "mp3",
         }),
     model: z.string().optional().meta({
@@ -141,7 +148,7 @@ export const simpleAudioQuerySchema = z.object({
         }),
     instructions: z.string().optional().meta({
         description:
-            "Emotion/style instruction (Gemini TTS and `qwen/qwen-audio-3.0-tts-flash`)",
+            "Emotion/style instruction (Gemini TTS and Qwen-Audio 3.0 and 3.1). For `elevenlabs/voice-design-v4`, the required voice description, 20-1000 characters.",
         example: "speak softly and warmly",
     }),
     loop: z
@@ -230,7 +237,22 @@ export async function generateEmbeddingsResponse(
             );
         },
         c.var.track?.attempts,
-        (candidate) => requireModelAttemptAccess(c, candidate),
+        async (candidate) => {
+            // A text-only provider route skips image input without an upstream
+            // call. Caller-listed models keep their own 400.
+            if (
+                candidate.definition?.fallbackOnly === true &&
+                !candidate.definition.inputModalities?.includes("image") &&
+                hasImageInput(requestBody.input)
+            ) {
+                throw skipsModel(
+                    new UpstreamError(400, {
+                        message: `${candidate.id} supports text input only`,
+                    }),
+                );
+            }
+            return requireModelAttemptAccess(c, candidate);
+        },
     );
 }
 

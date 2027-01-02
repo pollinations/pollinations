@@ -914,6 +914,7 @@ for (const modern of [false, true]) {
                 "get_entity",
                 "search_articles",
                 "get_article",
+                "internet_archive_search",
                 "arxiv_search",
                 "arxiv_paper",
                 "nasa_image_search",
@@ -1299,6 +1300,127 @@ test("preprint_lookup supports medRxiv and rejects bad or missing DOIs", async (
     });
     assert.equal(malformed.isError, true);
     assert.match(malformed.content[0].text, /unexpected response/);
+});
+
+test("internet_archive_search maps item metadata and builds details links", async (t) => {
+    let seen;
+    mock.method(globalThis, "fetch", async (url, options) => {
+        const target = new URL(String(url));
+        const headers = new Headers(options?.headers);
+        seen = { target, headers };
+        assert.equal(target.origin, "https://archive.org");
+        assert.equal(target.pathname, "/advancedsearch.php");
+        assert.equal(target.searchParams.get("q"), '"artificial intelligence"');
+        assert.equal(target.searchParams.get("rows"), "2");
+        assert.equal(target.searchParams.get("page"), "1");
+        assert.equal(target.searchParams.get("output"), "json");
+        assert.deepEqual(target.searchParams.getAll("fl[]"), [
+            "identifier",
+            "title",
+            "creator",
+            "date",
+            "mediatype",
+        ]);
+        assert.equal(headers.get("authorization"), null);
+        assert.equal(headers.get("cookie"), null);
+        assert.match(headers.get("user-agent"), /hello@pollinations.ai/);
+        return Response.json({
+            response: {
+                numFound: 84243,
+                start: 0,
+                docs: [
+                    {
+                        identifier: "osf-registrations-zbfna-v1",
+                        title: [
+                            "Master Thesis - AI for Predictive Maintenance",
+                            "Second title",
+                        ],
+                        creator: ["Jacob Nigsch", "Jacob Nigsch"],
+                        date: "2025-05-03T00:00:00Z",
+                        mediatype: "data",
+                    },
+                    {
+                        identifier: "example/item",
+                        title: "  Archive   item  ",
+                        creator: "Example Creator",
+                        date: ["2024-01-01", "2024-01-02"],
+                        mediatype: "texts",
+                    },
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "internet_archive_search", {
+        query: '"artificial intelligence"',
+        limit: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = value(result);
+    assert.equal(payload.query, '"artificial intelligence"');
+    assert.equal(payload.total, 84243);
+    assert.equal(payload.returned, 2);
+    const [first, second] = payload.results;
+    assert.equal(first.identifier, "osf-registrations-zbfna-v1");
+    assert.equal(
+        first.title,
+        "Master Thesis - AI for Predictive Maintenance / Second title",
+    );
+    assert.deepEqual(first.creators, ["Jacob Nigsch"]);
+    assert.equal(first.date, "2025-05-03T00:00:00Z");
+    assert.equal(first.mediatype, "data");
+    assert.equal(
+        first.url,
+        "https://archive.org/details/osf-registrations-zbfna-v1",
+    );
+    assert.equal(second.title, "Archive item");
+    assert.deepEqual(second.creators, ["Example Creator"]);
+    assert.equal(second.date, "2024-01-01");
+    assert.equal(second.url, "https://archive.org/details/example%2Fitem");
+    assert.equal(
+        seen.target.searchParams.get("q"),
+        '"artificial intelligence"',
+    );
+});
+
+test("internet_archive_search rejects invalid input before I/O and reports malformed responses", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({ response: { numFound: 0, docs: [] } });
+    });
+    const c = await client(t);
+    for (const args of [
+        { query: "   " },
+        { query: "ai", limit: 0 },
+        { query: "ai", limit: 21 },
+        { query: "x".repeat(301) },
+    ]) {
+        const invalid = await call(c, "internet_archive_search", args);
+        assert.equal(invalid.isError, true, JSON.stringify(args));
+    }
+    assert.equal(requests, 0);
+    const empty = await call(c, "internet_archive_search", {
+        query: "zzzz",
+    });
+    assert.notEqual(empty.isError, true, JSON.stringify(empty));
+    assert.deepEqual(value(empty), {
+        query: "zzzz",
+        total: 0,
+        returned: 0,
+        results: [],
+    });
+    assert.equal(requests, 1);
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () => Response.json({}));
+    const malformed = await call(c, "internet_archive_search", {
+        query: "artificial intelligence",
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(
+        malformed.content[0].text,
+        /Internet Archive returned an unexpected response/,
+    );
 });
 
 test("nasa_image_search queries the fixed NASA library endpoint with compact metadata", async (t) => {

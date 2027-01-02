@@ -25,7 +25,9 @@ export function resolveGrokImageAspectRatio(
         return closestAspectRatio(safeParams.width, safeParams.height);
     }
     const explicit = safeParams.aspectRatio;
-    if (!explicit) {
+    // "adaptive" follows the reference image, whose size is already in
+    // width/height for edits.
+    if (!explicit || explicit === "adaptive") {
         return closestAspectRatio(safeParams.width, safeParams.height);
     }
     if (!supportedRatios.includes(explicit)) {

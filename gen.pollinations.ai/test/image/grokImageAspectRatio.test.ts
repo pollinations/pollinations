@@ -109,6 +109,27 @@ describe("Grok Imagine image aspectRatio", () => {
         },
     );
 
+    it("uses the reference image's shape for adaptive", async () => {
+        syncImageEnv({ XAI_API_KEY: "xai-test-key" } as CloudflareBindings, [
+            "XAI_API_KEY",
+        ]);
+        const requests: Array<Record<string, unknown>> = [];
+        mockXaiFetch(requests);
+
+        await callXaiImageAPI(
+            "test prompt",
+            {
+                ...baseParams,
+                width: 1024,
+                height: 576,
+                aspectRatio: "adaptive",
+            },
+            "grok-imagine-image",
+        );
+
+        expect(requests[0].aspect_ratio).toBe("16:9");
+    });
+
     it.each(["16:9", "21:9"] as const)(
         "forwards an explicit aspectRatio of %s on the OpenRouter fallback",
         async (aspectRatio) => {

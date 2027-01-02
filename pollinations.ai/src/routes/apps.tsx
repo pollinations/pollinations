@@ -8,10 +8,13 @@ import {
     EmptyState,
     ExternalLinkButton,
     LoadingStatus,
+    matchesSearch,
+    NoMatches,
     PlusIcon,
     SearchIcon,
     Skeleton,
     SortMenu,
+    type SortOption,
     StableLabel,
     Surface,
     TabButton,
@@ -51,15 +54,10 @@ export const Route = createFileRoute("/apps")({
     component: AppsPage,
 });
 
-const SORT_LABELS: Record<AppSort, string> = {
-    fresh: "New",
-    buzz: "Popular",
+const APP_SORT_OPTIONS: Record<AppSort, SortOption> = {
+    fresh: { label: "New", icon: ClockIcon },
+    buzz: { label: "Popular", icon: TrendUpIcon },
 };
-
-const SORT_ICONS = {
-    fresh: ClockIcon,
-    buzz: TrendUpIcon,
-} satisfies Record<AppSort, typeof ClockIcon>;
 
 /** Every ranking falls back to freshness, then name for a stable final order. */
 function compareApps(sort: AppSort) {
@@ -364,15 +362,14 @@ function AppsPage() {
         [search.platform],
     );
     const sort = search.sort ?? "fresh";
-    const SortIcon = SORT_ICONS[sort];
     const navigate = useNavigate({ from: Route.fullPath });
-    const { data: apps, loading, failed } = useAppDirectory();
+    const [attempt, setAttempt] = useState(0);
+    const { data: apps, loading, failed } = useAppDirectory({ key: attempt });
 
     const { data: spotlight, loading: spotlightLoading } = useWeeklyApps();
 
     /** Within an axis it's OR; across axes it's AND. An empty axis is no constraint. */
     const filtered = useMemo(() => {
-        const needle = q?.trim().toLowerCase();
         return apps
             .filter((app) => {
                 if (category) {
@@ -386,15 +383,11 @@ function AppsPage() {
                 if (pollenPay !== undefined && isPollen(app) !== pollenPay) {
                     return false;
                 }
-                if (
-                    needle &&
-                    !`${app.name} ${app.description} ${app.github_username}`
-                        .toLowerCase()
-                        .includes(needle)
-                ) {
-                    return false;
-                }
-                return true;
+                return matchesSearch(q ?? "", [
+                    app.name,
+                    app.description,
+                    app.github_username,
+                ]);
             })
             .sort(compareApps(sort));
     }, [apps, category, platform, pollenPay, q, sort]);
@@ -492,7 +485,7 @@ function AppsPage() {
 
             <section
                 className={cn(
-                    "flex flex-col gap-5",
+                    "relative flex flex-col gap-5",
                     !spotlightLoading &&
                         spotlight.length === 0 &&
                         postHeroSpacingClassName,
@@ -510,10 +503,9 @@ function AppsPage() {
                         onSelect={(value) => updateSearch({ category: value })}
                     />
 
-                    <div className="flex w-full flex-wrap items-center justify-between gap-3">
-                        {/* The count sits right by the search, as plain text:
-                            it is what the search and filters leave. */}
-                        <div className="flex min-w-0 max-w-xl flex-1 basis-[280px] items-center gap-3">
+                    {/* The sort trigger keeps its icon and accessible name on phones. */}
+                    <div className="flex w-full items-center justify-between gap-3 max-sm:[&>button]:text-[0px] max-sm:[&>button>svg]:hidden">
+                        <div className="flex min-w-0 max-w-xl flex-1 items-center gap-3">
                             <div className="min-w-0 flex-1">
                                 <AppSearchInput
                                     query={q ?? ""}
@@ -537,17 +529,15 @@ function AppsPage() {
                                     }
                                 />
                             </div>
-                            {/* One live region, mounted from the start and
-                                sized for "0000 / 0000 apps" (tabular digits),
-                                so loading and filtering never move the search
-                                and the first count is announced. */}
+                            {/* Keep the count by the heading on phones so search
+                                and sort share a row. Reserve its width on desktop. */}
                             <span
                                 aria-live="polite"
-                                className="relative shrink-0 text-sm tabular-nums text-theme-text-muted"
+                                className="absolute top-0 right-0 shrink-0 text-sm tabular-nums text-theme-text-muted sm:relative"
                             >
                                 <StableLabel
                                     text={
-                                        loading
+                                        loading || failed
                                             ? ""
                                             : filtered.length === apps.length
                                               ? `${apps.length} apps`
@@ -566,50 +556,47 @@ function AppsPage() {
 
                         <SortMenu
                             label="Sort apps"
-                            labels={SORT_LABELS}
+                            options={APP_SORT_OPTIONS}
                             value={sort}
                             onChange={(value) =>
                                 updateSearch({
                                     sort: value === "fresh" ? undefined : value,
                                 })
                             }
-                        >
-                            <StableLabel
-                                text={SORT_LABELS[sort]}
-                                options={Object.values(SORT_LABELS)}
-                                prefix={<SortIcon className="size-4" />}
-                            />
-                        </SortMenu>
+                        />
                     </div>
                 </div>
 
                 {failed ? (
                     <EmptyState>
                         The app directory couldn’t be loaded right now.
-                    </EmptyState>
-                ) : loading ? (
-                    <LoadingStatus>Loading apps…</LoadingStatus>
-                ) : filtered.length === 0 ? (
-                    <EmptyState>
-                        No apps match that combination yet.
                         <span className="mt-4 block">
                             <Button
                                 intent="neutral"
                                 size="md"
-                                onClick={() => {
-                                    setShown(PAGE);
-                                    updateSearch({
-                                        q: undefined,
-                                        category: undefined,
-                                        platform: undefined,
-                                        pollen: undefined,
-                                    });
-                                }}
+                                onClick={() => setAttempt((n) => n + 1)}
                             >
-                                Clear search and filters
+                                Try again
                             </Button>
                         </span>
                     </EmptyState>
+                ) : loading ? (
+                    <LoadingStatus>Loading apps…</LoadingStatus>
+                ) : filtered.length === 0 ? (
+                    <NoMatches
+                        things="apps"
+                        query={q ?? ""}
+                        clearLabel="Clear search and filters"
+                        onClear={() => {
+                            setShown(PAGE);
+                            updateSearch({
+                                q: undefined,
+                                category: undefined,
+                                platform: undefined,
+                                pollen: undefined,
+                            });
+                        }}
+                    />
                 ) : (
                     <>
                         <div className="border-t border-transparent">

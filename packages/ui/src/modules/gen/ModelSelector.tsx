@@ -29,6 +29,7 @@ const CATEGORY_LABELS: Record<ModelSelectorCategory, string> = {
     "3d": "3D",
     embedding: "Embeddings",
     realtime: "Realtime",
+    safety: "Safety",
 };
 
 /** Human-readable label for a model category, e.g. "embedding" -> "Embeddings". */

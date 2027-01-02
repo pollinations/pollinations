@@ -25,8 +25,7 @@ export const DeleteConfirmation: FC<DeleteConfirmationProps> = ({
                 : "Requests using this secret key will stop working. Deleting it cannot be undone."
         }
         confirmLabel={pending ? "Deleting…" : "Delete"}
-        confirmDisabled={pending}
-        cancelDisabled={pending}
+        loading={pending}
         onConfirm={onConfirm}
         onCancel={onCancel}
     >

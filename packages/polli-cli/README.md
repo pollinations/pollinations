@@ -6,6 +6,8 @@ Generate text, images, audio, video from the terminal. Backed by the [Pollinatio
 
 ## First result
 
+Requires Node.js 20.12 or newer.
+
 ```bash
 npm install -g @pollinations/cli
 polli auth login
@@ -96,6 +98,7 @@ polli models                 # all models
 polli models --type image    # filter (text, decision, image, audio, video, 3d, embedding, realtime)
 polli models flux --source community   # search; --reliability all adds unhealthy community models
 polli models --type audio --voices     # voices per model
+polli models --quest-credit  # only models quest credit can pay for
 polli models --stats         # health + perf (last 60m)
 polli docs                   # full API reference in the terminal
 polli docs /image            # one endpoint
@@ -135,7 +138,7 @@ polli usage --daily --key polli-harness-claude --days 1   # what one harness key
 polli earnings               # developer earnings (default 30 days, --days <n>)
 polli quests --claimable     # only rewards ready to claim
 polli agents list            # managed prompt agents
-polli my-models list         # your community models: private by default, public needs publisher access
+polli my-models list         # your community models: private by default, unlisted by id, public needs publisher access
 polli my-models health <id>  # success rate, listed/hidden, 7 days, failures
 ```
 

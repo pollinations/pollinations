@@ -23,4 +23,4 @@ fi
 - Identical requests made with the same API key join one generation and one generation charge, and polling never charges. Each submission may still pay its own safety fee. Another key runs and pays for its own generation, unless the result is already cached. Resubmitting after a failure, or after the cached file has expired, starts and bills a new generation.
 - An already cached result may come back directly as HTTP 200, without a job id.
 - Job records expire 24 hours after completion; media files keep their normal cache lifetime.
-- Works on routes that store a media file: `/image`, `/video`, `/3d`, `/audio/{text}`, `/v1/images/*` and `/v1/audio/speech`. Streaming and text requests ignore `Prefer` and stay synchronous.
+- Works on routes that store a media file: `/image`, `/video`, `/3d`, `/audio/{text}`, `/v1/images/*`, `/v1/audio/speech`, `/v1/audio/voice-changer`, `/v1/audio/voice-isolator` and `/alpha/audio/stem-separation`. Streaming and text requests ignore `Prefer` and stay synchronous.

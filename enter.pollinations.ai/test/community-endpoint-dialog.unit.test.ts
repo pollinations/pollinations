@@ -38,6 +38,7 @@ const endpointReason = (overrides: Partial<EndpointInput>) =>
         isEdit: false,
         isEndpointAgent: false,
         hasToken: true,
+        originChanged: false,
         needsTest: false,
         testState: idleAction,
         testRequirementMet: false,
@@ -62,6 +63,11 @@ describe("getCommunityEndpointSubmitDisabledReason", () => {
             "Enter a video endpoint URL",
         ],
         ["token", { hasToken: false }, "Enter an API bearer token"],
+        [
+            "token for a new origin",
+            { isEdit: true, hasToken: false, originChanged: true },
+            "Enter the API bearer token for the new endpoint",
+        ],
         [
             "token before publishing",
             { isEdit: true, hasToken: false, needsTest: true },

@@ -201,6 +201,14 @@ export function AppCarousel({ apps }: { apps: DirectoryApp[] }) {
                     drag.current = null;
                     setInteracting(false);
                 }}
+                onPointerLeave={(event) => {
+                    // An uncaptured press that leaves the rail releases
+                    // outside it, so pointerup never reaches this element.
+                    if (event.currentTarget.hasPointerCapture(event.pointerId))
+                        return;
+                    drag.current = null;
+                    setInteracting(false);
+                }}
             >
                 <div className="flex items-stretch gap-4">
                     {[0, 1].map((copy) =>

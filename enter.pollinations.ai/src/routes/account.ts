@@ -166,7 +166,7 @@ const CreateKeySchema = z.object({
         .nullable()
         .optional()
         .describe(
-            "Models this key can use. A category (text, image, video, audio, 3d, embedding, realtime, decision) allows every model in it, including models added later; a model ID or alias from /models allows only that model and is stored as its canonical ID. null = all models",
+            "Models this key can use. A category (text, image, video, audio, 3d, embedding, realtime, decision, safety) allows every model in it, including models added later; a model ID or alias from /models allows only that model and is stored as its canonical ID. null = all models",
         ),
     pollenBudget: z
         .number()
@@ -753,6 +753,18 @@ const earningsTransactionsQuerySchema = usageQuerySchema
 
 // Response schema for daily usage OpenAPI documentation
 const dailyUsageRecordSchema = z.object({
+    reasoning_exhaustions: z
+        .number()
+        .optional()
+        .describe(
+            "Requests that used reasoning tokens and reached the output limit without an answer or tool call.",
+        ),
+    repeated_reasoning_exhaustions: z
+        .number()
+        .optional()
+        .describe(
+            "Such requests after three prior occurrences within 24 hours on the same API key and model with the same combined count of reasoning and text tokens.",
+        ),
     date: z
         .string()
         .describe(
@@ -804,6 +816,7 @@ const USAGE_CSV_COLUMNS = [
     "output_video_seconds",
     "cost_usd",
     "response_time_ms",
+    "input_video_tokens",
 ] as const;
 
 const DAILY_USAGE_CSV_COLUMNS = [
@@ -998,6 +1011,9 @@ async function respondDetailedUsage(
             },
         );
 
+        // The previous Tinybird endpoint can still serve rows during rollout.
+        for (const row of usage) row.input_video_tokens ??= 0;
+
         if (params.format === "csv") {
             const csv = toCsv(USAGE_CSV_COLUMNS, usage);
             return new Response(csv, {
@@ -1169,6 +1185,12 @@ function formatReward(
 }
 
 const usageRecordSchema = z.object({
+    warning: z
+        .literal("reasoning_exhausted")
+        .nullish()
+        .describe(
+            'The model used reasoning tokens and reached the output limit before answering. Raising the limit can cost more. For simpler tasks, set reasoning_effort to "none" where supported to save tokens, at a possible cost to accuracy.',
+        ),
     timestamp: z
         .string()
         .describe("Request timestamp in UTC (YYYY-MM-DD HH:mm:ss format)"),
@@ -1237,6 +1259,13 @@ const usageRecordSchema = z.object({
         .number()
         .nullable()
         .describe("Response time in milliseconds"),
+    input_video_tokens: z
+        .number()
+        .int()
+        .nonnegative()
+        .describe(
+            "Provider-reported video input tokens. Zero when unavailable, including for older records.",
+        ),
 });
 
 type UsageRecordWithCursor = z.infer<typeof usageRecordSchema>;
@@ -2719,7 +2748,7 @@ export const accountRoutes = new Hono<Env>()
                                                 .array(z.string())
                                                 .nullable()
                                                 .describe(
-                                                    "Model categories (text, image, video, audio, 3d, embedding, realtime, decision) and model IDs this key can use, null = all models allowed",
+                                                    "Model categories (text, image, video, audio, 3d, embedding, realtime, decision, safety) and model IDs this key can use, null = all models allowed",
                                                 ),
                                             account: z
                                                 .array(z.string())

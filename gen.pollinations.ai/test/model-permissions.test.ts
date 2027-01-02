@@ -342,6 +342,31 @@ test("a category allows every model in it and nothing else", async () => {
     );
 });
 
+test("a text key lists the safety models and a safety key lists only them", async () => {
+    const safetyModels = [
+        "amazon/bedrock-guardrails",
+        "qwen/qwen3guard-gen-8b",
+    ];
+    const listed = async (category: string, path: string) => {
+        const { key } = await createTestApiKey({
+            allowedModels: [category],
+            user: { packBalance: 1 },
+        });
+        const response = await fetchWorker(path, {
+            headers: { Authorization: `Bearer ${key}` },
+        });
+        const models = (await response.json()) as { name: string }[];
+        return models.map(({ name }) => name);
+    };
+    for (const path of ["/models", "/text/models"]) {
+        expect(await listed("text", path)).toEqual(
+            expect.arrayContaining(safetyModels),
+        );
+        expect((await listed("safety", path)).sort()).toEqual(safetyModels);
+    }
+    expect(await listed("image", "/models")).not.toContain(safetyModels[0]);
+});
+
 test("a model ID allows only that model, also after a rename keeps it as an alias", async () => {
     const app = modelAccessApp(["text", "flux"]);
     expect((await app.request("/image/flux")).status).toBe(200);

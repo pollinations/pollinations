@@ -3,7 +3,6 @@ DESCRIPTION >
     from existing events. Sticky flags and the paid credit sum avoid scanning
     generation history on each quest refresh.
 
-TOKEN tinybird_read READ
 
 SCHEMA >
     `user_id` String,

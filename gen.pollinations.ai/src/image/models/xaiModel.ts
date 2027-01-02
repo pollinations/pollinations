@@ -3,8 +3,12 @@ import debug from "debug";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
-import { closestAspectRatio } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import {
+    GROK_IMAGE_2_ASPECT_RATIOS,
+    GROK_IMAGE_ASPECT_RATIOS,
+    resolveGrokImageAspectRatio,
+} from "../utils/grokImageAspectRatio.ts";
 
 const logOps = debug("pollinations:xai:ops");
 
@@ -62,7 +66,12 @@ export async function callXaiImageAPI(
         }));
     }
 
-    const aspectRatio = closestAspectRatio(safeParams.width, safeParams.height);
+    const aspectRatio = resolveGrokImageAspectRatio(
+        safeParams,
+        modelId === "grok-imagine-image-2.0"
+            ? GROK_IMAGE_2_ASPECT_RATIOS
+            : GROK_IMAGE_ASPECT_RATIOS,
+    );
     if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
 
     const response = await fetchUpstream(endpoint, {

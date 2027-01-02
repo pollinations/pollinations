@@ -75,8 +75,8 @@ export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
                                     value={value}
                                     className={
                                         current === "unknown"
-                                            ? "catalog-filter-trigger"
-                                            : "catalog-filter-trigger capitalize"
+                                            ? undefined
+                                            : "capitalize"
                                     }
                                     highlighted={
                                         pendingRemovalIndex === token.index

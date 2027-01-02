@@ -54,7 +54,7 @@ interface SingleKeyInfo {
 }
 
 const MODELS_HELP =
-    "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
+    "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision, safety) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
 
 const QUEST_ONLY_HELP =
     "This key only spends Quest credit. Paid-only models are unavailable. This key skips paid-only backups when the shared daily Quest budget cannot cover them. Realtime backups always charge your paid balance, so this key skips them too.";
@@ -81,6 +81,11 @@ export const keyLimits = (opts: {
         const expiresIn = Number(opts.expiresIn);
         if (!Number.isInteger(expiresIn) || expiresIn < 1) {
             fail("--expires-in must be a whole number of seconds above 0");
+        }
+        if (
+            !Number.isFinite(new Date(Date.now() + expiresIn * 1000).getTime())
+        ) {
+            fail("--expires-in is outside the supported date range");
         }
         limits.expiresIn = expiresIn;
     }

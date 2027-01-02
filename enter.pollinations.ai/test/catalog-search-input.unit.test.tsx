@@ -130,3 +130,17 @@ it("keeps Source removed when switching tabs before the search debounce", async 
     expect(route).toEqual({ category: undefined, q: "status:all" });
     expect(search().startContent.props.tokens).toHaveLength(1);
 });
+
+it("keeps every filter applied when the search text is cleared", async () => {
+    route = { q: "source:official status:healthy flux" };
+    const search = await renderSearch(<Models />);
+    expect(search().value).toBe("flux");
+    await act(async () => search().onChange(""));
+    expect(search().value).toBe("");
+    expect(search().startContent.props.draft).toBeUndefined();
+    expect(
+        search().startContent.props.tokens.map(
+            ({ token }: { token: string }) => token,
+        ),
+    ).toEqual(["source:official", "status:healthy"]);
+});

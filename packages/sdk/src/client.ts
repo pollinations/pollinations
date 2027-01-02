@@ -208,6 +208,22 @@ async function fetchWithTimeout<T>(
     }
 }
 
+function usedBudget(
+    reasoning: number | null | undefined,
+    output: number | undefined,
+    limit?: number,
+): reasoning is number {
+    return (
+        typeof reasoning === "number" &&
+        Number.isSafeInteger(reasoning) &&
+        reasoning > 0 &&
+        typeof output === "number" &&
+        Number.isSafeInteger(output) &&
+        reasoning <= output &&
+        (limit == null || output === limit)
+    );
+}
+
 function chatCompletionError(chunk: unknown): PollinationsError | null {
     if (!chunk || typeof chunk !== "object") return null;
     const { error, choices } = chunk as {
@@ -344,6 +360,8 @@ export class Pollinations {
     private textTimeout: number;
     private imageTimeout: number;
     private videoTimeout: number;
+    private readonly onWarning: PollinationsConfig["onWarning"];
+    private warnedAboutReasoning = false;
 
     constructor(config: PollinationsConfig = {}) {
         // Auto-detect API key from environment if not provided
@@ -357,6 +375,7 @@ export class Pollinations {
             );
         }
 
+        this.onWarning = config.onWarning;
         this.apiKey = apiKey;
         this.baseUrl = config.baseUrl?.replace(/\/$/, "") || DEFAULT_BASE_URL;
 
@@ -931,12 +950,13 @@ export class Pollinations {
     /** Submit a media request without waiting for the provider to finish. */
     private async submitMedia(
         url: string,
+        timeoutMs: number,
         signal?: AbortSignal,
     ): Promise<MediaJobSubmission> {
         return fetchWithTimeout(
             url,
             { headers: { ...this.getHeaders(), Prefer: "respond-async" } },
-            this.textTimeout,
+            timeoutMs,
             signal,
             async (response) => {
                 if (response.status === 202) {
@@ -988,6 +1008,7 @@ export class Pollinations {
     ): Promise<MediaJobSubmission> {
         return this.submitMedia(
             this.buildImageUrl(prompt, options),
+            this.imageTimeout,
             options.signal,
         );
     }
@@ -998,6 +1019,7 @@ export class Pollinations {
     ): Promise<MediaJobSubmission> {
         return this.submitMedia(
             this.buildVideoUrl(prompt, options),
+            this.videoTimeout,
             options.signal,
         );
     }
@@ -1008,6 +1030,7 @@ export class Pollinations {
     ): Promise<MediaJobSubmission> {
         return this.submitMedia(
             this.buildAudioUrl(text, options),
+            this.textTimeout,
             options.signal,
         );
     }
@@ -1018,6 +1041,7 @@ export class Pollinations {
     ): Promise<MediaJobSubmission> {
         return this.submitMedia(
             this.buildModel3dUrl(prompt, options),
+            this.videoTimeout,
             options.signal,
         );
     }
@@ -1113,6 +1137,125 @@ export class Pollinations {
     // Chat Completions (OpenAI-compatible)
     // ============================================================================
 
+    private warnReasoning(
+        tokens: number,
+        option: "maxTokens" | "maxOutputTokens",
+    ) {
+        const setting =
+            option === "maxTokens"
+                ? 'reasoningEffort: "none" in Chat'
+                : 'reasoning: { effort: "none" }';
+        const message = `The model used reasoning tokens and reached the output limit before answering. Raising ${option} can cost more. For simple tasks, try ${setting} where supported to save tokens. This can reduce accuracy.`;
+        if (this.onWarning) {
+            // Diagnostics must never turn a billed response into a retry.
+            try {
+                void Promise.resolve(
+                    this.onWarning({
+                        code: "reasoning_exhausted",
+                        message,
+                        reasoningTokens: tokens,
+                    }),
+                ).catch(() => {});
+            } catch {}
+        } else if (!this.warnedAboutReasoning) {
+            this.warnedAboutReasoning = true;
+            console.warn(message);
+        }
+    }
+
+    private checkResponseBudget(
+        options: ResponsesOptions,
+        result: ResponsesResult,
+    ) {
+        if (
+            result.status !== "incomplete" ||
+            result.incomplete_details?.reason !== "max_output_tokens" ||
+            options.reasoning?.effort === "none" ||
+            options.signal?.aborted ||
+            result.error ||
+            !Array.isArray(result.output) ||
+            !result.output.every((item) => item?.type === "reasoning")
+        )
+            return;
+        const tokens = result.usage?.output_tokens_details?.reasoning_tokens;
+        if (
+            usedBudget(
+                tokens,
+                result.usage?.output_tokens,
+                options.maxOutputTokens,
+            )
+        )
+            this.warnReasoning(tokens, "maxOutputTokens");
+    }
+
+    // Observe the public Chat protocol without buffering any content or traces.
+    private reasoningWarning(options: ChatOptions) {
+        if (
+            options.reasoningEffort === "none" ||
+            (!this.onWarning && this.warnedAboutReasoning)
+        )
+            return;
+        let finished = false;
+        let excluded = false;
+        let usage: ChatResponse["usage"];
+        return {
+            observe: (event: ChatResponse | ChatStreamChunk) => {
+                if (excluded) return;
+                if (event.usage?.completion_tokens != null) usage = event.usage;
+                if (
+                    !Array.isArray(event.choices) ||
+                    ("citations" in event && event.citations?.length)
+                ) {
+                    excluded = true;
+                    return;
+                }
+                for (const choice of event.choices) {
+                    if (
+                        !choice ||
+                        typeof choice !== "object" ||
+                        (choice.index ?? 0) !== 0 ||
+                        (choice.finish_reason &&
+                            choice.finish_reason !== "length")
+                    ) {
+                        excluded = true;
+                        return;
+                    }
+                    const m =
+                        "message" in choice ? choice.message : choice.delta;
+                    if (
+                        (typeof m?.content === "string"
+                            ? m.content.trim()
+                            : m?.content) ||
+                        m?.refusal ||
+                        m?.tool_calls?.length ||
+                        (m &&
+                            typeof m === "object" &&
+                            (("function_call" in m && m.function_call) ||
+                                ("audio" in m && m.audio)))
+                    ) {
+                        excluded = true;
+                        return;
+                    }
+                    if (choice.finish_reason === "length") finished = true;
+                }
+            },
+            done: () => {
+                if (excluded || !finished || options.signal?.aborted) return;
+                const tokens =
+                    usage?.completion_tokens_details?.reasoning_tokens ??
+                    usage?.reasoning_tokens;
+                if (
+                    usedBudget(
+                        tokens,
+                        usage?.completion_tokens,
+                        options.maxTokens,
+                    )
+                )
+                    this.warnReasoning(tokens, "maxTokens");
+            },
+        };
+    }
+
     /** Build the shared chat-completions request body. */
     private buildChatBody(
         messages: Message[],
@@ -1136,6 +1279,7 @@ export class Pollinations {
             repetition_penalty: options.repetitionPenalty,
             stop: options.stop,
             seed: options.seed,
+            safe: options.safe,
             stream,
             stream_options: options.streamOptions,
             response_format: options.responseFormat,
@@ -1202,6 +1346,9 @@ export class Pollinations {
                 }
                 const error = chatCompletionError(data);
                 if (error) throw error;
+                const warning = this.reasoningWarning(options);
+                warning?.observe(data);
+                warning?.done();
                 return data;
             },
         );
@@ -1233,14 +1380,19 @@ export class Pollinations {
         }
 
         const body = this.buildChatBody(messages, options, true);
+        const warning = this.reasoningWarning(options);
         let completed = false;
         for await (const data of this.streamEvents(
             "/v1/chat/completions",
             body,
             options.signal,
         )) {
-            if (data.trim() === "[DONE]") return;
+            if (data.trim() === "[DONE]") {
+                warning?.done();
+                return;
+            }
             const chunk = parseChatStreamData(data);
+            warning?.observe(chunk);
             completed ||= chunk.choices.some((c) => c.finish_reason);
             yield chunk;
         }
@@ -1343,6 +1495,7 @@ export class Pollinations {
             max_output_tokens: options.maxOutputTokens,
             temperature: options.temperature,
             top_p: options.topP,
+            safe: options.safe,
             stream,
         });
     }
@@ -1373,6 +1526,7 @@ export class Pollinations {
                 const result = (await response.json()) as ResponsesResult;
                 if (result.status === "failed")
                     throw responsesError(result.error);
+                this.checkResponseBudget(options, result);
                 return result;
             },
         );
@@ -1388,14 +1542,15 @@ export class Pollinations {
      * for await (const event of pollinations.responsesStream({ input: 'Hi' })) {
      *   if (event.type === 'response.output_text.delta')
      *     process.stdout.write(event.delta);
-     *   if (event.type === 'response.completed')
-     *     console.log(event.response.usage);
+     *   if (event.type === 'response.completed' || event.type === 'response.incomplete')
+     *     console.log(event.response.status, event.response.usage);
      * }
      * ```
      */
     async *responsesStream(
         options: ResponsesOptions,
     ): AsyncGenerator<ResponsesEvent> {
+        let hasOutput = false;
         // Gen sends `error` and then `response.failed` for one failure.
         let failure: PollinationsError | undefined;
         for await (const data of this.streamEvents(
@@ -1409,6 +1564,15 @@ export class Pollinations {
                 failure = responsesError(event.error ?? event);
             if (event.type === "response.failed")
                 failure ??= responsesError(event.response.error);
+            if (
+                ("item" in event && event.item?.type !== "reasoning") ||
+                event.type === "response.output_text.delta" ||
+                event.type === "response.function_call_arguments.delta" ||
+                event.type === "response.refusal.delta"
+            )
+                hasOutput = true;
+            if (!hasOutput && !failure && event.type === "response.incomplete")
+                this.checkResponseBudget(options, event.response);
             yield event;
             if (
                 event.type === "response.completed" ||
@@ -1437,6 +1601,7 @@ export class Pollinations {
             model: options.model,
             duration: options.duration,
             seed: options.seed,
+            safe: options.safe,
             response_format: options.responseFormat,
             instrumental: options.instrumental,
             instructions: options.instructions,
@@ -1507,6 +1672,7 @@ export class Pollinations {
             model: options.model,
             duration: options.duration,
             seed: options.seed,
+            safe: options.safe,
             instrumental: options.instrumental,
             instructions: options.instructions,
             speed: options.speed,
@@ -1721,7 +1887,8 @@ export class Pollinations {
      * ```ts
      * // From a file (Node.js)
      * import fs from 'fs';
-     * const audioBuffer = fs.readFileSync('speech.mp3');
+     * const file = fs.readFileSync('speech.mp3');
+     * const audioBuffer = Uint8Array.from(file).buffer;
      * const result = await pollinations.transcribe(audioBuffer, { model: 'openai/whisper-large-v3' });
      * console.log(result.text);
      *
@@ -2043,7 +2210,11 @@ export class Pollinations {
         if (options.permissions?.length)
             params.set("scope", options.permissions.join(" "));
 
-        return `${options.authBaseUrl ?? AUTH_BASE_URL}/authorize?${params.toString()}`;
+        const authBase = (options.authBaseUrl ?? AUTH_BASE_URL).replace(
+            /\/$/,
+            "",
+        );
+        return `${authBase}/authorize?${params.toString()}`;
     }
 
     authorizeUrl(options: AuthorizeOptions): string {
@@ -2078,10 +2249,16 @@ export class Pollinations {
     ): Promise<DeviceAuthorization> {
         const clientId = options.clientId || DEVICE_FLOW_CLIENT_ID;
         const scope = options.scope || DEVICE_FLOW_DEFAULT_SCOPE;
+        const authBase = (options.authBaseUrl ?? AUTH_BASE_URL).replace(
+            /\/$/,
+            "",
+        );
 
-        const response = await fetch(`${AUTH_BASE_URL}/api/device/code`, {
+        const response = await fetch(`${authBase}/api/device/code`, {
             method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            headers: {
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
             body: new URLSearchParams({
                 client_id: clientId,
                 scope,
@@ -2139,7 +2316,7 @@ export class Pollinations {
                 if (Date.now() >= expiresAt.getTime()) throw expired();
 
                 const { tokenRes, body } = await fetchWithTimeout(
-                    `${AUTH_BASE_URL}/api/oauth/token`,
+                    `${authBase}/api/oauth/token`,
                     {
                         method: "POST",
                         headers: {

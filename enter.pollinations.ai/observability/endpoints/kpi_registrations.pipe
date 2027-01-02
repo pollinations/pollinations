@@ -3,10 +3,10 @@ DESCRIPTION >
     or daily for the week-over-week comparison. `google` counts the users whose
     first account (current_d1_account) is Google, i.e. who signed up with Google; the
     rest signed up with GitHub. `banned` counts the period's signups that are
-    banned in the snapshot.
+    banned in the snapshot, `held` those whose Quest balance is held (sign-up
+    bursts). An account can be both.
 
 TOKEN tinybird_kpi_read READ
-TOKEN tinybird_read READ
 
 NODE registrations
 SQL >
@@ -20,6 +20,7 @@ SQL >
         {% end %}
         count() AS registrations,
         countIf(banned = 1) AS banned,
+        countIf(quest_pollen_restricted = 1) AS held,
         countIf(id IN (
             SELECT user_id
             FROM current_d1_account

@@ -1,3 +1,4 @@
+import { matchesSearch } from "@pollinations/ui";
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
 import type { ModelHealth } from "@shared/registry/model-info.ts";
 import { getModelCapabilities, getModelDisplayName } from "./model-info.ts";
@@ -479,7 +480,7 @@ function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
     }
 }
 
-function getSearchableText(model: ModelPrice): string {
+function getSearchableFields(model: ModelPrice) {
     return [
         model.name,
         ...(model.aliases ?? []),
@@ -490,10 +491,7 @@ function getSearchableText(model: ModelPrice): string {
         ...(model.inputModalities ?? []),
         ...(model.outputModalities ?? []),
         ...getSearchableCapabilities(model),
-    ]
-        .filter((value): value is string => Boolean(value))
-        .join(" ")
-        .toLowerCase();
+    ];
 }
 
 /** Match only when every free-text term and every filter applies. */
@@ -504,10 +502,7 @@ export function matchesModelQuery(
     if (!query.filters.every((filter) => matchesFilter(model, filter))) {
         return false;
     }
-    if (query.terms.length === 0) return true;
-
-    const searchableText = getSearchableText(model);
-    return query.terms.every((term) => searchableText.includes(term));
+    return matchesSearch(query.terms.join(" "), getSearchableFields(model));
 }
 
 /** For an empty tab, prefer keeping the source, then keeping the category. */

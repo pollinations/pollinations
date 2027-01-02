@@ -21,9 +21,11 @@ creation_rules:
       age: >-
         age1cqjjr2euyamueysre6a409ftdz75pxt3hw28dw679dalq3jp44eqp5qcdq,age1v4nu7eq4z0ray0adr86tdn8sqn84z28mcg6z3zl6asv7h6uu99kqepfl0u
     - path_regex: operations/dashboards/economics/ingest/secrets/.*
-      age: age1djc5mjmpvfaqzw5pgujfeqglrrqw05fmjmnnu4zcv2h7xkn2av2q67c7rt
+      age: >-
+        age1djc5mjmpvfaqzw5pgujfeqglrrqw05fmjmnnu4zcv2h7xkn2av2q67c7rt,age1gz6ce5gca6xvx0n8unp4vjt2mgcs40vuc2t7rrnhvgdmvugk0aysjespdj,age17p0s5ld6yuyjr9myndngfdvsyn0fnyteqxr8p8ax39fwu0c6x9usfcn906
     - path_regex: operations/dashboards/economics/secrets/.*
-      age: age1djc5mjmpvfaqzw5pgujfeqglrrqw05fmjmnnu4zcv2h7xkn2av2q67c7rt
+      age: >-
+        age1djc5mjmpvfaqzw5pgujfeqglrrqw05fmjmnnu4zcv2h7xkn2av2q67c7rt,age1gz6ce5gca6xvx0n8unp4vjt2mgcs40vuc2t7rrnhvgdmvugk0aysjespdj,age17p0s5ld6yuyjr9myndngfdvsyn0fnyteqxr8p8ax39fwu0c6x9usfcn906
     - path_regex: ^(enter|gen|media)\.pollinations\.ai/secrets/prod\.vars\.json$
       age: >-
         age1gz6ce5gca6xvx0n8unp4vjt2mgcs40vuc2t7rrnhvgdmvugk0aysjespdj,age17p0s5ld6yuyjr9myndngfdvsyn0fnyteqxr8p8ax39fwu0c6x9usfcn906,age1nuf5msgmnd5qptxpgvw8dlyn6v9x50pj86snjvzga6l0qvwttugqtge7h7

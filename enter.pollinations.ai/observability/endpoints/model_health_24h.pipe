@@ -1,5 +1,4 @@
 TOKEN tinybird_gen_stats_read READ
-TOKEN tinybird_read READ
 
 DESCRIPTION >
 Catalog health for official models and agents: final 2xx and 5xx requests per

@@ -2,6 +2,95 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.77] - 2027-01-02
+
+### Fixed
+
+- React media examples revoke their preview URLs when the result changes or the component unmounts (#23874 by @Dolfijn004).
+
+## [5.1.0-alpha.76] - 2027-01-02
+
+### Fixed
+
+- JSDoc shows the current defaults for the image edit model, the decision model and the key lifetime (#23337 by @patbing).
+
+## [5.1.0-alpha.75] - 2027-01-02
+
+### Fixed
+
+- `NoulQuestion` criteria accept `null` for `true` and `false` (#23045 by @Suraj7450).
+
+## [5.1.0-alpha.74] - 2027-01-02
+
+### Added
+
+- `useEmbeddings()` creates embeddings with the signed-in user's key (#23058 by @Suraj7450).
+
+## [5.1.0-alpha.73] - 2027-01-02
+
+### Added
+
+- `authorizeDevice()` accepts `authBaseUrl` for its device code and token requests (#23418 by @kreggscode).
+
+## [5.1.0-alpha.72] - 2027-01-02
+
+### Fixed
+
+- `authorizeUrl()` accepts an `authBaseUrl` with a trailing slash (#24444 by @aboabainc-stack).
+
+## [5.1.0-alpha.71] - 2027-01-02
+
+### Fixed
+
+- `imageAsync()`, `videoAsync()` and `model3dAsync()` use the image or video timeout instead of the text timeout (#23389 by @kreggscode).
+
+## [5.1.0-alpha.70] - 2027-01-02
+
+### Fixed
+
+- `responses()` and `responsesStream()` send the `safe` option (#23257 by @patbing).
+
+## [5.1.0-alpha.69] - 2027-01-02
+
+### Fixed
+
+- Apps on one origin without an App Key keep separate connections when their `models` differ. People using such an app sign in once more, also when it changes `models` (#24736 by @ayamazohor-ux).
+
+## [5.1.0-alpha.68] - 2027-01-02
+
+### Fixed
+
+- `ChatChoice.finish_reason` accepts provider-specific reasons such as `"max_tokens"`, `null` and a missing value (#24732 by @khushiiii24).
+
+## [5.1.0-alpha.67] - 2026-12-30
+
+### Added
+
+- Chat, text and Responses calls warn once per client when a model uses reasoning tokens and reaches the output limit before an answer. Set `onWarning` to receive each occurrence instead. Usage records expose warning details and daily counts.
+
+## [5.1.0-alpha.66] - 2026-12-26
+
+### Fixed
+
+- Node.js `transcribe()` examples convert the file Buffer to an `ArrayBuffer` with exactly the file bytes (#23852).
+
+## [5.1.0-alpha.65] - 2026-12-26
+
+### Added
+
+- `UsageRecord.input_video_tokens` reports video input tokens in detailed usage records.
+
+## [5.1.0-alpha.64] - 2026-12-23
+
+### Fixed
+
+- `chat()`, `audio()` and `audioSpeech()` send `safe`, typed as `boolean | string` like the API (#23249 by @patbing).
+
+## [5.1.0-alpha.62] - 2026-12-22
+
+### Added
+- `safety` model category for the models served at `/v1/moderations`.
+
 ## [5.1.0-alpha.61] - 2026-12-19
 
 ### Fixed

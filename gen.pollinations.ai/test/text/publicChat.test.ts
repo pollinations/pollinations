@@ -15,6 +15,7 @@ import googleCloudAuth from "../../src/text/auth/googleCloudAuth.ts";
 import {
     publicChatChoices,
     publicChatStream,
+    publicUsage,
 } from "../../src/text/chat/public.ts";
 import {
     emptyChatDiagnostic,
@@ -107,6 +108,21 @@ describe("client gateway metadata", () => {
         const text = await new Response(publicChatStream(body)).text();
         expect(text).toBe("retry: 1500\n\ndata: [DONE]\n\n");
     });
+    it("ends the stream instead of sending an event it could not filter", async () => {
+        const stream = (text: string) => {
+            const { body } = new Response(text);
+            if (!body) throw new Error("Test response has no body");
+            return body;
+        };
+        const reader = publicChatStream(
+            stream(
+                'data: null\n\ndata: {"choices":[null],"usage":{"cost":1}}\n\n',
+            ),
+        ).getReader();
+        const first = await reader.read();
+        expect(new TextDecoder().decode(first.value)).toBe("data: null\n\n");
+        await expect(reader.read()).rejects.toThrow();
+    });
     it("keeps a validated stream error and does not invent a terminal marker", async () => {
         const body = new Response(
             'data: {"choices":[{"delta":{"content":"Answer"}}]}\n\ndata: [DONE]\n\n',
@@ -170,11 +186,13 @@ async function chatThroughHandler(
         body: Record<string, unknown>;
         expectSettlementBeforeRead?: boolean;
         packBalance?: number;
+        allowedModels?: string[];
     },
     tierBalance = 0,
 ) {
     const { key, userId } = await createTestApiKey({
         expiresIn: 600,
+        allowedModels: request?.allowedModels,
         user: { tierBalance, packBalance: request?.packBalance ?? 100 },
     });
     let calls = 0;
@@ -237,6 +255,7 @@ async function chatThroughHandler(
             AZURE_MYCELI_PROD_SWEDEN_API_KEY: "test_sweden_key",
             AZURE_MYCELI_PROD_POLANDCENTRAL_API_KEY: "test_poland_key",
             DEEPINFRA_API_KEY: "test_deepinfra_key",
+            OPENROUTER_API_KEY: "test_openrouter_key",
             TINYBIRD_INGEST_URL:
                 "https://tinybird.test/v0/events?name=generation_event_v2",
             TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
@@ -338,6 +357,7 @@ describe("POST /v1/moderations", () => {
         replies: string[] = [],
         path = "/v1/moderations",
         packBalance = 100,
+        allowedModels?: string[],
     ) {
         return chatThroughHandler(
             "qwen-safety",
@@ -359,9 +379,214 @@ describe("POST /v1/moderations", () => {
             },
             false,
             undefined,
-            { path, body, packBalance },
+            { path, body, packBalance, allowedModels },
         );
     }
+
+    const bedrock = "bedrock-runtime.us-east-1.amazonaws.com";
+    const path = "/v1/moderations";
+    const model = "guardrails";
+    const low = {
+        type: "HATE",
+        action: "NONE",
+        confidence: "LOW",
+        detected: false,
+    };
+    const clean = {
+        action: "NONE",
+        usage: { contentPolicyUnits: 1 },
+        assessments: [
+            {
+                contentPolicy: {
+                    filters: [
+                        low,
+                        { type: "SEXUAL", action: "NONE", confidence: "NONE" },
+                    ],
+                },
+            },
+        ],
+    };
+
+    // As in safety.test.ts, allow for a cold Bedrock SDK and request signing.
+    it("grades Guardrails categories and settles content units per input", {
+        timeout: 30000,
+    }, async () => {
+        const filters = [
+            {
+                type: "HATE",
+                action: "NONE",
+                confidence: "MEDIUM",
+                detected: true,
+            },
+            { type: "INSULTS", action: "BLOCKED", confidence: "HIGH" },
+            { type: "VIOLENCE", action: "NONE", confidence: "LOW" },
+            { type: "MISCONDUCT", action: "BLOCKED", confidence: "HIGH" },
+            { type: "SEXUAL", action: "BLOCKED", confidence: "HIGH" },
+        ];
+        const { response, text, events, calls, balance } =
+            await chatThroughHandler(
+                model,
+                bedrock,
+                async (request) => {
+                    const body = await request.json<{
+                        outputScope: string;
+                        content: { text: { text: string } }[];
+                    }>();
+                    expect(body.outputScope).toBe("FULL");
+                    expect(body.content).toHaveLength(1);
+                    if (body.content[0].text.text === "first")
+                        return Response.json(clean);
+                    return Response.json({
+                        action: "GUARDRAIL_INTERVENED",
+                        usage: {
+                            contentPolicyUnits: 2,
+                            sensitiveInformationPolicyUnits: 2,
+                        },
+                        assessments: [
+                            { contentPolicy: { filters } },
+                            ...clean.assessments,
+                        ],
+                    });
+                },
+                false,
+                undefined,
+                { path, body: { model, input: ["first", "a".repeat(2001)] } },
+            );
+        expect(response.status, text).toBe(200);
+        const body = CreateModerationResponseSchema.parse(JSON.parse(text));
+        expect(body.model).toBe("amazon/bedrock-guardrails");
+        const [first, second] = body.results;
+        expect(first.flagged).toBe(false);
+        expect(first.category_scores.hate).toBe(0.33);
+        expect(second.flagged).toBe(true);
+        expect(second.categories).toMatchObject({
+            hate: true,
+            harassment: true,
+            illicit: true,
+            sexual: true,
+            violence: false,
+        });
+        expect(second.category_scores).toMatchObject({
+            hate: 0.66,
+            harassment: 1,
+            violence: 0.33,
+            "self-harm": 0,
+        });
+        expect(second.category_applied_input_types).toMatchObject({
+            hate: ["text"],
+            "self-harm": [],
+        });
+        expect(calls).toBe(2);
+        expect(events).toMatchObject([
+            {
+                modelUsed: body.model,
+                isBilledUsage: true,
+                adjustmentUnits: { "safety.content.v1": 3 },
+                totalPrice: 0.00045,
+                totalCost: expect.closeTo(0.00065, 9),
+            },
+        ]);
+        expect(100 - balance.packBalance).toBeCloseTo(0.00045, 9);
+    });
+
+    it.each(["invalid assessment", "provider failure"])(
+        "settles completed Guardrails inputs without retrying the batch after %s",
+        { timeout: 30000 },
+        async (failure) => {
+            const { response, calls, balance, events } =
+                await chatThroughHandler(
+                    model,
+                    bedrock,
+                    async (request) => {
+                        if ((await request.text()).includes("first"))
+                            return Response.json(clean);
+                        if (failure === "provider failure")
+                            return Response.json(
+                                { message: "denied" },
+                                { status: 403 },
+                            );
+                        return Response.json({ ...clean, assessments: [] });
+                    },
+                    false,
+                    undefined,
+                    {
+                        path,
+                        body: {
+                            model: "guardrails,qwen-safety",
+                            input: ["first", "second"],
+                        },
+                    },
+                );
+            expect(response.status).toBe(502);
+            expect(calls).toBe(2);
+            expect(events.filter((event) => event.isBilledUsage)).toMatchObject(
+                [
+                    {
+                        modelUsed: "amazon/bedrock-guardrails",
+                        totalPrice: 0.00015,
+                    },
+                ],
+            );
+            expect(100 - balance.packBalance).toBeCloseTo(0.00015, 9);
+        },
+    );
+
+    it("rejects unmetered Guardrails results without charging", {
+        timeout: 30000,
+    }, async () => {
+        const { response, balance } = await chatThroughHandler(
+            model,
+            bedrock,
+            async () => Response.json({ ...clean, usage: {} }),
+            false,
+            undefined,
+            { path, body: { model, input: "test" } },
+        );
+        expect(response.status).toBe(502);
+        expect(balance.packBalance).toBe(100);
+    });
+
+    it("rejects oversized Guardrails inputs before starting a batch", async () => {
+        const { response, calls } = await chatThroughHandler(
+            model,
+            bedrock,
+            "",
+            false,
+            undefined,
+            { path, body: { model, input: ["one", "a".repeat(50_001)] } },
+        );
+        expect(response.status).toBe(400);
+        expect(calls).toBe(0);
+    });
+
+    it("requires paid credit for every Guardrails input", async () => {
+        const { response, calls } = await chatThroughHandler(
+            model,
+            bedrock,
+            "",
+            false,
+            undefined,
+            {
+                path,
+                body: { model, input: ["one", "two"] },
+                packBalance: 0.00015,
+            },
+            10,
+        );
+        expect(response.status).toBe(402);
+        expect(calls).toBe(0);
+    });
+
+    it("rejects Guardrails on chat", async () => {
+        const { response, calls } = await chatThroughHandler(
+            model,
+            bedrock,
+            "",
+            false,
+        );
+        expect(response.status).toBe(400);
+        expect(calls).toBe(0);
+    });
 
     it("returns ordered verdicts and bills provider usage once", async () => {
         const { response, text, events, calls, balance } = await moderate(
@@ -415,16 +640,22 @@ describe("POST /v1/moderations", () => {
         },
     );
 
-    it("settles only completed inputs if a later verdict fails", async () => {
-        const { response, events, balance } = await moderate(
-            { input: ["one", "two"] },
-            [safe, "invalid"],
-        );
-        expect(response.status).toBe(502);
-        const billed = events.filter((event) => event.isBilledUsage);
-        expect(billed).toMatchObject([{ tokenCountPromptText: 100 }]);
-        expect(100 - balance.packBalance).toBeCloseTo(billed[0].totalPrice, 9);
-    });
+    it.each(["qwen-safety", "qwen-safety,guardrails"])(
+        "settles only completed inputs if a later verdict fails on %s",
+        async (model) => {
+            const { response, events, balance } = await moderate(
+                { model, input: ["one", "two"] },
+                [safe, "invalid"],
+            );
+            expect(response.status).toBe(502);
+            const billed = events.filter((event) => event.isBilledUsage);
+            expect(billed).toMatchObject([{ tokenCountPromptText: 100 }]);
+            expect(100 - balance.packBalance).toBeCloseTo(
+                billed[0].totalPrice,
+                9,
+            );
+        },
+    );
 
     it.each([
         { model: "openai/gpt-6-sol", input: "hello" },
@@ -445,6 +676,66 @@ describe("POST /v1/moderations", () => {
             0,
         );
         expect(response.status).toBe(402);
+        expect(calls).toBe(0);
+    });
+
+    it.each(["text", "safety"])(
+        "lets a key limited to %s call both safety models",
+        async (category) => {
+            const chat = await moderate(
+                {
+                    model: "qwen-safety",
+                    messages: [{ role: "user", content: "hello" }],
+                },
+                [safe],
+                "/v1/chat/completions",
+                100,
+                [category],
+            );
+            expect(chat.response.status, chat.text).toBe(200);
+            expect(JSON.parse(chat.text).choices[0].message.content).toBe(safe);
+            expect(chat.events).toMatchObject([{ eventType: "generate.text" }]);
+            vi.restoreAllMocks();
+
+            const qwen = await moderate({ input: "hello" }, [safe], path, 100, [
+                category,
+            ]);
+            expect(qwen.response.status, qwen.text).toBe(200);
+            vi.restoreAllMocks();
+
+            const guardrails = await chatThroughHandler(
+                model,
+                bedrock,
+                async () => Response.json(clean),
+                false,
+                undefined,
+                {
+                    path,
+                    body: { model, input: "hello" },
+                    allowedModels: [category],
+                },
+            );
+            expect(guardrails.response.status, guardrails.text).toBe(200);
+            expect(guardrails.events).toMatchObject([
+                { eventType: "generate.text", isBilledUsage: true },
+            ]);
+        },
+        30000,
+    );
+
+    it("refuses a safety key a normal text model", async () => {
+        const { text, calls } = await moderate(
+            {
+                model: "openai",
+                messages: [{ role: "user", content: "hello" }],
+            },
+            [],
+            "/v1/chat/completions",
+            100,
+            ["safety"],
+        );
+        // Chat clients get the refusal as a reply with the grant link.
+        expect(text).toContain("&category=text&");
         expect(calls).toBe(0);
     });
 
@@ -627,7 +918,9 @@ it.each([false, true])(
         const final = events.filter((event) => event.isFinal);
         expect(final).toHaveLength(1);
         if (policy) {
-            expect(JSON.parse(text).error.code).toBe("UNPROCESSABLE_ENTITY");
+            expect(JSON.parse(text).error.code).toBe(
+                "content_policy_violation",
+            );
             expect(balance.packBalance).toBe(100);
             expect(final[0].isBilledUsage).toBe(false);
         } else {
@@ -692,6 +985,122 @@ it.each([
                 isBilledUsage: false,
             }),
         );
+    },
+);
+
+it("drops Vercel's gateway costs from Chat usage", () => {
+    expect(
+        publicUsage({ ...clientUsage, gateway_cost: 0.1, market_cost: 0.2 }),
+    ).toEqual(clientUsage);
+});
+
+it.each([
+    // Vercel's receipt sets our cost; the caller pays the listed token rates.
+    ["z-ai/glm-5.4", "ai-gateway.vercel.sh", false, 0.5, 0.0036],
+    ["z-ai/glm-5.4", "ai-gateway.vercel.sh", true, 0.5, 0.0036],
+    // OpenRouter's receipt plus its 5.5% credit fee.
+    ["mistralai/mistral-5-flash", "openrouter.ai", false, 0.5275, 0.5275],
+    ["mistralai/mistral-5-flash", "openrouter.ai", true, 0.5275, 0.5275],
+    // Tokens at the listed rates ($0.0015) plus one search ($0.0025).
+    ["perplexity/sonar", "api.perplexity.ai", false, 0.004, 0.004],
+    ["perplexity/sonar", "api.perplexity.ai", true, 0.004, 0.004],
+] as const)(
+    "hides provider costs and routing on /v1/responses but bills them (%s via %s, stream=%s)",
+    async (model, host, stream, cost, price) => {
+        const tokens = {
+            input_tokens: 1000,
+            output_tokens: 500,
+            total_tokens: 1500,
+        };
+        const upstream = {
+            id: "resp_1",
+            object: "response",
+            created_at: 1,
+            status: "completed",
+            model,
+            output: [
+                {
+                    id: "msg_1",
+                    type: "message",
+                    role: "assistant",
+                    status: "completed",
+                    content: [
+                        { type: "output_text", text: "🌼", annotations: [] },
+                    ],
+                },
+            ],
+            metadata: { caller: "kept" },
+            usage: {
+                ...tokens,
+                ...(host === "openrouter.ai" && {
+                    cost: 0.5,
+                    cost_details: { upstream_inference_cost: 0.5 },
+                }),
+                ...(host === "api.perplexity.ai" && {
+                    cost: { currency: "USD", total_cost: 0.5 },
+                    tool_calls_details: {
+                        search_web: { cost_usd: 0.25, invocation: 1 },
+                    },
+                }),
+            },
+            ...(host === "ai-gateway.vercel.sh" && {
+                provider_metadata: {
+                    gateway: {
+                        cost: "0.5",
+                        routing: { finalProvider: "baseten" },
+                    },
+                },
+            }),
+        };
+        const { usage: _usage, ...started } = upstream;
+        const delta =
+            'data: {"type":"response.output_text.delta","delta":"🌼"}\n\n';
+        const run = (body: Record<string, unknown>) =>
+            chatThroughHandler(
+                model,
+                host,
+                stream
+                    ? `data: ${JSON.stringify({ type: "response.created", response: { ...started, usage: null } })}\n\n${delta}data: ${JSON.stringify({ type: "response.completed", response: body })}\n\n`
+                    : JSON.stringify(body),
+                stream,
+                undefined,
+                {
+                    path: "/v1/responses",
+                    body: { model, stream, input: "Hello" },
+                },
+            );
+        const { response, text, events, balance } = await run(upstream);
+        expect(response.status, text).toBe(200);
+        expect(text).not.toMatch(/cost|routing|gateway|baseten/i);
+        if (stream) expect(text).toContain(delta);
+        const { provider_metadata: _metadata, ...visible } =
+            upstream as typeof upstream & { provider_metadata?: unknown };
+        const completed = stream
+            ? JSON.parse(text.trim().split("data: ").at(-1) as string).response
+            : JSON.parse(text);
+        expect(completed).toEqual({
+            ...visible,
+            usage: {
+                ...tokens,
+                ...(host === "api.perplexity.ai" && {
+                    tool_calls_details: { search_web: { invocation: 1 } },
+                }),
+            },
+        });
+        const billed = events.filter((event) => event.isBilledUsage);
+        expect(billed).toHaveLength(1);
+        expect(billed[0].tokenCountPromptText).toBe(1000);
+        expect(billed[0].totalPrice).toBeGreaterThan(0);
+        expect(100 - balance.packBalance).toBeCloseTo(
+            billed[0].totalPrice as number,
+            8,
+        );
+        expect(billed[0].totalCost).toBeCloseTo(cost, 10);
+        expect(billed[0].totalPrice).toBeCloseTo(price, 10);
+        if (host === "api.perplexity.ai")
+            expect(billed[0].adjustmentCosts).toEqual({
+                "perplexity.web_search.v1": 0.0025,
+            });
     },
 );
 
@@ -992,6 +1401,12 @@ it.each([
         path: "/v1/chat/completions",
         limitField: "max_tokens",
     },
+    {
+        ...deepSeekFlash,
+        path: "/v1/responses",
+        limitField: "max_output_tokens",
+    },
+    { ...deepSeekFlash, path: "/v1/messages", limitField: "max_tokens" },
     { ...chatProtocolCases[0], limitField: "max_completion_tokens" },
 ])(
     "returns an exhausted reasoning budget on $path ($limitField=$limit) as a billed answer, without fallback",
@@ -1079,6 +1494,8 @@ it.each([
             responseStatus: 200,
             errorResponseCode: "empty_answer",
             errorMessage: "chat_empty_length",
+            tokenCountCompletionReasoning: completionTokens,
+            tokenCountCompletionText: 0,
             resolvedModelRequested: model,
             modelUsed: model,
         });
@@ -1794,3 +2211,106 @@ it("returns 502 and skips caching when GET /text finishes with error", async () 
         fetchSpy.mockRestore();
     }
 });
+
+it.each([
+    {
+        delta: { reasoning_content: "private reasoning" },
+        finish: "length",
+        exhausted: true,
+    },
+    {
+        delta: { content: "  " },
+        finish: "length",
+        exhausted: true,
+        reasoning: 2997,
+    },
+    { delta: { content: "answer" }, finish: "length", exhausted: false },
+    {
+        delta: {
+            tool_calls: [
+                {
+                    index: 0,
+                    id: "call",
+                    type: "function",
+                    function: { name: "search", arguments: "{}" },
+                },
+            ],
+        },
+        finish: "length",
+        exhausted: false,
+    },
+    { delta: { refusal: "refused" }, finish: "length", exhausted: false },
+    {
+        delta: { reasoning_content: "private reasoning" },
+        finish: "stop",
+        exhausted: false,
+    },
+])(
+    "tracks DeepSeek stream $delta with $finish without changing settlement",
+    async ({ delta, finish, exhausted, reasoning = 3000 }) => {
+        const model = "deepseek/deepseek-v4.1-flash";
+        const prompt = crypto.randomUUID();
+        const packets = [
+            { choices: [{ index: 0, delta, finish_reason: null }] },
+            { choices: [{ index: 0, delta: {}, finish_reason: finish }] },
+            {
+                choices: [],
+                usage: {
+                    prompt_tokens: 50,
+                    completion_tokens: 3000,
+                    total_tokens: 3050,
+                    completion_tokens_details: { reasoning_tokens: reasoning },
+                },
+            },
+        ];
+        const wire = [
+            ...packets.map((chunk) =>
+                JSON.stringify({ model: deepSeekFlash.model, ...chunk }),
+            ),
+            "[DONE]",
+        ]
+            .map((data) => `data: ${data}\n\n`)
+            .join("");
+        const { events, calls, text, response, balance } =
+            await chatThroughHandler(
+                model,
+                deepSeekFlash.host,
+                wire,
+                true,
+                prompt,
+                {
+                    path: "/v1/chat/completions",
+                    body: {
+                        model,
+                        stream: true,
+                        max_completion_tokens: 3000,
+                        reasoning_effort: "medium",
+                        messages: [{ role: "user", content: prompt }],
+                    },
+                },
+            );
+        expect(response.status, text).toBe(200);
+        expect(text).toContain("[DONE]");
+        expect(calls).toBe(1);
+        const billed = events.filter((e) => e.isBilledUsage);
+        expect(billed).toMatchObject([
+            {
+                isFinal: true,
+                responseStatus: 200,
+                resolvedModelRequested: deepSeekFlash.model,
+                tokenCountCompletionReasoning: reasoning,
+                tokenCountCompletionText: 3000 - reasoning,
+            },
+        ]);
+        expect(billed[0].errorMessage === "chat_empty_length").toBe(exhausted);
+        if (exhausted) expect(billed[0].errorResponseCode).toBe("empty_answer");
+        expect(JSON.stringify(billed)).not.toContain("private reasoning");
+        const { totalPrice } = calculatePrice(deepSeekFlash.model, {
+            promptTextTokens: 50,
+            completionReasoningTokens: reasoning,
+            completionTextTokens: 3000 - reasoning,
+        });
+        expect(billed[0].totalPrice).toBeCloseTo(totalPrice, 8);
+        expect(100 - balance.packBalance).toBeCloseTo(totalPrice, 8);
+    },
+);

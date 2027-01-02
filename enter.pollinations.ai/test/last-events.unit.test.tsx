@@ -213,13 +213,13 @@ it("shows loading on the Show older button and restores it after failure and ret
     });
     expect(displayedRows()).toHaveLength(15);
     expect(olderLabel()?.props.text).toBe("Loading…");
-    expect(older()?.props.disabled).toBe(true);
+    expect(older()?.props["aria-busy"]).toBe(true);
     await act(async () => {
         respond(new Response(null, { status: 400 }));
         await request;
     });
     expect(olderLabel()?.props.text).toBe("Show older");
-    expect(older()?.props.disabled).toBe(false);
+    expect(older()?.props["aria-busy"]).toBeUndefined();
     await act(async () => {
         request = older()?.props.onClick();
     });

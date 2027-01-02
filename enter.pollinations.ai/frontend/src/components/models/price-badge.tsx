@@ -13,6 +13,7 @@ import {
     ExpandIcon,
     formatCount,
     ImageIcon,
+    InfoTip,
     McpIcon,
     MicIcon,
     SearchIcon,
@@ -25,7 +26,6 @@ import {
     WalletIcon,
 } from "@pollinations/ui";
 import type { SafetyFeature } from "@shared/schemas/safety.ts";
-import { Link } from "@tanstack/react-router";
 import { type FC, type ReactNode, useState } from "react";
 import { formatSafetyPrice, safetyNames } from "../../lib/safety-options.ts";
 import { formatDisplayPrice } from "./formatters.ts";
@@ -461,21 +461,27 @@ export const UsagePriceRows: FC<{
                   ? ToolIcon
                   : adjustment.kind === "cache_storage"
                     ? PRICE_ICON.cached
-                    : adjustment.kind in PRICE_ICON
-                      ? PRICE_ICON[adjustment.kind as PriceKind]
-                      : undefined;
+                    : adjustment.kind === "content_filter"
+                      ? ShieldCheckIcon
+                      : adjustment.kind in PRICE_ICON
+                        ? PRICE_ICON[adjustment.kind as PriceKind]
+                        : undefined;
         // A sub-cent rate per second reads better per hour, as on the
         // Models list's audio rates.
         const perHour =
             adjustment.unit === "second" &&
             adjustment.quantity === 1 &&
             Number(adjustment.price) < 0.01;
+        // Listed per 1,000 characters; shown per million, like safety checks.
+        const perMillionChars = adjustment.kind === "content_filter";
         const free = Number(adjustment.price) === 0;
         const unit = free
             ? ""
             : perHour
               ? "/hr"
-              : `/${formatAdjustmentUnit(adjustment)}`;
+              : perMillionChars
+                ? "/M chars"
+                : `/${formatAdjustmentUnit(adjustment)}`;
         const unitLabel = adjustment.suffix
             ? `${unit} · ${adjustment.suffix}`
             : unit;
@@ -505,13 +511,15 @@ export const UsagePriceRows: FC<{
                     value={
                         free
                             ? "Free"
-                            : `$${
-                                  formatDisplayPrice(
-                                      adjustment.price,
-                                      perHour ? "second" : undefined,
-                                      perHour,
-                                  ).value
-                              }`
+                            : perMillionChars
+                              ? `$${(Number(adjustment.price) * 1000).toFixed(2)}`
+                              : `$${
+                                    formatDisplayPrice(
+                                        adjustment.price,
+                                        perHour ? "second" : undefined,
+                                        perHour,
+                                    ).value
+                                }`
                     }
                 />
                 {adjustment.suffix ? (
@@ -884,27 +892,19 @@ const SafetyPriceRow: FC<{
             />
             <div className="grid col-span-full grid-cols-subgrid items-center py-0.5">
                 {align === "right" && <span aria-hidden="true" />}
-                <LedgerLabel Icon={ShieldCheckIcon} label="Safety" />
+                <span className="flex min-w-0 items-center">
+                    <LedgerLabel Icon={ShieldCheckIcon} label="Safety" />
+                    <InfoTip
+                        text={`Required checks: ${safetyNames(checks).join(", ")}.`}
+                        label="Required safety checks"
+                        tapEnabled
+                    />
+                </span>
                 <LedgerPriceValue value={formatSafetyPrice(checks)} />
                 <span className="whitespace-nowrap text-xs font-normal text-theme-text-muted">
                     /M chars
                 </span>
             </div>
-            <p
-                className={cn(
-                    "col-end-[-1] pb-0.5 pl-5 text-xs leading-snug text-theme-text-muted",
-                    start,
-                )}
-            >
-                {safetyNames(checks).join(", ")} ·{" "}
-                <Link
-                    to="/models"
-                    search={{ category: "safety" }}
-                    className="underline underline-offset-2 hover:text-theme-text-strong"
-                >
-                    Check prices
-                </Link>
-            </p>
         </div>
     );
 };

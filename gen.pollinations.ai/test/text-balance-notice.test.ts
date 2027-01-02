@@ -538,7 +538,7 @@ it.each([
 ])(
     "links to ways to pay for the model, paidOnly=$paidOnly questPollenOnly=$questPollenOnly",
     async ({ paidOnly, questPollenOnly }) => {
-        const requested = paidOnly ? "inception/mercury-2" : model;
+        const requested = paidOnly ? "cohere/command-a-plus" : model;
         await env.KV.put(
             "model-stats-v3",
             JSON.stringify({

@@ -1,0 +1,74 @@
+TOKEN infra_watch_read READ
+
+DESCRIPTION >
+    Daily Quest observations only. Counts by private registrable domain.
+    A user may match both signals. No account IDs or IP hashes leave the pipe.
+
+NODE quest_signups
+SQL >
+    %
+    -- Enter already excludes shared mail providers and folds subdomains.
+    -- Carry yesterday's accounts across midnight for both signals.
+    SELECT user_id, argMin(email_domain, timestamp) AS domain, min(timestamp) AS joined
+    FROM product_event
+    WHERE environment = 'production' AND event = 'signup_completed'
+      AND email_domain != '' AND user_id NOT IN ('', 'undefined')
+      AND timestamp >= toDateTime({{UInt32(day_start, required=True)}}) - INTERVAL 1 DAY
+      AND timestamp < toDateTime({{UInt32(day_start, required=True)}}) + INTERVAL 1 DAY
+    GROUP BY user_id
+
+NODE quest_matches
+SQL >
+    %
+    -- Test each consecutive five, including the first four when they qualify.
+    SELECT arrayJoin(members) AS account, 'burst' AS signal
+    FROM (
+        SELECT joined,
+            groupArray(user_id) OVER w AS members,
+            min(joined) OVER w AS oldest
+        FROM quest_signups
+        WINDOW w AS (PARTITION BY domain ORDER BY joined, user_id ROWS BETWEEN 4 PRECEDING AND CURRENT ROW)
+    )
+    WHERE length(members) = 5 AND joined <= oldest + INTERVAL 5 MINUTE
+      AND joined >= toDateTime({{UInt32(day_start, required=True)}})
+
+    UNION ALL
+
+    -- Same generation IP on this UTC day, each account in its first 24 hours.
+    SELECT arrayJoin(groupUniqArray(g.user_id)) AS account, 'shared' AS signal
+    FROM generation_event_v2 AS g
+    INNER JOIN quest_signups AS s ON s.user_id = g.user_id
+    WHERE g.environment = 'production' AND g.is_final AND g.event_type != 'safety.scan'
+      AND g.start_time >= toDateTime({{UInt32(day_start, required=True)}})
+      AND g.start_time < toDateTime({{UInt32(day_start, required=True)}}) + INTERVAL 1 DAY
+      AND g.start_time >= s.joined AND g.start_time < s.joined + INTERVAL 1 DAY
+      AND g.ip_hash NOT IN ('', 'undefined', 'unknown')
+      AND NOT startsWith(g.ip_subnet, '2a06:98c0:')
+    GROUP BY g.ip_hash
+    HAVING min(s.domain) != max(s.domain)
+
+NODE quest_observations
+SQL >
+    %
+    SELECT s.domain AS domain,
+        uniqIf(m.account, m.signal = 'burst') AS burst,
+        uniqIf(m.account, m.signal = 'shared') AS shared,
+        uniq(m.account) AS accounts,
+        uniqIf(m.account, toUnixTimestamp(r.claimed_at) BETWEEN toUnixTimestamp(s.joined)
+            AND toUnixTimestamp(s.joined) + 15) AS fast_keys,
+        uniqIf(m.account, u.quest_pollen_restricted = 1) AS held,
+        uniqIf(m.account, u.id != '') AS known
+    FROM quest_matches AS m
+    INNER JOIN quest_signups AS s ON s.user_id = m.account
+    LEFT JOIN (
+        SELECT user_id, claimed_at FROM quest_reward FINAL
+        WHERE environment = 'production' AND quest_id = 'first_api_key'
+          AND claimed_at IS NOT NULL
+          AND claimed_at >= toDateTime({{UInt32(day_start, required=True)}}) - INTERVAL 1 DAY
+          AND claimed_at < toDateTime({{UInt32(day_start, required=True)}}) + INTERVAL 1 DAY + INTERVAL 15 SECOND
+    ) AS r ON r.user_id = m.account
+    LEFT JOIN current_d1_user AS u ON u.id = m.account
+    GROUP BY s.domain
+    ORDER BY accounts DESC, domain
+
+TYPE endpoint

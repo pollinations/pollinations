@@ -157,6 +157,12 @@ async function fake(input, init = {}) {
             ? Response.json({ data: world.dailyRows })
             : new Response("unavailable", { status: 503 });
     }
+    if (url.pathname.endsWith("/infra_watch_quest_observations.json")) {
+        world.questReads.push(Number(url.searchParams.get("day_start")));
+        return world.observations
+            ? Response.json({ data: world.observations })
+            : new Response("unavailable", { status: 503 });
+    }
     if (url.pathname.endsWith("/infra_watch_model_sample.json")) {
         const params = Object.fromEntries(url.searchParams);
         world.sampleReads.push(params);
@@ -320,6 +326,8 @@ beforeEach(async () => {
         sampleReads: [],
         dailyRows: [],
         dailyReads: [],
+        questReads: [],
+        observations: [],
         receipt: true,
         fails: () => false,
         delay: () => 0,
@@ -570,6 +578,69 @@ it("reads a fixed UTC day and preserves the daily card across delivery retries",
     ).toEqual(["waiting card", expect.stringContaining("```ansi")]);
     expect(posted()[2].text).toContain("DAILY · 11 Dec");
     expect(await stored(stub, "daily")).toEqual({ day: today });
+});
+
+it("reports Quest observations for 14 full days without triggering a hold", async () => {
+    const stub = watch();
+    const start = Date.UTC(2027, 0, 3);
+    const day = 86400000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start - 3600000);
+    await healthyGpuPools();
+    await stub.check();
+    const observations = [
+        {
+            domain: "burst.test",
+            accounts: 5,
+            burst: 5,
+            shared: 0,
+            fast_keys: 4,
+            held: 1,
+            known: 4,
+        },
+        {
+            domain: "shared.test",
+            accounts: 2,
+            burst: 0,
+            shared: 2,
+            fast_keys: 0,
+            held: 0,
+            known: 2,
+        },
+    ];
+    for (let n = 0; n <= 15; n++) {
+        clock.mockReturnValue(start + n * day + 3600000);
+        await healthyGpuPools();
+        if (n === 2) await evictDurableObject(stub);
+        world.observations = observations;
+        if (n === 13) world.observations = [];
+        if (n === 14) {
+            world.observations = null;
+            world.dailyRows = [
+                {
+                    model: "a/model",
+                    final_5xx: 100,
+                    final_2xx: 0,
+                    accounts_5xx: 2,
+                },
+            ];
+        }
+        await stub.check();
+    }
+    expect(world.questReads).toEqual(
+        Array.from({ length: 14 }, (_, n) => (start + n * day) / 1000),
+    );
+    const reports = posted().filter((w) => w.text.includes("OBSERVATION ONLY"));
+    expect(reports).toHaveLength(14);
+    expect(reports[0].text).toMatch(/burst.test +5 +0 +4 +1\/4/);
+    expect(reports[0].text).toMatch(/shared.test +0 +2 +0 +0\/2/);
+    expect(reports[0].users).toEqual([]);
+    expect(reports[12].text).toContain("No matches");
+    expect(reports[13].text).toContain("DAY 14/14");
+    expect(reports[13].text).toContain("Data unavailable");
+    expect(reports[13].text).toContain("FINAL 5XX");
+    for (const { domain } of observations)
+        expect(await env.SETUP_HOLDS.get(`hold:${domain}`)).toBeNull();
+    expect(await stored(stub, "quest-sweeps")).toBeUndefined();
 });
 
 it("waits until 01:00 UTC for the previous day's late attempts", async () => {

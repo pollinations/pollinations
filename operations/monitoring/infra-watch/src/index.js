@@ -100,6 +100,7 @@ const FINAL_RETRY_MS = 24 * 60 * 60 * 1000;
 // once an hour, this long after it, when Tinybird has that hour in full.
 const HOUR_MS = 60 * 60 * 1000;
 const LEGACY_READ_DELAY_MS = 5 * 60 * 1000;
+const DAY_SECONDS = 86_400;
 // The community agent runs this often, like the retired monitor's
 // half-hourly cycle, and its probes run at most this many at a time.
 const CYCLE_MS = 30 * 60 * 1000;
@@ -540,7 +541,11 @@ export class Watch extends DurableObject {
         for (const key of Object.keys(found))
             if (found[key].kind === "PRIMARY_WEAK") delete found[key];
         await this.questBackup(data, events, timestamp);
-        await this.daily(now, data.official);
+        // Anchor once at the first full UTC day. Restarts must not extend the trial.
+        const questStart =
+            saved.questStart ??
+            Math.ceil(timestamp / DAY_SECONDS) * DAY_SECONDS;
+        await this.daily(now, data.official, questStart);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
         for (const [key, since] of Object.entries(recoveredModels)) {
             if (now - since >= 15 * 60_000) {
@@ -824,6 +829,7 @@ export class Watch extends DurableObject {
         if (notes.length) await this.ctx.storage.put("ai", ai);
         await this.ctx.storage.put("state", {
             ...next.state,
+            questStart,
             recoveredModels,
             open: { ...next.state.open, ...retiredReviews.retry },
             reviewsRetired: retiredReviews.complete,
@@ -914,7 +920,7 @@ export class Watch extends DurableObject {
     // Read the completed UTC day at 01:00 UTC, once its late attempts have
     // arrived and the catalog is available. If Tinybird fails, retry the same
     // day. Once built, keep the card until Discord accepts it.
-    async daily(now, official) {
+    async daily(now, official, questStart) {
         const today = new Date(now - HOUR_MS).toISOString().slice(0, 10);
         let daily = await this.ctx.storage.get("daily");
         try {
@@ -926,23 +932,32 @@ export class Watch extends DurableObject {
             }
             // `>=`: a day stored by a Watch without the 01:00 shift is not built twice.
             if (daily?.day >= today || !official.size) return;
-            const card =
-                daily &&
-                dailyDigest(
-                    await pipe(
-                        "infra_watch_daily_models",
-                        {
-                            day_start:
-                                Date.parse(`${daily.day}T00:00:00Z`) / 1000,
-                        },
-                        {
-                            tinybirdToken: this.env.TINYBIRD_TOKEN,
-                            fetchImpl: fetch,
-                        },
-                    ),
-                    official,
-                    daily.day,
+            let card;
+            if (daily) {
+                const day_start = Date.parse(`${daily.day}T00:00:00Z`) / 1000;
+                const models = await pipe(
+                    "infra_watch_daily_models",
+                    { day_start },
+                    {
+                        tinybirdToken: this.env.TINYBIRD_TOKEN,
+                        fetchImpl: fetch,
+                    },
                 );
+                // A failed observation shows as unavailable in the normal digest.
+                // Never pass these rows to the signup holds or incident rules.
+                const trialDay = (day_start - questStart) / DAY_SECONDS;
+                let observation;
+                if (trialDay >= 0 && trialDay < 14) {
+                    observation = {
+                        day: trialDay + 1,
+                        rows: await this.tinybird(
+                            "infra_watch_quest_observations",
+                            { day_start },
+                        ),
+                    };
+                }
+                card = dailyDigest(models, official, daily.day, observation);
+            }
             await this.ctx.storage.put(
                 "daily",
                 card ? { day: today, card } : { day: today },

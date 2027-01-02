@@ -136,7 +136,33 @@ function dailyRows(
     ];
 }
 
-export function dailyDigest(rows, official, day) {
+function questRows({ day, rows }) {
+    const heading = `QUEST · OBSERVATION ONLY · DAY ${day}/14`;
+    if (rows === null) return [heading, "Data unavailable"];
+    if (!rows.length) return [heading, "No matches"];
+    const lines = [
+        heading,
+        "Burst = 5 in 5 min · IP = cross-domain",
+        "Fast = first key claimed within 15s",
+        "Domain             Burst   IP Fast Held/Known",
+    ];
+    for (const row of rows.slice(0, DAILY_MAX_ROWS)) {
+        const domain =
+            row.domain.length > 19 ? `${row.domain.slice(0, 18)}…` : row.domain;
+        lines.push(
+            domain.padEnd(19) +
+                [row.burst, row.shared, row.fast_keys]
+                    .map((n) => String(n).padStart(5))
+                    .join("") +
+                `${row.held}/${row.known}`.padStart(11),
+        );
+    }
+    if (rows.length > DAILY_MAX_ROWS)
+        lines.push(`+${rows.length - DAILY_MAX_ROWS} more domains`);
+    return lines;
+}
+
+export function dailyDigest(rows, official, day, observation) {
     const server = [];
     const after = [];
     const before = [];
@@ -184,9 +210,10 @@ export function dailyDigest(rows, official, day) {
         dailyRows("499 DISCONNECTS", "count", disconnects, { accounts: true }),
         dailyRows("FALLBACK SAVED IT", "saved", rescued, { rate: true }),
     ].filter((section) => section.length);
+    const color = server.length ? RED : sections.length ? AMBER : NEUTRAL;
+    if (observation) sections.push(questRows(observation));
     if (!sections.length) return null;
 
-    const color = server.length ? RED : AMBER;
     const date = new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", {
         day: "numeric",
         month: "short",

@@ -1401,6 +1401,12 @@ it.each([
         path: "/v1/chat/completions",
         limitField: "max_tokens",
     },
+    {
+        ...deepSeekFlash,
+        path: "/v1/responses",
+        limitField: "max_output_tokens",
+    },
+    { ...deepSeekFlash, path: "/v1/messages", limitField: "max_tokens" },
     { ...chatProtocolCases[0], limitField: "max_completion_tokens" },
 ])(
     "returns an exhausted reasoning budget on $path ($limitField=$limit) as a billed answer, without fallback",
@@ -1488,6 +1494,8 @@ it.each([
             responseStatus: 200,
             errorResponseCode: "empty_answer",
             errorMessage: "chat_empty_length",
+            tokenCountCompletionReasoning: completionTokens,
+            tokenCountCompletionText: 0,
             resolvedModelRequested: model,
             modelUsed: model,
         });
@@ -2203,3 +2211,106 @@ it("returns 502 and skips caching when GET /text finishes with error", async () 
         fetchSpy.mockRestore();
     }
 });
+
+it.each([
+    {
+        delta: { reasoning_content: "private reasoning" },
+        finish: "length",
+        exhausted: true,
+    },
+    {
+        delta: { content: "  " },
+        finish: "length",
+        exhausted: true,
+        reasoning: 2997,
+    },
+    { delta: { content: "answer" }, finish: "length", exhausted: false },
+    {
+        delta: {
+            tool_calls: [
+                {
+                    index: 0,
+                    id: "call",
+                    type: "function",
+                    function: { name: "search", arguments: "{}" },
+                },
+            ],
+        },
+        finish: "length",
+        exhausted: false,
+    },
+    { delta: { refusal: "refused" }, finish: "length", exhausted: false },
+    {
+        delta: { reasoning_content: "private reasoning" },
+        finish: "stop",
+        exhausted: false,
+    },
+])(
+    "tracks DeepSeek stream $delta with $finish without changing settlement",
+    async ({ delta, finish, exhausted, reasoning = 3000 }) => {
+        const model = "deepseek/deepseek-v4.1-flash";
+        const prompt = crypto.randomUUID();
+        const packets = [
+            { choices: [{ index: 0, delta, finish_reason: null }] },
+            { choices: [{ index: 0, delta: {}, finish_reason: finish }] },
+            {
+                choices: [],
+                usage: {
+                    prompt_tokens: 50,
+                    completion_tokens: 3000,
+                    total_tokens: 3050,
+                    completion_tokens_details: { reasoning_tokens: reasoning },
+                },
+            },
+        ];
+        const wire = [
+            ...packets.map((chunk) =>
+                JSON.stringify({ model: deepSeekFlash.model, ...chunk }),
+            ),
+            "[DONE]",
+        ]
+            .map((data) => `data: ${data}\n\n`)
+            .join("");
+        const { events, calls, text, response, balance } =
+            await chatThroughHandler(
+                model,
+                deepSeekFlash.host,
+                wire,
+                true,
+                prompt,
+                {
+                    path: "/v1/chat/completions",
+                    body: {
+                        model,
+                        stream: true,
+                        max_completion_tokens: 3000,
+                        reasoning_effort: "medium",
+                        messages: [{ role: "user", content: prompt }],
+                    },
+                },
+            );
+        expect(response.status, text).toBe(200);
+        expect(text).toContain("[DONE]");
+        expect(calls).toBe(1);
+        const billed = events.filter((e) => e.isBilledUsage);
+        expect(billed).toMatchObject([
+            {
+                isFinal: true,
+                responseStatus: 200,
+                resolvedModelRequested: deepSeekFlash.model,
+                tokenCountCompletionReasoning: reasoning,
+                tokenCountCompletionText: 3000 - reasoning,
+            },
+        ]);
+        expect(billed[0].errorMessage === "chat_empty_length").toBe(exhausted);
+        if (exhausted) expect(billed[0].errorResponseCode).toBe("empty_answer");
+        expect(JSON.stringify(billed)).not.toContain("private reasoning");
+        const { totalPrice } = calculatePrice(deepSeekFlash.model, {
+            promptTextTokens: 50,
+            completionReasoningTokens: reasoning,
+            completionTextTokens: 3000 - reasoning,
+        });
+        expect(billed[0].totalPrice).toBeCloseTo(totalPrice, 8);
+        expect(100 - balance.packBalance).toBeCloseTo(totalPrice, 8);
+    },
+);

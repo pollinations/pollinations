@@ -100,6 +100,7 @@ for (const modern of [false, true])
                 "url_parse",
                 "levenshtein",
                 "transform_encoding",
+                "subtitle_shift",
                 "text_stats",
                 "time_math",
             ].sort(),
@@ -111,6 +112,109 @@ for (const modern of [false, true])
         assert.equal(converted.utc, "2026-01-01T00:00:00Z");
         assert.match(converted.zones["Asia/Kathmandu"], /\+05:45/);
     });
+test("subtitle_shift advances SRT cues without reformatting the file", async (t) => {
+    const client = await clientFor(t);
+    const text =
+        "\uFEFF7\r\n00:00:01,250  -->\t00:00:02,000 X1:40\r\n<i>سلام</i>\r\n12:34 on the clock\r\n\r\n9\n01:00:00,000 --> 01:00:03,001\n🎬";
+    const result = await call(client, "subtitle_shift", {
+        text,
+        offset_ms: -1250,
+    });
+    assert.deepEqual(result, {
+        format: "srt",
+        cueCount: 2,
+        text: "\uFEFF7\r\n00:00:00,000  -->\t00:00:00,750 X1:40\r\n<i>سلام</i>\r\n12:34 on the clock\r\n\r\n9\n00:59:58,750 --> 01:00:01,751\n🎬",
+    });
+});
+
+test("subtitle_shift preserves dialogue with time-like text on either side of an arrow", async (t) => {
+    const client = await clientFor(t);
+    const dialogue =
+        "1.000 --> Exit\n00:00:02,000 --> Exit\n1.000 --> 00:00:03,000";
+    const result = await call(client, "subtitle_shift", {
+        text: `00:00:01,000 --> 00:00:04,000\n${dialogue}`,
+        offset_ms: 500,
+    });
+    assert.equal(result.text, `00:00:01,500 --> 00:00:04,500\n${dialogue}`);
+});
+
+test("subtitle_shift keeps WebVTT metadata and moves word timestamps with their cue", async (t) => {
+    const client = await clientFor(t, true);
+    const header = `WEBVTT demo
+Kind: captions
+
+STYLE
+::cue { color: lime }
+
+REGION
+id:top
+
+NOTE Keep <00:01.000>
+unchanged
+
+verse 1
+`;
+    const result = await call(client, "subtitle_shift", {
+        text: `${header}59:59.500 --> 01:00:02.000 align:start region:top
+<v Ali>Ready <59:59.750>set
+<01:00:01.010>go!
+
+23:59:59.999 --> 24:00:03.000
+done
+`,
+        offset_ms: 500,
+    });
+    assert.deepEqual(result, {
+        format: "vtt",
+        cueCount: 2,
+        text: `${header}01:00:00.000 --> 01:00:02.500 align:start region:top
+<v Ali>Ready <01:00:00.250>set
+<01:00:01.510>go!
+
+24:00:00.499 --> 24:00:03.500
+done
+`,
+    });
+});
+
+test("subtitle_shift rejects invalid input without returning a partial file", async (t) => {
+    const client = await clientFor(t);
+    const cue = "00:00:01,000 --> 00:00:02,000\nHello";
+    for (const args of [
+        { text: cue, offset_ms: -1001 },
+        { text: cue, offset_ms: 0.5 },
+        { text: cue, offset_ms: Number.MAX_SAFE_INTEGER },
+        { text: "WEBVTT\n\nNOTE no cues" },
+        {
+            text: "WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n\nNOTE glued\n00:03.000 --> 00:04.000\nBye",
+        },
+        {
+            text: "WEBVTT\n\n00:00.000 --> 00:01.000\na\n00:02.000 --> 00:03.000 align:start\nb",
+        },
+        {
+            text: "WEBVTT\n00:00.000 --> 00:01.000\na\n\n00:02.000 --> 00:03.000\nb",
+        },
+        { text: "WEBVTT\n\n00:00.001 --> 00:01.000\n<00:01.000>too late" },
+        {
+            text: "WEBVTT\n\n00:00.001 --> 00:01.000\n<00:00.200>a\n<00:00.100>b",
+        },
+        { text: `${cue}\n\n2\n00:00:60,000 --> 00:01:01,000\nWorld` },
+        { text: `${cue}\n2\n${cue}` },
+        { text: "00:00:01,000 --> 00:00:01,000\nInvalid" },
+        { text: "00:00:02,000 --> 00:00:01,000\nBackwards" },
+        { text: "00:00:01,000 --> 00:00:01,002oops\nTypo" },
+        { text: "WEBVTT\n\n00:00.000 --> 00:00,001\nWrong separator" },
+        { text: `${cue}\n\ninvalid` },
+        { text: cue + "x".repeat(100000) },
+    ]) {
+        const result = await client.callTool({
+            name: "subtitle_shift",
+            arguments: { offset_ms: 0, ...args },
+        });
+        assert.equal(result.isError, true, args.text.slice(0, 80));
+    }
+});
+
 test("time conversion handles DST, fractional offsets and invalid dates", async (t) => {
     const client = await clientFor(t);
     const winter = await call(client, "time_convert", {
@@ -2243,20 +2347,22 @@ test("weekdays and business days come from the calendar, not the clock", async (
 
 test("iso_week follows ISO week-year boundaries", async (t) => {
     const client = await clientFor(t);
-    for (const [date, weekYear, week, dayOfWeek] of [
-        ["2026-01-01", 2026, 1, 4],
-        ["2019-12-30", 2020, 1, 1],
-        ["2020-12-31", 2020, 53, 4],
-        ["2021-01-01", 2020, 53, 5],
-        ["2026-12-31", 2026, 53, 4],
-        ["2027-01-01", 2026, 53, 5],
-        ["0999-06-15", 999, 24, 6],
+    for (const [date, weekYear, week, dayOfWeek, isoWeekDate] of [
+        ["2026-01-01", 2026, 1, 4, "2026-W01-4"],
+        ["2019-12-30", 2020, 1, 1, "2020-W01-1"],
+        ["2020-12-31", 2020, 53, 4, "2020-W53-4"],
+        ["2021-01-01", 2020, 53, 5, "2020-W53-5"],
+        ["2026-12-31", 2026, 53, 4, "2026-W53-4"],
+        ["2027-01-01", 2026, 53, 5, "2026-W53-5"],
+        ["0999-06-15", 999, 24, 6, "0999-W24-6"],
+        ["0000-01-01", -1, 52, 6, "-0001-W52-6"],
+        ["0000-01-02", -1, 52, 7, "-0001-W52-7"],
     ])
         assert.deepEqual(
             await call(client, "iso_week", { date }),
             {
                 iso: date,
-                isoWeekDate: `${String(weekYear).padStart(4, "0")}-W${String(week).padStart(2, "0")}-${dayOfWeek}`,
+                isoWeekDate,
                 weekYear,
                 week,
                 dayOfWeek,
@@ -2991,6 +3097,38 @@ test("next_rrule_runs keeps yearly ordinals, DST folds and gaps, and skipped day
             count: 50,
         }),
         ["2021-12-16T17:00:00Z"],
+    );
+    // A skipped local date named by BYMONTHDAY yields no run and consumes no COUNT
+    // slot, matching the skipped-day handling when after is present.
+    const skippedMonthDay = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=MONTHLY;BYMONTHDAY=30;COUNT=3",
+        dtstart: "2011-11-30T09:00:00",
+        timezone: "Pacific/Apia",
+        count: 5,
+    });
+    assert.deepEqual(
+        skippedMonthDay.runs.map((run) => run.local),
+        [
+            "2011-11-30T09:00:00-10:00[Pacific/Apia]",
+            "2012-01-30T09:00:00+14:00[Pacific/Apia]",
+            "2012-03-30T09:00:00+14:00[Pacific/Apia]",
+        ],
+    );
+    // Dhaka moved 23:00 to midnight on 2009-06-19: the 23:30 run shifts to the next
+    // date but is not lost.
+    const midnightGap = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY;COUNT=3",
+        dtstart: "2009-06-18T23:30:00",
+        timezone: "Asia/Dhaka",
+        count: 5,
+    });
+    assert.deepEqual(
+        midnightGap.runs.map((run) => run.local),
+        [
+            "2009-06-18T23:30:00+06:00[Asia/Dhaka]",
+            "2009-06-20T00:30:00+07:00[Asia/Dhaka]",
+            "2009-06-20T23:30:00+07:00[Asia/Dhaka]",
+        ],
     );
 });
 

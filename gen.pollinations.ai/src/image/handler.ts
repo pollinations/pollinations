@@ -435,7 +435,7 @@ async function generateMediaWithFallback(
                     }),
                 );
             }
-            await requireModelAttemptAccess(c, attempt);
+            return requireModelAttemptAccess(c, attempt);
         },
         shouldFallback,
     );

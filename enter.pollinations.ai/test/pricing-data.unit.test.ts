@@ -110,6 +110,10 @@ test("health indicators show the current reliability sample", () => {
     expect(indicator("unknown", 4, false)).toContain(
         'aria-label="Low sample · 90% success · 4 requests · last 24 hours"',
     );
+    // The indicator is a tooltip button; py-1 keeps it a 24px touch target.
+    expect(indicator("healthy", 12)).toMatch(
+        /aria-label="Healthy[^"]*" class="[^"]*py-1/,
+    );
 });
 
 test("community agents show the community health window", () => {

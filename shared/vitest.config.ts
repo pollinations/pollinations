@@ -20,6 +20,7 @@ export default defineConfig({
             "shared/registry/model-info.test.ts",
             "shared/model-health.test.ts",
             "shared/video-mime.test.ts",
+            "shared/schemas/response-function-items.test.ts",
         ],
     },
 });

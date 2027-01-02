@@ -125,9 +125,12 @@ describe("Tripo P2", () => {
                 ),
             )
             .mockResolvedValueOnce(new Response("not a GLB"));
-        const check = expect(callTripoP2("a chair", params)).rejects.toThrow(
-            "invalid GLB",
-        );
+        const check = expect(
+            callTripoP2("a chair", params),
+        ).rejects.toMatchObject({
+            message: expect.stringContaining("invalid GLB"),
+            absorbedUsage: { completionImageTokens: 1 },
+        });
         await vi.advanceTimersByTimeAsync(5000);
         await check;
     });

@@ -33,6 +33,20 @@ const OPENAI_CHAT_AUDIO_VOICES = [
 
 /** Exact-checkpoint provider routes used when a text model's primary fails. */
 export const TEXT_FALLBACKS = {
+    "particle-ai/particle-1": {
+        "particle-ai/particle-1:openrouter": {
+            provider: "openrouter",
+            paidOnly: true,
+            cost: {
+                promptTextTokens: perMillion(0.07) * 1.055,
+                promptCachedTokens: perMillion(0.03) * 1.055,
+                promptImageTokens: perMillion(0.07) * 1.055,
+                completionTextTokens: perMillion(0.5) * 1.055,
+            },
+            // Customer pricing stays on the Vercel rate.
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
+        },
+    },
     "openai/gpt-5.5": {
         // Global rates are inferred by removing AWS's documented 10% regional
         // premium; using them before confirmation is a maintainer-approved risk.

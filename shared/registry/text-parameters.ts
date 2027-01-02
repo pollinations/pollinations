@@ -633,4 +633,25 @@ export const CHAT_PARAMETERS = {
     // The System One adapter forwards the native request untouched, so token
     // caps, sampling and tools have no effect; only the SSE wrapper is ours.
     typesafeJev: ["stream"],
+    // OpenRouter's Particle AI endpoint (2026-12-30).
+    particle1: [
+        "max_tokens",
+        "stream",
+        ...TOOLS,
+        "temperature",
+        "top_p",
+        "top_k",
+        "min_p",
+        ...PENALTIES,
+        "repetition_penalty",
+        "stop",
+        "seed",
+        "logit_bias",
+        "parallel_tool_calls",
+        "response_format",
+        "structured_outputs",
+        ...LOGPROBS,
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+    ],
 } satisfies Record<string, string[]>;

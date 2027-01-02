@@ -5286,6 +5286,33 @@ const TEXT_BASE_SERVICES = {
         supportsStreaming: false,
         isSpecialized: true,
     },
+    "particle-ai/particle-1": {
+        supportedParameters: CHAT_PARAMETERS.particle1,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Particle AI",
+        category: "text",
+        addedDate: new Date("2026-12-30").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        perUserRpm: 60,
+        cost: {
+            promptTextTokens: perMillion(0.07),
+            promptCachedTokens: perMillion(0.03),
+            promptImageTokens: perMillion(0.07),
+            completionTextTokens: perMillion(0.5),
+        },
+        billing: { resolveTotalCost: reportedTextCost(1, "vercel") },
+        title: "Particle-1",
+        description:
+            "Works through codebase changes and terminal workflows with text, images, and tool calls across a million-token context.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
 } as const satisfies Record<string, ModelDefinition>;
 
 export const TEXT_SERVICES = mergeFallbacks(TEXT_BASE_SERVICES, TEXT_FALLBACKS);

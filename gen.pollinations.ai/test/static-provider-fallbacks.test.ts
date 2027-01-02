@@ -416,6 +416,11 @@ describe("Inkling 2 Mini OpenRouter route", () => {
 const OPENROUTER_ROUTES = [
     ["mistralai/mistral-5-flash", "mistralai/mistral-5-flash", "mistral/zdr"],
     ["mistralai/mistral-5-nano", "mistralai/mistral-5-nano", "mistral/zdr"],
+    [
+        "particle-ai/particle-1:openrouter",
+        "particle-ai/particle-1",
+        "particle-ai/fp8",
+    ],
     ["x-ai/grok-4.20:openrouter:xai-zdr", "x-ai/grok-4.20", "xai/zdr"],
     ["x-ai/grok-4.3:openrouter:xai-zdr", "x-ai/grok-4.3", "xai/zdr"],
     [

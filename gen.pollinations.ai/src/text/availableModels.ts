@@ -863,6 +863,14 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["mistralai/mistral-5-nano"],
     },
     {
+        name: "particle-ai/particle-1",
+        config: portkeyConfig["particle-ai/particle-1"],
+    },
+    {
+        name: "particle-ai/particle-1:openrouter",
+        config: portkeyConfig["particle-ai/particle-1:openrouter"],
+    },
+    {
         name: "deepseek/deepseek-v4.1-flash-1017",
         config: portkeyConfig["DeepSeek-V4.1-Flash-1017"],
         transform: azureDeepSeekEffort,

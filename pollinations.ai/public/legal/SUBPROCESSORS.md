@@ -1,6 +1,6 @@
 # Service Providers
 
-**Last updated: 2026-12-28**
+**Last updated: 2027-01-02**
 
 These providers process personal data for us. Some process it outside the EEA, including in the United States; see the [Privacy Policy](/privacy) for transfer safeguards.
 
@@ -38,6 +38,8 @@ Subquadratic hosts SubQ Savant requests routed by Vercel AI Gateway.
 Thinking Machines hosts Inkling Small requests routed by Vercel AI Gateway.
 
 Sourceful hosts Riverflow 2.7 Pro requests routed by OpenRouter.
+
+Particle AI hosts Particle-1 requests routed by Vercel AI Gateway and OpenRouter.
 
 Inference.net hosts MiniMax M3.1 Flash fallback requests routed by Vercel AI Gateway.
 

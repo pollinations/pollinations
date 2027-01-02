@@ -2294,6 +2294,27 @@ test("osv_query_batch keeps input order and names fixes for that package only", 
     ]);
 });
 
+test("osv_query_batch names the fix for a crate written with an underscore", async (t) => {
+    const ecosystem = "crates.io";
+    mockOsv(t, [[ids("RUSTSEC-1")]], {
+        "RUSTSEC-1": {
+            id: "RUSTSEC-1",
+            affected: [
+                {
+                    package: { ecosystem, name: "crossbeam-channel" },
+                    ranges: [{ type: "SEMVER", events: [{ fixed: "0.5.15" }] }],
+                },
+            ],
+        },
+    });
+    const data = await call(await clientFor(t), "osv_query_batch", {
+        packages: [{ ecosystem, name: "crossbeam_channel", version: "0.5.14" }],
+    });
+    assert.deepEqual(data.packages[0].vulnerabilities[0].fixedVersions, [
+        "0.5.15",
+    ]);
+});
+
 test("osv_query_batch pages only unfinished queries and flags what remains", async (t) => {
     const more = { next_page_token: "more" };
     const seen = mockOsv(t, [

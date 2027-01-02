@@ -11,14 +11,16 @@ const packageShape = {
 const MAX_PAGES = 5;
 const MAX_ADVISORIES = 30;
 
-// PyPI and NuGet treat differently written names as the same package.
+// PyPI, NuGet and crates.io treat differently written names as the same package.
 function sameName(ecosystem, a, b) {
     const key = (name) =>
         ecosystem === "PyPI"
             ? name.toLowerCase().replace(/[-_.]+/g, "-")
             : ecosystem === "NuGet"
               ? name.toLowerCase()
-              : name;
+              : ecosystem === "crates.io"
+                ? name.toLowerCase().replaceAll("_", "-")
+                : name;
     return key(a) === key(b);
 }
 

@@ -927,6 +927,7 @@ for (const modern of [false, true]) {
                 "uniprot_search",
                 "clinicaltrials_search",
                 "openlibrary_search",
+                "nsf_awards",
                 "preprint_lookup",
                 "datacite_search",
                 "datacite_doi",
@@ -1299,6 +1300,134 @@ test("preprint_lookup supports medRxiv and rejects bad or missing DOIs", async (
     });
     assert.equal(malformed.isError, true);
     assert.match(malformed.content[0].text, /unexpected response/);
+});
+
+test("nsf_awards maps compact award records, funding and investigator details", async (t) => {
+    let seen;
+    mock.method(globalThis, "fetch", async (url, options) => {
+        const target = new URL(String(url));
+        const headers = new Headers(options?.headers);
+        seen = { target, headers };
+        assert.equal(target.origin, "https://api.nsf.gov");
+        assert.equal(target.pathname, "/services/v1/awards.json");
+        assert.equal(
+            target.searchParams.get("keyword"),
+            "artificial intelligence",
+        );
+        assert.equal(target.searchParams.get("rpp"), "2");
+        assert.equal(target.searchParams.get("offset"), "0");
+        assert.equal(headers.get("authorization"), null);
+        assert.equal(headers.get("cookie"), null);
+        assert.match(headers.get("user-agent"), /hello@pollinations.ai/);
+        return Response.json({
+            response: {
+                metadata: { offset: 0, rpp: 2, totalCount: 10000 },
+                award: [
+                    {
+                        id: "2535322",
+                        title: "EPSCoR Graduate Fellowship Program",
+                        awardeeName: "Louisiana State University",
+                        piFirstName: "Guoqiang",
+                        piLastName: "Li",
+                        startDate: "09/01/2027",
+                        endDate: null,
+                        fundsObligatedAmt: "1749000",
+                        estimatedTotalAmt: "1749000",
+                        fundProgramName: "EGF-EPSCoR Graduate Fellowship",
+                        activeAwd: "true",
+                        awardeeCity: "BATON ROUGE",
+                        awardeeStateCode: "LA",
+                        awardeeCountryCode: "US",
+                        abstractText: `  ${"Long abstract. ".repeat(150)}  `,
+                    },
+                    {
+                        id: "9999999",
+                        title: "Second award",
+                        awardeeName: "Example University",
+                        piFirstName: null,
+                        piLastName: null,
+                        pdPIName: "Pat Doe",
+                        activeAwd: "false",
+                        fundsObligatedAmt: "not-a-number",
+                    },
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "nsf_awards", {
+        query: "artificial intelligence",
+        limit: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const payload = value(result);
+    assert.equal(payload.query, "artificial intelligence");
+    assert.equal(payload.total, 10000);
+    assert.equal(payload.returned, 2);
+    const [award, second] = payload.awards;
+    assert.equal(award.id, "2535322");
+    assert.equal(award.title, "EPSCoR Graduate Fellowship Program");
+    assert.equal(award.awardee, "Louisiana State University");
+    assert.equal(award.principal_investigator, "Guoqiang Li");
+    assert.equal(award.start_date, "09/01/2027");
+    assert.equal(award.end_date, null);
+    assert.equal(award.funds_obligated, 1749000);
+    assert.equal(award.estimated_total, 1749000);
+    assert.equal(award.program, "EGF-EPSCoR Graduate Fellowship");
+    assert.equal(award.active, true);
+    assert.equal(award.city, "BATON ROUGE");
+    assert.equal(award.state, "LA");
+    assert.equal(award.country, "US");
+    assert.equal(award.abstract.length, 1500);
+    assert.equal(award.abstract_truncated, true);
+    assert.equal(
+        award.url,
+        "https://www.nsf.gov/awardsearch/showAward?AWD_ID=2535322",
+    );
+    assert.equal(second.principal_investigator, "Pat Doe");
+    assert.equal(second.funds_obligated, null);
+    assert.equal(second.active, false);
+    assert.equal(
+        seen.target.searchParams.get("keyword"),
+        "artificial intelligence",
+    );
+});
+
+test("nsf_awards rejects invalid input before I/O and reports malformed or empty responses", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({
+            response: { metadata: { totalCount: 0 }, award: [] },
+        });
+    });
+    const c = await client(t);
+    for (const args of [
+        { query: "   " },
+        { query: "ai", limit: 0 },
+        { query: "ai", limit: 21 },
+    ]) {
+        const invalid = await call(c, "nsf_awards", args);
+        assert.equal(invalid.isError, true, JSON.stringify(args));
+    }
+    assert.equal(requests, 0);
+    const empty = await call(c, "nsf_awards", { query: "zzzz" });
+    assert.notEqual(empty.isError, true, JSON.stringify(empty));
+    assert.deepEqual(value(empty), {
+        query: "zzzz",
+        total: 0,
+        returned: 0,
+        awards: [],
+    });
+    assert.equal(requests, 1);
+    mock.restoreAll();
+    mock.method(globalThis, "fetch", async () => Response.json({}));
+    const malformed = await call(c, "nsf_awards", { query: "ai" });
+    assert.equal(malformed.isError, true);
+    assert.match(
+        malformed.content[0].text,
+        /NSF returned an unexpected response/,
+    );
 });
 
 test("nasa_image_search queries the fixed NASA library endpoint with compact metadata", async (t) => {

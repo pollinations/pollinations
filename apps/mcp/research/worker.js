@@ -10,6 +10,7 @@ import { europePmcTools } from "./tools/europe-pmc.js";
 import { federalRegisterTools } from "./tools/federal-register.js";
 import { gbifTools } from "./tools/gbif.js";
 import { nasaImagesTools } from "./tools/nasa-images.js";
+import { nsfAwardsTools } from "./tools/nsf-awards.js";
 import { openFdaTools } from "./tools/openfda.js";
 import { openLibraryTools } from "./tools/openlibrary.js";
 import { preprintTools } from "./tools/preprint.js";
@@ -42,6 +43,7 @@ const handler = () =>
                 ...openLibraryTools,
                 ...preprintTools,
                 ...worldBankTools,
+                ...nsfAwardsTools,
                 ...crossRefTools,
                 ...pubChemTools,
                 ...gbifTools,

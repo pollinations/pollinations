@@ -35,6 +35,7 @@ import {
     LoadingStatus,
     MediaPlaceholder,
     MicIcon,
+    RefreshIcon,
     RobotIcon,
     ScrollArea,
     SearchInput,
@@ -2601,9 +2602,20 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         <div className="relative z-10 flex w-full flex-col pb-12 text-theme-text-base sm:pb-16">
             <div className="grid grid-cols-1 overflow-clip">
                 {catalogError && (
-                    <div className="pt-4">
+                    <div className="py-4">
                         <Alert intent="danger">
-                            Model catalog failed to load: {catalogError.message}
+                            <span className="flex flex-wrap items-center justify-between gap-2">
+                                <span>Couldn’t load models.</span>
+                                <Button
+                                    size="md"
+                                    intent="neutral"
+                                    icon={<RefreshIcon />}
+                                    aria-label="Retry loading models"
+                                    onClick={catalog.refresh}
+                                >
+                                    Retry
+                                </Button>
+                            </span>
                         </Alert>
                     </div>
                 )}

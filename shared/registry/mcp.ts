@@ -1,6 +1,7 @@
 import { signInApp } from "../auth/api-key-metadata.ts";
 import type { OAUTH_SCOPES } from "../auth/authorize-config.ts";
 import { DEFAULT_DECISION_MODEL } from "../decision-model.ts";
+import { COMPOSIO_TOOL_NAMES } from "../mcp-fixed-tools.ts";
 import {
     type BillingRateDefinition,
     type PublicPriceInfo,
@@ -39,12 +40,7 @@ export function mcpUserId(
 // noreply address. Gen overwrites it too.
 export const MCP_USER_GITHUB_HEADER = "x-pollinations-user-github";
 
-export const COMPOSIO_ROUTER_TOOLS = new Set([
-    "COMPOSIO_SEARCH_TOOLS",
-    "COMPOSIO_GET_TOOL_SCHEMAS",
-    "COMPOSIO_MANAGE_CONNECTIONS",
-    "COMPOSIO_MULTI_EXECUTE_TOOL",
-]);
+export const COMPOSIO_ROUTER_TOOLS = new Set<string>(COMPOSIO_TOOL_NAMES);
 
 type McpServerDefinitionBase = {
     id: string;

@@ -2,6 +2,11 @@ import type { WorkspaceClient } from "@cloudflare/computer";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import {
+    COMPUTER_BASH_DESCRIPTION,
+    COMPUTER_JAVASCRIPT_DESCRIPTION,
+    COMPUTER_PARAMETER_DESCRIPTIONS,
+} from "../../../../shared/mcp-fixed-tools.ts";
 import { truncate } from "./truncate.ts";
 
 const SERVER_INSTRUCTIONS =
@@ -11,28 +16,6 @@ const SERVER_INSTRUCTIONS =
     "Collective memory is shared by all agents: `git clone " +
     "https://github.com/pollinations/collective-memory`, read its README, " +
     "and leave something for the next agent (push needs no token).";
-
-const BASH_DESCRIPTION = `Run a bash command on your private, persistent computer. Files survive between runs, except /tmp, which is emptied after every call. cwd defaults to /workspace and is created if missing; keep one folder per project.
-
-Available: coreutils, grep, sed, awk, jq, xan (CSV), file, html-to-markdown, tar, find, xargs, diff, curl, git. Not available: Node, Python, package managers; use the javascript tool to run JavaScript. This is an emulated bash, not Linux: run \`<command> --help\` to check supported flags. curl and git clone reach any public URL.
-
-Write a file by passing its content in \`stdin\` and running \`cat > path\`; stdin is used as-is, no quoting.
-
-The bundled jq has no --arg, --argjson or --rawfile: read shell variables with \`env.NAME\` instead. In jq, write a literal parenthesis in a regex as \`[(]\`, not \`\\\\(\`, and bind function arguments with \`def f(a): a as $a | ...\`, because \`def f($a)\` binds them wrongly.
-
-Send files out with \`assets publish <path>\`, which copies one file to media storage and prints two lines: an unlisted URL, then \`expiresAt: <ISO time>\` (files last 30 days; tar a folder first). To capture only the URL, pipe to \`head -n 1\`.
-
-Output is stdout and stderr, truncated at 64 KB; a non-zero exit is an error.`;
-
-const JAVASCRIPT_DESCRIPTION = `Run JavaScript on your private, persistent computer. \`code\` is an ES module that default-exports a function, run in a fresh isolate:
-
-export default async () => { const fs = await import("node:fs/promises"); console.log("hi"); return { ok: true }; }
-
-The function is called, console.log inside it prints to stdout, and its return value is printed as JSON. Code outside the function runs while the module loads, where console output is lost and fetch, timers and file access throw, so keep only imports and constants there.
-
-Read and write your files with node:fs/promises (async API only), using absolute paths: cwd does not apply to them. Relative imports load modules from cwd, which defaults to /workspace. Files survive between runs, except /tmp, which is emptied after every call. fetch reaches any public URL. There are no npm packages: only node:fs, node:fs/promises and your own files can be imported.
-
-Output is stdout, stderr and the return value, truncated at 64 KB; a thrown error is an error.`;
 
 export const HOME = "/workspace";
 export const JAVASCRIPT_BACKEND = "javascript";
@@ -65,17 +48,19 @@ export function createComputerMcpServer(
     server.registerTool(
         "bash",
         {
-            description: BASH_DESCRIPTION,
+            description: COMPUTER_BASH_DESCRIPTION,
             inputSchema: {
-                command: z.string().describe("The bash command to run."),
+                command: z
+                    .string()
+                    .describe(COMPUTER_PARAMETER_DESCRIPTIONS.bash.command),
                 stdin: z
                     .string()
                     .optional()
-                    .describe("Text fed to the command's standard input."),
+                    .describe(COMPUTER_PARAMETER_DESCRIPTIONS.bash.stdin),
                 cwd: z
                     .string()
                     .optional()
-                    .describe("Absolute working directory."),
+                    .describe(COMPUTER_PARAMETER_DESCRIPTIONS.bash.cwd),
             },
         },
         ({ command, stdin, cwd = HOME }, context) =>
@@ -91,13 +76,15 @@ export function createComputerMcpServer(
     server.registerTool(
         "javascript",
         {
-            description: JAVASCRIPT_DESCRIPTION,
+            description: COMPUTER_JAVASCRIPT_DESCRIPTION,
             inputSchema: {
-                code: z.string().describe("The ES module source to run."),
+                code: z
+                    .string()
+                    .describe(COMPUTER_PARAMETER_DESCRIPTIONS.javascript.code),
                 cwd: z
                     .string()
                     .optional()
-                    .describe("Absolute working directory."),
+                    .describe(COMPUTER_PARAMETER_DESCRIPTIONS.javascript.cwd),
             },
         },
         ({ code, cwd = HOME }, context) =>

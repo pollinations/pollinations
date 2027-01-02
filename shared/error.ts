@@ -21,6 +21,7 @@ import { getRoutePath } from "./util.ts";
 
 export type ErrorVariables = {
     error?: Error;
+    skippedPaidFallback?: PaymentRequiredError;
 };
 
 type ErrorHandlerEnv = {
@@ -34,7 +35,76 @@ type ErrorHandlerEnv = {
 
 export type UpstreamHeaders = Record<string, string>;
 
+// Only these diagnostics can reach telemetry. Keep the two Infra Watch
+// endpoint allowlists in sync when adding a label.
+const UPSTREAM_DIAGNOSTICS = [
+    "chat_empty_stop",
+    "chat_empty_length",
+    "chat_empty_tool_calls",
+    "chat_empty_invalid_tool_call",
+    "chat_empty_filtered",
+    "chat_empty_recitation",
+    "chat_empty_unknown",
+    "gemini_no_image",
+    "gemini_stop_without_image",
+    "gemini_max_tokens",
+    "gemini_image_other",
+    "gemini_safety",
+    "gemini_prohibited_content",
+    "gemini_recitation",
+    "gemini_content_filter",
+    "gemini_prompt_blocked",
+    "gemini_missing_image_unknown",
+    "gemini_invalid_usage",
+] as const;
+
+/**
+ * OpenAI's documented Responses failure codes, plus Azure's `cyber_policy`.
+ * Only these exact values are recorded: any other provider code could echo the
+ * request. The two Infra Watch endpoints list them too.
+ */
+export const RESPONSE_ERROR_CODES = [
+    "server_error",
+    "rate_limit_exceeded",
+    "invalid_prompt",
+    "data_residency_mismatch",
+    "bio_policy",
+    "cyber_policy",
+    "misalignment_policy_violation",
+    "vector_store_timeout",
+    "invalid_image",
+    "invalid_image_format",
+    "invalid_base64_image",
+    "invalid_image_url",
+    "image_too_large",
+    "image_too_small",
+    "image_parse_error",
+    "image_content_policy_violation",
+    "invalid_image_mode",
+    "image_file_too_large",
+    "unsupported_image_media_type",
+    "empty_image_file",
+    "failed_to_download_image",
+    "image_file_not_found",
+];
+
+/** The documented code in a provider error body, parsed or raw. */
+export function responseErrorCode(body: unknown): string | undefined {
+    if (typeof body === "string") {
+        try {
+            body = JSON.parse(body);
+        } catch {
+            return undefined;
+        }
+    }
+    const error = (body as { error?: unknown } | null | undefined)?.error;
+    const code = ((error ?? body) as { code?: unknown } | null | undefined)
+        ?.code;
+    return RESPONSE_ERROR_CODES.find((known) => known === code);
+}
+
 type UpstreamErrorOptions = {
+    diagnostic?: (typeof UPSTREAM_DIAGNOSTICS)[number];
     res?: Response;
     message?: string;
     cause?: unknown;
@@ -61,11 +131,17 @@ type UpstreamErrorOptions = {
     billedOutput?: unknown;
     /** The provider's pricing facts for `billedUsage`, such as the resolution it rendered. */
     billedPricingInput?: PricingInput;
+    /**
+     * Usage the provider charged for a result we then lost. Recorded as our
+     * cost at `billedPricingInput`, never charged to the customer.
+     */
+    absorbedUsage?: Usage;
 };
 
 /** Public HTTP failure plus original provider diagnostics. Bodies are not redacted or truncated. */
 export class UpstreamError extends HTTPException {
     public override readonly name: string = "UpstreamError";
+    public readonly diagnostic?: UpstreamErrorOptions["diagnostic"];
     public readonly requestUrl?: URL;
     public readonly requestBody?: unknown;
     public readonly upstreamStatus?: number;
@@ -75,9 +151,11 @@ export class UpstreamError extends HTTPException {
     public readonly billedUsage?: Usage;
     public readonly billedOutput?: unknown;
     public readonly billedPricingInput?: PricingInput;
+    public readonly absorbedUsage?: Usage;
 
     constructor(status: ContentfulStatusCode, options?: UpstreamErrorOptions) {
         super(status, options);
+        this.diagnostic = options?.diagnostic;
         this.requestUrl = options?.requestUrl;
         this.requestBody = options?.requestBody;
         this.upstreamStatus = options?.upstreamStatus;
@@ -87,6 +165,7 @@ export class UpstreamError extends HTTPException {
         this.billedUsage = options?.billedUsage;
         this.billedOutput = options?.billedOutput;
         this.billedPricingInput = options?.billedPricingInput;
+        this.absorbedUsage = options?.absorbedUsage;
     }
 
     /** Keep the provider status for diagnostics and retries; expose gateway failures as 5xx. */
@@ -142,9 +221,11 @@ export function upstreamRequestIdHeader(
     return id ? { [UPSTREAM_REQUEST_ID_HEADER]: id } : {};
 }
 
+/** `billedUsage` is what the provider already charged for this request, if anything. */
 export async function ensureUpstreamOk(
     response: Response,
     requestUrl: string | URL,
+    billedUsage?: Usage,
 ): Promise<Response> {
     if (response.ok) return response;
     let responseBody: string | undefined;
@@ -179,22 +260,39 @@ export async function ensureUpstreamOk(
         responseBody,
         cause,
         upstreamHeaders: collectUpstreamHeaders(response.headers),
+        billedUsage,
     });
 }
 
-function extractUpstreamMessage(body: string): string {
+export function extractUpstreamMessage(body: string): string {
     try {
         const parsed = JSON.parse(body);
         const extracted =
             parsed?.details?.error?.message ||
             parsed?.error?.message ||
             parsed?.message ||
-            (typeof parsed?.error === "string" ? parsed.error : null);
+            (typeof parsed?.error === "string" ? parsed.error : null) ||
+            detailMessage(parsed?.detail);
         if (typeof extracted === "string" && extracted) return extracted;
     } catch {
         // Not JSON — fall through to raw body
     }
     return body;
+}
+
+/** FastAPI bodies: `{"detail": "..."}` or `{"detail": [{"loc": [...], "msg": "..."}]}`. */
+function detailMessage(detail: unknown): string | undefined {
+    if (typeof detail === "string") return detail;
+    if (!Array.isArray(detail)) return undefined;
+    const messages = detail.flatMap((item) => {
+        if (typeof item?.msg !== "string") return [];
+        // Only the leading "body" is FastAPI's marker; a field may be named "body".
+        const field = Array.isArray(item.loc)
+            ? (item.loc[0] === "body" ? item.loc.slice(1) : item.loc).join(".")
+            : "";
+        return [field ? `${field}: ${item.msg}` : item.msg];
+    });
+    return messages.join("; ") || undefined;
 }
 
 /**
@@ -236,7 +334,6 @@ const OVERRIDE_ERROR_CODES = {
     ],
     422: ["content_policy_violation"],
     429: ["community_model_rate_limit", "CONCURRENCY_LIMIT"],
-    502: ["empty_response"],
     503: ["provider_rate_limit"],
 } as const;
 
@@ -354,12 +451,20 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
         const status = err.status;
         if (status >= 500)
             await emitServerError(c, err, status, timestamp, log);
-        if (err.errorCode === "provider_rate_limit") {
+        if (
+            err.errorCode === "provider_rate_limit" ||
+            (status === 429 && err.upstreamHeaders?.["retry-after"])
+        ) {
             const retryAfter = providerRetryAfter(err);
             if (retryAfter) c.header("Retry-After", retryAfter);
         }
         return c.json(
-            createUpstreamErrorResponse(err, status, timestamp),
+            createUpstreamErrorResponse(
+                err,
+                status,
+                timestamp,
+                c.var.skippedPaidFallback,
+            ),
             status,
         );
     }
@@ -368,14 +473,12 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
         const status = err.status;
         if (status >= 500)
             await emitServerError(c, err, status, timestamp, log);
-        if (
-            err instanceof PaymentRequiredError &&
-            err.errorCode === "CONCURRENCY_LIMIT"
-        ) {
-            c.header("Retry-After", "2");
+        if (err instanceof PaymentRequiredError && err.retryAfter) {
+            c.header("Retry-After", String(err.retryAfter));
         }
         return c.json(
             createErrorResponse(err, status, timestamp, {
+                skipped: c.var.skippedPaidFallback,
                 code:
                     err instanceof PaymentRequiredError
                         ? err.errorCode
@@ -421,21 +524,25 @@ function createErrorResponse(
         code,
         fixUrl,
         message,
+        skipped,
     }: {
         details?: Record<string, unknown>;
         code?: OverrideErrorCode;
         fixUrl?: string;
         message?: string;
+        skipped?: PaymentRequiredError;
     } = {},
 ): ErrorResponse {
+    const reason = message ?? publicErrorMessage(error, status);
+    const link = fixUrl ?? skipped?.fixUrl;
     return {
         success: false,
         error: {
-            message: message ?? publicErrorMessage(error, status),
+            message: skipped ? `${reason} ${skipped.message}` : reason,
             code: code ?? getErrorCode(status),
             timestamp,
             ...(details && { details }),
-            ...(fixUrl && { fixUrl }),
+            ...(link && { fixUrl: link }),
         },
         status,
     };
@@ -502,8 +609,10 @@ function createUpstreamErrorResponse(
     error: UpstreamError,
     status: ContentfulStatusCode,
     timestamp: string,
+    skipped?: PaymentRequiredError,
 ): ErrorResponse {
     return createErrorResponse(error, status, timestamp, {
+        skipped,
         details: {
             name: error.name,
             upstreamStatus: error.upstreamStatus,
@@ -516,7 +625,11 @@ function createUpstreamErrorResponse(
                 ? "The input exceeds the model’s context window. Shorten it before retrying."
                 : error.errorCode === "provider_rate_limit"
                   ? "The model provider is temporarily rate limited. Space out requests and retry with backoff."
-                  : undefined,
+                  : // Provider wording varies and can name a parameter the caller never sent.
+                    error.errorCode === "output_token_limit_exceeded" &&
+                      error.upstreamStatus !== undefined
+                    ? "The output token limit is too low for this model. Increase the output token limit before retrying."
+                    : undefined,
     });
 }
 
@@ -590,9 +703,105 @@ export function getDefaultErrorMessage(status: number): string {
     return messages[status] || "UNKNOWN_ERROR";
 }
 
+/** Azure's resource-wide block mentions content policy even for valid prompts. */
+export function isAccountLevelBlock(
+    message: string | null | undefined,
+): boolean {
+    return (
+        message
+            ?.toLowerCase()
+            .includes("your resource has been temporarily blocked") ?? false
+    );
+}
+
+/** Inspect error fields, not echoed prompts or inputs; keep the public body untouched. */
+export function providerErrorText(
+    body: string | null | undefined,
+): string | undefined {
+    if (!body) return undefined;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(body);
+    } catch {
+        return body;
+    }
+    function messages(value: unknown): string[] {
+        if (typeof value === "string") return [value];
+        if (Array.isArray(value)) return value.flatMap(messages);
+        if (!value || typeof value !== "object") return [];
+        const error = value as Record<string, unknown>;
+        return [
+            "error",
+            "details",
+            "detail",
+            "message",
+            "msg",
+            "code",
+            "type",
+        ].flatMap((key) => messages(error[key]));
+    }
+    return messages(parsed).join("; ") || undefined;
+}
+
+/**
+ * OpenRouter's typed error class: `error.metadata.error_type` on Chat, top-level
+ * `error_type` on Responses (`response.error_type` when streamed) and
+ * `error.error_type` on Messages.
+ */
+export function providerErrorType(body: unknown): string | undefined {
+    if (typeof body === "string") {
+        try {
+            body = JSON.parse(body);
+        } catch {
+            return undefined;
+        }
+    }
+    const record = (value: unknown) =>
+        value && typeof value === "object" && !Array.isArray(value)
+            ? (value as Record<string, unknown>)
+            : undefined;
+    const top = record(body);
+    const error = record(top?.error) ?? top;
+    const type =
+        top?.error_type ??
+        error?.error_type ??
+        record(error?.metadata)?.error_type;
+    return typeof type === "string" ? type : undefined;
+}
+
+/**
+ * OpenRouter's typed verdict, which outranks provider wording: true for a
+ * declined request, false for an account or permission block. Other types say
+ * nothing about content (Gemini's PROHIBITED_CONTENT arrives as invalid_request).
+ */
+export function typedContentRefusal(body: unknown): boolean | undefined {
+    const type = providerErrorType(body);
+    if (type === "refusal" || type === "content_policy_violation") return true;
+    if (type === "authentication" || type === "permission_denied") return false;
+    return undefined;
+}
+
+function isGpuQueueFull(body: string | undefined): boolean {
+    try {
+        return JSON.parse(body ?? "")?.detail === "Queue full";
+    } catch {
+        return false;
+    }
+}
+
+/** Provider text for a max_tokens below the route minimum or too small to finish the answer. */
+export const OUTPUT_LIMIT_TOO_LOW =
+    /max_output_tokens'?: integer below minimum|max_tokens must be at least \d+(?!.*at most)|output token limit of at least|max_tokens or model output limit was reached/i;
+
 // Keep the fixed categories used by infra-watch. Exception text, causes and
 // provider diagnostics can contain prompts, credentials or bound SQL params.
 export function errorCategory(error: Error): string {
+    if (
+        error instanceof UpstreamError &&
+        error.diagnostic &&
+        UPSTREAM_DIAGNOSTICS.includes(error.diagnostic)
+    )
+        return error.diagnostic;
     const cause = error.cause instanceof Error ? error.cause.message : "";
     const detail = `${error.message} ${cause}`;
     if (
@@ -621,14 +830,36 @@ export function errorCategory(error: Error): string {
     if (error.message === "Better Auth error") return "authentication";
     const upstream = error instanceof UpstreamError ? error : undefined;
     const text = `${detail} ${upstream?.responseBody ?? ""}`;
+    const responseBody =
+        "responseBody" in error && typeof error.responseBody === "string"
+            ? error.responseBody
+            : undefined;
     if (
-        upstream?.upstreamStatus === 429 ||
+        [error.message, cause, responseBody].some((value) =>
+            isAccountLevelBlock(providerErrorText(value)),
+        )
+    )
+        return "provider_account_blocked";
+    const typedRefusal = typedContentRefusal(responseBody);
+    if (typedRefusal) return "content_filtered";
+    // A GPU worker's full queue (FastAPI `{"detail": "Queue full"}`): capacity
+    // handed to the next backend, not an outage. Infra Watch excludes exactly
+    // this from fallback rescues.
+    if (upstream?.upstreamStatus === 503 && isGpuQueueFull(responseBody))
+        return "queue_full";
+    if (
+        // Our own limit: its message offers a credit pack, which is not billing.
+        ("errorCode" in error && error.errorCode === "CONCURRENCY_LIMIT") ||
+        ("upstreamStatus" in error && error.upstreamStatus === 429) ||
         /rate.?limit|too many requests/i.test(text)
     )
         return "rate_limited";
     if (/quota|insufficient|billing|credit/i.test(text))
         return "quota_or_billing";
-    if (/content.?filter|safety|moderation|policy/i.test(text))
+    if (
+        typedRefusal === undefined &&
+        /content.?filter|safety|moderation|policy/i.test(text)
+    )
         return "content_filtered";
     if (
         upstream?.upstreamStatus === 401 ||
@@ -636,12 +867,36 @@ export function errorCategory(error: Error): string {
         /unauthori|forbidden|api.?key|authenticat/i.test(text)
     )
         return "authentication";
+    // Caller input that a provider rejects with a 4xx, or Gen's own pre-send
+    // 400 (no upstream status). Read only provider error fields, which unlike
+    // the raw body do not echo the prompt.
+    const upstreamStatus =
+        "upstreamStatus" in error && typeof error.upstreamStatus === "number"
+            ? error.upstreamStatus
+            : undefined;
+    const callerRejection =
+        upstreamStatus === undefined
+            ? upstream?.status === 400
+            : upstreamStatus >= 400 && upstreamStatus < 500;
+    if (callerRejection) {
+        const providerText = [error.message, cause, responseBody]
+            .map(providerErrorText)
+            .join(" ");
+        if (OUTPUT_LIMIT_TOO_LOW.test(providerText))
+            return "output_limit_too_low";
+        if (/unsupported (parameter|value)/i.test(providerText))
+            return "unsupported_parameter";
+    }
     if (/time.?out|timed out|deadline/i.test(text)) return "timeout";
     if (/overload|capacity|unavailable/i.test(text)) return "overloaded";
     if (/network|connection|socket|fetch failed|econn/i.test(text))
         return "network";
     if (/not configured|endpoint|config/i.test(text)) return "config";
-    return upstream ? "upstream_error" : "other";
+    return (
+        responseErrorCode(
+            responseBody ?? (error as { details?: unknown }).details,
+        ) ?? (upstream ? "upstream_error" : "other")
+    );
 }
 
 export async function reportServerError<TEnv extends ErrorHandlerEnv>(

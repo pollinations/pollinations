@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests polli-sandbox-deploy.sh without a sandbox: ssh runs the remote
-# part locally, and polli, sops, npm, crontab, flock and node are stubs.
+# part locally, and polli, npm, crontab, flock and node are stubs.
 set -euo pipefail
 
 ROOT=$(mktemp -d)
@@ -9,9 +9,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 SCRIPT="$HERE/polli-sandbox-deploy.sh"
 APP_SRC="$HERE/../../../apps/discord-bots/polli"
 BIN="$ROOT/bin"
-mkdir -p "$ROOT/repo/apps/discord-bots/polli/secrets" "$BIN"
+mkdir -p "$ROOT/repo/apps/discord-bots/polli" "$BIN"
 cp "$APP_SRC"/{bot.js,context.js,package.json,package-lock.json,run-bot.sh} "$ROOT/repo/apps/discord-bots/polli/"
-touch "$ROOT/repo/apps/discord-bots/polli/secrets/env.json"
 git -C "$ROOT/repo" init -q
 git -C "$ROOT/repo" -c user.email=t@example.invalid -c user.name=t add apps
 git -C "$ROOT/repo" -c user.email=t@example.invalid -c user.name=t commit -qm test
@@ -20,7 +19,7 @@ OLD=0123456789abcdef0123456789abcdef01234567
 
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$BIN/$1"; chmod +x "$BIN/$1"; }
 stub polli 'echo "polli $*" >>"$LOG"'
-stub sops 'printf "DISCORD_TOKEN=t\nPOLLINATIONS_API_KEY=k\n"'
+stub sops 'exit 1'
 stub npm 'echo "npm $* in $PWD" >>"$LOG"'
 stub crontab '[[ "${1:-}" == -l ]] && { cat "$CRON" 2>/dev/null; exit 0; }; cat >"$CRON"'
 stub flock 'shift 2; exec "$@"'
@@ -36,12 +35,22 @@ run() {
     POLLI_REMOTE_DIR="$ROOT/sandbox" bash "$SCRIPT" "$SHA"
 }
 
+# Fail before contacting the sandbox if either credential is missing or malformed.
+export DISCORD_TOKEN=t POLLINATIONS_API_KEY=k
+if DISCORD_TOKEN= run >"$ROOT/out" 2>&1; then exit 1; fi
+grep -q 'no DISCORD_TOKEN' "$ROOT/out"
+if POLLINATIONS_API_KEY= run >"$ROOT/out" 2>&1; then exit 1; fi
+grep -q 'no POLLINATIONS_API_KEY' "$ROOT/out"
+if DISCORD_TOKEN=$'t\nEXTRA=bad' run >"$ROOT/out" 2>&1; then exit 1; fi
+grep -q 'invalid DISCORD_TOKEN' "$ROOT/out"
+[[ ! -e "$ROOT/log" ]]
+
 # First deploy: the release goes live with its private env, cron gets one
 # entry, and the sandbox is kept running.
 run >"$ROOT/out" 2>&1 || { cat "$ROOT/out"; echo "first deploy failed" >&2; exit 1; }
 [[ "$(readlink "$ROOT/sandbox/current")" == "releases/$SHA" ]]
 [[ "$(stat -c %a "$ROOT/sandbox/releases/$SHA/.env" 2>/dev/null || stat -f %Lp "$ROOT/sandbox/releases/$SHA/.env")" == 600 ]]
-grep -qx "POLLINATIONS_API_KEY=k" "$ROOT/sandbox/releases/$SHA/.env"
+diff -u <(printf 'DISCORD_TOKEN=t\nPOLLINATIONS_API_KEY=k\n') "$ROOT/sandbox/releases/$SHA/.env"
 [[ "$(grep -c "$ROOT/sandbox/run-bot.sh" "$ROOT/cron")" == 1 ]]
 grep -q "polli sandbox timeout 1f1a8747-b7e1-4e98-8285-51b1ab90a276 0" "$ROOT/log"
 grep -q "Polli online" "$ROOT/sandbox/bot.log"

@@ -1,4 +1,5 @@
 import { ACCOUNT_RESTRICTED_MESSAGE, isUserBanned } from "@shared/auth/ban.ts";
+import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import { handleError } from "@shared/error.ts";
 import {
     calculateServiceFeeCents,
@@ -289,7 +290,7 @@ export const stripeRoutes = new Hono<Env>()
      * Internal endpoint called by gen after billing deductions.
      */
     .post("/auto-top-up/trigger", async (c) => {
-        if (!(await isInternalRequest(c.req.raw, c.env))) {
+        if (!(await isAutoTopUpRequest(c.req.raw, c.env))) {
             return c.json({ error: "Unauthorized" }, 401);
         }
 
@@ -389,9 +390,12 @@ async function createPackCheckoutSession(
         const newCardGate = await getStripeNewCardGateStatus(c.env.DB, userId);
         // Request 3DS on first purchases and small packs. Successful
         // authentication can shift fraud liability; requesting it alone does
-        // not guarantee authentication or eliminate dispute fees.
+        // not guarantee authentication or eliminate dispute fees. Refunds
+        // are negative rows holding the unspent credit they took, so purchases
+        // refunded before any of it was spent count as no prior purchase.
+        // Automatic top-ups aren't in this table, so their refunds don't count.
         const priorCredit = await c.env.DB.prepare(
-            "SELECT 1 FROM stripe_checkout_credits WHERE user_id = ? LIMIT 1",
+            `SELECT 1 FROM stripe_checkout_credits WHERE user_id = ? AND session_id NOT LIKE 'reversal:auto:%' GROUP BY user_id HAVING ROUND(SUM(pollen_credited), ${POLLEN_BILLING_PRECISION}) > 0`,
         )
             .bind(userId)
             .first();
@@ -565,9 +569,9 @@ async function requireSessionUser(c: Context<Env>) {
     return session.user;
 }
 
-async function isInternalRequest(
+async function isAutoTopUpRequest(
     request: Request,
-    env: CloudflareBindings,
+    env: Env["Bindings"],
 ): Promise<boolean> {
     const expectedToken = env.PLN_ENTER_TOKEN;
     if (!expectedToken || expectedToken.length < 32) return false;
@@ -575,7 +579,8 @@ async function isInternalRequest(
     const header = request.headers.get("Authorization") ?? "";
     if (!header.startsWith("Bearer ")) return false;
 
-    return secretEquals(header.slice("Bearer ".length), expectedToken);
+    const token = header.slice("Bearer ".length);
+    return token.length >= 32 && secretEquals(token, expectedToken);
 }
 
 function normalizeStripePortalError(error: unknown): string {

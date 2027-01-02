@@ -22,6 +22,9 @@ import type {
     AccountProfile,
     AudioBinaryResponse,
     AudioGenerateOptions,
+    EmbeddingInput,
+    EmbeddingsOptions,
+    EmbeddingsResponse,
     ImageGenerateOptions,
     ImageResponse,
     KeyInfo,
@@ -49,7 +52,8 @@ export interface AccountResourceValue<T> {
     refresh: () => Promise<void>;
 }
 
-export interface UseAccountKeyUsageOptions extends KeyUsageOptions {
+export interface UseAccountKeyUsageOptions
+    extends Omit<KeyUsageOptions, "format"> {
     enabled?: boolean;
 }
 
@@ -471,6 +475,13 @@ const transcriptionRequest = (
     options?: TranscribeOptions,
 ) => client.transcribe(audio, { ...options, signal });
 
+const embeddingsRequest = (
+    client: Pollinations,
+    signal: AbortSignal,
+    input: EmbeddingInput,
+    options?: EmbeddingsOptions,
+) => client.embeddings(input, { ...options, signal });
+
 /** Image bytes, content type and keyless URL. `run(prompt, options?)`. */
 export function useImageGeneration() {
     return useGeneration<
@@ -509,6 +520,14 @@ export function useTranscription() {
         [audio: ArrayBuffer | Blob, options?: TranscribeOptions],
         TranscriptionResponse
     >(transcriptionRequest);
+}
+
+/** Vector embeddings. `run(input, options?)`. */
+export function useEmbeddings() {
+    return useGeneration<
+        [input: EmbeddingInput, options?: EmbeddingsOptions],
+        EmbeddingsResponse
+    >(embeddingsRequest);
 }
 
 export type RealtimeStatus = "idle" | "connecting" | "open" | "closed";

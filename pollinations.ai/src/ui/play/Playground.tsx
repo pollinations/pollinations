@@ -37,6 +37,7 @@ import {
     MicIcon,
     RobotIcon,
     ScrollArea,
+    SearchInput,
     Slider,
     StableLabel,
     Surface,
@@ -67,7 +68,6 @@ import {
     useMemo,
     useRef,
     useState,
-    useSyncExternalStore,
 } from "react";
 import {
     calculatePerPollen,
@@ -80,15 +80,19 @@ import { API_BASE_URL, DEFAULT_AGENT_ID, ENTER_URL } from "../../config";
 import { LINKS } from "../../copy/content/socialLinks";
 import { playgroundModelOverride } from "../../data/playground-model-overrides";
 import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
-import { AgentChat, NewChatButton, useAgentChat } from "./AgentChat";
+import { AgentChat, NewChatButton } from "./AgentChat";
 import { ApiUrlCard } from "./ApiUrlCard";
 import { agentExampleInput } from "./agent-turn";
-import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
+import {
+    audioEndpoint,
+    audioTaskGroups,
+    audioTaskIds,
+    directUploadLimitMiB,
+} from "./audio-endpoint";
 import {
     type ConnectDrafts,
     saveConnectDraft,
     selectTaskDraft,
-    type VideoReference,
 } from "./connect-draft";
 import { DecisionAnswerPanel } from "./DecisionAnswerPanel";
 import { DecisionCriteriaFields } from "./DecisionCriteriaFields";
@@ -115,6 +119,7 @@ import {
     modelAbilities,
     takesFileLinks,
 } from "./model-abilities";
+import { modelMatchesPickerQuery } from "./model-picker-search";
 import {
     model3dImageError,
     model3dInput,
@@ -130,14 +135,14 @@ import {
     audioTaskForModel,
     generatePlaygroundAudio,
     isVideo,
-    type ReferenceUploads,
+    needsVoiceDescription,
     supportsAudioLength,
     transcriptionControls,
-    uploadReference,
     VIDEO_EXTENSIONS,
 } from "./playground-audio";
 import { RunAnnouncement } from "./RunAnnouncement";
 import { RunStatBadge } from "./RunStatBadge";
+import { isConnectionDropped } from "./reconnect";
 import {
     fastModelsByTime,
     formatRunCost,
@@ -146,6 +151,14 @@ import {
 } from "./run-stats";
 import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
+import { useAgentChat } from "./use-agent-chat";
+import { useClipDurations } from "./use-clip-durations";
+import { useLinkedParams } from "./use-linked-params";
+import { type LinkedMedia, useLinkedResult } from "./use-linked-result";
+import { useMediaQueue } from "./use-media-queue";
+import { useModelStats } from "./use-model-stats";
+import { useReferenceUploads } from "./use-reference-uploads";
+import { type Reconnect, useRun } from "./use-run";
 import {
     videoDurationMode,
     videoOptions,
@@ -154,28 +167,8 @@ import {
 
 const RECONNECT_ATTEMPTS = 3;
 
-// A dropped connection rejects fetch with a TypeError: "Failed to fetch" in
-// Chrome, "Load failed" in Safari, "NetworkError…" in Firefox. Gen's own
-// 4xx/5xx answers arrive as PollinationsError and are never resent.
-const connectionDropped = (error: unknown) =>
-    error instanceof TypeError &&
-    /failed to fetch|load failed|network ?error/i.test(error.message);
-
-// A phone that locks its screen suspends the page and drops the request, so
-// reconnect once the visitor is back rather than while the network is down.
-const pageVisible = () =>
-    new Promise<void>((resolve) => {
-        const check = () => {
-            if (document.visibilityState !== "visible") return;
-            document.removeEventListener("visibilitychange", check);
-            resolve();
-        };
-        document.addEventListener("visibilitychange", check);
-        check();
-    });
-
 function errorMessage(error: unknown, canReuseSeed: boolean): string {
-    if (connectionDropped(error))
+    if (isConnectionDropped(error))
         return canReuseSeed
             ? "The connection dropped. Generate again without changing the model, prompt, or settings to reuse the same seed."
             : "The connection dropped before Play received a result. Check your connection before trying again.";
@@ -401,46 +394,19 @@ function mediaResult(
     };
 }
 
+function linkedMediaResult(media: LinkedMedia): PlaygroundResult {
+    const kind = (["audio", "video"] as const).find((type) =>
+        media.contentType.startsWith(`${type}/`),
+    );
+    return kind ? mediaResult(kind, media) : imageResult(media);
+}
+
 /**
  * One media link from an agent's reply, fetched like any other result so it
  * gets the same panel. A link that cannot load stays a plain link.
  */
 function AgentMedia({ url }: { url: string }) {
-    const [result, setResult] = useState<PlaygroundResult | null>();
-    useEffect(() => {
-        let objectUrl: string | undefined;
-        let active = true;
-        const request = new AbortController();
-        fetch(url, {
-            credentials: "omit",
-            referrerPolicy: "no-referrer",
-            signal: request.signal,
-        })
-            .then(async (response) => {
-                if (!response.ok) throw new Error(response.statusText);
-                const media = {
-                    buffer: await response.arrayBuffer(),
-                    contentType: response.headers.get("content-type") ?? "",
-                };
-                const kind = (["audio", "video"] as const).find((type) =>
-                    media.contentType.startsWith(`${type}/`),
-                );
-                const next = kind
-                    ? mediaResult(kind, media)
-                    : imageResult(media);
-                if ("url" in next) objectUrl = next.url;
-                if (active) setResult(next);
-                else if (objectUrl) URL.revokeObjectURL(objectUrl);
-            })
-            .catch(() => {
-                if (active) setResult(null);
-            });
-        return () => {
-            active = false;
-            request.abort();
-            if (objectUrl) URL.revokeObjectURL(objectUrl);
-        };
-    }, [url]);
+    const result = useLinkedResult(url, linkedMediaResult);
     if (result === undefined)
         return <LoadingStatus>Loading media…</LoadingStatus>;
     if (result === null) return <InlineLink href={url}>{url}</InlineLink>;
@@ -655,7 +621,7 @@ const videoFilters = {
     "4k": "4K",
 };
 const image4KDimensions = { width: "3840", height: "2160" };
-const uploadLimitsMiB = { image: 5, video: 20, audio: 20, stemSeparation: 50 };
+const uploadLimitsMiB = { image: 5, video: 20, audio: 20 };
 
 const imageFilterOptions = ["All", ...Object.values(imageFilters)];
 const audioFilters = ["All", ...new Set(Object.values(audioTaskGroups))];
@@ -729,6 +695,8 @@ function ModelPicker({
     onSelectModel: (model: PlaygroundModel, filter?: string) => void;
 }) {
     const [filter, setFilter] = useState("All");
+    const [query, setQuery] = useState("");
+    const [menuOpen, setMenuOpen] = useState(false);
     const modelMenu = useRef<HTMLDivElement>(null);
     const category = models[0]?.category;
     const imageModels = category === "image";
@@ -760,9 +728,34 @@ function ModelPicker({
         ...filterOptions.filter((value) => value !== "All"),
     ].filter((value) => models.some((model) => matches(model, value)));
     const activeFilter = filters.includes(filter) ? filter : "All";
-    const visible = eligibleModels.filter((model) =>
-        matches(model, activeFilter),
+    const visible = eligibleModels.filter(
+        (model) =>
+            matches(model, activeFilter) &&
+            modelMatchesPickerQuery(model, query),
     );
+    useEffect(() => {
+        if (!menuOpen) return;
+        const frame = requestAnimationFrame(() => {
+            const menu = modelMenu.current;
+            const option = menu?.querySelector<HTMLElement>(
+                ".play-model-option[aria-pressed='true']",
+            );
+            if (!menu || !option) return;
+            const menuBox = menu.getBoundingClientRect();
+            const optionBox = option.getBoundingClientRect();
+            const header = menu.querySelector<HTMLElement>(
+                "[data-model-picker-toolbar]",
+            );
+            const headerHeight = header?.offsetHeight ?? 0;
+            const visibleTop = menuBox.top + headerHeight;
+            if (optionBox.top < visibleTop) {
+                menu.scrollTop -= visibleTop - optionBox.top;
+            } else if (optionBox.bottom > menuBox.bottom) {
+                menu.scrollTop += optionBox.bottom - menuBox.bottom;
+            }
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [menuOpen]);
     const swipeStart = useRef<{ x: number; y: number } | null>(null);
     const swiped = useRef(false);
     const index = models.findIndex((model) => model.id === selectedModel);
@@ -800,9 +793,11 @@ function ModelPicker({
                     <Dropdown
                         portalled={false}
                         onOpenChange={(open) => {
+                            setMenuOpen(open);
                             if (!open) {
                                 setFilter("All");
                                 setQuestOnly(false);
+                                setQuery("");
                             }
                         }}
                         className="w-[var(--reference-width)] overscroll-y-contain rounded-card! bg-[linear-gradient(var(--polli-color-bg-subtle),var(--polli-color-bg-subtle)),linear-gradient(var(--polli-color-surface-opaque),var(--polli-color-surface-opaque))]! p-2"
@@ -893,72 +888,113 @@ function ModelPicker({
                                 ref={modelMenu}
                                 className="max-h-[min(26rem,60dvh)] overscroll-y-contain"
                             >
-                                {filters.length > 1 && (
-                                    <fieldset
-                                        aria-label={`Filter ${category} models`}
-                                        className="sticky top-0 z-10 mb-1 flex flex-wrap gap-1 border-b border-theme-text-muted/20 bg-[linear-gradient(var(--polli-color-bg-subtle),var(--polli-color-bg-subtle)),linear-gradient(var(--polli-color-surface-opaque),var(--polli-color-surface-opaque))] pt-1 pr-px pb-2 pl-1"
+                                {(models.length > 1 || filters.length > 1) && (
+                                    <div
+                                        data-model-picker-toolbar=""
+                                        className="sticky top-0 z-10 mb-1 border-b border-theme-text-muted/20 bg-[linear-gradient(var(--polli-color-bg-subtle),var(--polli-color-bg-subtle)),linear-gradient(var(--polli-color-surface-opaque),var(--polli-color-surface-opaque))] pt-1 pr-px pb-2 pl-1"
                                     >
-                                        {filters.map((value) => (
-                                            <TabButton
-                                                key={value}
-                                                active={value === activeFilter}
-                                                title={
-                                                    value === "Fast"
-                                                        ? "Fastest quarter by measured response time"
-                                                        : undefined
+                                        {models.length > 1 && (
+                                            <SearchInput
+                                                label={
+                                                    category
+                                                        ? `Search ${category} models`
+                                                        : "Search models"
                                                 }
-                                                className="max-sm:px-2 max-sm:text-xs"
-                                                size="sm"
-                                                disabled={
-                                                    questOnly &&
-                                                    !eligibleModels.some(
-                                                        (model) =>
-                                                            matches(
-                                                                model,
-                                                                value,
-                                                            ),
-                                                    )
-                                                }
-                                                onClick={() => {
-                                                    setFilter(value);
+                                                placeholder="Search models…"
+                                                value={query}
+                                                onChange={(value) => {
+                                                    setQuery(value);
                                                     modelMenu.current?.scrollTo(
                                                         0,
                                                         0,
                                                     );
                                                 }}
-                                            >
-                                                {value}
-                                            </TabButton>
-                                        ))}
-                                        <TabButton
-                                            active={questOnly}
-                                            size="sm"
-                                            intent="green"
-                                            ariaLabel="Quests"
-                                            className="ml-auto size-9 shrink-0 p-0"
-                                            title="Show models that accept Quest balance"
-                                            disabled={
-                                                !questOnly &&
-                                                !visible.some(
-                                                    (model) => !model.paidOnly,
-                                                )
-                                            }
-                                            onClick={() => {
-                                                setQuestOnly(!questOnly);
-                                                modelMenu.current?.scrollTo(
-                                                    0,
-                                                    0,
-                                                );
-                                            }}
-                                        >
-                                            <WalletKindIcon
-                                                kind="tier"
-                                                className="size-4"
+                                                className={
+                                                    filters.length > 1
+                                                        ? "mb-2"
+                                                        : undefined
+                                                }
                                             />
-                                        </TabButton>
-                                    </fieldset>
+                                        )}
+                                        {filters.length > 1 && (
+                                            <fieldset
+                                                aria-label={`Filter ${category} models`}
+                                                className="flex flex-wrap gap-1"
+                                            >
+                                                {filters.map((value) => (
+                                                    <TabButton
+                                                        key={value}
+                                                        active={
+                                                            value ===
+                                                            activeFilter
+                                                        }
+                                                        title={
+                                                            value === "Fast"
+                                                                ? "Fastest quarter by measured response time"
+                                                                : undefined
+                                                        }
+                                                        className="max-sm:px-2 max-sm:text-xs"
+                                                        size="sm"
+                                                        disabled={
+                                                            questOnly &&
+                                                            !eligibleModels.some(
+                                                                (model) =>
+                                                                    matches(
+                                                                        model,
+                                                                        value,
+                                                                    ),
+                                                            )
+                                                        }
+                                                        onClick={() => {
+                                                            setFilter(value);
+                                                            modelMenu.current?.scrollTo(
+                                                                0,
+                                                                0,
+                                                            );
+                                                        }}
+                                                    >
+                                                        {value}
+                                                    </TabButton>
+                                                ))}
+                                                <TabButton
+                                                    active={questOnly}
+                                                    size="sm"
+                                                    intent="green"
+                                                    ariaLabel="Quests"
+                                                    className="ml-auto size-9 shrink-0 p-0"
+                                                    title="Show models that accept Quest balance"
+                                                    disabled={
+                                                        !questOnly &&
+                                                        !visible.some(
+                                                            (model) =>
+                                                                !model.paidOnly,
+                                                        )
+                                                    }
+                                                    onClick={() => {
+                                                        setQuestOnly(
+                                                            !questOnly,
+                                                        );
+                                                        modelMenu.current?.scrollTo(
+                                                            0,
+                                                            0,
+                                                        );
+                                                    }}
+                                                >
+                                                    <WalletKindIcon
+                                                        kind="tier"
+                                                        className="size-4"
+                                                    />
+                                                </TabButton>
+                                            </fieldset>
+                                        )}
+                                    </div>
                                 )}
                                 <div className="flex flex-col gap-1">
+                                    {visible.length === 0 && (
+                                        <p className="px-3 py-4 text-sm text-theme-text-muted">
+                                            No matching models.
+                                        </p>
+                                    )}
                                     {visible.map((model, index) => (
                                         <Fragment key={model.id}>
                                             {isCommunityRun(model) &&
@@ -1257,19 +1293,16 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const dimensionsLabelId = useId();
     const { apiKey, isLoggedIn, isHydrated, error: authError } = useAuthState();
     const { login } = useAuthActions();
-    const session = useMemo(
+    const client = useMemo(
         () =>
-            apiKey
-                ? {
-                      client: new Pollinations({
-                          apiKey,
-                          baseUrl: API_BASE_URL,
-                      }),
-                      referenceUrls: new WeakMap() as ReferenceUploads,
-                  }
-                : null,
+            apiKey ? new Pollinations({ apiKey, baseUrl: API_BASE_URL }) : null,
         [apiKey],
     );
+    const { uploads: referenceUrlCache, upload: uploadFile } =
+        useReferenceUploads(client);
+    const session = client
+        ? { client, referenceUrls: referenceUrlCache }
+        : null;
     const catalog = useModelCatalog({
         baseUrl: API_BASE_URL,
         enabled: isHydrated,
@@ -1278,12 +1311,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const urlSearch = useSearch({ from: "/play" });
     const navigate = useNavigate({ from: "/play" });
     // A URL with Play keys wins; a bare /play restores the last inputs.
-    const [params, setParams] = useState<PlaySearch>(() =>
-        PLAY_SEARCH_KEYS.some((key) => urlSearch[key] !== undefined)
-            ? Object.fromEntries(
-                  PLAY_SEARCH_KEYS.map((key) => [key, urlSearch[key]]),
-              )
-            : (lastInputs ?? {}),
+    const { params, setParams, setParam } = useLinkedParams<PlaySearch>(
+        PLAY_SEARCH_KEYS,
+        urlSearch,
+        lastInputs,
     );
     const legacyGif =
         params.task === "gif" || (!params.task && params.tab === "gif");
@@ -1314,6 +1345,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         language = "",
         seed = "",
         voice = "",
+        instructions = "",
         sound = "",
     } = params;
     const duration = Number(params.duration) || 0;
@@ -1328,24 +1360,19 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             rotateVisualSeed(previous, category, next),
         );
     }
-    function setParam(key: keyof PlaySearch, value: string) {
-        setParams((previous) => ({ ...previous, [key]: value }));
-    }
     const [referenceImages, setReferenceImages] = useState<File[]>(
         restored?.referenceImages ?? [],
     );
-    const [referenceQueue, setReferenceQueue] = useState<VideoReference[]>(
-        restored?.videoReferences ?? [],
+    const {
+        queue: referenceQueue,
+        setQueue: setReferenceQueue,
+        byMedia: videoReferences,
+        add: addReferences,
+        remove: removeReference,
+    } = useMediaQueue<UploadMedia>(
+        UPLOAD_MEDIA_ORDER,
+        restored?.videoReferences,
     );
-    const videoReferences = useMemo(() => {
-        const grouped: Record<UploadMedia, File[]> = {
-            image: [],
-            video: [],
-            audio: [],
-        };
-        for (const { media, file } of referenceQueue) grouped[media].push(file);
-        return grouped;
-    }, [referenceQueue]);
     const [recordingAudio, setRecordingAudio] = useState(false);
     const [recordingVideo, setRecordingVideo] = useState(false);
     const recording = recordingAudio || recordingVideo;
@@ -1354,12 +1381,15 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     );
     const linkedModelRef = useRef(selectedModel);
     const { runStore } = task;
-    const { result, running, error, notice } = useSyncExternalStore(
-        runStore.subscribe,
-        runStore.get,
-    );
-    const isGenerating = running !== null;
-    const [stats, setStats] = useState<ModelRunStat[]>();
+    const {
+        result,
+        running,
+        error,
+        notice,
+        isRunning: isGenerating,
+        run: startRun,
+    } = useRun(runStore, { attempts: RECONNECT_ATTEMPTS });
+    const stats = useModelStats(API_BASE_URL);
     const responseRef = useRef<HTMLDivElement>(null);
     const statusId = useId();
     const clipStatusId = useId();
@@ -1427,10 +1457,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                 )
                 .map(playgroundModel)
                 .filter((model): model is PlaygroundModel => model !== null)
-                // Audio endpoints Play cannot call yet stay off the menu.
+                // Audio endpoints and models Play cannot call yet stay off the menu.
                 .filter(
                     (model) =>
-                        model.category !== "audio" || !!audioEndpoint(model),
+                        (model.category !== "audio" ||
+                            !!audioEndpoint(model)) &&
+                        !playgroundModelOverride(model.id)?.hidden,
                 ),
         [catalog.models],
     );
@@ -1591,15 +1623,6 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         task.id,
     ]);
 
-    useEffect(() => {
-        fetch(`${API_BASE_URL}/models/stats`, {
-            signal: AbortSignal.timeout(5000),
-        })
-            .then((response) => response.json())
-            .then(({ data }) => setStats(data ?? []))
-            .catch(() => setStats([]));
-    }, []);
-
     // A new run brings its response area into view.
     useEffect(() => {
         if (isGenerating)
@@ -1664,9 +1687,11 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const audioDuration = showsAudioLength
         ? Number(audioLength) || undefined
         : undefined;
+    const describesVoice =
+        !!currentModel && needsVoiceDescription(currentModel);
     const audioRequestError =
         currentModel?.category === "audio"
-            ? audioInputError(currentModel, prompt, audioFiles[0])
+            ? audioInputError(currentModel, prompt, audioFiles[0], instructions)
             : null;
     const uploadMedia =
         currentModel?.category === "audio"
@@ -1699,7 +1724,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         isAgent ? currentModel?.id : undefined,
         async (file) => {
             if (!session) throw new Error("Connect to attach images.");
-            return uploadReference(session.client, file, session.referenceUrls);
+            return uploadFile(file);
         },
         linkImages,
     );
@@ -1774,33 +1799,14 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         duration,
         durationLimit: hasReferenceMedia
             ? inputs?.maxReferenceSeconds
-            : undefined,
+            : hasFrames && referenceImages.length > 1
+              ? inputs?.maxFramePairSeconds
+              : undefined,
     });
     const selectedAudioClips =
         currentModel?.category === "video" ? videoReferences.audio : audioFiles;
-    const [clipDurations, setClipDurations] = useState(
-        () => new Map<File, number | null>(),
-    );
-    useEffect(() => {
-        setClipDurations(
-            (previous) =>
-                new Map(
-                    [...previous].filter(([file]) =>
-                        selectedAudioClips.includes(file),
-                    ),
-                ),
-        );
-    }, [selectedAudioClips]);
-    const rememberClipDuration = useCallback(
-        (file: File, seconds: number | null) => {
-            setClipDurations((previous) =>
-                previous.get(file) === seconds
-                    ? previous
-                    : new Map(previous).set(file, seconds),
-            );
-        },
-        [],
-    );
+    const { durations: clipDurations, remember: rememberClipDuration } =
+        useClipDurations(selectedAudioClips);
     const inputConstraints = currentModel?.audioInputConstraints;
     const onClipDuration =
         inputConstraints?.min_seconds ||
@@ -1817,6 +1823,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                   clipDurations,
                   videoReferences.image.length + videoReferences.video.length >
                       0,
+                  // Only Avatar 6 takes the first frame as its photo; Seedance
+                  // still needs a reference image or video with the audio.
+                  hasFrames &&
+                      !!currentModel?.id.startsWith("heygen/heygen-avatar-6"),
               )
             : null;
     const inputError =
@@ -1992,6 +2002,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                           : {
                                 voice: selectedVoice || undefined,
                                 duration: audioDuration,
+                                instructions: describesVoice
+                                    ? instructions.trim() ||
+                                      "your-voice-description"
+                                    : undefined,
                             }),
                       key: "YOUR_API_KEY",
                   }).flatMap(([name, value]) =>
@@ -2112,10 +2126,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             value,
             maxFiles,
             onChange(files: File[]) {
-                const added = files
-                    .slice(value.length)
-                    .map((file) => ({ id: crypto.randomUUID(), media, file }));
-                setReferenceQueue((previous) => [...previous, ...added]);
+                addReferences(media, files.slice(value.length));
             },
         };
     }
@@ -2134,59 +2145,25 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
 
         if (isGenerating || !session || !currentModel || blockedReason) return;
 
-        runStore.start(activeCategory);
-        // Resending the identical request joins the generation still running
-        // or returns its cached file, so a reconnect is billed once.
-        const reconnecting = async <T,>(send: () => Promise<T>) => {
-            for (let attempt = 1; ; attempt++) {
-                try {
-                    return await send();
-                } catch (err) {
-                    if (
-                        !connectionDropped(err) ||
-                        attempt === RECONNECT_ATTEMPTS
-                    )
-                        throw err;
-                    runStore.set({
-                        notice: `Connection dropped, reconnecting to your ${is3d ? "3D model" : currentModel.category} (attempt ${attempt + 1} of ${RECONNECT_ATTEMPTS})…`,
-                    });
-                    await new Promise((resolve) =>
-                        setTimeout(resolve, attempt * 2000),
-                    );
-                    await pageVisible();
-                }
-            }
-        };
-
         let canReuseSeed = false;
-        try {
+        const send = async (
+            reconnect: Reconnect,
+        ): Promise<PlaygroundResult | undefined> => {
             const { client } = session;
             if (decisionRequest) {
                 const { answers } = await client.decision(decisionRequest);
                 const answer = answers.decision;
                 if (answer?.type !== decisionRequest.questions.decision.type)
                     throw new Error("The model returned an unexpected answer.");
-                runStore.set({
-                    result: {
-                        type: "decision",
-                        answer,
-                        question:
-                            decisionRequest.questions.decision.instructions,
-                    },
-                });
-                return;
+                return {
+                    type: "decision",
+                    answer,
+                    question: decisionRequest.questions.decision.instructions,
+                };
             }
             const uploadFiles = (files: File[]) =>
-                reconnecting(() =>
-                    Promise.all(
-                        files.map((file) =>
-                            uploadReference(
-                                client,
-                                file,
-                                session.referenceUrls,
-                            ),
-                        ),
-                    ),
+                reconnect(() =>
+                    Promise.all(files.map((file) => uploadFile(file))),
                 );
             const referenceUrls = acceptsImageParam
                 ? await uploadFiles(referenceImages)
@@ -2194,7 +2171,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
 
             if (currentModel.category === "3d") {
                 canReuseSeed = true;
-                const response = await reconnecting(() =>
+                const response = await reconnect(() =>
                     client.model3d(trimmedPrompt, {
                         model: currentModel.id,
                         referenceImage: referenceUrls.length
@@ -2204,9 +2181,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                         seed: requestSeed,
                     }),
                 );
-                runStore.set({ result: model3dResult(response) });
+                const result = model3dResult(response);
                 setModel3dSeed(randomGenerationSeed());
-                return;
+                return result;
             }
 
             if (currentModel.category === "video") {
@@ -2218,7 +2195,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                     ),
                 );
                 canReuseSeed = true;
-                const response = await reconnecting(() =>
+                const response = await reconnect(() =>
                     client.video(trimmedPrompt, {
                         audio:
                             videoConfig.sound === "optional"
@@ -2239,14 +2216,14 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 : undefined,
                     }),
                 );
-                runStore.set({ result: mediaResult("video", response) });
+                const result = mediaResult("video", response);
                 advanceVisualSeed("video");
-                return;
+                return result;
             }
 
             if (currentModel.category === "image") {
                 canReuseSeed = true;
-                const response = await reconnecting(() =>
+                const response = await reconnect(() =>
                     client.image(trimmedPrompt, {
                         model: currentModel.id,
                         ...imageSize,
@@ -2259,14 +2236,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 : undefined,
                     }),
                 );
-                runStore.set({
-                    result: imageResult(
-                        response,
-                        formatInfo?.mode === "default" ? undefined : format,
-                    ),
-                });
+                const result = imageResult(
+                    response,
+                    formatInfo?.mode === "default" ? undefined : format,
+                );
                 advanceVisualSeed("image");
-                return;
+                return result;
             }
 
             if (currentModel.category === "audio") {
@@ -2280,30 +2255,28 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                         voice: selectedVoice || undefined,
                         duration: audioDuration,
                         language,
+                        instructions: describesVoice ? instructions : undefined,
                         stemVariationId: isStemSeparation
                             ? stemVariationId
                             : undefined,
                     },
                 );
-                runStore.set({
-                    result:
-                        response.type === "text"
-                            ? response
-                            : response.type === "stems"
-                              ? {
-                                    type: "stems",
-                                    url: URL.createObjectURL(response.archive),
-                                    filename: "stems.zip",
-                                }
-                              : mediaResult("audio", response),
-                });
-                return;
+                return response.type === "text"
+                    ? response
+                    : response.type === "stems"
+                      ? {
+                            type: "stems",
+                            url: URL.createObjectURL(response.archive),
+                            filename: "stems.zip",
+                        }
+                      : mediaResult("audio", response);
             }
-        } catch (err) {
-            runStore.set({ error: errorMessage(err, canReuseSeed) });
-        } finally {
-            runStore.set({ running: null, notice: null });
-        }
+        };
+        await startRun(activeCategory, send, {
+            retryNotice: (attempt, attempts) =>
+                `Connection dropped, reconnecting to your ${is3d ? "3D model" : currentModel.category} (attempt ${attempt} of ${attempts})…`,
+            errorMessage: (error) => errorMessage(error, canReuseSeed),
+        });
     }
 
     const editsImage =
@@ -2437,11 +2410,14 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             });
         }
     }
+    function clearAgentAttachments() {
+        setReferenceImages([]);
+        setReferenceQueue([]);
+    }
     function sendToAgent() {
         if (agentChat.busy) return agentChat.stop();
         agentChat.send(agentChat.draft.trim(), agentFiles);
-        setReferenceImages([]);
-        setReferenceQueue([]);
+        clearAgentAttachments();
     }
     const run = needsSignIn ? connect : isAgent ? sendToAgent : generate;
     const modelStats = stats?.find((stat) => stat.model === currentModel?.id);
@@ -2469,7 +2445,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         ? uploadProps(
               uploadMedia,
               "Use one media file.",
-              isStemSeparation ? uploadLimitsMiB.stemSeparation : undefined,
+              directUploadLimitMiB(currentAudioEndpoint),
           )
         : undefined;
     const audioInput =
@@ -2541,11 +2517,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                     onClipDuration={
                         item.media === "audio" ? onClipDuration : undefined
                     }
-                    onRemove={() =>
-                        setReferenceQueue((previous) =>
-                            previous.filter((entry) => entry !== item),
-                        )
-                    }
+                    onRemove={() => removeReference(item)}
                 />
             ),
     );
@@ -2908,6 +2880,24 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                     ? "min-h-24"
                                                     : "min-h-44",
                                             )}
+                                        />
+                                    </FieldStack>
+                                )}
+                                {describesVoice && (
+                                    <FieldStack
+                                        label="Voice description"
+                                        orientation="inline"
+                                    >
+                                        <Input
+                                            aria-label="Voice description"
+                                            placeholder="A calm older sailor with a low, gravelly voice"
+                                            value={instructions}
+                                            onChange={(event) =>
+                                                setParam(
+                                                    "instructions",
+                                                    event.target.value,
+                                                )
+                                            }
                                         />
                                     </FieldStack>
                                 )}
@@ -3381,7 +3371,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 <NewChatButton
                                     agentTitle={currentModel.title}
                                     disabled={agentChat.busy}
-                                    onClear={agentChat.clear}
+                                    onClear={() => {
+                                        agentChat.clear();
+                                        clearAgentAttachments();
+                                    }}
                                 />
                             )}
                         <Text

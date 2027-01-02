@@ -1,7 +1,6 @@
 import { Await, createFileRoute, redirect } from "@tanstack/react-router";
-import { useDeferredValue } from "react";
+import { Suspense, useDeferredValue, useEffect, useState } from "react";
 import { Deployments } from "../components/community-endpoints";
-import { DeploymentsPlaceholder } from "../components/community-endpoints/community-endpoints.tsx";
 import { MyApps, SubmitAppButton } from "../components/my-apps.tsx";
 import { Route as DashboardRoute, useDashboardRetry } from "./_dashboard.tsx";
 
@@ -40,12 +39,28 @@ function MyModelsPage() {
     const { profile, apps, user } = useDeferredValue(
         DashboardRoute.useLoaderData(),
     );
+    // Not awaited: the tabs and listings don't wait for the profile, and a
+    // refresh keeps the last one meanwhile.
+    const [details, setDetails] = useState<Awaited<typeof profile>>();
+    useEffect(() => {
+        let cancelled = false;
+        void profile.then((loaded) => {
+            if (!cancelled) setDetails(loaded);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [profile]);
     const githubConnected = Boolean(user?.githubId);
     const appsTab = {
         action: (
-            <Await promise={apps} fallback={null}>
-                {(listed) => (listed?.length ? <SubmitAppButton /> : null)}
-            </Await>
+            // Await adds no boundary for a null fallback; without this the
+            // whole page would wait.
+            <Suspense fallback={null}>
+                <Await promise={apps}>
+                    {(listed) => (listed?.length ? <SubmitAppButton /> : null)}
+                </Await>
+            </Suspense>
         ),
         content: (
             <Await
@@ -69,16 +84,12 @@ function MyModelsPage() {
         ),
     };
     return (
-        <Await promise={profile} fallback={<DeploymentsPlaceholder />}>
-            {(details) => (
-                // Without the profile, Agents and Models show its error; the
-                // Apps tab doesn't need it.
-                <Deployments
-                    canPublish={details?.communityEndpointsAllowed ?? null}
-                    onProfileRetry={retry}
-                    appsTab={appsTab}
-                />
-            )}
-        </Await>
+        // Without the profile, Agents and Models show its error; the Apps tab
+        // doesn't need it.
+        <Deployments
+            canPublish={details && (details.communityEndpointsAllowed ?? null)}
+            onProfileRetry={retry}
+            appsTab={appsTab}
+        />
     );
 }

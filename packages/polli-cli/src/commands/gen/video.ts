@@ -30,10 +30,14 @@ export function createVideoCommand() {
             "--duration <n>",
             "Duration in seconds (integer 1-120; the model may narrow this)",
         )
-        .option("--aspect-ratio <ratio>", "16:9 or 9:16")
+        .option(
+            "--aspect-ratio <ratio>",
+            "Aspect ratio supported by the model (e.g. 16:9, 9:16, 21:9)",
+        )
         .option("--audio", "Include AI soundtrack")
         .option("--no-audio", "Disable soundtrack on models that support it")
         .option("--seed <n>", "Random seed")
+        .option("--safe", "Enable safety filters")
         .option(
             "--image <url...>",
             "Reference frame URL(s) for start/end frames (repeatable)",
@@ -67,6 +71,7 @@ export function createVideoCommand() {
             if (opts.audio !== undefined)
                 params.set("audio", String(opts.audio));
             if (opts.seed) params.set("seed", opts.seed);
+            if (opts.safe) params.set("safe", "true");
             if (
                 opts.estimate &&
                 (opts.referenceImages ||

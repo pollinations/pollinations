@@ -1,5 +1,6 @@
-TOKEN tinybird_read_public READ
-TOKEN tinybird_read READ
+TOKEN tinybird_gen_stats_read READ
+TOKEN tinybird_model_monitor_read READ
+TOKEN tinybird_enter_read READ
 
 DESCRIPTION >
 Model health at two grains in one pass: one rollup row per model, plus one row
@@ -26,16 +27,20 @@ fact).
 `errors_402` is the part of `errors_4xx` refused for balance or key budget
 before the model was called, so it says nothing about the model itself. Upstream
 402s are stored as 502 (`remapUpstreamStatus`), so every 402 here is our own
-billing check.
+billing check. `errors_429` is the rate-limited part of `errors_4xx`.
 
 Column names match `model_health` so consumers reuse one health rule for both.
 Traffic defaults to all for existing API and catalog consumers. Model Monitor
 requests regular traffic explicitly.
-Time window is controlled by the `minutes` parameter (default 60).
+The window defaults to 60 minutes by start time. Infra Watch uses window_by=end
+to include requests that finish during the window after one or more resumes.
 
 NODE model_route_health_stats
 SQL >
     %
+    WITH
+        now() - interval least(greatest({{Int32(minutes, 60)}}, 1), 10080) minute AS window_start,
+        if({{String(window_by, 'start')}} = 'end', end_time, start_time) AS window_time
     SELECT
         resolved_model_requested as model,
         event_type,
@@ -86,6 +91,11 @@ SQL >
         ) as errors_402,
         if(
             GROUPING(model_used) = 1,
+            countIf(is_final AND response_status = 429),
+            countIf(response_status = 429)
+        ) as errors_429,
+        if(
+            GROUPING(model_used) = 1,
             countIf(is_final AND response_status >= 500),
             countIf(response_status >= 500)
         ) as errors_5xx,
@@ -105,8 +115,8 @@ SQL >
         countIf(NOT is_final AND response_status = 503) as retried_503s,
         if(
             GROUPING(model_used) = 1,
-            maxIf(start_time, is_final AND response_status >= 500),
-            maxIf(start_time, response_status >= 500)
+            maxIf(window_time, is_final AND response_status >= 500),
+            maxIf(window_time, response_status >= 500)
         ) as last_error_at,
         -- Route latency excludes earlier attempts. Historical rows without
         -- attempt timing are omitted instead of assigning request latency.
@@ -127,8 +137,8 @@ SQL >
         ), 0) as avg_latency_ms,
         if(
             GROUPING(model_used) = 1,
-            maxIf(start_time, is_final),
-            max(start_time)
+            maxIf(window_time, is_final),
+            max(window_time)
         ) as last_request_at,
         -- Match the timing grain: full request for callers, attempt duration
         -- for providers. Exclude rows without positive timing from both sums.
@@ -164,10 +174,13 @@ SQL >
             )
         ) as tokens_per_second
     FROM generation_events_classified AS events
-    WHERE start_time >= now() - interval least(greatest({{Int32(minutes, 60)}}, 1), 10080) minute
+    -- Bound the primary-key scan even for a one-hour job finishing in this window.
+    WHERE start_time >= window_start - INTERVAL 2 HOUR
+    AND window_time >= window_start
     AND ({{String(traffic, 'all')}} = 'all' OR traffic_group = {{String(traffic, 'all')}})
     -- Owner-only models stay out of this public listing.
     AND NOT private_model
+    AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
     -- provider is deliberately not a key: a route id already determines it, and
     -- keying on it would make it unaggregatable and leave rollup rows blank.
     GROUP BY GROUPING SETS (

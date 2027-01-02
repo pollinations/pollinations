@@ -225,7 +225,7 @@ export function MyApps({
     onRetry: () => Promise<void>;
 }) {
     return apps === undefined ? (
-        <CardLoading />
+        <CardLoading className="h-40" />
     ) : apps === null ? (
         <LoadError onRetry={onRetry} paths={["/account/apps"]}>
             Couldn’t load your apps. Please try again.

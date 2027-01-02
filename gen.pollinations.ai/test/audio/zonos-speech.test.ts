@@ -14,17 +14,12 @@ import { withInlineGenerationCoordinator } from "../helpers/inline-generation-co
 
 const model = "zyphra/zonos3-mini";
 
-it("limits ZONOS speech to the paid POST endpoint and meters input bytes", () => {
+it("meters ZONOS input bytes and allows Quest Pollen on the speech endpoint", () => {
     const definition = AUDIO_SERVICES[model];
-    expect(definition.paidOnly).toBe(true);
+    expect(definition.paidOnly).toBe(false);
     expect(definition.provider).toBe("cloudflare");
-    expect(definition.fallbacks).toEqual([`${model}:vast`]);
-    expect(AUDIO_SERVICES["zyphra/zonos3-mini:vast"]).toMatchObject({
-        hidden: true,
-        fallbackOnly: true,
-        provider: "vast",
-        paidOnly: true,
-    });
+    expect(definition).not.toHaveProperty("fallbacks");
+    expect(AUDIO_SERVICES).not.toHaveProperty("zyphra/zonos3-mini:vast");
     expect(definition.supportedEndpoints).toEqual(["/v1/audio/speech"]);
     expect(definition.priceUnits.completionAudioTokens.unit).toBe("byte");
     const usage = createAudioTokenUsage(
@@ -43,9 +38,10 @@ it("rejects unsupported encodings and reports an unbound backend as unavailable"
     ).rejects.toMatchObject({ status: 503 });
 });
 
-workerTest.for([false, true])(
-    "forwards ZONOS reference audio through the private binding (fallback %s)",
-    async (fallback, { paidApiKey }) => {
+workerTest.for(["Quest", "Paid"])(
+    "forwards ZONOS reference audio through Cloudflare with %s Pollen",
+    async (balance, { apiKey, paidApiKey }) => {
+        const key = balance === "Quest" ? apiKey : paidApiKey;
         const referenceUrl = "https://media.pollinations.ai/test-voice";
         const referenceBytes = new Uint8Array([1, 2, 3]);
         const outputBytes = new Uint8Array([4, 5, 6]);
@@ -69,7 +65,7 @@ workerTest.for([false, true])(
         const binding = {
             async fetch(url: string, init: RequestInit) {
                 const form = await new Request(url, init).formData();
-                expect(form.get("text")).toBe(fallback ? "Fallback" : "Hello");
+                expect(form.get("text")).toBe("Hello");
                 expect(form.get("format")).toBe("mp3");
                 const reference = form.get("reference_audio") as File;
                 expect(reference.type).toBe("audio/wav");
@@ -85,19 +81,18 @@ workerTest.for([false, true])(
                 new Request("https://gen.pollinations.ai/v1/audio/speech", {
                     method: "POST",
                     headers: {
-                        Authorization: `Bearer ${paidApiKey}`,
+                        Authorization: `Bearer ${key}`,
                         "Content-Type": "application/json",
                     },
                     body: JSON.stringify({
                         model,
-                        input: fallback ? "Fallback" : "Hello",
+                        input: "Hello",
                         reference_audio: referenceUrl,
                     }),
                 }),
                 withInlineGenerationCoordinator({
                     ...env,
-                    ZONOS3_CONTAINER: fallback ? undefined : binding,
-                    ZONOS3_VPC: fallback ? binding : undefined,
+                    ZONOS3_CONTAINER: binding,
                 }),
                 ctx,
             );

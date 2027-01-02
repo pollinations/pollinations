@@ -3,15 +3,18 @@ import {
     IMAGE_SERVICES,
     type ImageModelName,
 } from "@shared/registry/image.ts";
+import { mediaInputs } from "@shared/registry/media-inputs.ts";
 import {
     ASPECT_RATIOS,
     durationError,
     type ModelDefinition,
     type PricingInput,
+    VIDEO_TASK_TYPES,
 } from "@shared/registry/registry.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import { z } from "zod";
 import { normalizeSeed, parseBooleanLike, SENTINEL_SEED } from "@/util.ts";
+import { MAX_SEED } from "../schemas/image.ts";
 import { DATA_URI_PATTERN } from "../userImage.ts";
 import { getDefaultSideLength } from "./models.js";
 
@@ -20,8 +23,6 @@ const allowedModels = Object.keys(IMAGE_SERVICES) as [
     ...ImageModelName[],
 ];
 const validQualities = ["low", "medium", "high", "hd", "auto"] as const;
-// Maximum seed value - use INT32_MAX for compatibility with strict providers like Vertex AI
-const MAX_SEED = 2147483647; // INT32_MAX (2^31 - 1)
 
 // Same tokens as the text route (1/yes/on); unrecognized values stay false.
 const sanitizedBoolean = z
@@ -148,6 +149,7 @@ export const ImageParamsSchema = z
             .enum(["1k", "2k", "360p", "480p", "720p", "768p", "1080p", "4k"])
             .optional(),
         aspectRatio: z.enum(ASPECT_RATIOS).optional(),
+        task_type: z.enum(VIDEO_TASK_TYPES).optional(),
         // Unset when omitted, so each model applies its own audio default.
         audio: sanitizedBoolean.optional().catch(undefined),
     })
@@ -372,6 +374,18 @@ export const ImageParamsSchema = z
                     "FLUX 3.1 Video accepts at most 8 reference images, videos and audio clips in total.",
             });
         }
+        const framePairLimit = mediaInputs(data.model)?.maxFramePairSeconds;
+        if (
+            framePairLimit !== undefined &&
+            data.image.length > 1 &&
+            (data.duration ?? 0) > framePairLimit
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["duration"],
+                message: `${data.model} accepts at most ${framePairLimit} seconds with a start and end frame.`,
+            });
+        }
         if (
             data.model === "heygen/heygen-avatar-6" ||
             data.model === "heygen/heygen-avatar-6:openrouter" ||
@@ -399,6 +413,28 @@ export const ImageParamsSchema = z
                     path: ["duration"],
                     message:
                         "Avatar 6 duration is determined by the supplied audio.",
+                });
+            }
+        }
+        if (data.task_type) {
+            const task = data.task_type;
+            let issue: string | undefined;
+            if (!definition.videoTasks?.includes(task)) {
+                issue = `${data.model} does not support task_type=${task}.`;
+            } else if (task === "reference" && !referenceCount) {
+                issue =
+                    "task_type=reference needs reference_images, reference_videos or reference_audios.";
+            } else if (
+                (task === "edit" || task === "extend") &&
+                !data.reference_videos?.length
+            ) {
+                issue = `task_type=${task} needs the source video as the first reference_videos URL.`;
+            }
+            if (issue) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["task_type"],
+                    message: issue,
                 });
             }
         }

@@ -9,6 +9,7 @@ import {
     DEFAULT_R2_TTL_REFRESH_AGE_MS,
     matchR2UploadTime,
     putGenerationResult,
+    R2_LIFECYCLE_TTL_MS,
 } from "@shared/r2-storage.ts";
 import { storedInputId } from "@shared/stored-input.ts";
 import {
@@ -42,6 +43,13 @@ export function mediaUrl(
     origin = "https://media.pollinations.ai",
 ): string {
     return `${origin}/${id}`;
+}
+
+/** When this stored version expires, unless a read or Extend renews it. */
+export function mediaExpiresAt(object: R2Object): string {
+    return new Date(
+        object.uploaded.getTime() + R2_LIFECYCLE_TTL_MS,
+    ).toISOString();
 }
 
 type MediaStorageEnv = {
@@ -128,6 +136,7 @@ export type UnlistedMediaUploadResult = {
     url: string;
     contentType: string;
     size: number;
+    expiresAt: string;
 };
 
 const FILENAME_EXT_PARAM = /(?:^|;)\s*filename\*\s*=\s*UTF-8''([^;\s]+)/i;
@@ -179,18 +188,22 @@ export async function uploadUnlistedMedia(
     }
     const id = input.id ?? newId;
     const contentType = input.contentType || "application/octet-stream";
-    if (input.id && (await env.MEDIA_BUCKET.head(id))) {
+    const existing = input.id ? await env.MEDIA_BUCKET.head(id) : null;
+    if (existing) {
+        // Not rewritten, so it keeps the expiry it already had.
         return {
             id,
             url: mediaUrl(id, env.MEDIA_ORIGIN),
             contentType,
             size: input.size,
+            expiresAt: mediaExpiresAt(existing),
         };
     }
+    let stored: R2Object;
     const upload = new FixedLengthStream(input.size);
     const pipe = body.pipeTo(upload.writable);
     try {
-        await Promise.all([
+        [stored] = await Promise.all([
             env.MEDIA_BUCKET.put(id, upload.readable, {
                 httpMetadata: {
                     contentType,
@@ -218,6 +231,7 @@ export async function uploadUnlistedMedia(
         url: mediaUrl(id, env.MEDIA_ORIGIN),
         contentType,
         size: input.size,
+        expiresAt: mediaExpiresAt(stored),
     };
 }
 
@@ -225,13 +239,10 @@ export async function uploadUnlistedMedia(
 // file must never run script there. Only images, audio and video open in the
 // browser; SVG and other XML, HTML and everything else download. Browsers
 // read "image/png,text/html" as its last type, so lists never open inline.
-function opensInline(contentType: string): boolean {
+function inlineMediaType(contentType: string): string | undefined {
     const essence = contentType.split(";")[0].trim().toLowerCase();
-    return (
-        !contentType.includes(",") &&
-        /^(image|audio|video)\//.test(essence) &&
-        !essence.endsWith("xml")
-    );
+    if (contentType.includes(",") || essence.endsWith("xml")) return undefined;
+    return /^(image|audio|video)\//.exec(essence)?.[1];
 }
 
 /** The same file response is served to browsers and to the generation cache. */
@@ -281,7 +292,11 @@ export async function readMedia(
                 Date.now() - meta.uploaded.getTime() >=
                     DEFAULT_R2_TTL_REFRESH_AGE_MS
             ) {
-                ctx.waitUntil(refreshAgedMedia(env, id));
+                ctx.waitUntil(
+                    refreshAgedMedia(env, id).catch((error) =>
+                        console.error("Media TTL refresh failed", error),
+                    ),
+                );
             }
             return new Response(ranged.body, { status: 206, headers });
         }
@@ -389,7 +404,8 @@ async function mediaHeaders(
     download: boolean,
 ): Promise<Headers> {
     const contentType = await storedMediaContentType(env.MEDIA_BUCKET, object);
-    const disposition = opensInline(contentType) ? "inline" : "attachment";
+    const mediaType = inlineMediaType(contentType);
+    const disposition = mediaType ? "inline" : "attachment";
     const originalName = object.customMetadata?.originalName;
     const headers = new Headers({
         "Content-Type": contentType,
@@ -434,9 +450,13 @@ async function mediaHeaders(
     }
     // Set last: no stored header may let a file run script.
     headers.set("X-Content-Type-Options", "nosniff");
+    // The browser's built-in player loads the file again as a media source.
+    const sandbox = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
     headers.set(
         "Content-Security-Policy",
-        "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        !download && (mediaType === "audio" || mediaType === "video")
+            ? `${sandbox}; media-src 'self'`
+            : sandbox,
     );
     return headers;
 }
@@ -708,6 +728,17 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         return readMedia(this.env, id, this.ctx, method, rangeHeader);
     }
 
+    /** A shared cache entry can only settle the provider job that wrote it. */
+    async getGenerationUsage(
+        id: string,
+        providerJobId: string,
+    ): Promise<Headers | null> {
+        const object = await this.env.MEDIA_BUCKET.head(id);
+        if (!object || object.customMetadata?.providerJobId !== providerJobId)
+            return null;
+        return mediaHeaders(this.env, object, id, false);
+    }
+
     async has(id: string): Promise<boolean> {
         return (
             !id.includes("/") && (await this.env.MEDIA_BUCKET.head(id)) !== null
@@ -770,8 +801,10 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         body: ReadableStream<Uint8Array>,
         length: number,
         headers: Headers,
+        providerJobId?: string,
     ): Promise<void> {
         const options = generationMediaOptions(id, headers);
+        if (providerJobId) options.customMetadata.providerJobId = providerJobId;
         if (!Number.isSafeInteger(length) || length <= 0) {
             throw new Error("Invalid generated media length");
         }

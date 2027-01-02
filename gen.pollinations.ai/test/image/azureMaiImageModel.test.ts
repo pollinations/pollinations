@@ -116,6 +116,21 @@ describe("callAzureMaiImage", () => {
         },
     );
 
+    it("rejects a null response body as a typed 502", async () => {
+        mockImageProviderFetch().mockResolvedValue(Response.json(null));
+
+        await expect(
+            callAzureMaiImage(
+                "a red bicycle",
+                { ...baseParams, model: "microsoft/mai-image-2.6-flash" },
+                USER_INFO,
+            ),
+        ).rejects.toMatchObject({
+            status: 502,
+            upstreamStatus: 200,
+        });
+    });
+
     it("accepts the 2.6 maximum size", async () => {
         const fetchSpy = mockImageProviderFetch().mockResolvedValue(
             successResponse({
@@ -326,5 +341,49 @@ describe("callAzureMaiImage", () => {
             status: 502,
             message: expect.stringContaining("billing"),
         });
+    });
+
+    it("rejects an unsafe input image as typed 422 content_policy_violation before calling Azure", async () => {
+        const providerCall = vi.fn(() => {
+            throw new Error("provider should not be called");
+        });
+        vi.stubGlobal("fetch", (input: Parameters<typeof fetch>[0]) => {
+            const url = new URL(input instanceof Request ? input.url : input);
+            if (url.toString() === INPUT_IMAGE_URL) {
+                return Promise.resolve(
+                    new Response(INPUT_IMAGE, {
+                        headers: { "Content-Type": "image/png" },
+                    }),
+                );
+            }
+            if (url.pathname === "/contentsafety/text:analyze") {
+                return Promise.resolve(
+                    Response.json({ categoriesAnalysis: [] }),
+                );
+            }
+            if (url.pathname === "/contentsafety/image:analyze") {
+                return Promise.resolve(
+                    Response.json({
+                        categoriesAnalysis: [
+                            { category: "Sexual", severity: 6 },
+                        ],
+                    }),
+                );
+            }
+            return providerCall();
+        });
+
+        await expect(
+            callAzureMaiImage(
+                "edit",
+                { ...baseParams, image: [INPUT_IMAGE_URL] },
+                USER_INFO,
+            ),
+        ).rejects.toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+            upstreamStatus: undefined,
+        });
+        expect(providerCall).not.toHaveBeenCalled();
     });
 });

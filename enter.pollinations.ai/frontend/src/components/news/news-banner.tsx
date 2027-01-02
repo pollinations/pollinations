@@ -195,9 +195,8 @@ const dayLabel = (date: string, today: string) =>
  * Model and API changes from merged PRs (news/index.json), today −30 to +30
  * days: upcoming ones first, then the latest past ones.
  */
-export const Changelog: FC<{ index?: NewsIndex }> = ({ index }) => {
+export const Changelog: FC<{ index: NewsIndex }> = ({ index }) => {
     const [visiblePast, setVisiblePast] = useState(PAGE_SIZE);
-    if (!index) return null;
     const today = new Date().toISOString().slice(0, 10);
     // Newest first, so upcoming changes lead.
     const changes = [

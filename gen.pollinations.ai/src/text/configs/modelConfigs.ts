@@ -11,7 +11,6 @@ import {
     createBedrockResponsesConfig,
     createDeepInfraModelConfig,
     createFireworksModelConfig,
-    createInceptionModelConfig,
     createInferencePortModelConfig,
     createMistralModelConfig,
     createNovitaModelConfig,
@@ -1337,10 +1336,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             "cloudflare",
         ),
 
-    // -- Inception Labs -----------------------------------------------------
-    "inception/mercury-2": () => createInceptionModelConfig("mercury-2"),
-    "inception/mercury-3": () => createInceptionModelConfig("mercury-3"),
-
     // -- Fireworks AI (DeepSeek V4.1 Flash 1017) -----------------------------
     "accounts/fireworks/models/deepseek-v4p1-flash-1017": () =>
         createFireworksModelConfig({
@@ -1445,7 +1440,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         "mistralai/mistral-5-nano",
         "mistral/zdr",
     ),
-    "particle-ai/particle-1": createPinnedOpenRouterConfig(
+    "particle-ai/particle-1": () =>
+        createVercelAIGatewayModelConfig({
+            model: "particle/particle-1",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["particle"] } },
+            },
+        }),
+    "particle-ai/particle-1:openrouter": createPinnedOpenRouterConfig(
         "particle-ai/particle-1",
         "particle-ai/fp8",
     ),

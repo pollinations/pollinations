@@ -93,10 +93,21 @@ export const docsCommand = new Command("docs")
                         sections[sections.length - 1] += line;
                     }
                     const needle = endpoint.replace(/^\//, "").toLowerCase();
+                    // `/account/usage` prefers its own heading over longer
+                    // paths such as `/account/usage/daily`.
+                    const path = endpoint.toLowerCase();
+                    const titles = sections.map((section) =>
+                        section.split("\n")[0].toLowerCase(),
+                    );
+                    const exact =
+                        path.startsWith("/") &&
+                        titles.some((title) =>
+                            title.split(/\s+/).includes(path),
+                        );
                     // The preamble before the first heading is not a section title.
                     const headingMatches: string[] = [];
                     let selectedLevel = 0;
-                    for (const section of sections) {
+                    for (const [index, section] of sections.entries()) {
                         const level = section.match(/^(#{1,6}) /)?.[1].length;
                         if (!level) continue;
                         // Keep a matching heading's children in the same block.
@@ -104,10 +115,9 @@ export const docsCommand = new Command("docs")
                             headingMatches[headingMatches.length - 1] +=
                                 section;
                         } else if (
-                            section
-                                .split("\n")[0]
-                                .toLowerCase()
-                                .includes(needle)
+                            exact
+                                ? titles[index].split(/\s+/).includes(path)
+                                : titles[index].includes(needle)
                         ) {
                             selectedLevel = level;
                             headingMatches.push(section);

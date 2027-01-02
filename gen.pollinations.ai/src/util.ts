@@ -53,3 +53,13 @@ export const SENTINEL_SEED = 42;
 export function normalizeSeed<T extends number | undefined>(seed: T): T {
     return (seed === -1 ? SENTINEL_SEED : seed) as T;
 }
+
+/** First schema issue as `field: message`, so the caller sees which value failed. */
+export function firstIssueMessage(
+    issues: readonly { path: readonly PropertyKey[]; message: string }[],
+): string {
+    const issue = issues[0];
+    if (!issue) return "validation failed";
+    const path = issue.path.map(String).join(".");
+    return path ? `${path}: ${issue.message}` : issue.message;
+}

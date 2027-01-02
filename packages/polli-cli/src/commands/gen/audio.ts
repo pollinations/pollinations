@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import { numberOption } from "../../lib/number-option.js";
 import {
@@ -24,6 +24,8 @@ interface AudioOptions {
     steps?: string;
     instructions?: string;
     seed?: string;
+    safe?: boolean;
+    referenceVideo?: string;
 }
 
 async function generateSimple(
@@ -42,6 +44,8 @@ async function generateSimple(
         params.set("steps", String(Number(opts.steps)));
     if (opts.instructions) params.set("instructions", opts.instructions);
     if (opts.seed) params.set("seed", opts.seed);
+    if (opts.safe) params.set("safe", "true");
+    if (opts.referenceVideo) params.set("reference_video", opts.referenceVideo);
 
     return fetchGen(`/audio/${encodeURIComponent(text)}?${params}`);
 }
@@ -58,6 +62,7 @@ async function generateWithTimestamps(
     if (opts.model) body.model = opts.model;
     if (opts.format) body.response_format = opts.format;
     if (opts.seed) body.seed = Number(opts.seed);
+    if (opts.safe) body.safe = true;
 
     const res = await fetchGen("/v1/audio/speech/with-timestamps", {
         method: "POST",
@@ -98,7 +103,16 @@ export function createAudioCommand() {
         )
         .argument("[text]", "Text to speak (or pipe via stdin)")
         .option("--voice <voice>", "Voice name (default: the model's own)")
-        .option("--format <fmt>", "mp3/opus/aac/flac/wav/pcm")
+        .addOption(
+            new Option("--format <fmt>", "Audio output format").choices([
+                "mp3",
+                "opus",
+                "aac",
+                "flac",
+                "wav",
+                "pcm",
+            ]),
+        )
         .option("--model <model>", "Audio model")
         .option("--duration <n>", "Music duration in seconds (elevenmusic)")
         .option("--instrumental", "Instrumental only (elevenmusic)")
@@ -115,6 +129,11 @@ export function createAudioCommand() {
             "Speaking style, or the voice description (elevenlabs/voice-design-v4)",
         )
         .option("--seed <n>", "Seed for deterministic output")
+        .option("--safe", "Enable safety filters")
+        .option(
+            "--reference-video <url>",
+            "Video URL to make sound effects for (sonilo/sonilo-1.1-sfx)",
+        )
         .option("--output <path>", "Save to file")
         .option("--play", "Play the audio after saving (platform player)")
         .option(
@@ -143,6 +162,12 @@ export function createAudioCommand() {
                         ? [4, 8]
                         : [1, 100];
                 numberOption("--steps", opts.steps, min, max, true);
+            }
+            if (opts.timestamps && opts.referenceVideo) {
+                printError(
+                    "--timestamps cannot be combined with --reference-video (timestamps are only available for speech models)",
+                );
+                throw new ExitSignal(1);
             }
 
             const isHuman = getOutputMode() === "human";

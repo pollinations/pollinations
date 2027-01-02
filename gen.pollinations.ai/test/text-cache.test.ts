@@ -561,6 +561,9 @@ describe("text cache", () => {
         await consumeAndWait(second);
 
         expect(first.response.headers.get("X-Cache")).toBe("MISS");
+        expect(first.response.headers.get("Cache-Control")).toBe(
+            "private, no-store",
+        );
         expect(second.response.headers.get("X-Cache")).not.toBe("HIT");
         expect(cache.originHits).toBe(2);
     });

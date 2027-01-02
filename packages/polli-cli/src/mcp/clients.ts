@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import spawn from "cross-spawn";
 import { isMap, parseDocument } from "yaml";
@@ -7,7 +8,10 @@ import {
     writeTextAtomic,
 } from "../harnesses/fs.js";
 import { hermesHome } from "../harnesses/hermes.js";
-import { opencodeConfigFile } from "../harnesses/opencode.js";
+import {
+    oldOpencodeConfigFile,
+    opencodeConfigFile,
+} from "../harnesses/opencode.js";
 import { piAgentDir } from "../harnesses/pi.js";
 import { BASE_URL } from "../lib/config.js";
 import type { McpServer } from "./catalog.js";
@@ -119,6 +123,8 @@ export const recoverKeyFromTable = (
 interface JsonTarget {
     /** Config file path relative to ctx.home. */
     file: (ctx: McpContext) => string;
+    /** Unused config an earlier version wrote, cleaned up by `remove`. */
+    oldFile?: (ctx: McpContext) => string | null;
     /** Top-level table holding the server entries. */
     table: string;
     /** Build the entry for one server. */
@@ -137,8 +143,8 @@ const jsonClient = (adapter: {
 
     const update = (
         ctx: McpContext,
-        mutate: (table: JsonObject) => string[],
-    ): { installed: string[]; removed: string[]; file: string } => {
+        mutate: (table: JsonObject) => void,
+    ): { installed: string[]; file: string } => {
         const file = target.file(ctx);
         const config = readJsonObject(file);
         const existing = config[target.table];
@@ -147,10 +153,10 @@ const jsonClient = (adapter: {
                 ? (existing as JsonObject)
                 : {};
         config[target.table] = table;
-        const removed = mutate(table);
+        mutate(table);
         if (Object.keys(table).length === 0) delete config[target.table];
         writeJsonObject(file, config);
-        return { installed: ownedEntryNames(table), removed, file };
+        return { installed: ownedEntryNames(table), file };
     };
 
     return {
@@ -171,7 +177,6 @@ const jsonClient = (adapter: {
                     }
                     table[server.id] = target.entry(server, key);
                 }
-                return [];
             });
             return {
                 client: id,
@@ -188,20 +193,48 @@ const jsonClient = (adapter: {
             };
         },
         remove: (ctx, serverIds) => {
-            const { installed, removed, file } = update(ctx, (table) => {
+            const installed = new Set<string>();
+            const removed = new Set<string>();
+            const files: string[] = [];
+            const notes: string[] = [];
+            const clean = (file: string) => {
+                const config = readJsonObject(file);
+                const table = (config[target.table] ?? {}) as JsonObject;
+                const owned = ownedEntryNames(table);
                 const names = serverIds?.length
-                    ? serverIds.filter((name) => isOwnedEntry(table[name]))
-                    : ownedEntryNames(table);
+                    ? owned.filter((name) => serverIds.includes(name))
+                    : owned;
                 for (const name of names) delete table[name];
-                return names;
-            });
+                // Before the write: these stay listed, so their key is kept.
+                for (const name of ownedEntryNames(table)) installed.add(name);
+                if (names.length === 0) return;
+                if (Object.keys(table).length === 0)
+                    delete config[target.table];
+                // The two files may be one, linked by the user: keep the link.
+                writeJsonObject(
+                    target.oldFile ? realpathSync(file) : file,
+                    config,
+                );
+                for (const name of names) removed.add(name);
+                files.push(file);
+            };
+            clean(target.file(ctx));
+            // A problem with the old file must not stop the removal above.
+            try {
+                const oldFile = target.oldFile?.(ctx);
+                if (oldFile) clean(oldFile);
+            } catch (error) {
+                notes.push(
+                    `Could not clean up the ${label} config an earlier version wrote in ~/.config: ${(error as Error).message}`,
+                );
+            }
             return {
                 client: id,
                 label,
-                installed,
-                removed,
-                files: [file],
-                notes: [],
+                installed: [...installed],
+                removed: [...removed],
+                files,
+                notes,
             };
         },
         status: (ctx) => {
@@ -379,6 +412,7 @@ const jsonClients: McpClientAdapter[] = [
         description: "OpenCode (~/.config/opencode/opencode.json)",
         target: {
             file: opencodeConfigFile,
+            oldFile: oldOpencodeConfigFile,
             table: "mcp",
             entry: (server, key) => ({
                 type: "remote",
@@ -659,8 +693,13 @@ const jsonTableIds =
 const claudeConfigFile = (ctx: McpContext) =>
     join(ctx.env.CLAUDE_CONFIG_DIR || ctx.home, ".claude.json");
 
+// An empty CODEX_HOME means unset, as in Codex and harnesses/codex.ts;
+// with ?? it became "" and the key landed in ./.env of the current folder.
+const codexHome = (ctx: McpContext) =>
+    ctx.env.CODEX_HOME?.trim() || join(ctx.home, ".codex");
+
 const codexConfigToml = (ctx: McpContext) =>
-    join(ctx.env.CODEX_HOME ?? join(ctx.home, ".codex"), "config.toml");
+    join(codexHome(ctx), "config.toml");
 
 /** Parse [mcp_servers.<id>] sections from Codex's config.toml. */
 export const codexInstalledIds = (toml: string, baseUrl = BASE_URL) => {
@@ -749,20 +788,14 @@ const cliClients: McpClientAdapter[] = [
                     (match) => match[1].replaceAll('"', ""),
                 ),
             recoverKey: (ctx) => {
-                const envFile = join(
-                    ctx.env.CODEX_HOME ?? join(ctx.home, ".codex"),
-                    ".env",
-                );
+                const envFile = join(codexHome(ctx), ".env");
                 const line = (readTextIfExists(envFile) ?? "")
                     .split("\n")
                     .find((l) => new RegExp(`^${CODEX_KEY_ENV}\\s*=`).test(l));
                 return line?.split("=").slice(1).join("=").trim() || null;
             },
             afterAdd: (ctx, key) => {
-                const envFile = join(
-                    ctx.env.CODEX_HOME ?? join(ctx.home, ".codex"),
-                    ".env",
-                );
+                const envFile = join(codexHome(ctx), ".env");
                 upsertEnvFile(envFile, { [CODEX_KEY_ENV]: key });
                 return {
                     files: [envFile],

@@ -1,6 +1,7 @@
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
+import { HOLD_TTL_SECONDS } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
-import { getPollenPackByKey } from "@shared/pollen-packs.ts";
+import { getPollenPackByKey, type PollenPack } from "@shared/pollen-packs.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
@@ -9,6 +10,7 @@ import type Stripe from "stripe";
 import type { Env } from "../env.ts";
 import { createStripeClient, verifyWebhookSignature } from "../utils/stripe.ts";
 import { METADATA_USER_ID } from "../utils/stripe-billing/constants.ts";
+import { getStripeId } from "../utils/stripe-billing/customer.ts";
 import {
     creditAutoTopUpInvoice,
     markAutoTopUpInvoiceFailed,
@@ -35,7 +37,6 @@ interface StripeEventData {
     cardNetwork?: string;
     riskLevel?: string;
     riskScore?: number;
-    customerEmail: string;
     livemode: boolean;
     payload: Stripe.Event;
 }
@@ -264,6 +265,27 @@ async function creditCheckoutSessionOnce({
     }
 }
 
+/** The identifiers the Economics and Infra Watch pipes read; the rest of the event stays at Stripe. */
+function storedPayload({ data }: Stripe.Event) {
+    const object = data.object as unknown as Record<string, unknown> & {
+        metadata?: Stripe.Metadata | null;
+        payment_details?: { order_reference?: string | null } | null;
+    };
+    return {
+        data: {
+            object: {
+                id: object.id,
+                latest_charge: object.latest_charge,
+                payment_intent: object.payment_intent,
+                metadata: { packKey: object.metadata?.packKey },
+                payment_details: {
+                    order_reference: object.payment_details?.order_reference,
+                },
+            },
+        },
+    };
+}
+
 async function sendStripeEventToTinybird(
     env: CloudflareBindings,
     data: StripeEventData,
@@ -297,9 +319,8 @@ async function sendStripeEventToTinybird(
         card_network: data.cardNetwork ?? "",
         risk_level: data.riskLevel ?? "",
         risk_score: data.riskScore ?? 0,
-        customer_email: data.customerEmail,
         livemode: data.livemode ? 1 : 0,
-        payload: JSON.stringify(data.payload),
+        payload: JSON.stringify(storedPayload(data.payload)),
     };
 
     try {
@@ -349,7 +370,6 @@ function checkoutSessionEventData(
         paymentMethodsOffered,
         presentmentCurrency: presentment?.currency ?? "",
         presentmentAmount: presentment?.amount ?? 0,
-        customerEmail: session.customer_email || "",
         livemode: event.livemode,
         payload: event,
     };
@@ -408,11 +428,9 @@ function emitPaymentIntentAnalytics(
     paymentIntent: Stripe.PaymentIntent,
     {
         paymentStatus,
-        customerEmail,
         recordFailedCardFingerprint = false,
     }: {
         paymentStatus: string;
-        customerEmail: string;
         recordFailedCardFingerprint?: boolean;
     },
 ): void {
@@ -451,7 +469,6 @@ function emitPaymentIntentAnalytics(
                 cardNetwork: snapshot.cardNetwork,
                 riskLevel: snapshot.riskLevel,
                 riskScore: snapshot.riskScore,
-                customerEmail,
                 livemode: event.livemode,
                 payload: event,
             });
@@ -460,20 +477,18 @@ function emitPaymentIntentAnalytics(
 }
 
 /**
- * Handle successful checkout session completion.
- * Credits the user's paid balance and persists observability fields.
- * The credit amount in USD is derived from the selected pack metadata.
+ * The buyer and pack a paid checkout session credits, or why it never will.
+ * The refund handler asks the same question before it waits for a purchase.
  */
-const handleCheckoutSessionCompleted = async (
-    event: Stripe.Event,
+async function readCheckoutPurchase(
     session: Stripe.Checkout.Session,
     env: CloudflareBindings,
-): Promise<CheckoutSessionResult> => {
+): Promise<{ userId: string; pack: PollenPack } | { rejected: string }> {
     const metadata = session.metadata;
 
     if (!metadata?.userId) {
         console.error("Missing userId in checkout session:", session.id);
-        return { success: false, message: "Missing required metadata" };
+        return { rejected: "Missing required metadata" };
     }
 
     const userId = metadata.userId;
@@ -488,17 +503,14 @@ const handleCheckoutSessionCompleted = async (
 
     if (presentmentSubtotal <= 0) {
         console.error("Invalid payment amount:", session.amount_total);
-        return { success: false, message: "Invalid payment amount" };
+        return { rejected: "Invalid payment amount" };
     }
 
     if (!pack) {
         console.error("Missing or invalid pack in checkout session:", {
             sessionId: session.id,
         });
-        return {
-            success: false,
-            message: "Missing or invalid pack metadata",
-        };
+        return { rejected: "Missing or invalid pack metadata" };
     }
 
     // Credit the pack's USD amount. Pack prices are fixed
@@ -513,8 +525,27 @@ const handleCheckoutSessionCompleted = async (
 
     if (!user) {
         console.error("User not found for checkout session:", session.id);
-        return { success: false, message: "User not found" };
+        return { rejected: "User not found" };
     }
+
+    return { userId, pack };
+}
+
+/**
+ * Handle successful checkout session completion.
+ * Credits the user's paid balance and persists observability fields.
+ * The credit amount in USD is derived from the selected pack metadata.
+ */
+const handleCheckoutSessionCompleted = async (
+    event: Stripe.Event,
+    session: Stripe.Checkout.Session,
+    env: CloudflareBindings,
+): Promise<CheckoutSessionResult> => {
+    const purchase = await readCheckoutPurchase(session, env);
+    if ("rejected" in purchase) {
+        return { success: false, message: purchase.rejected };
+    }
+    const { userId, pack } = purchase;
 
     // Card-issuer country, brand, network, and Radar score arrive on the
     // separate charge.succeeded webhook and are written to Tinybird from
@@ -556,6 +587,360 @@ const handleCheckoutSessionCompleted = async (
         presentmentAmount: presentment.presentmentAmount,
     };
 };
+
+type CreditedPurchase = {
+    id: string;
+    userId: string;
+    credits: number;
+    createdAt: number;
+};
+
+/**
+ * The checkout or automatic top-up a payment credited, or null when it bought
+ * no credits. Stripe does not order its events: a purchase that can still be
+ * credited is credited when its own event arrives, so this throws and Stripe
+ * sends the refund or dispute again.
+ */
+async function findCreditedPurchase(
+    env: CloudflareBindings,
+    stripe: Stripe,
+    paymentIntent: string,
+): Promise<CreditedPurchase | null> {
+    const [session] = (
+        await stripe.checkout.sessions.list({
+            payment_intent: paymentIntent,
+            limit: 1,
+        })
+    ).data;
+    if (session) {
+        const credit = await env.DB.prepare(
+            "SELECT session_id AS id, user_id AS userId, pollen_credited AS credits, created_at AS createdAt FROM stripe_checkout_credits WHERE session_id = ?",
+        )
+            .bind(session.id)
+            .first<CreditedPurchase>();
+        if (credit) return credit;
+        if ("rejected" in (await readCheckoutPurchase(session, env))) {
+            return null;
+        }
+        throw new Error(`Checkout session ${session.id} is not credited yet`);
+    }
+
+    const [invoicePayment] = (
+        await stripe.invoicePayments.list({
+            payment: { type: "payment_intent", payment_intent: paymentIntent },
+            limit: 1,
+        })
+    ).data;
+    const invoiceId = getStripeId(invoicePayment?.invoice);
+    if (!invoiceId) return null;
+    const topUp = await env.DB.prepare(
+        "SELECT 'auto:' || stripe_invoice_id AS id, user_id AS userId, amount_usd AS credits, completed_at AS createdAt, status, failure_reason AS failureReason FROM stripe_auto_top_up_attempt WHERE stripe_invoice_id = ?",
+    )
+        .bind(invoiceId)
+        .first<
+            CreditedPurchase & { status: string; failureReason: string | null }
+        >();
+    if (!topUp || topUp.status === "paid") return topUp;
+    if (topUp.failureReason?.startsWith("verification mismatch:")) return null;
+    // A failed attempt is credited too once a later payment of it succeeds.
+    throw new Error(`Invoice ${invoiceId} is not credited yet`);
+}
+
+const isFailedRefund = ({ status }: Stripe.Refund) =>
+    status === "failed" || status === "canceled";
+
+// Inquiries (warning_*) and prevented disputes move no money.
+const isOpenOrLostDispute = ({ status }: Stripe.Dispute) =>
+    status !== "won" &&
+    status !== "prevented" &&
+    !status.startsWith("warning_");
+
+/**
+ * The refunds and disputes of a charge: those that stand, and those that
+ * failed or were won and so owe back what they took.
+ */
+async function readReversals(stripe: Stripe, charge: Stripe.Charge) {
+    const [refunds, disputes] = await Promise.all([
+        stripe.refunds
+            .list({ charge: charge.id, limit: 100 })
+            .autoPagingToArray({ limit: 1000 }),
+        stripe.disputes
+            .list({ charge: charge.id, limit: 100 })
+            .autoPagingToArray({ limit: 1000 }),
+    ]);
+    return {
+        standing: [
+            ...refunds.filter(({ status }) => status === "succeeded"),
+            ...disputes.filter(isOpenOrLostDispute),
+        ].filter(({ currency }) => currency === charge.currency),
+        ended: [
+            ...refunds.filter(isFailedRefund),
+            ...disputes.filter(({ status }) => status === "won"),
+        ].filter(({ currency }) => currency === charge.currency),
+    };
+}
+
+type ReversalClaim = { rowId: string; share: number };
+
+/**
+ * Gives back what failed refunds and won disputes took. What a standing one
+ * could not take because of them moves to its row instead.
+ */
+async function settleEndedReversals(
+    env: CloudflareBindings,
+    purchase: { userId: string; credits: number },
+    purchasePrefix: string,
+    standing: ReversalClaim[],
+    ended: ReversalClaim[],
+): Promise<void> {
+    const rowsJson = `(
+        SELECT json_group_object(session_id, pollen_credited) FROM (
+            SELECT session_id, pollen_credited FROM stripe_checkout_credits
+            WHERE user_id = ? AND instr(session_id, ?) = 1
+            ORDER BY session_id
+        )
+    )`;
+    const before = await env.DB.prepare(`SELECT ${rowsJson} AS json`)
+        .bind(purchase.userId, purchasePrefix)
+        .first<string>("json");
+    const taken = new Map(
+        Object.entries<number>(JSON.parse(before ?? "{}")).map(
+            ([rowId, credited]) => [rowId, -credited],
+        ),
+    );
+    const takenBy = (claims: ReversalClaim[]) =>
+        claims.reduce((sum, { rowId }) => sum + (taken.get(rowId) ?? 0), 0);
+    const shareOf = (claims: ReversalClaim[]) =>
+        claims.reduce((sum, { share }) => sum + share, 0);
+
+    const holding = ended.filter(({ rowId }) => (taken.get(rowId) ?? 0) > 0);
+    if (!holding.length) return;
+    // One without a row takes its own share after this.
+    const applied = standing.filter(({ rowId }) => taken.has(rowId));
+    const held = takenBy(holding);
+    const appliedShare = shareOf(applied);
+    const kept = Math.max(
+        0,
+        Math.min(
+            held,
+            purchase.credits * Math.min(1, appliedShare) - takenBy(applied),
+            // More than this was missing because it had been spent.
+            purchase.credits * (appliedShare + shareOf(holding) - 1),
+        ),
+    );
+
+    const rows: Record<string, number> = {};
+    for (const { rowId } of holding) rows[rowId] = 0;
+    let unassigned = kept;
+    for (const { rowId, share } of applied) {
+        const own = taken.get(rowId) ?? 0;
+        const moved = Math.max(
+            0,
+            Math.min(unassigned, purchase.credits * share - own),
+        );
+        rows[rowId] = own + moved;
+        unassigned -= moved;
+    }
+    const [balance] = await env.DB.batch([
+        // Only if no other event changed the rows since they were read.
+        env.DB.prepare(
+            `UPDATE user
+            SET pack_balance = ROUND(
+                COALESCE(pack_balance, 0) + ?, ${POLLEN_BILLING_PRECISION}
+            )
+            WHERE id = ? AND ${rowsJson} = ?`,
+        ).bind(
+            held - kept,
+            purchase.userId,
+            purchase.userId,
+            purchasePrefix,
+            before,
+        ),
+        env.DB.prepare(
+            `UPDATE stripe_checkout_credits
+            SET pollen_credited = (
+                SELECT -ROUND(value, ${POLLEN_BILLING_PRECISION})
+                FROM json_each(?) WHERE key = session_id
+            )
+            WHERE changes() = 1
+                AND session_id IN (SELECT key FROM json_each(?))`,
+        ).bind(JSON.stringify(rows), JSON.stringify(rows)),
+    ]);
+    if (!balance.meta.changes) {
+        // Stripe sends the event again.
+        throw new Error("Stripe reversal: credits changed while settling");
+    }
+}
+
+/**
+ * Takes back the unspent paid credit of a refunded or disputed payment, or
+ * gives it back when the refund failed or the dispute was won.
+ *
+ * Every refund and dispute has one row in stripe_checkout_credits holding the
+ * negative amount it took, so repeated events change nothing. The rows of one
+ * purchase together never take more than the share of it that Stripe reports
+ * as refunded or disputed. Each event first settles what failed refunds and won
+ * disputes took. Rows carry their purchase's date: quests sum the credits since
+ * a launch date, and the two have to cancel in the same window.
+ */
+async function reverseCredit(
+    env: CloudflareBindings,
+    stripe: Stripe,
+    event: Stripe.Event,
+    reversal: {
+        id: string;
+        amount: number;
+        currency: string;
+        charge: Stripe.Charge | string | null;
+    },
+): Promise<void> {
+    const charge =
+        typeof reversal.charge === "string"
+            ? await stripe.charges.retrieve(reversal.charge)
+            : reversal.charge;
+    const paymentIntent = getStripeId(charge?.payment_intent);
+    const purchase = paymentIntent
+        ? await findCreditedPurchase(env, stripe, paymentIntent)
+        : null;
+    if (!charge || !purchase) {
+        console.warn(
+            `Stripe reversal: no credited purchase for ${reversal.id}, adjust credits by hand if it paid for any`,
+        );
+        return;
+    }
+    if (reversal.currency !== charge.currency) {
+        console.warn(
+            `Stripe reversal: ${reversal.id} is not in its charge's currency, adjust credits by hand`,
+        );
+        return;
+    }
+
+    const purchasePrefix = `reversal:${purchase.id}:`;
+    const insertReversal = `INSERT INTO stripe_checkout_credits (
+        session_id, event_id, event_type, user_id, pollen_credited, created_at
+    )`;
+
+    const { standing, ended } = await readReversals(stripe, charge);
+    const isStanding = standing.some(({ id }) => id === reversal.id);
+    if (!isStanding) {
+        // So an event of its success that is still running takes nothing.
+        await env.DB.prepare(
+            `${insertReversal} VALUES (?, ?, ?, ?, 0, ?)
+            ON CONFLICT (session_id) DO NOTHING`,
+        )
+            .bind(
+                purchasePrefix + reversal.id,
+                event.id,
+                event.type,
+                purchase.userId,
+                purchase.createdAt,
+            )
+            .run();
+    }
+    await settleEndedReversals(
+        env,
+        purchase,
+        purchasePrefix,
+        standing.map(({ id, amount }) => ({
+            rowId: purchasePrefix + id,
+            share: amount / charge.amount_captured,
+        })),
+        ended.map(({ id, amount }) => ({
+            rowId: purchasePrefix + id,
+            share: amount / charge.amount_captured,
+        })),
+    );
+    if (isStanding) {
+        // Above 1 when a refunded payment is disputed too.
+        const standingShare =
+            standing.reduce((total, { amount }) => total + amount, 0) /
+            charge.amount_captured;
+        const reversedCredits = purchase.credits * Math.min(1, standingShare);
+        const rowId = purchasePrefix + reversal.id;
+        // Rounded up, so the parts of a full refund add up to the purchase.
+        const scale = 10 ** POLLEN_BILLING_PRECISION;
+        const ownCredits =
+            Math.ceil(
+                (purchase.credits * reversal.amount * scale) /
+                    charge.amount_captured,
+            ) / scale;
+        // Credit set aside for running requests counts as spent. Auto top-up
+        // goes off so the lower balance does not charge the card again.
+        await env.DB.batch([
+            env.DB.prepare(
+                `${insertReversal}
+                SELECT ?, ?, ?, id, -ROUND(MAX(0, MIN(
+                    COALESCE(pack_balance, 0) - (
+                        SELECT COALESCE(SUM(amount), 0) FROM wallet_hold
+                        WHERE user_id = user.id AND bucket = 'pack'
+                            AND created_at > unixepoch() - ${HOLD_TTL_SECONDS}
+                    ),
+                    ?,
+                    ? + (
+                        SELECT COALESCE(SUM(pollen_credited), 0)
+                        FROM stripe_checkout_credits
+                        WHERE user_id = user.id AND instr(session_id, ?) = 1
+                    )
+                )), ${POLLEN_BILLING_PRECISION}), ?
+                FROM user WHERE id = ?
+                ON CONFLICT (session_id) DO NOTHING`,
+            ).bind(
+                rowId,
+                event.id,
+                event.type,
+                ownCredits,
+                reversedCredits,
+                purchasePrefix,
+                purchase.createdAt,
+                purchase.userId,
+            ),
+            env.DB.prepare(
+                `UPDATE user
+                SET pack_balance = ROUND(
+                    COALESCE(pack_balance, 0) + (
+                        SELECT pollen_credited FROM stripe_checkout_credits
+                        WHERE session_id = ?
+                    ),
+                    ${POLLEN_BILLING_PRECISION}
+                ),
+                auto_top_up_enabled = 0
+                WHERE id = ? AND changes() = 1`,
+            ).bind(rowId, purchase.userId),
+        ]);
+    }
+    console.log(
+        `Stripe reversal: settled credits of user ${purchase.userId} for ${reversal.id}`,
+    );
+}
+
+// Events can arrive late or out of order, so the current status decides.
+async function applyRefund(
+    env: CloudflareBindings,
+    stripe: Stripe,
+    event: Stripe.Event,
+    refundId: string,
+): Promise<void> {
+    const refund = await stripe.refunds.retrieve(refundId, {
+        expand: ["charge"],
+    });
+    if (refund.status === "succeeded" || isFailedRefund(refund)) {
+        await reverseCredit(env, stripe, event, refund);
+    }
+}
+
+async function applyDispute(
+    env: CloudflareBindings,
+    stripe: Stripe,
+    event: Stripe.Event,
+    disputeId: string,
+): Promise<void> {
+    const dispute = await stripe.disputes.retrieve(disputeId, {
+        expand: ["charge"],
+    });
+    if (dispute.status === "won" || isOpenOrLostDispute(dispute)) {
+        await reverseCredit(env, stripe, event, dispute);
+    }
+}
 
 export const stripeWebhooksRoutes = new Hono<Env>()
     /**
@@ -640,10 +1025,6 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                         cardNetwork: snapshot.cardNetwork,
                         riskLevel: snapshot.riskLevel,
                         riskScore: snapshot.riskScore,
-                        customerEmail:
-                            charge.billing_details?.email ||
-                            charge.receipt_email ||
-                            "",
                         livemode: event.livemode,
                         payload: event,
                     }).catch(logStripeIngestFailure),
@@ -751,14 +1132,6 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                 // this fetch.
                 emitPaymentIntentAnalytics(c, stripe, event, paymentIntent, {
                     paymentStatus: paymentIntent.status || "succeeded",
-                    customerEmail:
-                        paymentIntent.receipt_email ||
-                        (
-                            paymentIntent as unknown as {
-                                customer_email?: string;
-                            }
-                        ).customer_email ||
-                        "",
                 });
                 break;
             }
@@ -786,7 +1159,6 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                             ? "credited"
                             : result.reason,
                         paymentMethod: "unknown",
-                        customerEmail: invoice.customer_email || "",
                         livemode: event.livemode,
                         payload: event,
                     }),
@@ -826,9 +1198,15 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                 // waitUntil so the webhook ACK isn't blocked.
                 emitPaymentIntentAnalytics(c, stripe, event, paymentIntent, {
                     paymentStatus: "failed",
-                    customerEmail: paymentIntent.receipt_email || "",
                     recordFailedCardFingerprint: true,
                 });
+                break;
+            }
+
+            case "charge.dispute.funds_withdrawn":
+            case "charge.dispute.funds_reinstated": {
+                const dispute = event.data.object as Stripe.Dispute;
+                await applyDispute(c.env, stripe, event, dispute.id);
                 break;
             }
 
@@ -837,6 +1215,14 @@ export const stripeWebhooksRoutes = new Hono<Env>()
             case "refund.failed": {
                 const refund = event.data.object as Stripe.Refund;
                 console.log(`Refund ${event.type}: ${refund.id}`);
+                // Other updates, such as a new receipt reference, change no
+                // credits.
+                if (
+                    event.type !== "refund.updated" ||
+                    event.data.previous_attributes?.status
+                ) {
+                    await applyRefund(c.env, stripe, event, refund.id);
+                }
                 c.executionCtx.waitUntil(
                     sendStripeEventToTinybird(c.env, {
                         eventType: event.type,
@@ -848,7 +1234,6 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                         currency: refund.currency || "usd",
                         paymentStatus: refund.status || "unknown",
                         paymentMethod: "refund",
-                        customerEmail: "",
                         livemode: event.livemode,
                         payload: event,
                     }).catch(logStripeIngestFailure),

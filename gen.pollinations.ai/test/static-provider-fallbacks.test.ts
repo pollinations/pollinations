@@ -416,7 +416,11 @@ describe("Inkling 2 Mini OpenRouter route", () => {
 const OPENROUTER_ROUTES = [
     ["mistralai/mistral-5-flash", "mistralai/mistral-5-flash", "mistral/zdr"],
     ["mistralai/mistral-5-nano", "mistralai/mistral-5-nano", "mistral/zdr"],
-    ["particle-ai/particle-1", "particle-ai/particle-1", "particle-ai/fp8"],
+    [
+        "particle-ai/particle-1:openrouter",
+        "particle-ai/particle-1",
+        "particle-ai/fp8",
+    ],
     ["x-ai/grok-4.20:openrouter:xai-zdr", "x-ai/grok-4.20", "xai/zdr"],
     ["x-ai/grok-4.3:openrouter:xai-zdr", "x-ai/grok-4.3", "xai/zdr"],
     [
@@ -1782,8 +1786,33 @@ describe("static provider fallbacks", () => {
             servedBy: TEXT_SERVICES["openai/gpt-5.6-sol:aws"],
             quotedBy: TEXT_SERVICES[model],
         });
-        expect(billed.cost.totalCost).toBeCloseTo(0.00633, 12);
-        expect(billed.price.totalPrice).toBe(0.0047475);
+        expect(billed.cost.totalCost).toBeCloseTo(0.0084125, 12);
+        expect(billed.price.totalPrice).toBe(0.00630938);
+    });
+
+    it("prices GPT-5.6 Sol at the long-context rate above 272,000 prompt tokens", () => {
+        const model = "openai/gpt-5.6-sol";
+        const primary = TEXT_SERVICES[model];
+        const awsFallback = TEXT_SERVICES["openai/gpt-5.6-sol:aws"];
+        for (const servedBy of [primary, awsFallback]) {
+            const bill = (promptTextTokens: number) =>
+                calculateUsageBilling({
+                    model,
+                    usage: {
+                        promptTextTokens,
+                        promptCachedTokens: 100,
+                        promptCacheWriteTokens: 100,
+                        completionTextTokens: 10,
+                    },
+                    servedBy,
+                    quotedBy: primary,
+                });
+            expect(bill(271_800).costVariant).toBeUndefined();
+            const long = bill(271_801);
+            expect(long.costVariant).toBe("long_context");
+            expect(long.price.totalPrice).toBeCloseTo(2.0398575, 8);
+            expect(long.cost.totalCost).toBeCloseTo(2.71981, 8);
+        }
     });
 
     it("quotes Muse Wonder at Vercel base rates and absorbs the OpenRouter fee on fallback", () => {
@@ -2381,7 +2410,7 @@ describe("static provider fallbacks", () => {
             TEXT_SERVICES["google/gemini-3.7-flash:openrouter:vertex-global"]
                 .cost,
         ).toMatchObject({
-            promptCacheWriteTokens: (0.75 / 1_000_000) * 1.055,
+            promptCacheWriteTokens: (1.5 / 1_000_000) * 1.055,
         });
         expect(
             TEXT_SERVICES[

@@ -6846,6 +6846,7 @@
       "aliases": [],
       "modelLabels": {
         "bfl/flux-3.1-image": "black-forest-labs/flux-3-1-image",
+        "particle/particle-1": "particle-ai/particle-1",
         "meta/muse-image-2.0": "meta/muse-image-2:vercel",
         "meta/muse-video-2.0": "meta/muse-video-2:vercel",
         "meta/muse-spark-1.1": "muse-spark-1.1",

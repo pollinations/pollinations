@@ -14,6 +14,12 @@ afterEach(() => {
 });
 
 describe("gen video request", () => {
+    it("describes aspect ratios as model-dependent in help", () => {
+        expect(createVideoCommand().helpInformation()).toMatch(
+            /--aspect-ratio <ratio>\s+Aspect ratio supported by the model/,
+        );
+    });
+
     it("sends guidance media separately from start and end frames", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-video-guidance-"));
         setKeyOverride("sk_test");
@@ -146,44 +152,47 @@ describe("gen video request", () => {
         },
     );
 
-    it("sends --aspect-ratio without a default size and joins --image frames", async () => {
-        const folder = mkdtempSync(join(tmpdir(), "polli-video-test-"));
-        process.chdir(folder);
-        setKeyOverride("sk_test");
-        const requests: string[] = [];
-        vi.stubGlobal("fetch", async (url: string) => {
-            requests.push(url);
-            return new Response(new Uint8Array([1, 2, 3]));
-        });
-        try {
-            await createVideoCommand().parseAsync(
-                [
-                    "waves",
-                    "--aspect-ratio",
-                    "16:9",
-                    "--resolution",
-                    "1080p",
-                    "--image",
-                    "https://example.com/start.png",
-                    "https://example.com/end.png",
-                    "--safe",
-                ],
-                { from: "user" },
-            );
-            const params = new URLSearchParams(requests[0].split("?")[1]);
-            expect(params.get("safe")).toBe("true");
-            expect(params.get("aspectRatio")).toBe("16:9");
-            expect(params.get("resolution")).toBe("1080p");
-            expect(params.has("width")).toBe(false);
-            expect(params.has("height")).toBe(false);
-            expect(params.get("image")).toBe(
-                "https://example.com/start.png|https://example.com/end.png",
-            );
-        } finally {
-            process.chdir(originalCwd);
-            rmSync(folder, { recursive: true });
-        }
-    });
+    it.each(["16:9", "21:9"])(
+        "sends --aspect-ratio %s without a default size and joins --image frames",
+        async (ratio) => {
+            const folder = mkdtempSync(join(tmpdir(), "polli-video-test-"));
+            process.chdir(folder);
+            setKeyOverride("sk_test");
+            const requests: string[] = [];
+            vi.stubGlobal("fetch", async (url: string) => {
+                requests.push(url);
+                return new Response(new Uint8Array([1, 2, 3]));
+            });
+            try {
+                await createVideoCommand().parseAsync(
+                    [
+                        "waves",
+                        "--aspect-ratio",
+                        ratio,
+                        "--resolution",
+                        "1080p",
+                        "--image",
+                        "https://example.com/start.png",
+                        "https://example.com/end.png",
+                        "--safe",
+                    ],
+                    { from: "user" },
+                );
+                const params = new URLSearchParams(requests[0].split("?")[1]);
+                expect(params.get("safe")).toBe("true");
+                expect(params.get("aspectRatio")).toBe(ratio);
+                expect(params.get("resolution")).toBe("1080p");
+                expect(params.has("width")).toBe(false);
+                expect(params.has("height")).toBe(false);
+                expect(params.get("image")).toBe(
+                    "https://example.com/start.png|https://example.com/end.png",
+                );
+            } finally {
+                process.chdir(originalCwd);
+                rmSync(folder, { recursive: true });
+            }
+        },
+    );
 });
 
 describe("gen video duration", () => {

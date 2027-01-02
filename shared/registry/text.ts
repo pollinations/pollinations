@@ -333,21 +333,20 @@ const TEXT_BASE_SERVICES = {
         // Provider retires this route on 2028-01-11.
         priceMultiplier: 0.75,
         paidOnly: false,
-        // Azure Global Standard rates (retail prices API and billed meters,
-        // 2026-10-12).
+        // Azure Global Standard pre-promotion rates return on 2027-01-01.
         cost: {
-            promptTextTokens: perMillion(4.0),
-            promptCachedTokens: perMillion(0.4),
-            promptCacheWriteTokens: perMillion(5.0),
-            completionTextTokens: perMillion(20.0),
+            promptTextTokens: perMillion(5.0),
+            promptCachedTokens: perMillion(0.5),
+            promptCacheWriteTokens: perMillion(6.25),
+            completionTextTokens: perMillion(30.0),
         },
         ...defineCostVariants(
             {
                 long_context: {
-                    promptTextTokens: perMillion(8.0),
-                    promptCachedTokens: perMillion(0.8),
-                    promptCacheWriteTokens: perMillion(10.0),
-                    completionTextTokens: perMillion(30.0),
+                    promptTextTokens: perMillion(10.0),
+                    promptCachedTokens: perMillion(1.0),
+                    promptCacheWriteTokens: perMillion(12.5),
+                    completionTextTokens: perMillion(45.0),
                 },
             },
             longContextAbove(272_000),
@@ -963,54 +962,6 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1050000,
         isSpecialized: false,
     },
-    "inception/mercury-2": {
-        supportedParameters: CHAT_PARAMETERS.mercury,
-        aliases: ["mercury-2", "inception", "inception-mercury", "mercury"],
-        provider: "inception",
-        publisher: "Inception",
-        category: "text",
-        addedDate: new Date("2026-06-23").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        cost: {
-            promptTextTokens: perMillion(0.25),
-            promptCachedTokens: perMillion(0.025),
-            completionTextTokens: perMillion(0.75),
-        },
-        title: "Mercury 2",
-        description:
-            "Get short text replies quickly enough for an interactive app.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: true,
-        contextLength: 128000,
-        isSpecialized: false,
-    },
-    "inception/mercury-3": {
-        supportedParameters: CHAT_PARAMETERS.mercury3,
-        aliases: [],
-        provider: "inception",
-        publisher: "Inception",
-        category: "text",
-        addedDate: new Date("2026-10-19").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        // Inception's 50% launch rate. Recheck when the promotion ends.
-        cost: {
-            promptTextTokens: perMillion(0.1),
-            promptCachedTokens: perMillion(0.01),
-            completionTextTokens: perMillion(0.35),
-        },
-        title: "Mercury 3",
-        description:
-            "Generate fast text replies for a search assistant or a voice app.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: true,
-        reasoning: true,
-        contextLength: 1000000,
-        isSpecialized: false,
-    },
     "cohere/command-a-plus": {
         supportedParameters: CHAT_PARAMETERS.openRouterCohere,
         aliases: [
@@ -1296,18 +1247,18 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-05-19").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Google's promotional pricing runs through 2026-12-31; list rates
-        // double on 2027-01-01 and need another update then.
+        // Vertex list rates from 2027-01-01, after Google's promotional
+        // pricing ended on 2026-12-31.
         cost: {
-            promptTextTokens: perMillion(0.75),
-            promptCachedTokens: perMillion(0.075),
-            promptCacheWriteTokens: perMillion(0.75),
-            promptAudioTokens: perMillion(0.75),
-            promptImageTokens: perMillion(0.75),
-            promptVideoTokens: perMillion(0.75),
-            completionTextTokens: perMillion(3.75),
+            promptTextTokens: perMillion(1.5),
+            promptCachedTokens: perMillion(0.15),
+            promptCacheWriteTokens: perMillion(1.5),
+            promptAudioTokens: perMillion(1.5),
+            promptImageTokens: perMillion(1.5),
+            promptVideoTokens: perMillion(1.5),
+            completionTextTokens: perMillion(7.5),
         },
-        billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 0.5),
+        billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 1),
         title: "Gemini 3.7 Flash",
         description:
             "Ask about a recording, image, or video clip and check details with a web search.",
@@ -1329,17 +1280,18 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-09-02").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Google's introductory pricing ends 2026-12-31.
+        // Vertex list rates from 2027-01-01, after Google's promotional
+        // pricing ended on 2026-12-31.
         cost: {
-            promptTextTokens: perMillion(0.75),
-            promptCachedTokens: perMillion(0.075),
-            promptCacheWriteTokens: perMillion(0.75),
-            promptAudioTokens: perMillion(0.75),
-            promptImageTokens: perMillion(0.75),
-            promptVideoTokens: perMillion(0.75),
-            completionTextTokens: perMillion(3.75),
+            promptTextTokens: perMillion(1.5),
+            promptCachedTokens: perMillion(0.15),
+            promptCacheWriteTokens: perMillion(1.5),
+            promptAudioTokens: perMillion(1.5),
+            promptImageTokens: perMillion(1.5),
+            promptVideoTokens: perMillion(1.5),
+            completionTextTokens: perMillion(7.5),
         },
-        billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 0.5),
+        billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 1),
         title: "Gemini 3.8 Flash",
         description:
             "Work through a coding task with quick feedback from screenshots, audio, or video.",
@@ -5335,9 +5287,9 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: true,
     },
     "particle-ai/particle-1": {
-        supportedParameters: CHAT_PARAMETERS.openRouterParticle1,
+        supportedParameters: CHAT_PARAMETERS.particle1,
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Particle AI",
         category: "text",
         addedDate: new Date("2026-12-30").getTime(),
@@ -5345,18 +5297,15 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         perUserRpm: 60,
         cost: {
-            // OpenRouter's Particle AI endpoint at its posted rates
-            // (2026-12-30), plus the 5.5% credit fee. The quoted rates are
-            // estimates; OpenRouter's receipt settles the debit.
-            promptTextTokens: perMillion(0.07) * 1.055,
-            promptCachedTokens: perMillion(0.03) * 1.055,
-            promptImageTokens: perMillion(0.07) * 1.055,
-            completionTextTokens: perMillion(0.5) * 1.055,
+            promptTextTokens: perMillion(0.07),
+            promptCachedTokens: perMillion(0.03),
+            promptImageTokens: perMillion(0.07),
+            completionTextTokens: perMillion(0.5),
         },
-        billing: { resolveTotalCost: reportedTextCost(1.055) },
+        billing: { resolveTotalCost: reportedTextCost(1, "vercel") },
         title: "Particle-1",
         description:
-            "Particle-1 is a token-efficient agentic coding model from Particle AI, post-trained on DeepSeek V4.1 Flash. It is suited for software engineering work such as terminal workflows, codebase changes, and data engineering tasks, and is trained to complete them with substantially fewer reasoning and tool-call tokens while keeping accuracy close to its base model.",
+            "Works through codebase changes and terminal workflows with text, images, and tool calls across a million-token context.",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
         tools: true,

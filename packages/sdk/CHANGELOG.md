@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.75] - 2027-01-02
+
+### Fixed
+
+- `NoulQuestion` criteria accept `null` for `true` and `false` (#23045 by @Suraj7450).
+
 ## [5.1.0-alpha.74] - 2027-01-02
 
 ### Added

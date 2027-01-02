@@ -139,7 +139,10 @@ async function* scanJson(
                 }
                 // Not a data URL: pass the held bytes through unchanged.
                 yield { kind: "text", bytes: Uint8Array.from(prefix) };
-                lastString = header.slice(0, MAX_KEY);
+                // Raw, with its escapes: in an array of objects this is a key.
+                lastString = String.fromCharCode(
+                    ...prefix.slice(1, closed ? -1 : undefined),
+                ).slice(0, MAX_KEY);
                 textStart = i + 1;
                 mode = closed ? "out" : "string";
                 continue;

@@ -20,8 +20,8 @@ import { sandboxPortHost, servePort } from "../src/routes/e2b.ts";
 const E2B = "https://api.e2b.app";
 // The fake's 2 vCPU, 512 MiB sandbox for 300 s, at E2B's list rates.
 const COST_300S = 300 * (2 * 0.000014 + 0.5 * 0.0000045);
-// During the launch promo, callers pay 25% of the list price.
-const LEASE_300S = COST_300S * 0.25;
+// Callers pay the list price.
+const LEASE_300S = COST_300S;
 
 type Sandbox = {
     sandboxID: string;
